@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { msg } from "./i18n.ts";
 import {
   Action,
@@ -29,6 +29,9 @@ export function ChatMemory({
   mode: string;
 }) {
   const { data: rows, error } = useData<Data[]>("/memory");
+  const [savedMode, setSavedMode] = useState(mode);
+  const [pendingMode, setPendingMode] = useState<string>();
+  useEffect(() => setSavedMode(mode), [mode]);
   const [editing, edit] = useState<Data>();
   const [all, setAll] = useState(false);
   const [kind, setKind] = useState("project");
@@ -41,14 +44,24 @@ export function ChatMemory({
     <section className="panel pad">
       <h2>{msg("Main chat memory")}</h2>
       <Form
-        key={mode}
         onSubmit={async (f) => {
-          await api("/settings", { memoryMode: field(f, "mode") }, "PATCH");
+          const nextMode = field(f, "mode");
+          setPendingMode(nextMode);
+          try {
+            await api("/settings", { memoryMode: nextMode }, "PATCH");
+            setSavedMode(nextMode);
+          } finally {
+            setPendingMode(undefined);
+          }
         }}
       >
         <label>
           {msg("How chat uses memory")}
-          <select name="mode" defaultValue={mode}>
+          <select
+            name="mode"
+            value={pendingMode ?? savedMode}
+            onChange={(e) => e.currentTarget.form?.requestSubmit()}
+          >
             <option value="off">{msg("Off")}</option>
             <option value="suggest">
               {msg("Suggest a project for confirmation")}
@@ -58,7 +71,6 @@ export function ChatMemory({
             </option>
           </select>
         </label>
-        <button>{msg("Save memory mode")}</button>
       </Form>
       {!rows ? (
         <Status error={error} />
