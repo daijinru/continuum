@@ -173,3 +173,117 @@ test("Explicit memories survive restart, accept a correction and stay forgotten 
   assert.deepEqual(await f.request("/memory"), []);
   await assert.rejects(f.request(path, first));
 });
+
+test("A remembered folder is suggested first, automatic only on opt-in; local evidence stays scoped", async (t) => {
+  const f = await fixture(t);
+  const blue = await f.project("Blue");
+  const green = await f.project("Green");
+  const rule = {
+    version: 0,
+    kind: "project",
+    subject: "Orchid",
+    cue: "logs",
+    value: blue.id,
+  };
+  await f.request("/memory/" + key(), rule);
+  await f.request("/memory/" + key(), {
+    ...rule,
+    kind: "preference",
+    value: "Present evidence before totals.",
+  });
+  const ask = async (text: string, hint = "?") => {
+    f.api.conversation.route = async () => [work(text, hint)];
+    await f.send(text);
+    return (await f.request("/conversation")).at(-1);
+  };
+  assert.equal((await ask("Review Orchid logs")).project, "Blue");
+  assert.deepEqual(await f.request("/goals"), []);
+  await f.request("/settings", { memoryMode: "automatic" }, "PATCH");
+  assert.equal((await ask("Inspect the Orchid logs today")).kind, "ack");
+  const starts: { folder: string; instruction: string }[] = [];
+  f.api.s.adapters.codex.start = async (c) => {
+    starts.push({ folder: c.workspace, instruction: c.instruction });
+    c.emit({ key: "end", type: "run.completed", title: "Done" });
+  };
+  await f.api.worker.tick();
+  assert.equal(starts[0].folder, blue.path);
+  assert.match(starts[0].instruction, /Present evidence before totals/);
+  await ask("Use Green for Orchid logs today", "Green");
+  await f.api.worker.tick();
+  assert.equal(starts[1].folder, green.path);
+  await f.restart();
+  assert.equal((await ask("Orchid logs for Monday")).kind, "ack");
+  assert.equal((await ask("Inspect Orchidium logs")).kind, "project");
+  assert.equal((await ask("Inspect Iris logs")).kind, "project");
+  await f.request("/workspaces/" + blue.id, { enabled: false }, "PATCH");
+  assert.equal((await ask("Inspect Orchid logs tonight")).kind, "project");
+  await f.request("/workspaces/" + blue.id, { enabled: true }, "PATCH");
+  await f.request("/settings", { memoryMode: "off" }, "PATCH");
+  assert.equal((await ask("Inspect Orchid logs again")).project, "?");
+});
+
+test("Revocation, forgetting and unrelated memories are checked at actual dispatch", async (t) => {
+  const f = await fixture(t);
+  const blue = await f.project("Blue");
+  await f.request("/settings", { memoryMode: "automatic" }, "PATCH");
+  const rule = {
+    kind: "project",
+    subject: "水仙",
+    cue: "日志",
+    version: 0,
+    value: blue.id,
+  };
+  await f.request("/memory/" + key(), rule);
+  const note = "/memory/" + key();
+  await f.request(note, {
+    ...rule,
+    kind: "fact",
+    value: "secret-fixture-from-old-note",
+  });
+  const inputs: string[] = [];
+  f.api.s.adapters.codex.start = async (c) => {
+    inputs.push(c.instruction);
+    c.emit({ key: "done", type: "run.completed", title: "Done" });
+  };
+  let routed = "";
+  f.api.conversation.route = async (input) => {
+    routed = JSON.stringify(input);
+    return [work(String(input.text), "?")];
+  };
+  await f.send("核对水仙今天的日志");
+  await f.request(note + "/forget", { version: 1 });
+  await f.request("/workspaces/" + blue.id, { enabled: false }, "PATCH");
+  await f.api.worker.tick();
+  assert.equal(inputs.length, 0);
+  await f.request("/workspaces/" + blue.id, { enabled: true }, "PATCH");
+  await f.api.worker.tick();
+  assert.equal(inputs.length, 1);
+  assert.ok(!inputs[0].includes("secret-fixture"));
+  for (let i = 0; i < 8; i++)
+    await f.request("/memory/" + key(), {
+      ...rule,
+      kind: "fact",
+      value: "预算用例".repeat(80) + i,
+    });
+  await f.request("/memory/" + key(), {
+    ...rule,
+    subject: "银杏",
+    kind: "fact",
+    value: "unrelated-private-note",
+  });
+  await f.send("再核对水仙的日志");
+  await f.api.worker.tick();
+  assert.equal(inputs.length, 2);
+  const start = inputs[1].indexOf("Saved context");
+  assert.ok(start >= 0);
+  assert.ok(Buffer.byteLength(inputs[1].slice(start)) <= 1200);
+  assert.ok(!inputs[1].includes("unrelated-private-note"));
+  assert.ok(
+    !routed.includes("预算用例") && !routed.includes("unrelated-private-note"),
+  );
+  await f.send("核对水仙和银杏两边的日志");
+  assert.equal((await f.request("/conversation")).at(-1).kind, "project");
+  await f.project("Blue");
+  await f.send("再查水仙的日志");
+  assert.equal((await f.request("/conversation")).at(-1).kind, "project");
+});

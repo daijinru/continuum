@@ -69,3 +69,103 @@ export function forgetMemory(db: Store, id: string, version: number) {
   );
   return { id };
 }
+
+// Labels are literal user input. Keep Latin identifiers distinct from longer names,
+// while allowing a Chinese product name to touch ordinary Chinese prose.
+export function mentions(text: string, label: string) {
+  if (!label) return false;
+  const escaped = label
+    .normalize("NFKC")
+    .replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const left = /^[\p{Script=Latin}\d_]/u.test(label)
+    ? "(?<![\\p{Script=Latin}\\d_])"
+    : "";
+  const right = /[\p{Script=Latin}\d_]$/u.test(label)
+    ? "(?![\\p{Script=Latin}\\d_])"
+    : "";
+  return new RegExp(left + escaped + right, "iu").test(text.normalize("NFKC"));
+}
+export function matchingMemories(
+  db: Store,
+  source: string,
+  action: string,
+  mode: string,
+) {
+  if (mode === "off") return [];
+  // Scan labels locally. Only matched records ever leave this function.
+  const subjects = db
+    .all("SELECT DISTINCT subject FROM chat_memory WHERE kind IS NOT NULL")
+    .filter((r) => mentions(source, r.subject));
+  if (subjects.length !== 1 || !mentions(action, subjects[0].subject))
+    return [];
+  const records = db.all(
+    "SELECT * FROM chat_memory WHERE subject=? AND kind IS NOT NULL ORDER BY updated DESC,id",
+    subjects[0].subject,
+  );
+  return records.filter(
+    (r) => !r.cue || (mentions(source, r.cue) && mentions(action, r.cue)),
+  );
+}
+export function rememberedFolder(
+  records: ReturnType<typeof memories>,
+  projects: ReturnType<Store["projects"]>,
+  source: string,
+  hint: string,
+) {
+  const rules = records.filter((r) => r.kind === "project");
+  if (
+    !rules.length ||
+    !hint ||
+    (hint !== "?" && hint.toLowerCase() !== rules[0].subject.toLowerCase())
+  )
+    return;
+  if (
+    new Set(rules.map((r) => r.value)).size !== 1 ||
+    projects.some((p) => mentions(source, p.name))
+  )
+    return;
+  if (
+    /别用|不用|不要|除外|忽略|临时|这次改|\b(?:except|instead|ignore|avoid|not|temporary)\b/i.test(
+      source,
+    )
+  )
+    return;
+  const folder = projects.find((p) => p.id === rules[0].value && p.enabled);
+  if (
+    folder &&
+    projects.filter((p) => p.name.toLowerCase() === folder.name.toLowerCase())
+      .length === 1
+  )
+    return { folder, subject: rules[0].subject };
+}
+export function rememberAssignmentNotes(
+  db: Store,
+  goal: string,
+  records: ReturnType<typeof memories>,
+) {
+  for (const note of records.filter((r) => r.kind !== "project").slice(0, 3))
+    db.run(
+      "INSERT INTO assignment_memory VALUES(?,?,?)",
+      goal,
+      note.id,
+      note.version,
+    );
+}
+export function memoryInstruction(db: Store, goal: string) {
+  const notes = db.all(
+    `SELECT m.kind,m.value FROM assignment_memory a JOIN chat_memory m
+    ON m.id=a.memory_id AND m.version=a.version WHERE a.goal_id=? AND m.kind IN ('fact','preference')
+    ORDER BY m.updated DESC,m.id`,
+    goal,
+  );
+  let result = "";
+  for (const note of notes) {
+    const next =
+      (result ||
+        "\nSaved context for this assignment. Follow the current request and permissions first.") +
+      "\n" +
+      JSON.stringify(note);
+    if (Buffer.byteLength(next) <= 1200) result = next;
+  }
+  return result;
+}

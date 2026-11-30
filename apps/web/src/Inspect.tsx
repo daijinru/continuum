@@ -617,7 +617,7 @@ export function Settings() {
         </dl>
         {d.service && <RestartService instance={d.service.instance} canRestart={d.service.canRestart} />}
       </section>
-      <ChatMemory projects={d.workspaces} />
+      <ChatMemory projects={d.workspaces} mode={d.memoryMode} />
       <ConversationLogViewer directory={d.db} />
     </>
   );

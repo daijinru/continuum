@@ -21,7 +21,13 @@ function kindLabel(kind: string) {
   );
 }
 
-export function ChatMemory({ projects }: { projects: Data[] }) {
+export function ChatMemory({
+  projects,
+  mode,
+}: {
+  projects: Data[];
+  mode: string;
+}) {
   const { data: rows, error } = useData<Data[]>("/memory");
   const [editing, edit] = useState<Data>();
   const [kind, setKind] = useState("project");
@@ -32,6 +38,26 @@ export function ChatMemory({ projects }: { projects: Data[] }) {
   return (
     <section className="panel pad">
       <h2>{msg("Main chat memory")}</h2>
+      <Form
+        key={mode}
+        onSubmit={async (f) => {
+          await api("/settings", { memoryMode: field(f, "mode") }, "PATCH");
+        }}
+      >
+        <label>
+          {msg("How chat uses memory")}
+          <select name="mode" defaultValue={mode}>
+            <option value="off">{msg("Off")}</option>
+            <option value="suggest">
+              {msg("Suggest a project for confirmation")}
+            </option>
+            <option value="automatic">
+              {msg("Use unambiguous matches and relevant notes")}
+            </option>
+          </select>
+        </label>
+        <button>{msg("Save memory mode")}</button>
+      </Form>
       {!rows ? (
         <Status error={error} />
       ) : (

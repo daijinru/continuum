@@ -1,3 +1,4 @@
+import { matchingMemories, rememberedFolder, rememberAssignmentNotes } from "./chat-memory.ts";
 import { language, say } from "./language.ts";
 import { attachImages } from "./chat-images.ts";
 import { maxImages } from "../../../packages/contracts/src/chat-images.ts";
@@ -367,6 +368,10 @@ export class MainConversation {
         reply?.key || uid(),
         reply?.focus ?? null,
       );
+      if (created && this.s.config().memoryMode === "automatic") {
+        const source = db.must("SELECT body FROM main_messages WHERE id=?",q.request_id).body;
+        rememberAssignmentNotes(db,created.goal,matchingMemories(db,source,a.text,"automatic"));
+      }
       if (created)
         db.run("INSERT INTO main_refs VALUES(?,?)", q.request_id, created.goal);
       post(
@@ -781,9 +786,13 @@ export class MainConversation {
               say("Change-only reports are supported for GitHub Trending. Other assignments can deliver on a schedule."),
             );
           const hint = a.type === "work" ? a.project?.trim() : "";
+          const mode = this.s.config().memoryMode;
+          const records = a.type === "work" && !bound.length ? matchingMemories(db,text,a.text,mode) : [];
+          const projects = hint ? db.projects() : [];
+          const remembered = hint && records.length ? rememberedFolder(records,projects,text,hint) : undefined;
           let project: Row | undefined;
           if (hint) {
-            const matches = db.projects().filter((p) => sameName(p.name, hint));
+            const matches = projects.filter((p) => sameName(p.name, hint));
             if (
               matches.length === 1 &&
               matches[0].enabled &&
@@ -791,9 +800,10 @@ export class MainConversation {
               a.text.toLowerCase().includes(hint.toLowerCase())
             )
               project = matches[0];
+            else if (remembered && mode === "automatic") project = remembered.folder;
             else {
               when(a, instant);
-              const question =
+              const question = remembered ? say("For “{0}”, your memory for “{1}” suggests “{2}”. Use this project or choose another.", a.text, remembered.subject, remembered.folder.name) :
                 hint === "?" || matches.length > 1
                   ? say("Which project should I use for “{0}”?", a.text)
                   : matches.length === 1 && !matches[0].enabled
@@ -812,7 +822,7 @@ export class MainConversation {
                 "INSERT INTO main_project_questions(message_id,request_id,intent,asked_at) VALUES(?,?,?,?)",
                 id,
                 user,
-                JSON.stringify(a),
+                JSON.stringify(remembered ? {...a,project:remembered.folder.name} : a),
                 instant.toISOString(),
               );
               continue;
@@ -820,7 +830,8 @@ export class MainConversation {
           }
           const created = this.accept(a, instant, project, a.type === "work" && b.images?.length ? user : undefined);
           links.push(created.goal);
-          answers.push(created.answer);
+          if (mode === "automatic") rememberAssignmentNotes(db,created.goal,records);
+          answers.push(created.answer + (remembered && project?.id === remembered.folder.id ? say(" Used your saved project for “{0}”.",remembered.subject) : ""));
           continue;
         }
         const g = this.s.goal(a.target);

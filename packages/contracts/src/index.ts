@@ -48,6 +48,7 @@ export const scheduleInput = z
   .strict();
 export const settingsInput = z
   .object({
+    memoryMode: z.enum(["off","suggest","automatic"]),
     dailyTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
     budget: z.number().int().min(1).max(48),
     maxMinutes: z.number().int().min(1).max(240),
