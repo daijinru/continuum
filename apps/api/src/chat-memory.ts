@@ -14,7 +14,7 @@ export function saveMemory(
   edit: MemoryEdit,
   source: string | null = null,
 ) {
-  const { kind, version } = edit;
+  const { kind, version, scope } = edit;
   const [subject, cue, value] = [edit.subject, edit.cue, edit.value].map((s) =>
     redact(s),
   );
@@ -22,6 +22,7 @@ export function saveMemory(
   if (
     existing?.version === version + 1 &&
     existing.kind === kind &&
+    existing.scope === scope &&
     existing.subject === subject &&
     existing.cue === cue &&
     existing.value === value &&
@@ -38,10 +39,21 @@ export function saveMemory(
     !db.projects().some((w) => w.id === value && w.enabled)
   )
     throw new Problem(say("Choose an authorized project."));
+  if (
+    scope === "profile" &&
+    db.one(
+      "SELECT 1 FROM chat_memory WHERE scope='profile' AND kind IS NOT NULL AND id<>?",
+      id,
+    )
+  )
+    throw new Problem(
+      say("Edit the existing personal reporting default."),
+      409,
+    );
   db.run(
-    `INSERT INTO chat_memory(id,version,kind,subject,cue,value,source_message,updated) VALUES(?,?,?,?,?,?,?,?)
+    `INSERT INTO chat_memory(id,version,kind,subject,cue,value,source_message,updated,scope) VALUES(?,?,?,?,?,?,?,?,?)
     ON CONFLICT(id) DO UPDATE SET version=excluded.version,kind=excluded.kind,subject=excluded.subject,
-      cue=excluded.cue,value=excluded.value,source_message=excluded.source_message,updated=excluded.updated`,
+      cue=excluded.cue,value=excluded.value,source_message=excluded.source_message,updated=excluded.updated,scope=excluded.scope`,
     id,
     version + 1,
     kind,
@@ -50,6 +62,7 @@ export function saveMemory(
     value,
     source,
     now(),
+    scope,
   );
   return { id };
 }
@@ -63,7 +76,7 @@ export function forgetMemory(db: Store, id: string, version: number) {
     );
   // Retain the ID and revision so an old request cannot recreate forgotten content.
   db.run(
-    "UPDATE chat_memory SET version=version+1,kind=NULL,subject=NULL,cue=NULL,value=NULL,source_message=NULL,updated=? WHERE id=?",
+    "UPDATE chat_memory SET version=version+1,scope='subject',kind=NULL,subject=NULL,cue=NULL,value=NULL,source_message=NULL,updated=? WHERE id=?",
     now(),
     id,
   );
@@ -92,7 +105,9 @@ export function memorySubject(
 ): string | undefined {
   if (mode === "off") return;
   const subjects = db
-    .all("SELECT DISTINCT subject FROM chat_memory WHERE kind IS NOT NULL")
+    .all(
+      "SELECT DISTINCT subject FROM chat_memory WHERE kind IS NOT NULL AND scope='subject'",
+    )
     .filter((row) => mentions(source, row.subject));
   if (subjects.length === 1) return subjects[0].subject;
 }
@@ -157,7 +172,14 @@ export function rememberAssignmentNotes(
   goal: string,
   records: ReturnType<typeof memories>,
 ) {
-  for (const note of records.filter((r) => r.kind !== "project").slice(0, 3))
+  const notes = records.filter((r) => r.kind !== "project");
+  if (!notes.some((r) => r.kind === "preference")) {
+    const fallback = db.one(
+      "SELECT id,version FROM chat_memory WHERE scope='profile' AND kind='preference'",
+    );
+    if (fallback) notes.push(fallback);
+  }
+  for (const note of notes.slice(0, 3))
     db.run(
       "INSERT INTO assignment_memory VALUES(?,?,?)",
       goal,

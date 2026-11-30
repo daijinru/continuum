@@ -17,7 +17,9 @@ export function memoryCommand(text: string) {
     /^(?:请(?:帮我)?)?(?:记住|记下|忘掉|忘记)|^(?:please\s+)?(?:remember|forget)\b/i.test(
       text,
     ) ||
-    /^(?:今后|以后|从今以后).*(?:都用|改用|迁到|一律|优先)/.test(text)
+    /^(?:今后|以后|从今以后).*(?:都用|改用|迁到|一律|优先|先给我结论)/.test(
+      text,
+    )
   );
 }
 export function directMemoryChange(
@@ -93,20 +95,30 @@ export function proposeMemory(
       : undefined;
   if (previous && (!linked || linked.version !== previous.version + 1))
     return question();
-  const subject = plan.subject.trim() || linked?.subject;
-  const cue = plan.cue.trim() || linked?.cue || "";
+  const kind = linked?.kind ?? plan.kind;
+  const profile = linked
+    ? linked.scope === "profile"
+    : kind === "preference" &&
+      !plan.subject.trim() &&
+      !plan.cue.trim() &&
+      /所有(?:的)?(?:委托|任务|报告|汇报)|每(?:项委托|份报告|次汇报)|\b(?:all|every) (?:my )?(?:assignments?|reports?)\b|^(?:以后|今后)(?:请)?先给我结论[。！!]?$/i.test(
+        text,
+      );
+  const subject = profile ? "" : plan.subject.trim() || linked?.subject;
+  const cue = profile ? "" : plan.cue.trim() || linked?.cue || "";
   if (
-    !subject ||
-    (!mentions(text, subject) && subject !== linked?.subject) ||
+    (!profile &&
+      (!subject ||
+        (!mentions(text, subject) && subject !== linked?.subject))) ||
     (cue && !mentions(text, cue) && cue !== linked?.cue)
   )
     return question();
-  const kind = linked?.kind ?? plan.kind;
   const matches = linked
     ? [linked]
     : memories(db).filter(
         (r) =>
           r.kind === kind &&
+          r.scope === (profile ? "profile" : "subject") &&
           r.subject.toLowerCase() === subject.toLowerCase() &&
           (r.cue.toLowerCase() === cue.toLowerCase() ||
             (plan.op === "forget" && !cue)),
@@ -139,11 +151,14 @@ export function proposeMemory(
   const edit = memoryEdit.parse({
     kind,
     subject,
+    scope: profile ? "profile" : "subject",
     cue: plan.op === "forget" ? existing.cue : cue,
     value,
     version: existing?.version ?? 0,
   });
-  const scope = [subject, edit.cue].filter(Boolean).join(" · ");
+  const scope = profile
+    ? say("All assignments in this profile")
+    : [subject, edit.cue].filter(Boolean).join(" · ");
   const label =
     kind === "project"
       ? say("Project association")
@@ -210,7 +225,9 @@ export function decideMemory(db: Store, id: string, apply: boolean) {
             : edit.value;
         body = say(
           "Saved memory for “{0}” · {1}",
-          [edit.subject, edit.cue].filter(Boolean).join(" · "),
+          edit.scope === "profile"
+            ? say("All assignments in this profile")
+            : [edit.subject, edit.cue].filter(Boolean).join(" · "),
           value,
         );
       }

@@ -30,9 +30,11 @@ export function ChatMemory({
 }) {
   const { data: rows, error } = useData<Data[]>("/memory");
   const [editing, edit] = useState<Data>();
+  const [all, setAll] = useState(false);
   const [kind, setKind] = useState("project");
   const open = (row: Data) => {
     setKind(row.kind);
+    setAll(row.scope === "profile");
     edit(row);
   };
   return (
@@ -65,7 +67,9 @@ export function ChatMemory({
           <div className="listrow" key={r.id}>
             <div className="grow">
               <strong>
-                {r.subject}
+                {r.scope === "profile"
+                  ? msg("All assignments in this profile")
+                  : r.subject}
                 {r.cue ? " · " + r.cue : ""}
               </strong>
               <p>
@@ -110,6 +114,7 @@ export function ChatMemory({
             await api("/memory/" + editing.id, {
               version: editing.version,
               kind,
+              scope: all ? "profile" : "subject",
               subject: field(f, "subject"),
               cue: field(f, "cue"),
               value: field(f, "value"),
@@ -119,7 +124,13 @@ export function ChatMemory({
         >
           <label>
             {msg("Memory type")}
-            <select value={kind} onChange={(e) => setKind(e.target.value)}>
+            <select
+              value={kind}
+              onChange={(e) => {
+                setAll(false);
+                setKind(e.target.value);
+              }}
+            >
               {["project", "fact", "preference"].map((k) => (
                 <option key={k} value={k}>
                   {kindLabel(k)}
@@ -127,19 +138,33 @@ export function ChatMemory({
               ))}
             </select>
           </label>
-          <label>
-            {msg("Applies to subject")}
-            <input
-              required
-              maxLength={80}
-              name="subject"
-              defaultValue={editing.subject}
-            />
-          </label>
-          <label>
-            {msg("Activity keyword (optional)")}
-            <input maxLength={80} name="cue" defaultValue={editing.cue} />
-          </label>
+          {kind === "preference" && (
+            <label>
+              <input
+                type="checkbox"
+                checked={all}
+                onChange={(e) => setAll(e.target.checked)}
+              />
+              {msg("All assignments in this profile")}
+            </label>
+          )}
+          {!all && (
+            <>
+              <label>
+                {msg("Applies to subject")}
+                <input
+                  required
+                  maxLength={80}
+                  name="subject"
+                  defaultValue={editing.subject}
+                />
+              </label>
+              <label>
+                {msg("Activity keyword (optional)")}
+                <input maxLength={80} name="cue" defaultValue={editing.cue} />
+              </label>
+            </>
+          )}
           {kind === "project" ? (
             <label>
               {msg("Authorized project")}

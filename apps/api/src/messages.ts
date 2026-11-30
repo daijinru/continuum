@@ -1,4 +1,6 @@
 export const chinese = {
+  "Edit the existing personal reporting default.": "请编辑已有的个人汇报默认设置。",
+  "All assignments in this profile": "此工作台的所有委托",
   "Specify the subject, activity and memory to change, or edit it in Settings.": "请说明要修改哪一项记忆、适用对象和内容，也可以在设置中编辑。",
   "Project association": "常用项目",
   "Project knowledge": "项目知识",
