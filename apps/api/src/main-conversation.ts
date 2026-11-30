@@ -132,7 +132,9 @@ export function reportRun(db: Store, r: Row, type: string, title: string) {
     }
     const body = type === "succeeded"
       ? last?.title || "本轮已结束，没有可阅读的回复。"
-      : `本轮${type === "interrupted" ? "已中断" : "未完成"}：${title}`;
+      : type === "interrupted" && r.thread_id
+        ? `本轮已中断：${title}。回复「继续任务」可从原线程接着做。`
+        : `本轮${type === "interrupted" ? "已中断" : "未完成"}：${title}`;
     const id = post(
       db,
       "assistant",
@@ -545,11 +547,8 @@ export class MainConversation {
     if (newLocation && reply)
       return this.resolveDirectory(reply.id, newLocation[1].trim(), b);
     let directoryChoices: Row[] = [];
-    if (
-      /^(?:请|那就|现在)?(?:(?:原)?目录(?:已恢复|恢复了)[，, ]*)?(?:继续(?:执行|工作|吧)?|接着做)[。！!\s]*$/.test(
-        text,
-      )
-    ) {
+    const continueRequest = /^(?:请|那就|现在)?(?:(?:原)?目录(?:已恢复|恢复了)[，, ]*)?(?:继续(?:(?:原|这个|这项)?(?:任务|委托)|执行|工作|吧)?|接着做)[。！!\s]*$/.test(text);
+    if (continueRequest) {
       if (reply?.kind === "directory")
         return this.resolveDirectory(reply.id, undefined, b);
       // A directed reply or a recent exchange about one goal has a known
@@ -572,18 +571,8 @@ export class MainConversation {
           undefined,
           b,
         );
-      if (!directoryChoices.length) {
-        if (!targets && fresh && last.kind === "directory")
-          return this.resolveDirectory(last.id, undefined, b);
-        if (candidates.length === 1) {
-          const prior = db.one(
-            "SELECT notice_id FROM directory_holds WHERE goal_id=? AND resolved_at IS NOT NULL ORDER BY resolved_at DESC LIMIT 1",
-            candidates[0].id,
-          );
-          if (prior)
-            return this.resolveDirectory(prior.notice_id, undefined, b);
-        }
-      }
+      if (!directoryChoices.length && !targets && fresh && last.kind === "directory")
+        return this.resolveDirectory(last.id, undefined, b);
     }
     const generic =
       /^(?:那|现在|目前|最近|都|总体|全部|这些委托|进度|任务|我的委托|请问|了|呢|的|如何|情况|怎么样|到哪一步|安排好了吗|进展|有什么|怎样|[？?！!。\s])+$/;
@@ -615,7 +604,18 @@ export class MainConversation {
           text: `这几项委托都在等目录恢复：${directoryChoices.map((h) => `「${h.title}」`).join("、")}。请回复要继续的那条目录提醒。`,
         },
       ];
-    else if (named && named.length === 1)
+    else if (continueRequest && !followup) {
+      const available = goals.filter(g => g.state === "active" || g.state === "paused");
+      const target = focus || (!b.replyTo && available.length === 1 ? available[0].id : "");
+      actions = [{
+        type: target ? "continue" : "clarify",
+        target,
+        text: target ? text : "要继续哪项委托？请回复这项委托的消息。",
+        at: "",
+        cadence: "once",
+        notify: "always",
+      }];
+    } else if (named && named.length === 1)
       actions = [
         {
           type: "status",
@@ -690,6 +690,7 @@ export class MainConversation {
           "pause",
           "stop",
           "resume",
+          "continue",
           "preference",
           "rerun",
           "reschedule",
@@ -804,7 +805,7 @@ export class MainConversation {
         const t = db.one("SELECT * FROM main_tasks WHERE goal_id=?", g.id);
         if (
           g.state === "active" &&
-          (a.type === "resume" || a.type === "rerun")
+          (a.type === "resume" || a.type === "continue" || a.type === "rerun")
         ) {
           const atRequest = goals.find(
             (goal) => goal.id === g.id,
@@ -829,9 +830,37 @@ export class MainConversation {
             continue;
           }
         }
+        if (a.type === "continue") {
+          if (g.state === "paused")
+            db.run("UPDATE goals SET state='active',updated=? WHERE id=?", now(), g.id);
+          const run = db.one(
+            "SELECT id,status,thread_id FROM agent_runs WHERE goal_id=? ORDER BY created DESC,rowid DESC LIMIT 1",
+            g.id,
+          );
+          const canContinue = (!t || t.mode === "work") && run?.status === "interrupted" &&
+            db.one("SELECT 1 FROM dispatchable_goals WHERE id=?", g.id);
+          if (canContinue && !run.thread_id) {
+            answers.push(`「${g.title}」上一轮中断前没有留下线程，可以选择重新执行。`);
+          } else if (canContinue && !db.one(
+            "SELECT 1 FROM user_messages WHERE goal_id=? AND status IN ('queued','dispatching')", g.id,
+          )) {
+            db.run(
+              "INSERT INTO user_messages(id,goal_id,scope,ref,content,created,status,source_run) VALUES(?,?,'goal',?,?,?,'queued',?)",
+              uid(), g.id, g.id, text, now(), run.id,
+            );
+            answers.push(`「${g.title}」已排队，将从中断的原线程继续。`);
+          } else {
+            answers.push(progress(db, this.s.goal(g.id)));
+          }
+          continue;
+        }
         if (a.type === "pause" || a.type === "stop" || a.type === "resume") {
           if (["archived", "completed"].includes(g.state))
             throw new Problem("这项委托已经结束。");
+          if (a.type === "resume" && g.state === "active") {
+            answers.push(progress(db, g));
+            continue;
+          }
           db.run(
             "UPDATE goals SET state=?,updated=? WHERE id=?",
             a.type === "stop"

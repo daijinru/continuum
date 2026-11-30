@@ -382,3 +382,60 @@ test("每项工作单独保存难度，排期沿用原判断，重新交代只�
   await conversation.send({ key: key(), text: "再核对一次差异原因" });
   assert.deepEqual(db.all("SELECT workload FROM user_messages WHERE goal_id=? ORDER BY rowid", first.goal_id).map(m => m.workload), ["light", "deep"]);
 });
+
+test("回复旧进度继续任务只续跑已核实中断的原线程，重复发送不会多派一轮", async (t) => {
+  const { app, s, db, worker, conversation } = await createServer({
+    home: fixture(),
+    worker: false,
+    seed: false,
+  });
+  t.after(() => app.close());
+  const g = s.createCommission("整理样稿", key(), undefined, false);
+  const r = s.reserve(g, key(), "核对样稿", "original-thread");
+  s.event(r.id, { type: "run.started", key: "start", title: "开始" });
+  await conversation.send({ key: key(), text: "进度怎么样了", focus: g.id });
+  const old = timeline(db).at(-1)!.id;
+  const send = () =>
+    conversation.send({ key: key(), text: "继续任务", replyTo: old });
+  const queued = () =>
+    db.all(
+      "SELECT * FROM user_messages WHERE goal_id=? AND status='queued'",
+      g.id,
+    );
+  s.event(r.id, {
+    type: "system.disconnected",
+    key: "lost",
+    title: "需要核对",
+  });
+  await send();
+  assert.equal(queued().length, 0);
+  assert.match(timeline(db).at(-1)!.body, /等待核对/);
+  s.event(r.id, {
+    type: "system.reconciled",
+    key: "confirmed",
+    title: "已核对",
+    data: { status: "interrupted" },
+  });
+  db.run("UPDATE workspaces SET enabled=0 WHERE id=?", g.workspace_id);
+  await send();
+  assert.equal(queued().length, 0);
+  assert.match(timeline(db).at(-1)!.body, /项目已停用/);
+  db.run("UPDATE workspaces SET enabled=1 WHERE id=?", g.workspace_id);
+  await Promise.all([send(), send()]);
+  assert.deepEqual(
+    queued().map((m) => m.source_run),
+    [r.id],
+  );
+  s.adapters.codex.start = async (ctx) => {
+    assert.equal(ctx.thread, "original-thread");
+    ctx.emit({ type: "run.started", key: "start", title: "继续" });
+  };
+  await worker.tick();
+  await send();
+  assert.equal(queued().length, 0);
+  assert.match(timeline(db).at(-1)!.body, /执行中/);
+  assert.equal(
+    db.all("SELECT id FROM agent_runs WHERE goal_id=?", g.id).length,
+    2,
+  );
+});
