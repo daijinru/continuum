@@ -492,3 +492,71 @@ test("Held-out assignment wording across off, suggest and automatic modes", asyn
     assert.equal(suggestions, mode === "suggest" ? 3 : 0);
   }
 });
+test("Across days the temporary folder lasts one assignment; correction survives restart and revocation stops dispatch", async (t) => {
+  t.mock.timers.enable({
+    apis: ["Date"],
+    now: new Date("2031-01-04T09:00:00Z"),
+  });
+  const f = await fixture(t),
+    blue = await f.project("Blue"),
+    green = await f.project("Green");
+  await f.request("/settings", { memoryMode: "automatic" }, "PATCH");
+  const model = () => {
+    f.api.conversation.route = async (input) => {
+      const text = String(input.text);
+      return [
+        {
+          ...work(text, text.includes("Green") ? "Green" : "?"),
+          subject: "Orchid",
+        },
+      ];
+    };
+  };
+  const run = async (text: string, folder: string, images?: string[]) => {
+    const starts: string[] = [];
+    f.api.s.adapters.codex.start = async (c) => {
+      starts.push(c.workspace);
+      c.emit({ key: "done", type: "run.completed", title: "Done" });
+    };
+    await f.send(text, images ? { images } : {});
+    await f.api.worker.tick();
+    assert.deepEqual(starts, [folder]);
+  };
+  f.api.conversation.parseMemory = async () => ({
+    op: "save",
+    kind: "project",
+    subject: "Orchid",
+    cue: "logs",
+    value: "Blue",
+  });
+  await f.send("Remember that Orchid logs are in Blue");
+  const proposal = (await f.request("/conversation")).at(-1);
+  const saved = await f.request("/conversation/memory/" + proposal.id, {
+    apply: true,
+  });
+  t.mock.timers.setTime(new Date("2031-01-05T09:00:00Z").getTime());
+  await f.restart();
+  model();
+  await run("Review the newest Orchid logs", blue.path, [await upload(f)]);
+  await run("Use Green this time for Orchid logs", green.path);
+  await run("Continue the daily review of Orchid logs", blue.path);
+  await f.send("Switch to Green", { replyTo: saved.id });
+  const correction = (await f.request("/conversation")).at(-1);
+  const changed = await f.request("/conversation/memory/" + correction.id, {
+    apply: true,
+  });
+  t.mock.timers.setTime(new Date("2031-01-07T09:00:00Z").getTime());
+  await f.restart();
+  model();
+  await run("Inspect Orchid logs today", green.path);
+  await f.request("/workspaces/" + green.id, { enabled: false }, "PATCH");
+  await f.send("Inspect the latest Orchid logs");
+  assert.equal((await f.request("/conversation")).at(-1).kind, "project");
+  await f.send("Forget this memory", { replyTo: changed.id });
+  await f.request(
+    "/conversation/memory/" + (await f.request("/conversation")).at(-1).id,
+    { apply: true },
+  );
+  assert.deepEqual(await f.request("/memory"), []);
+  assert.equal((await f.request("/goals")).length, 4);
+});

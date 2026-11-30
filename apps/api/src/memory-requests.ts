@@ -12,13 +12,12 @@ export function linkedMemoryRequest(db: Store, id: string) {
     id,
   );
 }
-export function memoryCommand(text: string, linked: boolean) {
+export function memoryCommand(text: string) {
   return (
     /^(?:请(?:帮我)?)?(?:记住|记下|忘掉|忘记)|^(?:please\s+)?(?:remember|forget)\b/i.test(
       text,
     ) ||
-    /^(?:今后|以后|从今以后).*(?:都用|改用|迁到|一律|优先)/.test(text) ||
-    (linked && /^(?:改为|改用|删掉|改成|change|use|update)\s*/i.test(text))
+    /^(?:今后|以后|从今以后).*(?:都用|改用|迁到|一律|优先)/.test(text)
   );
 }
 export function directMemoryChange(

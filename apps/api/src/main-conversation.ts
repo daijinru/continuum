@@ -456,12 +456,18 @@ export class MainConversation {
     const reply = b.replyTo
       ? db.must("SELECT * FROM main_messages WHERE id=?", b.replyTo)
       : undefined;
-    if (!b.images?.length && !b.focus && memoryCommand(text, !!reply)) {
-      const linked = reply && linkedMemoryRequest(db, reply.id);
-      if (!reply || linked) {
-        const entry = linked && db.one("SELECT subject,cue,kind FROM chat_memory WHERE id=? AND kind IS NOT NULL",linked.memory_id);
-        const plan = directMemoryChange(db,text,entry) ?? await this.parseMemory(text, execMeter(db,null),entry ? {subject:entry.subject,cue:entry.cue,kind:entry.kind} : undefined);
-        if (linked || plan.op !== "ordinary") return db.tx(()=>proposeMemory(db,b.key,text,plan,reply));
+    if (!b.images?.length && !b.focus) {
+      const linked = reply && ["memory", "memory-receipt"].includes(reply.kind)
+        ? linkedMemoryRequest(db, reply.id) : undefined;
+      if (linked || (!reply && memoryCommand(text))) {
+        const entry = linked && db.one(
+          "SELECT subject,cue,kind FROM chat_memory WHERE id=? AND kind IS NOT NULL", linked.memory_id,
+        );
+        const plan = directMemoryChange(db, text, entry) ?? await this.parseMemory(
+          text, execMeter(db, null), entry ? { subject: entry.subject, cue: entry.cue, kind: entry.kind } : undefined,
+        );
+        if (linked || plan.op !== "ordinary")
+          return db.tx(() => proposeMemory(db, b.key, text, plan, reply));
       }
     }
     const linkedImage = reply && db.one("SELECT 1 FROM main_refs WHERE message_id=?", reply.id);
