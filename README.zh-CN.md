@@ -94,3 +94,7 @@ pnpm lint
 工作分支推送后，用 `pnpm harness pr submit --issue N` 申请自动合并并跟到合入 **`main`**。若检查失败，在原分支修复、验证并推送，用 `pnpm harness pr watch <PR编号> --finish` 接续。合入后 harness 自动切回并同步 `main`，再清理已合并的本地分支。收尾回执和分支保留条件见 [分支清理](docs/harness.zh-CN.md#分支清理)。
 
 第一次接手开发，可以从[开发交接](docs/development-handoff.zh-CN.md)了解一条消息如何变成委托，以及该从哪个测试开始。按需查阅[架构与恢复](docs/architecture.zh-CN.md)、[本机 API](docs/api.zh-CN.md)、[Codex 协议](docs/protocol.zh-CN.md)、[仓库 harness](docs/harness.zh-CN.md) 和[界面设计](design-demos/macos/direction-approved.zh-CN.md)。
+
+## 许可证
+
+Continuum 采用 [MIT 许可证](LICENSE)。

@@ -92,3 +92,7 @@ GitHub Actions requires `lint` for PRs. Run `pnpm typecheck`, `pnpm test`, `pnpm
 Push the work branch and run `pnpm harness pr submit --issue N` to enable auto-merge and follow it into **main**. Fix failed checks on the same branch, verify and push, then resume with `pnpm harness pr watch <PR-number> --finish`. After merge the harness switches back to main, fast-forwards it, and cleans up eligible local branches. [Branch cleanup](docs/harness.md#branch-cleanup)
 
 Start with the [developer handoff](docs/development-handoff.md) to trace a message into an assignment and find its tests. See also the [architecture](docs/architecture.md), [local API](docs/api.md), [Codex protocol](docs/protocol.md), [repository harness](docs/harness.md), and [interface design](design-demos/macos/direction-approved.md).
+
+## License
+
+Continuum is licensed under the [MIT License](LICENSE).
