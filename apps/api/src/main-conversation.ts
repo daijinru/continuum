@@ -1,3 +1,4 @@
+import { directMemoryChange, linkedMemoryRequest, memoryCommand, proposeMemory } from "./memory-requests.ts";
 import { matchingMemories, rememberedFolder, rememberAssignmentNotes } from "./chat-memory.ts";
 import { language, say } from "./language.ts";
 import { attachImages } from "./chat-images.ts";
@@ -19,6 +20,7 @@ import type { Service } from "./service.ts";
 import {
   action,
   interpret,
+  interpretMemory,
   type Intent,
   type Interpret,
 } from "./main-model.ts";
@@ -80,12 +82,13 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
         'text',substr(original.body,1,240),'origin',original.origin)
         WHEN selected.id IS NOT NULL THEN json_object('type','goal','id',selected.id,'text',selected.title)
       END quote,
-      substr(p.origin,7) nextApproval, json_extract(q.intent,'$.project') project, coalesce(q.resolved_by,h.resolved_by) resolvedBy,
+      substr(p.origin,7) nextApproval, json_extract(q.intent,'$.project') project, coalesce(q.resolved_by,h.resolved_by,mr.receipt) resolvedBy,
       (SELECT json_group_array(id ORDER BY position) FROM conversation_images WHERE message_id=m.id) images,
       h.resolved_at directoryResolvedAt,
       w.path directoryPath, (g.state='active' AND w.enabled=1) canRecover,
       coalesce((SELECT json_group_array(json_object('id',g.id,'title',g.title)) FROM goals g JOIN main_refs r ON r.goal_id=g.id WHERE r.message_id=m.id),'[]') refs
     FROM main_messages m LEFT JOIN main_project_questions q ON q.message_id=m.id
+    LEFT JOIN chat_memory_requests mr ON mr.message_id=m.id
     LEFT JOIN main_messages original ON m.role='user' AND original.id=m.reply_to
     LEFT JOIN goals selected ON selected.id=m.reply_goal
     LEFT JOIN directory_holds h ON h.notice_id=m.id LEFT JOIN workspaces w ON w.id=h.workspace_id
@@ -268,6 +271,7 @@ const sameName = (a: string, b: string) =>
 export class MainConversation {
   s: Service;
   route: Interpret;
+  parseMemory = interpretMemory;
   private tail: Promise<unknown> = Promise.resolve();
   constructor(s: Service, route: Interpret = interpret) {
     this.s = s;
@@ -452,6 +456,14 @@ export class MainConversation {
     const reply = b.replyTo
       ? db.must("SELECT * FROM main_messages WHERE id=?", b.replyTo)
       : undefined;
+    if (!b.images?.length && !b.focus && memoryCommand(text, !!reply)) {
+      const linked = reply && linkedMemoryRequest(db, reply.id);
+      if (!reply || linked) {
+        const entry = linked && db.one("SELECT subject,cue,kind FROM chat_memory WHERE id=? AND kind IS NOT NULL",linked.memory_id);
+        const plan = directMemoryChange(db,text,entry) ?? await this.parseMemory(text, execMeter(db,null),entry ? {subject:entry.subject,cue:entry.cue,kind:entry.kind} : undefined);
+        if (linked || plan.op !== "ordinary") return db.tx(()=>proposeMemory(db,b.key,text,plan,reply));
+      }
+    }
     const linkedImage = reply && db.one("SELECT 1 FROM main_refs WHERE message_id=?", reply.id);
     const simpleImage = !text || /^(?:读图|分析图片|看图|analy[sz]e (?:the )?image)[。.!！]?$/i.test(text);
     if (b.images?.length && (b.focus || linkedImage || (simpleImage && !reply))) {

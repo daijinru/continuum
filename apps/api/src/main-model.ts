@@ -261,3 +261,31 @@ export async function chooseRepos(
     },
   );
 }
+
+const memoryPlan = z
+  .object({
+    op: z.enum(["save", "forget", "ordinary"]),
+    kind: z.enum(["project", "preference", "fact"]),
+    subject: z.string().max(80),
+    cue: z.string().max(80),
+    value: z.string().max(400),
+  })
+  .strict();
+export type MemoryPlan = z.infer<typeof memoryPlan>;
+export const interpretMemory = (
+  text: string,
+  meter: Meter,
+  linked?: { subject: string; cue: string; kind: string },
+): Promise<MemoryPlan> =>
+  structured(
+    `Interpret only the user's explicit request to change durable memory. For a reminder, one-time task, quotation, or mixed request return ordinary. A project entry maps a subject and optional activity to the name of an existing project. A preference is a desired report style; a fact is scoped knowledge. Copy subject, activity cue and value from the current text, without translating or inventing them. For “记住：水仙的日志在蓝库查” return save, project, 水仙, 日志, 蓝库. For a correction or forgetting directed at a previous memory, missing fields may be empty. The user may be replying to this exact saved memory: ${JSON.stringify(linked ?? null)}. When directed at it, “以后迁到绿库” means update its project to 绿库 and “忘记这条” means forget it. No work is authorized by this interpretation. Text: ${JSON.stringify(text)}`,
+    object({
+      op: { type: "string", enum: ["save", "forget", "ordinary"] },
+      kind: { type: "string", enum: ["project", "preference", "fact"] },
+      subject: str,
+      cue: str,
+      value: str,
+    }),
+    meter,
+    (value) => memoryPlan.parse(value),
+  );

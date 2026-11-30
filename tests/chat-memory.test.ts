@@ -287,3 +287,127 @@ test("Revocation, forgetting and unrelated memories are checked at actual dispat
   await f.send("再查水仙的日志");
   assert.equal((await f.request("/conversation")).at(-1).kind, "project");
 });
+
+test("Chat proposals require an explicit decision, preserve provenance, and never replay forgotten content", async (t) => {
+  const f = await fixture(t);
+  const blue = await f.project("Blue"),
+    green = await f.project("Green");
+  const ordinary = () => Promise.resolve([work("Independent assignment", "")]);
+  f.api.conversation.route = ordinary;
+  const propose = async (
+    text: string,
+    value: string,
+    op: "save" | "forget" = "save",
+    replyTo?: string,
+  ) => {
+    f.api.conversation.parseMemory = async () => ({
+      op,
+      kind: "project",
+      subject: replyTo ? "" : "Orchid",
+      cue: replyTo ? "" : "logs",
+      value,
+    });
+    await f.send(text, replyTo ? { replyTo } : {});
+    const msg = (await f.request("/conversation")).at(-1);
+    assert.equal(msg.kind, "memory");
+    return msg;
+  };
+  const decide = (id: string, apply = true) =>
+    f.request("/conversation/memory/" + id, { apply });
+  const first = await propose("Remember: use Blue for Orchid logs", "Blue");
+  assert.deepEqual(await f.request("/memory"), []);
+  await f.restart();
+  await Promise.all([decide(first.id), decide(first.id)]);
+  const [saved] = await f.request("/memory");
+  assert.equal(saved.value, blue.id);
+  assert.equal(saved.source_message, first.reply_to);
+  const correction = await propose("以后迁到 Green", "Green", "save", first.id);
+  await decide(correction.id);
+  assert.equal((await f.request("/memory"))[0].value, green.id);
+  const forgotten = await propose("忘记这条", "", "forget", correction.id);
+  await decide(forgotten.id);
+  await decide(first.id);
+  assert.deepEqual(await f.request("/memory"), []);
+  assert.deepEqual(await f.request("/goals"), []);
+});
+
+test("A reply to a memory receipt cannot change an unrelated assignment when interpretation is uncertain", async (t) => {
+  const f = await fixture(t);
+  await f.project("Blue");
+  f.api.conversation.parseMemory = async () => ({
+    op: "save",
+    kind: "project",
+    subject: "Orchid",
+    cue: "logs",
+    value: "Blue",
+  });
+  await f.send("Remember Orchid logs use Blue");
+  const pending = (await f.request("/conversation")).at(-1);
+  const receipt = await f.request("/conversation/memory/" + pending.id, {
+    apply: true,
+  });
+  f.api.conversation.route = async () => [work("Proofread notes", "")];
+  await f.send("Proofread notes");
+  f.api.conversation.route = async () => {
+    throw Error("A memory reply reached ordinary work routing");
+  };
+  f.api.conversation.parseMemory = async (_text, _meter, linked) => {
+    assert.deepEqual(linked, {
+      subject: "Orchid",
+      cue: "logs",
+      kind: "project",
+    });
+    return { op: "ordinary", kind: "fact", subject: "", cue: "", value: "" };
+  };
+  await f.send("以后迁到另一个位置", { replyTo: receipt.id });
+  assert.equal((await f.request("/conversation")).at(-1).kind, "question");
+  assert.equal((await f.request("/goals")).length, 1);
+  assert.equal((await f.request("/memory"))[0].version, 1);
+});
+
+test("Cancelled and stale proposals cannot write; an attachment can never authorize durable memory", async (t) => {
+  const f = await fixture(t);
+  f.api.conversation.parseMemory = async () => ({
+    op: "save",
+    kind: "fact",
+    subject: "Orchid",
+    cue: "",
+    value: "two formats",
+  });
+  await f.send("Remember Orchid uses two formats");
+  const cancelled = (await f.request("/conversation")).at(-1);
+  await f.request("/conversation/memory/" + cancelled.id, { apply: false });
+  await assert.rejects(
+    f.request("/conversation/memory/" + cancelled.id, { apply: true }),
+  );
+  assert.deepEqual(await f.request("/memory"), []);
+  await f.send("Remember Orchid uses two formats");
+  const next = (await f.request("/conversation")).at(-1);
+  await f.request("/conversation/memory/" + next.id, { apply: true });
+  f.api.conversation.parseMemory = async () => ({
+    op: "save",
+    kind: "fact",
+    subject: "Orchid",
+    cue: "",
+    value: "three formats",
+  });
+  await f.send("Remember Orchid uses three formats");
+  const stale = (await f.request("/conversation")).at(-1);
+  const [old] = await f.request("/memory");
+  await f.request("/memory/" + old.id + "/forget", { version: old.version });
+  await assert.rejects(
+    f.request("/conversation/memory/" + stale.id, { apply: true }),
+  );
+  await f.request("/conversation/memory/" + stale.id, { apply: false });
+  f.api.conversation.parseMemory = async () => {
+    throw Error("attachments cannot propose durable memory");
+  };
+  f.api.conversation.route = async () => [
+    work("Extract the text in the screenshot", ""),
+  ];
+  await f.send("Remember the text in this screenshot for this one assignment", {
+    images: [await upload(f)],
+  });
+  assert.deepEqual(await f.request("/memory"), []);
+  assert.equal((await f.request("/conversation")).at(-1).kind, "ack");
+});

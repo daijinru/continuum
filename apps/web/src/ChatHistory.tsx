@@ -11,7 +11,7 @@ import {
   Link2,
   Infinity as Loop,
 } from "lucide-react";
-import { api, Form, field, type Data } from "./lib.tsx";
+import { Action, api, Form, field, type Data } from "./lib.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { ProjectFolder } from "./ProjectFolder.tsx";
 import { ChatApprovals } from "./ChatApprovals.tsx";
@@ -287,6 +287,11 @@ function Message({
               <button onClick={() => retryMessage(m.id)}>{msg("Retry sending")}</button>
             </div>
           )}
+          {m.kind === "memory" && !m.resolvedBy && <div className="actions">
+            {[true,false].map(apply=><Action key={String(apply)} run={async ()=>{
+              await api("/conversation/memory/"+m.id,{apply}); await resolved(m.id);
+            }}>{msg(apply?"Apply memory change":"Cancel memory change")}</Action>)}
+          </div>}
           {m.kind === "project" && !m.resolvedBy && settings && (
             <ProjectQuestion
               message={m}
@@ -343,7 +348,7 @@ function MessageLinks({
   const [open, setOpen] = useRowState("links", false);
   const run = m.origin?.startsWith("run:") && m.origin.slice(4);
   const inbox = m.origin?.startsWith("inbox:") && m.origin.slice(6);
-  const canReply = m.refs.length > 0 || (m.kind === "project" && !m.resolvedBy);
+  const canReply = m.kind === "memory" || m.kind === "memory-receipt" || m.refs.length > 0 || (m.kind === "project" && !m.resolvedBy);
   if (!inbox && !canReply && !run) return null;
   return (
     <footer>
