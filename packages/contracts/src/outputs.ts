@@ -123,7 +123,12 @@ const conversationRows = z.array(
     nextApproval: id.nullable(),
   }),
 );
+import { memoryRow } from "./chat-memory.ts";
+
 export const outputs: Record<string, ZodTypeAny> = {
+  "GET /memory": z.array(memoryRow),
+  "POST /memory/:id": row({ id }),
+  "POST /memory/:id/forget": row({ id }),
   "GET /conversation": conversationRows,
   "GET /conversation/changes": row({ rows: conversationRows, version: z.number().int(), more: z.boolean() }),
   "GET /conversation/approvals/:id": z.array(row({ id, seq: z.number().int(), status: str, title: str, created: str })),

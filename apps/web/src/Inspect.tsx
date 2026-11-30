@@ -1,4 +1,5 @@
 import { msg, serviceLabel, connectionDetail } from "./i18n.ts";
+import { ChatMemory } from "./ChatMemory.tsx";
 import { ProjectFolder } from "./ProjectFolder.tsx";
 import React, { useState } from "react";
 import {
@@ -616,6 +617,7 @@ export function Settings() {
         </dl>
         {d.service && <RestartService instance={d.service.instance} canRestart={d.service.canRestart} />}
       </section>
+      <ChatMemory projects={d.workspaces} />
       <ConversationLogViewer directory={d.db} />
     </>
   );
