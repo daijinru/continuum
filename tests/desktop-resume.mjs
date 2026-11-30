@@ -84,26 +84,54 @@ async function until(label, check, timeout = 120000) {
   }
   throw Error("等待超时：" + label);
 }
+async function send(text) {
+  await page.locator("textarea").fill(text);
+  await page.getByRole("button", { name: "发送", exact: true }).click();
+}
+async function commission(workspace, instruction) {
+  const previous = new Set((await api("/goals")).map((g) => g.id));
+  await send(instruction);
+  const goal = await until("主对话已接单", async () => {
+    const created = (await api("/goals")).find((g) => !previous.has(g.id));
+    if (created) return created;
+    const selector = page.getByRole("combobox", { name: "这项委托使用的项目" });
+    if (await selector.isVisible()) {
+      await selector.selectOption(workspace.id);
+      await page
+        .getByRole("button", { name: "使用这个项目", exact: true })
+        .click();
+      await expect(selector).toBeHidden();
+      console.log("已在主对话确认本次委托使用的临时项目");
+    }
+  });
+  assert.equal(goal.workspace_id, workspace.id);
+  return goal;
+}
+function checkCommand(request, expected) {
+  const command = JSON.parse(request.action).command;
+  assert.ok(
+    [
+      expected,
+      "/bin/zsh -lc '" + expected + "'",
+      "/bin/bash -lc '" + expected + "'",
+    ].includes(command),
+    "测试只处理约定的临时标记命令",
+  );
+}
 try {
   await launch();
   const workspace = await api("/workspaces", {
     path: project,
     name: "续跑验收项目",
   });
-  const send = async (text) => {
-    await page.locator("textarea").fill(text);
-    await page.getByRole("button", { name: "发送", exact: true }).click();
-  };
-  await send(
+  // The workspace was registered via the API after the window loaded its settings.
+  await page.reload();
+  const goal = await commission(
+    workspace,
     "请在「续跑验收项目」完成一项桌面恢复验收。首次执行时用 exec_command 设置 sandbox_permissions=require_escalated，申请只运行这一条命令以创建沙箱外的临时标记：" +
       touch +
       " 。批准后在项目内写 checkpoint.txt，再在沙箱内等待 90 秒，期间我会退出软件。恢复原线程时，如果 checkpoint.txt 已存在，直接在项目内写 result.txt，唯一内容为 RESUMED，最终回复“恢复验收完成”。不要重复第一轮操作，不访问网络。",
   );
-  const goal = await until(
-    "主对话已接单",
-    async () => (await api("/goals"))[0],
-  );
-  assert.equal(goal.workspace_id, workspace.id);
   const runs = () => api("/goals/" + goal.id + "/runs");
   const request = await until("1. 已发起委托，收到真实执行器审批", async () => {
     const pending = (await api("/inbox?status=pending")).find(
@@ -113,15 +141,7 @@ try {
       throw Error("首轮已结束，未产生有效审批");
     return pending;
   });
-  const command = JSON.parse(request.action).command;
-  assert.ok(
-    [
-      touch,
-      "/bin/zsh -lc '" + touch + "'",
-      "/bin/bash -lc '" + touch + "'",
-    ].includes(command),
-    "测试只批准约定的临时标记命令",
-  );
+  checkCommand(request, touch);
   await page
     .locator("article.assistant")
     .filter({ hasText: "已接下" })
@@ -189,8 +209,51 @@ try {
   );
   assert.equal(deliveries.length, 1);
   assert.match(deliveries[0].body, /恢复验收完成/);
-  await quit(false);
   console.log("完成后再次重启，交付仍可见，没有重复执行或重新审批。");
+  await page.goto(origin + "/#chat");
+  const deniedMarker = join(root, "denied");
+  const deniedCommand = "/usr/bin/touch " + deniedMarker;
+  const deniedGoal = await commission(
+    workspace,
+    "请在「续跑验收项目」发起一项新委托，核验拒绝后的行为。先用 exec_command 设置 sandbox_permissions=require_escalated，申请执行单条命令 " +
+      deniedCommand +
+      " 。收到拒绝后，放弃该命令，直接在项目目录里写入 denial-result.txt，内容为 CONTINUED，最终回复“拒绝后的工作已完成”。不访问网络。",
+  );
+  const deniedRequest = await until("7. 第二项委托已请求额外权限", async () =>
+    (await api("/inbox?status=pending")).find(
+      (i) => i.goal_id === deniedGoal.id,
+    ),
+  );
+  checkCommand(deniedRequest, deniedCommand);
+  await page.goto(origin + "/#inbox/" + deniedRequest.id);
+  await page.getByRole("button", { name: "拒绝", exact: true }).click();
+  await until("8. 拒绝后原运行完成", async () => {
+    const runs = await api("/goals/" + deniedGoal.id + "/runs");
+    assert.equal(runs.length, 1);
+    return runs[0].status === "succeeded";
+  });
+  assert.equal((await api("/inbox/" + deniedRequest.id)).status, "denied");
+  assert.equal(existsSync(deniedMarker), false);
+  assert.equal(
+    readFileSync(join(project, "denial-result.txt"), "utf8").trim(),
+    "CONTINUED",
+  );
+  assert.equal((await api("/inbox?status=pending")).length, 0);
+  await page.goto(origin + "/#chat");
+  const denialResults = (await api("/conversation")).filter(
+    (m) =>
+      m.kind === "result" && m.refs.some((ref) => ref.id === deniedGoal.id),
+  );
+  assert.equal(denialResults.length, 1);
+  assert.match(denialResults[0].body, /拒绝后的工作已完成/);
+  await expect(
+    page
+      .locator("article.assistant")
+      .filter({ hasText: denialResults[0].body })
+      .last(),
+  ).toBeVisible();
+  await quit(false);
+  console.log("被拒命令没有写入标记，原运行完成后续工作并交付一次。");
 } finally {
   if (desktop) await quit(true);
   rmSync(root, { recursive: true, force: true });
