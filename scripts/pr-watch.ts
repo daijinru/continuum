@@ -42,22 +42,22 @@ function assess(p: Snapshot) {
   if (p.baseRefName !== "main" || p.isCrossRepository)
     return {
       outcome: "wrong_target",
-      next: "核对 PR 编号；仅跟进本仓库合入 main 的 PR。",
+      next: "Check the PR number. The watcher follows PRs into main in this repository.",
     };
   if (p.state === "MERGED" && p.mergeCommit?.oid) return { outcome: "merged" };
   if (p.state === "CLOSED")
-    return { outcome: "closed", next: "PR 已关闭且未合入，核对关闭原因。" };
+    return { outcome: "closed", next: "The PR closed without merging. Check the reason." };
   if (p.isDraft)
-    return { outcome: "draft", next: "PR 为草稿，确认是否继续交付。" };
+    return { outcome: "draft", next: "The PR is a draft. Confirm its intended delivery stage." };
   if (p.mergeStateStatus === "DIRTY")
     return {
       outcome: "conflicts",
-      next: "在原工作分支合入最新 origin/main，解决冲突、验证并推送。",
+      next: "Merge the latest origin/main into the original work branch, resolve conflicts, verify, and push.",
     };
   if (p.mergeStateStatus === "BEHIND")
     return {
       outcome: "behind",
-      next: "同步原工作分支与最新 origin/main，验证并推送后继续监听。",
+      next: "Sync the work branch with origin/main, verify, push, and resume watching.",
     };
   const failures = p.statusCheckRollup
     .filter((c) => bad.has(c.conclusion || c.state || ""))
@@ -70,14 +70,14 @@ function assess(p: Snapshot) {
     return {
       outcome: "checks_failed",
       failures,
-      next: "查看失败作业日志，在原分支修复并验证后推送；若为临时故障，确认原因后仅重跑失败作业。",
+      next: "Read the failed job logs. Fix and verify on the same branch, then push. For a confirmed transient failure, rerun the failed job.",
     };
   if (["CHANGES_REQUESTED", "REVIEW_REQUIRED"].includes(p.reviewDecision))
-    return { outcome: "review", next: "处理审阅意见或等待所需批准。" };
+    return { outcome: "review", next: "Address review feedback or wait for the required approval." };
   if (p.state === "OPEN" && !p.autoMergeRequest)
     return {
       outcome: "auto_merge_off",
-      next: "核对自动合并关闭原因；仍需交付时从原工作分支执行 pr submit --issue N（N 为关联的 Issue 编号）。",
+      next: "Check why auto-merge was disabled. To continue delivery, run pr submit --issue N on the original branch with the linked issue number.",
     };
   // Checks can be absent, green before merge, or attached to a new head.
   return { outcome: "waiting" };
@@ -99,7 +99,7 @@ export async function watchPr(
       readErrors = 0;
     } catch (err) {
       if (++readErrors >= 3) throw err;
-      report(`暂时未能读取 PR，${readErrors * 15} 秒后重试。`);
+      report(`Could not read the PR. Retrying in ${readErrors * 15} seconds.`);
       await wait(readErrors * 15_000);
       continue;
     }
@@ -111,7 +111,7 @@ export async function watchPr(
         (c) => `${c.name ?? c.context}: ${c.conclusion || c.state || c.status}`,
       )
       .join(", ");
-    const line = `PR #${pr.number} ${pr.headRefOid.slice(0, 8)} · ${pr.mergeStateStatus} · ${checks || "等待检查登记"} · 等待 GitHub 确认合并`;
+    const line = `PR #${pr.number} ${pr.headRefOid.slice(0, 8)} · ${pr.mergeStateStatus} · ${checks || "waiting for checks to register"} · waiting for GitHub to confirm merge`;
     if (line !== last) {
       report(line);
       last = line;
@@ -120,7 +120,7 @@ export async function watchPr(
       return {
         ...receipt,
         outcome: "stalled",
-        next: "30 分钟未见进展，核对缺失检查、规则或合并队列后按 PR 编号接续监听。",
+        next: "No progress for 30 minutes. Inspect missing checks, rules, or the merge queue and resume watching by PR number.",
       };
     }
     await wait(15_000);

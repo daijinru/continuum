@@ -79,8 +79,8 @@ test("提交严格匹配暂存范围；保留同文件的未暂存修改；按 I
   git("rm", "--cached", "b.txt");
   file("a.txt", "staged\nnot staged\n");
   for (const [flags, error] of [
-    [[], /缺少 --issue/],
-    [["--issue", "43"], /是 PR/],
+    [[], /Missing --issue/],
+    [["--issue", "43"], /is a PR/],
     [["--issue", "44"], /404/],
   ] as const) {
     const invalid = harness(
@@ -352,11 +352,11 @@ test("发布前检查全部任务提交，包括合入的侧分支，允许同�
     }
     assert.equal(writes(), "");
   };
-  rejected(/没有待交付/);
-  assert.match(harness("pr", "submit").stderr, /缺少 --issue/);
+  rejected(/No task commits to deliver/);
+  assert.match(harness("pr", "submit").stderr, /Missing --issue/);
   git("commit", "--allow-empty", "-qm", "wrong issue", "-m", "Refs: #43");
-  assert.match(push().stderr, /是 PR/);
-  assert.match(submit().stderr, /不一致/);
+  assert.match(push().stderr, /is a PR/);
+  assert.match(submit().stderr, /belongs to #43 but this delivery is for #42/);
   const wrong = git("rev-parse", "--short", "HEAD").trim();
   git("commit", "--allow-empty", "-qm", "latest", "-m", "Refs: #42");
   rejected(new RegExp(wrong + ".*#43.*#42"));
@@ -480,7 +480,7 @@ for (const interrupted of [false, true]) {
         JSON.parse(harness("pr", "watch", "55", "--finish").stdout);
       if (interrupted) {
         assert.equal(receipt.local.status, "pending");
-        assert.match(receipt.local.reason, /未提交改动/);
+        assert.match(receipt.local.reason, /Uncommitted changes/);
         assert.equal(receipt.local.next, "pnpm harness pr watch 55 --finish");
         assert.equal(git("branch", "--show-current").trim(), "feature");
         assert.equal(

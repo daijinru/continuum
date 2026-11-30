@@ -31,7 +31,7 @@ const verifyOrigin = () => {
       git("remote", "get-url", "origin"),
     )
   )
-    throw Error(`仅支持 ${repo} 的检出`);
+    throw Error(`This command requires a checkout of ${repo}`);
 };
 const protectedNames = new Set(["main", "master"]);
 function refs(g) {
@@ -62,17 +62,17 @@ export function cleanLocal(g, mergedPRs, base, dryRun) {
   for (const { name, sha, worktree } of refs(g)) {
     if (name === base || protectedNames.has(name)) continue;
     if (worktree) {
-      kept.push({ name, reason: "worktree 占用" });
+      kept.push({ name, reason: "Checked out in a worktree" });
       continue;
     }
     if (remoteTips.has(`refs/heads/${name}`)) {
-      kept.push({ name, reason: "远端同名分支仍存在" });
+      kept.push({ name, reason: "Remote branch still exists" });
       continue;
     }
     try {
       g("merge-base", "--is-ancestor", sha, `refs/remotes/origin/${base}`);
     } catch {
-      kept.push({ name, reason: "本地尖端未并入默认分支" });
+      kept.push({ name, reason: "Local tip is outside the default branch" });
       continue;
     }
     const match = mergedPRs(name).some(
@@ -84,7 +84,7 @@ export function cleanLocal(g, mergedPRs, base, dryRun) {
         pr.state === "MERGED",
     );
     if (!match) {
-      kept.push({ name, reason: "没有匹配此尖端的同仓合并记录" });
+      kept.push({ name, reason: "No merged PR from this repository matches the tip" });
       continue;
     }
     if (dryRun) {
@@ -94,14 +94,14 @@ export function cleanLocal(g, mergedPRs, base, dryRun) {
     // Native -d checks all worktrees and refuses unmerged work. Never force,
     // switch someone else's checkout, or remove the worktree directory.
     if (g("rev-parse", `refs/heads/${name}`) !== sha) {
-      kept.push({ name, reason: "核对后分支已移动" });
+      kept.push({ name, reason: "Branch moved after verification" });
       continue;
     }
     try {
       g("branch", "-d", "--", name);
       deleted.push(name);
     } catch {
-      kept.push({ name, reason: "Git 保留分支：请在已同步的默认分支上重试" });
+      kept.push({ name, reason: "Git retained this branch. Retry from the synced default branch" });
     }
   }
   return { base, dryRun, eligible, deleted, kept };
@@ -110,7 +110,7 @@ function cleanup(dryRun) {
   verifyOrigin();
   // Nothing deletable in an ordinary checkout of just the default branch.
   if (!refs(git).some((b) => !protectedNames.has(b.name) && !b.worktree))
-    return { dryRun, deleted: [], note: "没有闲置工作分支" };
+    return { dryRun, deleted: [], note: "No idle work branches" };
   git("fetch", "--prune", "origin");
   const base = gh("repo", "view", repo, "--json", "defaultBranchRef")
     .defaultBranchRef.name;
@@ -140,7 +140,7 @@ function cleanup(dryRun) {
 function agent(mode) {
   if (process.platform !== "darwin")
     throw Error(
-      "自动清理使用 macOS launchd；其他系统可定期运行 branch cleanup。",
+      "Automatic cleanup uses macOS launchd. On other systems, run branch cleanup periodically.",
     );
   verifyOrigin();
   const common = realpathSync(
@@ -210,7 +210,7 @@ if (process.argv[1] && resolve(process.argv[1]) === self) {
       )
     )
       throw Error(
-        `用法：${basename(self)} cleanup [--dry-run] | auto on|off|status`,
+        `Usage:${basename(self)} cleanup [--dry-run] | auto on|off|status`,
       );
     console.log(
       JSON.stringify(

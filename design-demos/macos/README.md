@@ -1,25 +1,27 @@
-# Continuum · macOS 交互方向评审
+# macOS interaction design review
 
-对应 [Issue #3](https://github.com/daijinru/continuum/issues/3)。[已选 A 石墨灰](direction-approved.md)。这里保留可离线试用的界面初稿；正式交互在工作台首页。打开 `dir-a.html` 后，可在页顶切换三个完整 HTML。每个方向都使用同一组明确标注的示例，不读数据库、不建任务、不发网络请求；只有手动打开来源链接时才离开预览。
+**English** | [简体中文](README.zh-CN.md)
 
-| 方向 | 首屏/主动作 | 取舍 |
-|---|---|---|
-| [A 对话工作台](dir-a.html) · [桌面](a-desktop.png) · [窄屏](a-mobile.png) | 窄来源栏、单流消息、固定输入。直接在结果下回复，不必先选任务。 | 最适合一个主对话；大量长报告需要提取摘要。 |
-| [B 交付阅读器](dir-b.html) · [桌面](b-desktop.png) · [窄屏](b-mobile.png) | 把交付索引与正文分开，选择「周会提醒」只切换阅读对象。底部输入仍发往同一个对话，点「回复这条」才带入对象。 | 便于批量读报告，代价是默认视线从对话移向结果。 |
-| [C 快速面板](dir-c.html) · [桌面](c-desktop.png) · [窄屏](c-mobile.png) | 输入在最前，委托和结果以短行呈现，只在需要时展开。⌘K 聚焦，⌘↵ 发送，Esc 关闭弹层。 | 短指令路径短，长篇阅读多一次打开。 |
+The team selected **A, the graphite conversation workspace**. These original Chinese prototypes are available offline. Open `dir-a.html` and use the top navigation to switch among the three designs. All use the same labeled sample data. They do not read a database, create assignments, or make network requests. Following a source link leaves the preview. [Issue #3](https://github.com/daijinru/continuum/issues/3) · [Approved direction](direction-approved.md)
 
-试用顺序：问一次进度，打开一条结果，针对该结果说「以后多关注离线工具」，最后不带引用交代一件新事。比较哪一版最容易看清回复对象，哪一版需要最少切换。
+| Direction | Main interaction | Tradeoff |
+| --- | --- | --- |
+| A · Conversation workspace | A narrow source rail, one stream, and a fixed composer. Reply beneath a result without selecting an assignment first. | Fits a single conversation. Long reports need excerpts. [Prototype](dir-a.html) · [Desktop](a-desktop.png) · [Mobile](a-mobile.png) |
+| B · Delivery reader | An index sits beside the delivery. Selecting the meeting reminder changes what you read. The composer still goes to main chat until you explicitly reply. | Easier batch reading, with initial attention on results. [Prototype](dir-b.html) · [Desktop](b-desktop.png) · [Mobile](b-mobile.png) |
+| C · Quick panel | Input comes first. Compact rows expand on demand. ⌘K focuses, ⌘↵ sends, Esc closes the dialog. | Short commands are fast. Reading a long report takes another action. [Prototype](dir-c.html) · [Desktop](c-desktop.png) · [Mobile](c-mobile.png) |
 
-## 设计依据
+Try asking for progress, opening a result, replying “focus more on offline tools,” and sending a new assignment without a quote. Compare how easily you can identify the reply target and how often you need to switch views.
 
-采用 [Huashu Design 3.5.0](https://github.com/alchaincyf/huashu-design/tree/59065698ad63f87ea1532c126c87f488d4f93fd6) 的网页模块、方向探索和截图打磨方法。共同约束：桌面 1440 × 900、窄屏 375 × 812；系统字体、正文至少 14px、深浅配色、显式焦点。三版从同一个主对话和多委托模型出发，不以并列聊天窗口或技术仪表盘替代产品。
+## Design rationale
 
-候选：对话时间流、分栏阅读、命令面板、Finder 式多列目录、日历优先、菜单栏弹窗。前三者分别改变输入、阅读与状态查询的顺序；后三者分别会增加层级、过度突出排期、限制长文可读性，因此留作备选。参考上游 `native-polish` 的行/详情层次、`editorial-reader` 的阅读顺序和 `command-palette` 的键盘交互；没有复制样张皮肤。
+The review used the web modules, direction exploration, and screenshot iteration process from [Huashu Design 3.5.0](https://github.com/alchaincyf/huashu-design/tree/59065698ad63f87ea1532c126c87f488d4f93fd6). All designs target 1440 × 900 and 375 × 812, with system fonts, at least 14 px body type, light/dark palettes, and visible keyboard focus. Each starts with one conversation and several assignments.
 
-品牌与内容：沿用项目的 Continuum 名称与连续环符号，不仿造没有实际作用的 macOS 窗口按钮。推荐案例使用 [LosslessCut README](https://github.com/mifi/lossless-cut#readme) 可核实的免重编码粗剪能力；图标源自[该项目](https://github.com/mifi/lossless-cut/blob/master/src/renderer/src/icon.svg)，这里只用于标识来源。不声称该项目进入任何当天榜单。
+Other candidates included Finder-style columns, a calendar-first view, and a menu-bar popover. The first added levels, the second overemphasized scheduling, and the third constrained long-form reading. References included the row/detail hierarchy of `native-polish`, the reading order of `editorial-reader`, and keyboard controls from `command-palette`.
 
-## polish-log
+All directions retain the Continuum name and loop symbol. The sample describes LosslessCut’s documented ability to rough-cut media without re-encoding. Its icon identifies the source. The example makes no claim about a particular day’s Trending list. [LosslessCut README](https://github.com/mifi/lossless-cut#readme) · [Project icon](https://github.com/mifi/lossless-cut/blob/master/src/renderer/src/icon.svg)
 
-- 首轮对照三张桌面图及窄屏阅读图：固定高窗使少量内容下面出现大片空白；推荐正文太像解释模板；手机顶部把「示例」藏起来了。
-- 将 A/B 窗体收紧，C 贴合内容；用可核对的工具用途、直接来源和图标替换抽象说明；窄屏始终标明示例，来源文本可换行。给键盘操作加入 ⌘K，Esc 使用原生 dialog 行为。
-- 第二轮 Chrome 检查三种方向各两种视口：无横向页面溢出；问进度、打开详情、关闭弹层、定向回复、输入新任务均通过；未见页面异常。预览不发送系统通知或修改生产委托。
+## Iteration notes
+
+- Comparing desktop and narrow captures revealed excess space below short content, formulaic recommendation copy, and a sample-data label hidden on mobile.
+- A and B were made tighter and C was sized to its content. Specific tool uses, direct links, and source icons replaced abstract descriptions. The mobile label stays visible, source text wraps, ⌘K focuses input, and native dialogs handle Esc.
+- The second Chrome pass checked two viewports for all three directions. There was no horizontal overflow or page error. Asking for progress, opening and closing details, replying to a result, and entering a new assignment worked. The prototypes never send system notifications or modify production assignments.

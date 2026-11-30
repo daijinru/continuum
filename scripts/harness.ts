@@ -4,23 +4,24 @@ import { resolve } from "node:path";
 import { watchFields, watchPr } from "./pr-watch.ts";
 
 const repo = "daijinru/continuum";
-const help = `Continuum 维护工具 · pnpm harness <操作>
-  status                               分支、改动和暂存范围
-  issue list [open|closed|all]         最近更新的 Issue（最多 50 条）
-  issue show N                         正文、评论及本地关联提交
-  issue create "标题"                  从标准输入读取正文
-  issue comment N                      从标准输入读取评论
-  issue close N | issue reopen N       更新 Issue 状态
-  commit log [--issue N]               当前分支最近 30 条匹配提交
-  commit show HEAD|SHA                 单次提交及文件统计
-  commit create --issue N "说明" -- 路径...
-                                       仅提交已经审阅过的暂存区
-  commit push                          核对分支所有任务提交属于同一 Issue，再推送
-  pr submit --issue N                  提交 PR、监听合入，切回 main 并清理分支
-  pr watch N [--finish]                只读监听；加 --finish 接续本地收尾
-  branch cleanup [--dry-run]           核对并清理已合并且不再使用的本地分支
-  branch auto on|off|status            安装、停用或查看本检出的 macOS 自动清理
-返回 JSON；错误写 stderr，退出码非零。路径相对仓库根目录。`;
+const help = `Continuum repository harness · pnpm harness <command>
+  status                               Show the branch, working changes, and staged paths
+  issue list [open|closed|all]         List up to 50 recently updated issues
+  issue show N                         Read the body, comments, and related local commits
+  issue create "English title"         Read the issue body from stdin
+  issue comment N                      Read the comment from stdin
+  issue close N | issue reopen N       Update the issue state
+  commit log [--issue N]               Show the latest 30 matching commits on this branch
+  commit show HEAD|SHA                 Show a commit and its file statistics
+  commit create --issue N "English subject" -- paths...
+                                       Commit the reviewed index
+  commit push                          Verify all task commits belong to one issue, then push
+  pr submit --issue N                  Submit, watch for merge, sync main, and clean up
+  pr watch N [--finish]                Watch a PR, or resume local cleanup with --finish
+  branch cleanup [--dry-run]           Check and remove eligible merged local branches
+  branch auto on|off|status            Manage automatic cleanup for this checkout on macOS
+Write commit messages, issue titles, bodies, and delivery comments primarily in English.
+Paths are relative to the repository root. Receipts are JSON. Errors use stderr and a nonzero exit code.`;
 
 function run(tool: string, args: string[], cwd: string, input?: string) {
   const p = spawnSync(tool, args, {
@@ -32,30 +33,30 @@ function run(tool: string, args: string[], cwd: string, input?: string) {
   });
   if (p.error || p.status !== 0)
     throw Error(
-      `${tool}：${(p.stderr || p.error?.message || `退出码 ${p.status}`).trim()}${tool === "gh" ? "\n请核对 `gh auth status` 及仓库写权限。" : ""}`,
+      `${tool}: ${(p.stderr || p.error?.message || `exit code ${p.status}`).trim()}${tool === "gh" ? "\nCheck `gh auth status` and repository write access." : ""}`,
     );
   return p.stdout;
 }
 function number(s?: string) {
-  if (!s || !/^[1-9]\d{0,9}$/.test(s)) throw Error("需要正整数 Issue 编号");
+  if (!s || !/^[1-9]\d{0,9}$/.test(s)) throw Error("Supply a positive integer issue number.");
   return s;
 }
 function requiredIssue(args: string[]) {
   if (args[0] !== "--issue" || !args[1])
     throw Error(
-      "缺少 --issue N。请先查找同题 Issue，没有就通过 harness issue create 建单。",
+      "Missing --issue N. Find the matching issue or create one with harness issue create.",
     );
   return number(args[1]);
 }
 function requireArgs(ok: unknown): asserts ok {
-  if (!ok) throw Error(`参数有误。\n${help}`);
+  if (!ok) throw Error(`Invalid arguments.\n${help}`);
 }
 function input() {
   if (process.stdin.isTTY)
-    throw Error("请将 Markdown 正文通过管道或 < 文件传入。");
+    throw Error("Supply the Markdown body on stdin through a pipe or file redirection.");
   const text = readFileSync(0, "utf8").trim();
   if (!text || text.length > 65536)
-    throw Error("正文不能为空且不得超过 65536 字符");
+    throw Error("Supply a body between 1 and 65536 characters.");
   return text;
 }
 function checkRemote(urls: string) {
@@ -71,7 +72,7 @@ function checkRemote(urls: string) {
           ),
       )
   )
-    throw Error(`仅支持 origin 指向 ${repo} 的检出。`);
+    throw Error(`This command requires a checkout whose origin points to ${repo}.`);
 }
 const base = `https://api.github.com/repos/${repo}`;
 async function get(path: string) {
@@ -93,18 +94,18 @@ async function get(path: string) {
       );
     } catch {
       throw Error(
-        `GitHub 公开读取受到限制（HTTP ${r.status}），登录态读取也未成功。请运行 gh auth login -h github.com 后重试。`,
+        `Public GitHub access was limited (HTTP ${r.status}) and authenticated access failed. Run gh auth login -h github.com and retry.`,
       );
     }
   }
-  if (!r.ok) throw Error(`GitHub 读取失败：HTTP ${r.status} ${r.statusText}`);
+  if (!r.ok) throw Error(`GitHub read failed: HTTP ${r.status} ${r.statusText}`);
   return r.json();
 }
 async function issue(n: string) {
   const i = await get("/issues/" + n);
-  if (i.pull_request) throw Error(`#${n} 是 PR，不是 Issue。`);
+  if (i.pull_request) throw Error(`#${n} is a PR. Supply the linked issue number.`);
   if (i.html_url !== `https://github.com/${repo}/issues/${n}`)
-    throw Error(`#${n} 的返回地址与本仓库 Issue 不一致，请核对编号。`);
+    throw Error(`The URL for #${n} does not match this repository's issue URL. Check the number.`);
   return i;
 }
 async function main(args: string[]) {
@@ -149,8 +150,8 @@ async function main(args: string[]) {
         existsSync(resolve(root, git("rev-parse", "--git-path", name).trim())),
       )
     )
-      throw Error("先处理进行中的 Git 操作。");
-    if (git("ls-files", "-u")) throw Error("存在未解决的冲突。");
+      throw Error("Finish the Git operation already in progress.");
+    if (git("ls-files", "-u")) throw Error("Resolve outstanding conflicts first.");
   }
   const branchIssue = (sha: string, expected?: string) => {
     git(
@@ -176,17 +177,17 @@ async function main(args: string[]) {
       const match = /^([0-9a-f]+) #([1-9]\d{0,9})$/.exec(commit);
       if (!match)
         throw Error(
-          `提交 ${commit.split(" ", 1)[0]} 须包含唯一的 Refs: #N 尾注。请核对该提交的任务归属。`,
+          `Commit ${commit.split(" ", 1)[0]} needs exactly one Refs: #N trailer. Check which issue it belongs to.`,
         );
       const [, id, issueNumber] = match;
       const required = expected ?? task;
       if (required && required !== issueNumber)
         throw Error(
-          `提交 ${id} 属于 #${issueNumber}，与本次交付的 #${required} 不一致。请按任务分支分别提交 PR。`,
+          `Commit ${id} belongs to #${issueNumber} but this delivery is for #${required}. Submit separate task branches.`,
         );
       task = issueNumber;
     }
-    if (!task) throw Error("相对 origin/main 没有待交付的任务提交。");
+    if (!task) throw Error("No task commits to deliver relative to origin/main.");
     return task;
   };
   const log = (n?: string) =>
@@ -295,7 +296,7 @@ async function main(args: string[]) {
     const finish = (pr: Awaited<ReturnType<typeof watchPr>>) => {
       const merged = pr.mergeCommit?.oid;
       if (!merged || !pr.headRefOid || !pr.headRefName)
-        throw Error("缺少用于核对本地分支的 PR 提交信息。");
+        throw Error("Missing PR commit information for checking the local branch.");
       git(
         "fetch",
         "--no-tags",
@@ -304,7 +305,7 @@ async function main(args: string[]) {
       );
       const target = git("rev-parse", "refs/remotes/origin/main").trim();
       if (git("merge-base", merged, target).trim() !== merged)
-        throw Error("origin/main 尚未包含回执里的合并提交。");
+        throw Error("origin/main does not yet contain the reported merge commit.");
       requireIdleGit("BISECT_START");
       const current = branch();
       if (
@@ -313,11 +314,11 @@ async function main(args: string[]) {
           git("rev-parse", "HEAD").trim() !== pr.headRefOid)
       )
         throw Error(
-          "当前检出已离开本次 PR 的提交。请在原任务检出或 main 上接续。",
+          "This checkout has moved away from the PR commit. Resume from the original checkout or main.",
         );
       const main = git("rev-parse", "refs/heads/main").trim();
       if (git("merge-base", main, target).trim() !== main)
-        throw Error("本地 main 有独立提交，无法快进。");
+        throw Error("Local main has independent commits and cannot fast-forward.");
 
       // Even a non-forced checkout can absorb a staged edit identical to a
       // destination file. Preserve edits across both transitions, including renames.
@@ -333,7 +334,7 @@ async function main(args: string[]) {
         ]);
         if (edits.some((path) => touched.has(path)))
           throw Error(
-            "未提交改动涉及切换或快进将更新的文件。请先处理这些文件。",
+            "Uncommitted changes affect paths that would be updated. Resolve them before switching or fast-forwarding.",
           );
       }
       if (current !== "main") git("switch", "--no-overwrite-ignore", "main");
@@ -353,7 +354,7 @@ async function main(args: string[]) {
     const watch = async (ref: string, finishLocal: boolean) => {
       const flag = finishLocal ? " --finish" : "";
       console.error(
-        `监听 ${ref}；中断后可用 pnpm harness pr watch <PR编号>${flag} 接续。`,
+        `Watching ${ref}. Resume with pnpm harness pr watch <PR-number>${flag}.`,
       );
       const result = await watchPr(
         () => view(ref),
@@ -388,12 +389,12 @@ async function main(args: string[]) {
     requireArgs(rest.length === 2);
     const b = branch();
     if (!b || ["main", "master"].includes(b))
-      throw Error("请在已推送的工作分支上提交 PR。");
+      throw Error("Submit the PR from a pushed work branch.");
     const sha = git("rev-parse", "HEAD").trim();
     branchIssue(sha, n);
     const target = await issue(n);
     if (git("ls-remote", "origin", `refs/heads/${b}`).split("\t")[0] !== sha)
-      throw Error("远端分支不是当前 HEAD，请先核对并执行 commit push。");
+      throw Error("The remote branch differs from HEAD. Check it and run commit push first.");
     const rules = JSON.parse(gh("api", `repos/${repo}/rules/branches/main`));
     if (
       !rules.some(
@@ -404,7 +405,7 @@ async function main(args: string[]) {
           ),
       )
     )
-      throw Error("main 缺少必需的 GitHub Actions lint 规则，不开启自动合并。");
+      throw Error("The required GitHub Actions lint rule is missing on main. Auto-merge is disabled.");
     const found = JSON.parse(
       gh(
         "pr",
@@ -457,7 +458,7 @@ async function main(args: string[]) {
       );
       if (other)
         throw Error(
-          `PR ${url} 还会关闭 ${other.url}。请拆出独立任务，让此 PR 只关闭 #${n}。`,
+          `PR ${url} would also close ${other.url}. Split the tasks so this PR closes only #${n}.`,
         );
       return pr.closingIssuesReferences.length > 0;
     };
@@ -494,7 +495,7 @@ async function main(args: string[]) {
       pr = readLink();
     }
     if (!linked(pr))
-      throw Error(`GitHub 尚未确认 ${url} 关联 Issue #${n}。请回查后再提交。`);
+      throw Error(`GitHub has not confirmed that ${url} links to issue #${n}. Check before submitting again.`);
     if (!found?.autoMergeRequest) {
       try {
         gh("pr", "merge", url, "--auto", "--merge", "--match-head-commit", sha);
@@ -503,7 +504,7 @@ async function main(args: string[]) {
         const current = view(url);
         if (current.state !== "MERGED" && !current.autoMergeRequest)
           throw Error(
-            `${(err as Error).message}\n核对 ${url} 后再决定是否重新提交。`,
+            `${(err as Error).message}\nInspect ${url} before resubmitting.`,
           );
       }
     }
@@ -531,7 +532,7 @@ async function main(args: string[]) {
     requireArgs(!rest.length);
     const b = branch();
     if (!b || ["main", "master"].includes(b))
-      throw Error("请从工作分支发布；此命令不推送默认分支或游离 HEAD。");
+      throw Error("Push from a work branch. The default branch and detached HEAD are excluded.");
     checkRemote(git("remote", "get-url", "--push", "--all", "origin"));
     const sha = git("rev-parse", "HEAD").trim();
     const n = branchIssue(sha);
@@ -551,13 +552,13 @@ async function main(args: string[]) {
   requireArgs(
     title?.trim() && !/[\r\n]/.test(title) && sep === "--" && files.length,
   );
-  if (!branch()) throw Error("不在工作分支上。");
+  if (!branch()) throw Error("Switch to a work branch first.");
   requireIdleGit();
   await issue(n);
   const actual = staged().sort();
   if (JSON.stringify(actual) !== JSON.stringify([...new Set(files)].sort()))
     throw Error(
-      `声明的文件与暂存区不一致；未提交。暂存区：${JSON.stringify(actual)}`,
+      `Declared paths differ from the index. No commit created. Staged paths:${JSON.stringify(actual)}`,
     );
   git("diff", "--cached", "--check");
   git("commit", "-m", title, "-m", `Refs: #${n}`);
