@@ -103,8 +103,10 @@ export function maskSecrets(value: string) {
       "[已隐藏]",
     )
     .replace(
-      /(["']?[\w.-]*(?:token|secret|password|api[_-]?key|authorization|cookie|credential)[\w.-]*["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi,
-      "$1[已隐藏]",
+      // A quoted rg presence check ends at the equals sign. Consume only
+      // that operand so a later assignment in the same command is still masked.
+      /\brg[ \t]+-q[ \t]+(['"\\]{1,12})\^[a-z_]\w*=\1(?=\s)|(["']?[\w.-]*(?:token|secret|password|api[_-]?key|authorization|cookie|credential)[\w.-]*["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi,
+      (match, quote, assignment) => quote ? match : assignment + "[已隐藏]",
     )
     .replace(/(https?:\/\/)[^\s/@]+:[^\s/@]+@/gi, "$1[已隐藏]@");
 }

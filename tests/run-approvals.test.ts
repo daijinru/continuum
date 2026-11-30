@@ -54,6 +54,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line", line 
     command(101);
     if (fs.existsSync("review-scenario")) {
       const masked = {command:"echo token=demo-review-fixture"};
+      command(100,{command:"rg -q '^EXAMPLE_API_KEY=' .env.local && echo configured"});
       command(102,masked);
       command(103,{command:"re.sub(r'Bearer [^ ]+', 'hidden', line)"});
       command(104,masked);
@@ -213,7 +214,7 @@ test("在本机查看原文后按委托授权遮盖命令，跨重启生效且�
           "SELECT * FROM inbox_items WHERE run_id=? ORDER BY request_id",
           run.id,
         );
-      await until(() => rows().length === 9);
+      await until(() => rows().length === 10);
       return { run, rows: rows() };
     };
     const post = (url: string, payload: object, auth = true) =>
@@ -228,9 +229,12 @@ test("在本机查看原文后按委托授权遮盖命令，跨重启生效且�
     const review = (id: string, auth = true) =>
       post(id + "/review", { version: 1 }, auth);
     const { run, rows } = await start(first.id);
-    const [plain, once, source, next, ...excluded] = rows;
+    const [probe, plain, once, source, next, ...excluded] = rows;
+    assert.equal(probe.masked_command, 0);
+    assert.equal(probe.status, "pending");
     assert.equal((await decide(plain.id, "approve_goal")).statusCode, 200);
     await api.worker.tick();
+    assert.equal(api.s.inbox(probe.id).status, "approved");
     assert.equal(api.s.inbox(once.id).status, "pending");
     assert.equal(once.masked_command, 1);
     assert.equal(once.allow_for_run, 0);
@@ -303,11 +307,11 @@ test("在本机查看原文后按委托授权遮盖命令，跨重启生效且�
     const later = await start(first.id),
       other = await start(second.id);
     await api.worker.tick();
-    assert.equal(api.s.inbox(later.rows[1].id).status, "approved");
-    assert.equal(api.s.inbox(other.rows[1].id).status, "pending");
+    assert.equal(api.s.inbox(later.rows[2].id).status, "approved");
+    assert.equal(api.s.inbox(other.rows[2].id).status, "pending");
     const audit = api.db.must(
       "SELECT actor,detail FROM audit_log WHERE target=?",
-      later.rows[1].id,
+      later.rows[2].id,
     );
     assert.equal(audit.actor, "goal_grant");
     assert.equal(JSON.parse(audit.detail).grant, source.id);
@@ -320,9 +324,9 @@ test("在本机查看原文后按委托授权遮盖命令，跨重启生效且�
     });
     const after = await start(first.id);
     await api.worker.tick();
-    assert.equal(api.s.inbox(after.rows[1].id).status, "pending");
+    assert.equal(api.s.inbox(after.rows[2].id).status, "pending");
     // A newly created grant can include masked commands from its first approval.
-    const request = after.rows[1].id;
+    const request = after.rows[2].id;
     assert.equal(
       (
         await decide(
