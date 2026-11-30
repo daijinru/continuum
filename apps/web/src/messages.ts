@@ -1,5 +1,6 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "All assignments in this profile": "此工作台的所有委托",
   "Apply memory change": "确认更改记忆",
   "Cancel memory change": "取消更改记忆",
   "How chat uses memory": "主会话如何使用记忆",

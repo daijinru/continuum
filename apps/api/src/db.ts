@@ -98,6 +98,7 @@ export class Store {
       "023_chat_memory.sql",
       "024_assignment_memory.sql",
       "025_chat_memory_requests.sql",
+      "026_personal_reporting_default.sql",
     ].entries()) {
       const version = index + 1;
       const migrated =

@@ -849,7 +849,7 @@ export class MainConversation {
           }
           const created = this.accept(a, instant, project, a.type === "work" && b.images?.length ? user : undefined);
           links.push(created.goal);
-          if (mode === "automatic") rememberAssignmentNotes(db,created.goal,records);
+          if (a.type === "work" && mode === "automatic") rememberAssignmentNotes(db,created.goal,records);
           answers.push(created.answer + (remembered && project?.id === remembered.folder.id ? say(" Used your saved project for “{0}”.",remembered.subject) : ""));
           continue;
         }

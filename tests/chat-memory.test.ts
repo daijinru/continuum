@@ -560,3 +560,96 @@ test("Across days the temporary folder lasts one assignment; correction survives
   assert.deepEqual(await f.request("/memory"), []);
   assert.equal((await f.request("/goals")).length, 4);
 });
+
+test("Personal reporting defaults apply only to this profile and never decide a folder", async (t) => {
+  const f = await fixture(t),
+    other = await fixture(t);
+  await f.project("Blue");
+  const pref = {
+    kind: "preference",
+    scope: "profile",
+    subject: "",
+    cue: "",
+    value: "Lead with totals",
+    version: 0,
+  };
+  await f.request("/memory/" + key(), pref);
+  assert.deepEqual(await other.request("/memory"), []);
+  await assert.rejects(
+    f.request("/memory/" + key(), { ...pref, kind: "project" }),
+  );
+  await assert.rejects(
+    f.request("/memory/" + key(), { ...pref, kind: "fact" }),
+  );
+  await f.request("/settings", { memoryMode: "automatic" }, "PATCH");
+  const instructions: string[] = [];
+  f.api.s.adapters.codex.start = async (ctx) => {
+    instructions.push(ctx.instruction);
+    ctx.emit({ key: "end", type: "run.completed", title: "Done" });
+  };
+  const ask = async (text: string, project: string, subject = "") => {
+    f.api.conversation.route = async (input) => {
+      if (!subject) assert.equal(input.identifySubject, undefined);
+      return [{ ...work(text, project), subject }];
+    };
+    await f.send(text);
+    await f.api.worker.tick();
+  };
+  await ask("Write a short independent report", "");
+  assert.match(instructions[0], /Lead with totals/);
+  await ask("Check the logs in my project", "?");
+  assert.equal(instructions.length, 1);
+  assert.equal((await f.request("/conversation")).at(-1).kind, "project");
+  await f.request("/memory/" + key(), {
+    ...pref,
+    scope: "subject",
+    subject: "Orchid",
+    value: "Lead with dates",
+  });
+  await ask("Write an Orchid report", "", "Orchid");
+  assert.match(instructions[1], /Lead with dates/);
+  assert.ok(!instructions[1].includes("Lead with totals"));
+  await f.request("/settings", { memoryMode: "off" }, "PATCH");
+  await ask("Write a separate note", "");
+  assert.ok(!instructions[2].includes("Lead with totals"));
+});
+
+test("Chat confirms the reach of a personal default and keeps a named subject scoped", async (t) => {
+  const f = await fixture(t);
+  const save = async (text: string, subject: string) => {
+    f.api.conversation.parseMemory = async () => ({
+      op: "save",
+      kind: "preference",
+      subject,
+      cue: "",
+      value: "先列结论",
+    });
+    await f.send(text);
+    const proposal = (await f.request("/conversation")).at(-1);
+    assert.equal(proposal.kind, "memory");
+    const reach = subject
+      ? /水仙/
+      : /此工作台的所有委托|All assignments in this profile/;
+    assert.match(proposal.body, reach);
+    await f.request("/conversation/memory/" + proposal.id, { apply: true });
+    const saved = (await f.request("/conversation")).at(-1);
+    assert.equal(saved.kind, "memory-receipt");
+    assert.match(saved.body, reach);
+    return saved.id;
+  };
+  const id = await save("记住：所有委托的汇报先列结论", "");
+  await save("记住：水仙的所有报告先列结论", "水仙");
+  await f.restart();
+  const rows = await f.request("/memory");
+  assert.deepEqual(rows.map((r: { scope: string }) => r.scope).sort(), [
+    "profile",
+    "subject",
+  ]);
+  await f.send("忘记这条", { replyTo: id });
+  const proposal = (await f.request("/conversation")).at(-1);
+  await f.request("/conversation/memory/" + proposal.id, { apply: true });
+  assert.deepEqual(
+    (await f.request("/memory")).map((r: { subject: string }) => r.subject),
+    ["水仙"],
+  );
+});
