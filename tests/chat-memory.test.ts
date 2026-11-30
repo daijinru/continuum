@@ -192,7 +192,9 @@ test("A remembered folder is suggested first, automatic only on opt-in; local ev
     value: "Present evidence before totals.",
   });
   const ask = async (text: string, hint = "?") => {
-    f.api.conversation.route = async () => [work(text, hint)];
+    f.api.conversation.route = async () => [
+      { ...work(text, hint), subject: "Orchid" },
+    ];
     await f.send(text);
     return (await f.request("/conversation")).at(-1);
   };
@@ -248,7 +250,7 @@ test("Revocation, forgetting and unrelated memories are checked at actual dispat
   let routed = "";
   f.api.conversation.route = async (input) => {
     routed = JSON.stringify(input);
-    return [work(String(input.text), "?")];
+    return [{ ...work(String(input.text), "?"), subject: "水仙" }];
   };
   await f.send("核对水仙今天的日志");
   await f.request(note + "/forget", { version: 1 });
@@ -410,4 +412,83 @@ test("Cancelled and stale proposals cannot write; an attachment can never author
   });
   assert.deepEqual(await f.request("/memory"), []);
   assert.equal((await f.request("/conversation")).at(-1).kind, "ack");
+});
+
+test("Held-out assignment wording across off, suggest and automatic modes", async (t) => {
+  const cases = [
+    {
+      text: "Investigate the missing Orchid logs from Monday",
+      subject: "Orchid",
+      match: true,
+    },
+    {
+      text: "Summarize yesterday’s logs from ORCHID",
+      subject: "ORCHID",
+      match: true,
+    },
+    {
+      text: "Compare two entries in the Orchid logs",
+      subject: "Orchid",
+      match: true,
+    },
+    {
+      text: "Investigate Iris logs; use the title from the Orchid logs example",
+      subject: "Iris",
+      match: false,
+    },
+    {
+      text: "Find where the sample string 'Orchid logs' occurs",
+      subject: "",
+      match: false,
+    },
+    {
+      text: "Inspect Orchidium logs for the error",
+      subject: "Orchidium",
+      match: false,
+    },
+    {
+      text: "Check Iris and Orchid logs side by side",
+      subject: "",
+      match: false,
+    },
+    { text: "Review Orchid release notes", subject: "Orchid", match: false },
+  ];
+  for (const mode of ["off", "suggest", "automatic"]) {
+    const f = await fixture(t);
+    const blue = await f.project("Blue");
+    await f.request("/settings", { memoryMode: mode }, "PATCH");
+    await f.request("/memory/" + key(), {
+      version: 0,
+      subject: "Orchid",
+      cue: "logs",
+      kind: "project",
+      value: blue.id,
+    });
+    let launches = 0,
+      suggestions = 0;
+    for (const sample of cases) {
+      f.api.conversation.route = async () => [
+        { ...work(sample.text, "?"), subject: sample.subject },
+      ];
+      await f.send(sample.text);
+      const reply = (await f.request("/conversation")).at(-1);
+      if (reply.kind === "ack") launches++;
+      if (reply.project === "Blue") suggestions++;
+      assert.equal(
+        reply.kind,
+        sample.match && mode === "automatic" ? "ack" : "project",
+        mode + " / " + sample.text,
+      );
+      if (reply.kind === "project")
+        assert.equal(
+          reply.project,
+          sample.match && mode === "suggest" ? "Blue" : "?",
+        );
+    }
+    const assigned = await f.request("/goals");
+    assert.equal(assigned.length, launches);
+    assert.ok(assigned.every((g: { workspace_id: string }) => g.workspace_id === blue.id));
+    assert.equal(launches, mode === "automatic" ? 3 : 0);
+    assert.equal(suggestions, mode === "suggest" ? 3 : 0);
+  }
 });
