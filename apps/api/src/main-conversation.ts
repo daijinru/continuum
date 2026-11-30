@@ -556,7 +556,7 @@ export class MainConversation {
       return this.resolveDirectory(reply.id, newLocation[1].trim(), b);
     let directoryChoices: Row[] = [];
     const continueRequest = /^continue task[.!]?$/i.test(text) || /^(?:请|那就|现在)?(?:(?:原)?目录(?:已恢复|恢复了)[，, ]*)?(?:继续(?:(?:原|这个|这项)?(?:任务|委托)|执行|工作|吧)?|接着做)[。！!\s]*$/.test(text);
-    if (continueRequest) {
+    if (continueRequest && bound.length < 2) {
       if (reply?.kind === "directory")
         return this.resolveDirectory(reply.id, undefined, b);
       // A directed reply or a recent exchange about one goal has a known
@@ -695,7 +695,7 @@ export class MainConversation {
     if (clarify) actions = [clarify];
     for (const a of actions) {
       if (
-        [
+        ([
           "pause",
           "stop",
           "resume",
@@ -703,7 +703,7 @@ export class MainConversation {
           "preference",
           "rerun",
           "reschedule",
-        ].includes(a.type) &&
+        ].includes(a.type) || (a.type === "status" && !!a.target)) &&
         (!a.target ||
           !goals.some((g) => g.id === a.target) ||
           (bound.length && !bound.includes(a.target)))
@@ -751,7 +751,8 @@ export class MainConversation {
         if (a.type === "status") {
           const targets = a.target
             ? [this.s.goal(a.target)]
-            : goals.filter((g) => !["completed", "archived"].includes(g.state));
+            : bound.length ? bound.map(id => this.s.goal(id))
+              : goals.filter((g) => !["completed", "archived"].includes(g.state));
           const show = targets.length ? targets : goals.slice(0, 5);
           answers.push(
             show.map((g) => progress(db, this.s.goal(g.id))).join("\n\n") ||
