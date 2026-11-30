@@ -1,3 +1,4 @@
+import { locale, msg, useLanguage, type Message } from "./i18n.ts";
 import React, {
   useEffect,
   useState,
@@ -16,16 +17,18 @@ export async function api(
   if (method !== "GET" && !token) token = (await api("/session")).token;
   const res = await fetch("/api/v1" + path, {
     method,
-    headers:
-      body instanceof Blob ? { "Content-Type": body.type, "X-Continuum-Token": token } :
-      body === undefined
-        ? {}
-        : { "Content-Type": "application/json", "X-Continuum-Token": token },
+    headers: {
+      "Accept-Language": locale(),
+      ...(body === undefined ? {} : {
+        "Content-Type": body instanceof Blob ? body.type : "application/json",
+        "X-Continuum-Token": token,
+      }),
+    },
     body: body instanceof Blob ? body : body === undefined ? undefined : JSON.stringify(body),
   });
   const value = await res.json();
   if (res.status === 403 && method !== "GET") token = "";
-  if (!res.ok) throw Error(value.error || "请求失败");
+  if (!res.ok) throw Error(value.error || msg("Request failed"));
   readHeaders?.(res.headers);
   return value.data;
 }
@@ -38,7 +41,7 @@ export type Scope = {
 export const globalScope: Scope = {
   kind: "all",
   ref: "all",
-  title: "全部工作",
+  get title() { return msg("All work"); },
 };
 export const AppCtx = createContext({
   revision: 0,
@@ -48,6 +51,7 @@ export const AppCtx = createContext({
 });
 export const useApp = () => useContext(AppCtx);
 export function useLoad<T>(key: string, load: () => Promise<T>) {
+  const language = useLanguage();
   const { revision } = useApp(),
     [state, set] = useState<{ key: string; data?: T; error?: string }>({ key });
   const ref = useRef(load);
@@ -65,7 +69,7 @@ export function useLoad<T>(key: string, load: () => Promise<T>) {
     return () => {
       active = false;
     };
-  }, [key, revision]);
+  }, [key, revision, language]);
   return state.key === key ? state : { key };
 }
 export function useData<T = Data[]>(path: string) {
@@ -74,12 +78,12 @@ export function useData<T = Data[]>(path: string) {
 export function Status({ error }: { error?: string }) {
   return (
     <div className="empty" role="status">
-      {error || "正在读取本地记录…"}
+      {error || msg("Loading local records…")}
     </div>
   );
 }
 export const dt = (s: string) =>
-  new Date(s).toLocaleString("zh-CN", {
+  new Date(s).toLocaleString(locale(), {
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
@@ -87,55 +91,55 @@ export const dt = (s: string) =>
     hour12: false,
   });
 export const clock = (s: string) =>
-  new Date(s).toLocaleTimeString("zh-CN", {
+  new Date(s).toLocaleTimeString(locale(), {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
   });
-export const names: Record<string, string> = {
-  active: "进行中",
-  draft: "草稿",
-  paused: "已暂停",
-  blocked: "受阻",
-  completed: "已完成",
-  archived: "已归档",
-  running: "执行中",
-  starting: "启动中",
-  queued: "排队中",
-  waiting_approval: "等待审批",
-  succeeded: "执行成功",
-  interrupted: "已中断",
-  unknown: "待核对",
-  failed: "执行失败",
-  pending: "待处理",
-  deferred: "稍后处理",
-  approved: "已批准",
-  denied: "已拒绝",
-  expired: "已过期",
-  cancelled: "已取消",
-  resolved: "已解决",
-  verified: "已验证",
-  disputed: "验证失败",
-  reported: "代理报告",
-  unverified: "待验证",
-  outcome: "成果",
-  risk: "风险",
-  change: "变更",
-  insight: "发现",
-  decision: "决策",
-  enabled: "已启用",
-  disabled: "已停止",
-  sent: "已发送",
-  dispatching: "发送中",
-  ready: "可用",
-  unchecked: "尚未检查",
-  unavailable: "连接不可用",
-  info: "信息",
-  warning: "警告",
-  error: "错误",
+export const names: Record<string, Message> = {
+  active: "Active",
+  draft: "Draft",
+  paused: "Paused",
+  blocked: "Blocked",
+  completed: "Completed",
+  archived: "Archived",
+  running: "Running",
+  starting: "Starting",
+  queued: "Queued",
+  waiting_approval: "Awaiting approval",
+  succeeded: "Succeeded",
+  interrupted: "Interrupted",
+  unknown: "Needs verification",
+  failed: "Failed",
+  pending: "Pending",
+  deferred: "Defer",
+  approved: "Approved",
+  denied: "Denied",
+  expired: "Expired",
+  cancelled: "Cancelled",
+  resolved: "Resolved",
+  verified: "Verified",
+  disputed: "Verification failed",
+  reported: "Agent-reported",
+  unverified: "Unverified",
+  outcome: "Outcome",
+  risk: "Risk",
+  change: "Change",
+  insight: "Finding",
+  decision: "Decision",
+  enabled: "Enabled",
+  disabled: "Stopped",
+  sent: "Sent",
+  dispatching: "Dispatching",
+  ready: "Ready",
+  unchecked: "Unchecked",
+  unavailable: "Unavailable",
+  info: "Info",
+  warning: "Warning",
+  error: "Error",
 };
 export function Badge({ value }: { value: string }) {
-  return <span className={"badge b-" + value}>{names[value] || value}</span>;
+  return <span className={"badge b-" + value}>{names[value] ? msg(names[value]) : value}</span>;
 }
 export function Provider({ value }: { value: string }) {
   return (
@@ -258,9 +262,7 @@ export function Modal({
       <section className="dialog">
         <div className="section-head">
           <h2>{title}</h2>
-          <button aria-label="关闭" onClick={close}>
-            关闭
-          </button>
+          <button aria-label={msg("Close")} onClick={close}>{msg("Close")}</button>
         </div>
         {children}
       </section>

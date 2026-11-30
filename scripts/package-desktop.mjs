@@ -26,6 +26,7 @@ try {
     }),
   );
   await cp("apps/desktop/main.mjs", join(ui, "main.mjs"));
+  await cp("apps/desktop/dev-preload.cjs", join(ui, "dev-preload.cjs"));
   await mkdir(join(service, "bin"), { recursive: true });
   await cp(process.execPath, join(service, "bin/node"));
   await cp("migrations", join(service, "migrations"), { recursive: true });

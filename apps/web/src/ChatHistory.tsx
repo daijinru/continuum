@@ -1,3 +1,4 @@
+import { locale, useLanguage, msg } from "./i18n.ts";
 import { chatImageUrl } from "../../../packages/contracts/src/chat-images.ts";
 import { ImagePreview } from "./ImagePreview.tsx";
 import { observeMessage } from "./conversation-log.ts";
@@ -28,9 +29,9 @@ function Header({ context }: { context: HeaderProps }) {
   return (
     <div className="chat-column chat-history-head">
       {context.more && (
-        <button onClick={context.earlier}>查看更早的消息</button>
+        <button onClick={context.earlier}>{msg("Earlier messages")}</button>
       )}
-      {context.offline && <p role="status">暂时连不上工作台，正在重连。</p>}
+      {context.offline && <p role="status">{msg("Connection lost. Reconnecting…")}</p>}
     </div>
   );
 }
@@ -56,6 +57,7 @@ export default memo(function ChatHistory({
     loaded: boolean;
     list: RefObject<VirtuosoHandle | null>;
   }) {
+  useLanguage();
   const memory = useRef(new Map<string, unknown>());
   const viewport = useRef<HTMLElement | null>(null);
   const anchor = useRef<{ id: string; top: number } | null>(null);
@@ -133,8 +135,8 @@ export default memo(function ChatHistory({
         {loaded && (
           <section className="chat-empty chat-column">
             <Loop size={30} aria-hidden="true" />
-            <h2>有什么事要我照看？</h2>
-            <p>交代事情，或问问现有委托的进度。</p>
+            <h2>{msg("What would you like me to look after?")}</h2>
+            <p>{msg("Give me an assignment or ask how your work is going.")}</p>
           </section>
         )}
       </div>
@@ -222,9 +224,7 @@ function LongMessage({ text, messageId }: { text: string; messageId?: string }) 
             e.preventDefault();
             setOpen(!open);
           }}
-        >
-          阅读全文
-        </summary>
+        >{msg("Read more")}</summary>
         {open && <Markdown messageId={messageId} text={text} />}
       </details>
     </div>
@@ -245,7 +245,7 @@ function Message({
       {newDay && (
         <div className="day-stamp">
           <time>
-            {new Date(m.created).toLocaleDateString("zh-CN", {
+            {new Date(m.created).toLocaleDateString(locale(), {
               month: "long",
               day: "numeric",
               weekday: "long",
@@ -264,10 +264,10 @@ function Message({
               <span role="status">
                 {
                   {
-                    queued: "等待发送",
-                    sending: "发送中…",
-                    sent: "已发送",
-                    failed: "发送未确认",
+                    queued: msg("Queued to send"),
+                    sending: msg("Sending…"),
+                    sent: msg("Sent"),
+                    failed: msg("Delivery unconfirmed"),
                   }[m.delivery as string]
                 }
               </span>
@@ -280,11 +280,11 @@ function Message({
             <Markdown text={m.body} messageId={fileMessageId} />
           )}
           {!!m.images?.length && <div className="chat-image-list">{m.images.map((id: string, index: number) =>
-            <ImagePreview key={id} src={chatImageUrl(id)} alt={`发送的图片 ${index + 1}`} />)}</div>}
+            <ImagePreview key={id} src={chatImageUrl(id)} alt={msg("Sent image {0}", index + 1)} />)}</div>}
           {m.delivery === "failed" && (
             <div className="links">
               <span role="alert">{m.error}</span>
-              <button onClick={() => retryMessage(m.id)}>重试发送</button>
+              <button onClick={() => retryMessage(m.id)}>{msg("Retry sending")}</button>
             </div>
           )}
           {m.kind === "project" && !m.resolvedBy && settings && (
@@ -297,11 +297,10 @@ function Message({
           )}
           {m.kind === "directory" && (
             <>
-              <p>
-                原项目目录 <code>{m.directoryPath}</code>
+              <p>{msg("Original project folder ")}<code>{m.directoryPath}</code>
               </p>
               {m.directoryResolvedAt || m.resolvedBy ? (
-                <small>目录已确认</small>
+                <small>{msg("Folder confirmed")}</small>
               ) : (
                 !!m.canRecover && (
                   <DirectoryQuestion
@@ -323,8 +322,8 @@ function Message({
 }
 
 function Quote({ quote, jump }: { quote: ReplyQuote; jump: (id: string) => void }) {
-  const label = quote.type === "goal" ? "回复委托"
-    : `回复 ${sender(quote.role, quote.kind)} · ${messageTime(quote.created)}`;
+  const label = quote.type === "goal" ? msg("Reply to assignment")
+    : msg("Reply to {0} · {1}", sender(quote.role, quote.kind), messageTime(quote.created));
   const content = <><strong>{label}</strong><span>{quote.text}</span></>;
   if (quote.type === "goal")
     return <a className="reply-quote" href={"#goal/" + quote.id}>{content}</a>;
@@ -349,12 +348,10 @@ function MessageLinks({
   return (
     <footer>
       <div className="links message-links">
-        {inbox && <a href={"#inbox/" + inbox}>查看请求</a>}
+        {inbox && <a href={"#inbox/" + inbox}>{msg("View request")}</a>}
         {canReply && (
           <button onClick={reply}>
-            <CornerUpLeft size={14} />
-            回复这条
-          </button>
+            <CornerUpLeft size={14} />{msg("Reply")}</button>
         )}
         {(m.refs.length > 0 || run) && (
           <button
@@ -362,23 +359,22 @@ function MessageLinks({
             aria-controls={"sources-" + m.id}
             onClick={() => setOpen(!open)}
           >
-            <Link2 size={14} />
-            关联记录 <ChevronDown size={12} className="disclosure-arrow" />
+            <Link2 size={14} />{msg("Related records ")}<ChevronDown size={12} className="disclosure-arrow" />
           </button>
         )}
       </div>
       <div className="chat-sources" id={"sources-" + m.id} hidden={!open}>
         {m.refs.map((g: Data) => (
           <a key={g.id} href={"#goal/" + g.id}>
-            <span>委托</span>
+            <span>{msg("Assignment")}</span>
             <strong>{g.title}</strong>
             <ArrowUpRight size={14} />
           </a>
         ))}
         {run && (
           <a href={"#run/" + run}>
-            <span>运行</span>
-            <strong>查看依据</strong>
+            <span>{msg("Run")}</span>
+            <strong>{msg("View evidence")}</strong>
             <ArrowUpRight size={14} />
           </a>
         )}
@@ -408,9 +404,9 @@ function DirectoryQuestion({
       }}
     >
       {moving && <ProjectFolder canChoose={canChooseFolder} />}
-      <button>{moving ? "确认新位置并继续" : "原目录已恢复，继续"}</button>
+      <button>{moving ? msg("Confirm new location and continue") : msg("Original folder restored. Continue")}</button>
       <button type="button" onClick={() => setMoving(!moving)}>
-        {moving ? "返回" : "更换这项委托的目录"}
+        {moving ? msg("Back") : msg("Change folder for this assignment")}
       </button>
     </Form>
   );
@@ -466,32 +462,26 @@ function ProjectQuestion({
         await onResolved();
       }}
     >
-      <label>
-        这项委托使用的项目
-        <select
+      <label>{msg("Project for this assignment")}<select
           value={selection}
           onChange={(e) => select(e.target.value)}
           required
         >
-          <option value="" disabled>
-            请选择项目
-          </option>
+          <option value="" disabled>{msg("Choose a project")}</option>
           {projects.map((p) => (
             <option key={p.id} value={p.id}>
               {p.name} · {p.path}
-              {p.enabled ? "" : "（已停用）"}
+              {p.enabled ? "" : msg(" (disabled)")}
             </option>
           ))}
-          <option value="independent">作为独立委托处理</option>
-          <option value="new">授权新的本地项目…</option>
-          <option value="cancel">取消这项委托</option>
+          <option value="independent">{msg("Use a separate workspace")}</option>
+          <option value="new">{msg("Authorize a new local project…")}</option>
+          <option value="cancel">{msg("Cancel this assignment")}</option>
         </select>
       </label>
       {selection === "new" && (
         <>
-          <label>
-            项目名称
-            <input
+          <label>{msg("Project name")}<input
               name="name"
               maxLength={160}
               value={name}
@@ -499,19 +489,19 @@ function ProjectQuestion({
             />
           </label>
           <ProjectFolder canChoose={canChooseFolder} />
-          <small>授权后，以后提到这个项目即可使用。</small>
+          <small>{msg("Once authorized, you can refer to this project by name.")}</small>
         </>
       )}
       <button disabled={!selection}>
         {selection === "new"
-          ? "授权并继续"
+          ? msg("Authorize and continue")
           : selection === "independent"
-            ? "独立执行"
+            ? msg("Run independently")
             : selection === "cancel"
-              ? "确认取消"
+              ? msg("Confirm cancellation")
               : selected && !selected.enabled
-                ? "重新启用并继续"
-                : "使用这个项目"}
+                ? msg("Re-enable and continue")
+                : msg("Use this project")}
       </button>
     </Form>
   );

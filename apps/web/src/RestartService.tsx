@@ -1,3 +1,4 @@
+import { msg } from "./i18n.ts";
 import React, { useEffect, useState } from "react";
 import { api, Modal, useApp } from "./lib.tsx";
 
@@ -49,7 +50,7 @@ export function RestartService({
         sessionStorage.removeItem(pendingKey);
         setWaiting(null);
         setError(
-          "尚未确认新服务就绪。请刷新页面重新检查，或查看本机服务日志。",
+          msg("The new service has not confirmed it is ready. Refresh to check again or inspect the local service logs."),
         );
       }
     };
@@ -63,7 +64,7 @@ export function RestartService({
   useEffect(() => {
     if (sessionStorage.getItem("continuum-restarted")) {
       sessionStorage.removeItem("continuum-restarted");
-      notice("本地服务已重启并就绪");
+      notice(msg("Local service restarted and ready"));
     }
   }, [notice]);
   async function restart() {
@@ -91,23 +92,19 @@ export function RestartService({
         disabled={!canRestart || busy || !!waiting}
         onClick={() => setConfirm(true)}
       >
-        {busy || waiting ? "等待服务重启…" : "重启服务"}
+        {busy || waiting ? msg("Waiting for restart…") : msg("Restart service")}
       </button>
-      {!canRestart && <p className="muted">当前启动方式不支持页面重启。</p>}
+      {!canRestart && <p className="muted">{msg("This launch method does not support restarting from the page.")}</p>}
       {waiting && !error && (
-        <p role="status">正在等待新服务就绪，本页会自动刷新。</p>
+        <p role="status">{msg("Waiting for the new service. This page will refresh automatically.")}</p>
       )}
       {error && <p role="alert">{error}</p>}
       {confirm && (
-        <Modal title="重启本地服务？" close={() => setConfirm(false)}>
-          <p>
-            页面会短暂断开。已保存的委托和排期会保留，执行中的工作可能中断。
-          </p>
+        <Modal title={msg("Restart local service?")} close={() => setConfirm(false)}>
+          <p>{msg("The page will disconnect briefly. Saved assignments and schedules are retained. Active work may be interrupted.")}</p>
           <div className="actions">
-            <button onClick={() => setConfirm(false)}>取消</button>
-            <button className="primary" onClick={restart}>
-              确认重启
-            </button>
+            <button onClick={() => setConfirm(false)}>{msg("Cancel")}</button>
+            <button className="primary" onClick={restart}>{msg("Confirm restart")}</button>
           </div>
         </Modal>
       )}

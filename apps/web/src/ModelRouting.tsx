@@ -1,17 +1,18 @@
+import { locale, msg, type Message } from "./i18n.ts";
 import React, { useState } from "react";
 import { Badge, dt, Status, useData, type Data } from "./lib.tsx";
 
-const labels: Record<string, string> = {
-  light: "轻量",
-  standard: "常规",
-  deep: "深入",
+const labels: Record<string, Message> = {
+  light: "Light",
+  standard: "Standard",
+  deep: "Deep",
 };
 export function Selection({ choice }: { choice: Data }) {
   return (
     <>
-      {labels[choice.workload]} · {choice.model || "Codex 默认模型"}{" "}
+      {msg(labels[choice.workload])} · {choice.model || msg("Codex default model")}{" "}
       {choice.effort}
-      {choice.fallback && choice.model ? "（沿用默认设置）" : ""}
+      {choice.fallback && choice.model ? msg(" (using defaults)") : ""}
     </>
   );
 }
@@ -27,7 +28,7 @@ function Catalog() {
               const { model, effort } = data.choices[tier];
               return (
                 <React.Fragment key={tier}>
-                  <dt>{label}</dt>
+                  <dt>{msg(label)}</dt>
                   <dd>
                     {model} {effort}
                   </dd>
@@ -36,21 +37,21 @@ function Catalog() {
             })}
           </dl>
           <details>
-            <summary>可用文本模型（{data.models.length}）</summary>
+            <summary>{msg("Available text models ({0})", data.models.length)}</summary>
             <ul>
               {data.models.map((m: Data) => (
                 <li key={m.id}>
-                  {m.id} · {m.efforts.join(" / ") || "默认推理强度"}
+                  {m.id} · {m.efforts.join(" / ") || msg("Default reasoning effort")}
                 </li>
               ))}
             </ul>
           </details>
         </>
       ) : (
-        <p>暂未取得模型目录，执行时沿用 Codex 默认设置。</p>
+        <p>{msg("Model catalog unavailable. Runs use the Codex defaults.")}</p>
       )}
-      <h3>最近调用</h3>
-      {data.recent.length === 0 && <p>还没有模型调用记录。</p>}
+      <h3>{msg("Recent calls")}</h3>
+      {data.recent.length === 0 && <p>{msg("No model calls recorded yet.")}</p>}
       {data.recent.map((r: Data, i: number) => (
         <div className="listrow" key={i}>
           <div className="grow">
@@ -64,12 +65,12 @@ function Catalog() {
                 ? (
                     (Date.parse(r.finished) - Date.parse(r.started)) /
                     1000
-                  ).toFixed(1) + " 秒"
-                : "耗时待确认"}{" "}
+                  ).toFixed(1) + msg(" s")
+                : msg("Duration unknown")}{" "}
               ·{" "}
               {r.total == null
-                ? "用量未报告"
-                : r.total.toLocaleString() + " tokens"}
+                ? msg("Usage not reported")
+                : r.total.toLocaleString(locale()) + " tokens"}
             </small>
           </div>
           <Badge value={r.outcome} />
@@ -82,7 +83,7 @@ export function ModelRouting() {
   const [open, setOpen] = useState(false);
   return (
     <details onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>自动选模与用量记录</summary>
+      <summary>{msg("Model selection and usage")}</summary>
       {open && <Catalog />}
     </details>
   );

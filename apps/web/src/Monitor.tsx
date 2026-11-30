@@ -1,28 +1,29 @@
+import { locale, msg, type Message } from "./i18n.ts";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { api, dt, Head, Status } from "./lib.tsx";
 import type { MonitorSnapshot, WorkStatus } from "../../../packages/contracts/src/monitor.ts";
 
 type Task = MonitorSnapshot["tasks"][number];
-const labels: Record<Task["state"], string> = {
-  starting: "正在启动",
-  running: "执行中",
-  watching: "正在检查热榜",
-  queued: "等待派发",
-  waiting_approval: "等待你的决定",
-  unknown: "失联，需核对",
-  scheduled: "等待排期",
-  idle: "暂无运行",
-  paused: "已暂停后续工作",
-  blocked: "受阻",
+const labels: Record<Task["state"], Message> = {
+  starting: "Starting up",
+  running: "Running",
+  watching: "Checking trending repositories",
+  queued: "Awaiting dispatch",
+  waiting_approval: "Awaiting your decision",
+  unknown: "Disconnected, check required",
+  scheduled: "Scheduled",
+  idle: "Idle",
+  paused: "Future work paused",
+  blocked: "Blocked",
 };
-const groups: [string, Task["state"][]][] = [
-  ["正在工作", ["starting", "running", "watching"]],
-  ["需要留意", ["unknown", "waiting_approval", "blocked"]],
-  ["等待派发或排期", ["queued", "scheduled"]],
-  ["其余委托", ["idle", "paused"]],
+const groups: [Message, Task["state"][]][] = [
+  ["Working now", ["starting", "running", "watching"]],
+  ["Needs attention", ["unknown", "waiting_approval", "blocked"]],
+  ["Queued or scheduled", ["queued", "scheduled"]],
+  ["Other assignments", ["idle", "paused"]],
 ];
 const number = (n: number) =>
-  n.toLocaleString("zh-CN", { maximumFractionDigits: 1 });
+  n.toLocaleString(locale(), { maximumFractionDigits: 1 });
 
 function useMonitorSnapshot<T>(path: string) {
   const [data, setData] = useState<T>(),
@@ -41,7 +42,7 @@ function useMonitorSnapshot<T>(path: string) {
         setError("");
       }
     } catch {
-      if (active.current) setError("未能刷新监测数据");
+      if (active.current) setError(msg("Could not refresh monitor data"));
     } finally {
       loading.current = false;
       if (active.current) setBusy(false);
@@ -71,7 +72,7 @@ export function WorkStatusLink() {
   else if (targetId) href = "#goal/" + targetId;
   return (
     <a className={"toolbar-link work-status" + (decision ? " needs-decision" : "")} href={href}>
-      {count} 项{decision ? "待你决定" : "执行中"}
+      {decision ? msg("{0} awaiting a decision", count) : msg("{0} running", count)}
     </a>
   );
 }
@@ -87,9 +88,9 @@ export function Monitor() {
   );
   return (
     <>
-      <Head title="运行监测" sub="查看此刻的本机资源，以及每项委托在做什么。">
+      <Head title={msg("Run monitor")} sub={msg("See local resource usage and what each assignment is doing.")}>
         <button onClick={refresh} disabled={busy}>
-          {busy ? "正在刷新…" : "刷新"}
+          {busy ? msg("Refreshing…") : msg("Refresh")}
         </button>
       </Head>
       {!data ? (
@@ -97,31 +98,28 @@ export function Monitor() {
       ) : (
         <>
           <p className="meta">
-            {error ? error + "，以下是上次快照。" : "本页可见时每 5 秒刷新。"}{" "}
-            采样于{" "}
-            {new Date(data.sampledAt).toLocaleTimeString("zh-CN", {
+            {error ? error + msg(". Showing the previous snapshot.") : msg("Refreshes every five seconds while this page is visible.")}{" "}{msg("Sampled at")}{" "}
+            {new Date(data.sampledAt).toLocaleTimeString(locale(), {
               hour12: false,
             })}
           </p>
           <section className="panel pad">
             <h2>
               {working
-                ? `${working} 项委托正在工作`
-                : "当前没有已确认在执行的委托"}
+                ? msg("Active assignments: {0}", working)
+                : msg("No assignments confirmed active")}
             </h2>
             {procs ? (
               <p>
                 <strong>
                   CPU {number(procs.reduce((n, p) => n + p.cpu, 0))}%
-                </strong>{" "}
-                · 常驻内存 {number(procs.reduce((n, p) => n + p.rssMiB, 0))} MiB
-                · {procs.length} 个进程
-              </p>
+                </strong>{" "}{msg("· Resident memory ")}{number(procs.reduce((n, p) => n + p.rssMiB, 0))} MiB
+                · {procs.length}{msg(" processes")}</p>
             ) : (
-              <p role="status">本次无法读取进程占用；委托状态仍可查看。</p>
+              <p role="status">{msg("Process usage is unavailable. Assignment status is still visible.")}</p>
             )}
             {!data.tasks.length ? (
-              <p>目前没有需要照看的委托。</p>
+              <p>{msg("No assignments to monitor.")}</p>
             ) : (
               groups.map(([group, states]) => {
                 const tasks = data.tasks.filter((t) =>
@@ -129,23 +127,23 @@ export function Monitor() {
                 );
                 if (!tasks.length) return null;
                 return (
-                  <details key={group} open={group !== "其余委托"}>
+                  <details key={group} open={group !== "Other assignments"}>
                     <summary>
-                      {group} · {tasks.length}
+                      {msg(group)} · {tasks.length}
                     </summary>
                     {tasks.map((t) => (
                       <div className="listrow" key={t.id}>
                         <div className="grow">
                           <a href={"#goal/" + t.id}>{t.title}</a>
                           <p>
-                            {labels[t.state]}
+                            {msg(labels[t.state])}
                             {t.demo ? " · DEMO" : ""}
                             {t.nextAt && t.state === "scheduled"
-                              ? " · 原定 " + dt(t.nextAt)
+                              ? msg(" · Scheduled for ") + dt(t.nextAt)
                               : ""}
                           </p>
                         </div>
-                        {t.runId && <a href={"#run/" + t.runId}>查看运行</a>}
+                        {t.runId && <a href={"#run/" + t.runId}>{msg("View run")}</a>}
                       </div>
                     ))}
                   </details>
@@ -154,19 +152,19 @@ export function Monitor() {
             )}
           </section>
           <section className="panel pad">
-            <h2>本机进程</h2>
+            <h2>{msg("Local processes")}</h2>
             {procs && (
               <details>
-                <summary>查看进程明细</summary>
+                <summary>{msg("View process details")}</summary>
                 {procs.map((p) => (
                   <div className="listrow" key={p.pid}>
                     <div className="grow">
                       <strong>
                         {
                           {
-                            service: "工作台服务与调度器",
-                            executor: "Codex 执行器",
-                            helper: "工作台子进程",
+                            service: msg("Workspace service and scheduler"),
+                            executor: msg("Codex executor"),
+                            helper: msg("Workspace child process"),
                           }[p.role]
                         }
                       </strong>
@@ -176,7 +174,7 @@ export function Monitor() {
                       </p>
                       {p.runId && (
                         <a href={"#run/" + p.runId}>
-                          {byRun.get(p.runId)?.title || "关联运行"}
+                          {byRun.get(p.runId)?.title || msg("Linked run")}
                         </a>
                       )}
                     </div>
@@ -184,13 +182,8 @@ export function Monitor() {
                 ))}
               </details>
             )}
-            <p className="muted">
-              只统计本服务及其当前子进程，不含浏览器和其他 Codex 会话。CPU
-              为系统报告值，100% 约为一个核心；内存按进程相加，共享页可能重复。
-            </p>
-            <p className="muted">
-              等待排期不会为每项委托常驻一个执行器；等待决定时，已有执行器可能仍保留在内存中。
-            </p>
+            <p className="muted">{msg("Counts the service and its current child processes. CPU is reported by the system, with 100% roughly equal to one core. Adding resident memory across processes can count shared pages twice.")}</p>
+            <p className="muted">{msg("Scheduled assignments do not each keep an executor running. An executor waiting for a decision may stay in memory.")}</p>
           </section>
         </>
       )}

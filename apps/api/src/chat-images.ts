@@ -1,3 +1,4 @@
+import { say } from "./language.ts";
 import type { FastifyInstance } from "fastify";
 import {
   imageTypes,
@@ -30,7 +31,7 @@ export function registerChatImages(app: FastifyInstance, db: Store) {
     const bytes = req.body;
     const mime = Buffer.isBuffer(bytes) && imageMime(bytes);
     if (!mime || mime !== req.headers["content-type"])
-      throw new Problem("请选择 PNG、JPEG 或 WebP 图片");
+      throw new Problem(say("Choose a PNG, JPEG, or WebP image."));
     db.run(
       "DELETE FROM conversation_images WHERE message_id IS NULL AND created<?",
       new Date(Date.now() - 7 * 86400000).toISOString(),
@@ -64,9 +65,9 @@ export function attachImages(db: Store, message: string, images: string[]) {
       "SELECT length(bytes) size FROM conversation_images WHERE id=? AND message_id IS NULL",
       id,
     );
-    if (!row) throw new Problem("图片已失效，请重新粘贴");
+    if (!row) throw new Problem(say("This image has expired. Paste it again."));
     size += row.size;
-    if (size > maxImageBytes) throw new Problem("每条消息的图片合计最多 8 MB");
+    if (size > maxImageBytes) throw new Problem(say("Images in a message can total up to 8 MB."));
     db.run(
       "UPDATE conversation_images SET message_id=?,position=? WHERE id=?",
       message,

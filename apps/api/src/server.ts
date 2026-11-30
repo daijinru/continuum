@@ -1,3 +1,4 @@
+import { requestLanguage, say } from "./language.ts";
 import { pageLog } from "../../../packages/contracts/src/conversation-log.ts";
 import Fastify, { type FastifyReply } from "fastify";
 import { z } from "zod";
@@ -64,10 +65,13 @@ export async function createServer(
     instance = uid(),
     prefix = "/api/v1";
   let restarting = false, dispatched = false;
+  app.addHook("onRequest", (req, _reply, done) => {
+    requestLanguage.run(/^en\b/i.test(req.headers["accept-language"] || "") ? "en" : "zh-CN", done);
+  });
   app.addHook("onRequest", async (req, reply) => {
     const host = req.headers.host || "";
     if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host))
-      throw new Problem("仅允许通过本机地址访问", 403);
+      throw new Problem(say("Use a local address to access Continuum."), 403);
     reply
       .header("X-Content-Type-Options", "nosniff")
       .header("Referrer-Policy", "no-referrer")
@@ -81,9 +85,9 @@ export async function createServer(
       (req.headers["x-continuum-token"] !== token ||
         (req.headers.origin && req.headers.origin !== "http://" + host))
     )
-      throw new Problem("本地会话无效，请刷新页面", 403);
+      throw new Problem(say("Invalid local session. Refresh the page."), 403);
     if (restarting && !["GET", "HEAD"].includes(req.method) && req.url !== prefix + "/system/restart")
-      throw new Problem("工作台正在重启，请稍后再试", 503);
+      throw new Problem(say("The workspace is restarting. Try again shortly."), 503);
   });
   app.setErrorHandler((err, _req, reply) => {
     const validation = err instanceof z.ZodError;
@@ -91,9 +95,9 @@ export async function createServer(
     reply.status(code).send({
       data: null,
       error: validation
-        ? "请检查输入字段"
+        ? say("Check the input fields.")
         : code >= 500 && !(err instanceof Problem)
-          ? "服务暂时无法处理请求"
+          ? say("The service could not process this request.")
           : redact((err as Error).message),
     });
   });
@@ -114,7 +118,7 @@ export async function createServer(
           q: req.query as any,
         }, reply);
         const parsed = outputs[method + " " + path].safeParse(data);
-        if (!parsed.success) throw new Problem("服务返回了无效记录", 500);
+        if (!parsed.success) throw new Problem(say("The service returned an invalid record."), 500);
         return { data: parsed.data };
       },
     });
@@ -127,9 +131,9 @@ export async function createServer(
   get("/session", () => ({ token }));
   get("/health", () => ({ ready: !restarting, instance }));
   post("/system/restart", ({ body }) => {
-    if (!options.restart) throw new Problem("当前启动方式不支持从页面重启", 409);
+    if (!options.restart) throw new Problem(say("This launch method does not support restarting from the page."), 409);
     const target = z.object({ instance: z.string().uuid() }).strict().parse(body);
-    if (target.instance !== instance) throw new Problem("服务实例已更换，请刷新页面", 409);
+    if (target.instance !== instance) throw new Problem(say("Service instance changed. Refresh the page."), 409);
     restarting = true;
     return { instance, accepted: true };
   });
@@ -183,7 +187,7 @@ export async function createServer(
   post("/conversation/log/open-folder", async ({ body }) => {
     z.object({}).strict().parse(body);
     if (process.platform !== "darwin" && process.platform !== "linux")
-      throw new Problem("当前系统不支持自动打开文件夹", 501);
+      throw new Problem(say("This system cannot open folders automatically."), 501);
     try {
       if (process.platform === "darwin") {
         await promisify(execFile)("/usr/bin/open", ["-a", "Finder", db.home], { timeout: 10000 });
@@ -191,7 +195,7 @@ export async function createServer(
         await promisify(execFile)("xdg-open", [db.home], { timeout: 10000 });
       }
     } catch {
-      throw new Problem("未能打开日志文件夹", 503);
+      throw new Problem(say("Could not open the log folder."), 503);
     }
     return true;
   });
@@ -277,14 +281,14 @@ export async function createServer(
     return s.config();
   });
   post("/workspaces/choose-folder", async () => {
-    if (process.platform !== "darwin") throw new Problem("请直接填写项目的绝对路径。");
+    if (process.platform !== "darwin") throw new Problem(say("Enter the absolute project path."));
     // Selecting a path only fills the form. The user grants access on submit.
     try {
       const script = 'try\nreturn POSIX path of (choose folder with prompt "选择 Continuum 项目目录")\non error number -128\nreturn ""\nend try';
       const { stdout } = await promisify(execFile)("/usr/bin/osascript", ["-e", script], { timeout: 120000 });
       return { path: stdout.replace(/\r?\n$/, "") };
     } catch {
-      throw new Problem("无法打开文件夹选择器，请填写项目的绝对路径。");
+      throw new Problem(say("Could not open the folder picker. Enter the absolute project path."));
     }
   });
   post("/workspaces", ({ body }) => {
@@ -343,7 +347,7 @@ export async function createServer(
       value = redact(text);
     if (!constraints.includes(value)) {
       if (constraints.length >= 30)
-        throw new Problem("要求过多，请先在目标设置中整理");
+        throw new Problem(say("Too many instructions. Edit them in the goal settings first."));
       db.run(
         "UPDATE goals SET constraints_json=?,updated=? WHERE id=?",
         JSON.stringify([...constraints, value]),
@@ -417,7 +421,7 @@ export async function createServer(
         .strict()
         .parse(body);
     if (!JSON.parse(g.criteria).includes(input.criterion))
-      throw new Problem("验收项不存在");
+      throw new Problem(say("Acceptance criterion not found"));
     db.tx(() => {
       if (input.checked)
         db.run(
@@ -580,9 +584,9 @@ export async function createServer(
   post("/goals/:id/schedules", ({ id, body }) => {
     const g = s.goal(id);
     if (db.one("SELECT 1 FROM main_tasks WHERE goal_id=?", id))
-      throw new Problem("请在主对话里调整这项委托的时间，避免重复排期。");
+      throw new Problem(say("Change this assignment’s schedule in main chat to avoid duplicate runs."));
     db.allowed(g.workspace_id);
-    if (g.state !== "active") throw new Problem("请先恢复目标");
+    if (g.state !== "active") throw new Problem(say("Resume the goal first."));
     const b = scheduleInput.parse(body),
       jobId = uid();
     db.run(
@@ -623,13 +627,13 @@ export async function createServer(
         b.scope === "story"
           ? db.must("SELECT * FROM stories WHERE id=?", b.ref)
           : s.inbox(b.ref);
-      if (row.goal_id !== b.goalId) throw new Problem("上下文不属于此目标");
+      if (row.goal_id !== b.goalId) throw new Problem(say("This context belongs to a different goal."));
       context = row.title + "\n";
     } else if (
       (b.scope === "goal" && b.ref !== b.goalId) ||
       (b.scope === "all" && b.ref !== "all")
     )
-      throw new Problem("上下文不匹配");
+      throw new Problem(say("Context mismatch"));
     const source =
       b.scope === "story"
         ? db.one(
@@ -675,7 +679,7 @@ export async function createServer(
     for (const res of streams) res.end();
   });
   app.get(prefix + "/stream", (req, reply) => {
-    if (restarting) throw new Problem("工作台正在重启", 503);
+    if (restarting) throw new Problem(say("Workspace is restarting"), 503);
     let cursor = offset({
       offset: String(
         req.headers["last-event-id"] || (req.query as any).cursor || 0,
@@ -756,9 +760,9 @@ export async function createServer(
   app.get("/*", (req, reply) => {
     const path = (req.params as any)["*"];
     if (path.startsWith("api/") || path.includes(".."))
-      throw new Problem("路径不存在", 404);
+      throw new Problem(say("Path not found"), 404);
     const asset = /^assets\/[\w.-]+\.(css|js)$/.exec(path);
-    if (path.includes(".") && !asset) throw new Problem("资源不存在", 404);
+    if (path.includes(".") && !asset) throw new Problem(say("Resource not found"), 404);
     try {
       return reply
         .type(
@@ -770,7 +774,7 @@ export async function createServer(
         )
         .send(readFileSync(join(dist, asset ? path : "index.html")));
     } catch {
-      throw new Problem("请先构建前端资源", 404);
+      throw new Problem(say("Build the web assets first."), 404);
     }
   });
   if (options.worker !== false) {

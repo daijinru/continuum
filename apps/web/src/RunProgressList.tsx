@@ -1,3 +1,4 @@
+import { msg } from "./i18n.ts";
 import React, { useSyncExternalStore } from "react";
 import type { RunProgress } from "../../../packages/contracts/src/monitor.ts";
 import { useData } from "./lib.tsx";
@@ -17,7 +18,7 @@ function ProgressRows() {
   const { data, error } = useData<RunProgress>("/conversation/run-progress");
   if (!data?.length || error) return null;
   return (
-    <section className="chat-column run-progress" aria-label="运行进展">
+    <section className="chat-column run-progress" aria-label={msg("Run progress")}>
       {data.map(row => (
         <a key={row.runId} href={"#run/" + row.runId} title={row.title + " · " + row.detail}>
           <strong>{row.title}</strong>

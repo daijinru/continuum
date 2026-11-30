@@ -1,3 +1,4 @@
+import { say } from "./language.ts";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import {
   accessSync,
@@ -25,14 +26,14 @@ export class Problem extends Error {
 export class DirectoryUnavailable extends Problem {}
 export function directory(path: string) {
   if (!isAbsolute(path) || path.split("/").includes(".."))
-    throw new Problem("请输入无上级跳转的绝对目录");
+    throw new Problem(say("Enter an absolute directory path without parent traversal."));
   try {
     const real = realpathSync(path);
     if (!statSync(real).isDirectory()) throw Error();
     accessSync(real, constants.R_OK | constants.X_OK);
     return real;
   } catch {
-    throw new DirectoryUnavailable("项目文件夹找不到或无法访问");
+    throw new DirectoryUnavailable(say("Project folder missing or inaccessible"));
   }
 }
 export function verifiedFile(root: string, path: string) {
@@ -64,7 +65,7 @@ export class Store {
       this.lock.exec("BEGIN EXCLUSIVE");
     } catch {
       this.lock.close();
-      throw new Problem("此数据目录已有服务在运行", 409);
+      throw new Problem(say("A service is already using this data directory."), 409);
     }
     this.db = new DatabaseSync(resolve(this.home, "continuum.sqlite"));
     chmodSync(resolve(this.home, "continuum.sqlite"), 0o600);
@@ -92,6 +93,7 @@ export class Store {
       "018_model_routing.sql",
       "019_conversation_images.sql",
       "020_single_use_approvals.sql",
+      "021_task_language.sql",
     ].entries()) {
       const version = index + 1;
       const migrated =
@@ -122,7 +124,7 @@ export class Store {
   }
   must(sql: string, ...args: SQLInputValue[]): Row {
     const row = this.one(sql, ...args);
-    if (!row) throw new Problem("记录不存在", 404);
+    if (!row) throw new Problem(say("Record not found"), 404);
     return row;
   }
   tx<T>(fn: () => T): T {
@@ -161,13 +163,13 @@ export class Store {
   }
   enabledWorkspace(id: string) {
     const w = this.must("SELECT * FROM workspaces WHERE id=?", id);
-    if (!w.enabled) throw new Problem("项目已停用，请先在设置中重新启用。");
+    if (!w.enabled) throw new Problem(say("Project disabled. Re-enable it in Settings first."));
     return w;
   }
   allowed(id: string) {
     const w = this.enabledWorkspace(id);
     if (directory(w.path) !== w.path)
-      throw new DirectoryUnavailable("项目文件夹指向的位置已改变");
+      throw new DirectoryUnavailable(say("The project folder now points to a different location"));
     return w.path as string;
   }
   close() {

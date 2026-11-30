@@ -1,3 +1,4 @@
+import { say } from "./language.ts";
 import { execFile } from "node:child_process";
 import { constants, realpathSync, statSync } from "node:fs";
 import { open } from "node:fs/promises";
@@ -30,7 +31,7 @@ export function messageFile(
     id,
   );
   if (!parseMessageFilePaths(message.body).has(reference))
-    throw new Problem("这条回复中找不到该文件", 404);
+    throw new Problem(say("File not found in this reply"), 404);
   const root = db.allowed(message.workspace_id);
   let target = resolve(root, reference);
   if (reference === basename(reference)) {
@@ -39,18 +40,18 @@ export function messageFile(
       .map((row) => row.path as string)
       .filter((path) => basename(path) === reference);
     if (matches.length > 1)
-      throw new Problem("本轮有多个同名文件，请使用完整路径", 409);
+      throw new Problem(say("Multiple files share that name. Use the full path."), 409);
     if (matches.length) target = matches[0];
   }
   const actual = verifiedFile(root, target);
   if (!actual)
-    throw new Problem("在本轮项目目录中找不到文件，文件可能已移动或删除", 404);
+    throw new Problem(say("File missing from the project folder for this run. It may have moved or been deleted."), 404);
   if (preview) {
-    if (!previewImage.test(actual)) throw new Problem("此文件不支持图片预览");
+    if (!previewImage.test(actual)) throw new Problem(say("Image preview is unavailable for this file."));
     return actual;
   }
   if (!documentFile.test(actual) || statSync(actual).mode & 0o111)
-    throw new Problem("此文件类型不支持直接打开");
+    throw new Problem(say("This file type cannot be opened directly."));
   return actual;
 }
 
@@ -66,7 +67,7 @@ export async function readPreview(db: Store, id: string, reference: string) {
     // asynchronous open, including being replaced with a symlink.
     const current = statSync(path);
     if (realpathSync(path) !== path || stat.dev !== current.dev || stat.ino !== current.ino ||
-        !stat.isFile() || !stat.size) throw new Problem("图片已变更或不可读取");
+        !stat.isFile() || !stat.size) throw new Problem(say("The image changed or is unreadable."));
     const head = Buffer.alloc(Math.min(4096, stat.size));
     await handle.read(head, 0, head.length, 0);
     let mime: string | undefined = imageMime(head);
@@ -74,7 +75,7 @@ export async function readPreview(db: Store, id: string, reference: string) {
     else if (head.toString("ascii", 0, 2) === "BM") mime = "image/bmp";
     else if (/\.svg$/i.test(path) && /<svg[\s>]/.test(head.toString("utf8")))
       mime = "image/svg+xml";
-    if (!mime) throw new Problem("无法识别图片格式");
+    if (!mime) throw new Problem(say("Unknown image format"));
     return {
       mime,
       stream: handle.createReadStream({ start: 0, end: stat.size - 1 }),
@@ -87,7 +88,7 @@ export async function readPreview(db: Store, id: string, reference: string) {
 
 export async function openDocument(path: string) {
   if (process.platform !== "darwin" && process.platform !== "linux")
-    throw new Problem("当前系统不支持自动打开文件", 501);
+    throw new Problem(say("This system cannot open files automatically."), 501);
   try {
     await promisify(execFile)(
       process.platform === "darwin" ? "/usr/bin/open" : "xdg-open",
@@ -95,6 +96,6 @@ export async function openDocument(path: string) {
       { timeout: 10000 },
     );
   } catch {
-    throw new Problem("未能打开文件，请检查系统是否安装了对应的应用", 503);
+    throw new Problem(say("Could not open the file. Check that a compatible app is installed."), 503);
   }
 }

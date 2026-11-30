@@ -1,3 +1,4 @@
+import { msg, serviceLabel, connectionDetail } from "./i18n.ts";
 import { ProjectFolder } from "./ProjectFolder.tsx";
 import React, { useState } from "react";
 import {
@@ -48,19 +49,19 @@ export function Inbox({ id }: { id?: string }) {
   return (
     <>
       <Head
-        title="需要你决定"
+        title={msg("Decisions")}
         sub={
           data
             ? data.some(pending)
-              ? "先看这一步会做什么，再决定是否继续。"
-              : "目前没有等待你决定的事。"
+              ? msg("Review what this step will do before continuing.")
+              : msg("Nothing needs your decision right now.")
             : undefined
         }
       />
       <div className="tabs line">
         {[
-          ["pending", "待处理"],
-          ["done", "处理历史"],
+          ["pending", msg("Pending")],
+          ["done", msg("Decision history")],
         ].map(([k, v]) => (
           <button
             className={k === currentTab ? "selected" : ""}
@@ -99,8 +100,7 @@ export function Inbox({ id }: { id?: string }) {
                 ))
               ) : (
                 <div className="empty">
-                  <Tray /> 此队列为空
-                </div>
+                  <Tray />{msg(" This queue is empty")}</div>
               )}
             </div>
           )}
@@ -124,7 +124,7 @@ function Decision({ i }: { i: Data }) {
         version: i.version,
         ...extra,
       });
-      notice(d === "approve" ? "已向执行器发送本次允许" : d === "deny" ? "已向执行器发送拒绝" : "决定已记录");
+      notice(d === "approve" ? msg("Approval sent to the executor") : d === "deny" ? msg("Denial sent to the executor") : msg("Decision recorded"));
       setReview(null);
     } catch (error) {
       update();
@@ -142,18 +142,17 @@ function Decision({ i }: { i: Data }) {
       <div className="meta">
         <ShieldCheck size={18} />
         {i.kind === "input"
-          ? "补充信息"
+          ? msg("Additional information")
           : i.kind === "decision"
-            ? "运行核对"
-            : "操作审批"}{" "}
+            ? msg("Verify run outcome")
+            : msg("Action approval")}{" "}
         <Provider value={i.provider} />
         <Badge value={i.status} />
       </div>
-      <p>
-        委托：<a href={"#goal/" + i.goal_id}>{i.goal}</a>
+      <p>{msg("Assignment: ")}<a href={"#goal/" + i.goal_id}>{i.goal}</a>
       </p>
       <h2>{copy.title}</h2>
-      {reason && <p>{reason}</p>}
+      {reason && <p>{i.provider === "demo" ? serviceLabel(reason) : reason}</p>}
       {copy.facts.length > 0 && (
         <ul className="decision-facts">
           {copy.facts.map((f, n) => (
@@ -164,26 +163,26 @@ function Decision({ i }: { i: Data }) {
       {open && (
         <p className="muted">
           {i.kind === "decision"
-            ? "确认终态前会阻止同目标的新运行。"
+            ? msg("New runs for this goal are blocked until you confirm the outcome.")
             : i.blocking
-              ? "稍后处理会让任务继续等待。"
-              : "任务可继续，答复后会同步到原线程。"}
+              ? msg("Deferring keeps the task waiting.")
+              : msg("The task can continue. Your answer will be sent to the original thread.")}
         </p>
       )}
       <details className="request-details" open={copy.inspect || undefined}>
-        <summary>{i.masked_command ? "查看脱敏预览与范围" : `核对${copy.command ? "完整命令" : "原始请求"}与范围`}</summary>
+        <summary>{i.masked_command ? msg("Review redacted preview and scope") : msg("Review {0} and scope", copy.command ? msg("full command") : msg("original request"))}</summary>
         <dl>
-          <dt>请求范围</dt>
-          <dd>{i.scope}</dd>
-          <dt>风险标记</dt>
-          <dd>{i.risk}</dd>
-          <dt>发起时间</dt>
+          <dt>{msg("Requested scope")}</dt>
+          <dd>{i.provider === "demo" ? serviceLabel(i.scope) : i.scope}</dd>
+          <dt>{msg("Risk flags")}</dt>
+          <dd>{serviceLabel(i.risk)}</dd>
+          <dt>{msg("Requested at")}</dt>
           <dd>{dt(i.created)}</dd>
         </dl>
         {copy.command && <pre>{copy.command}</pre>}
         {copy.command ? (
           <details>
-            <summary>查看原始参数</summary>
+            <summary>{msg("View original parameters")}</summary>
             <pre>{copy.raw}</pre>
           </details>
         ) : (
@@ -192,20 +191,18 @@ function Decision({ i }: { i: Data }) {
       </details>
       {open && !!i.masked_command && (
         <div>
-          <p>完整命令可能含敏感信息，仅在本机展示。{i.single_use ? "核对后可以允许这一次，也可以直接拒绝。" : "按委托授权后，这项委托各轮的常规操作将自动通过，包括预览有遮盖的命令。"}</p>
+          <p>{msg("The full command may contain sensitive information. It is shown only on this device. ")}{i.single_use ? msg("After reviewing it, allow it once or deny it.") : msg("An assignment grant automatically approves routine actions across runs, including commands with redacted previews.")}</p>
           {review && (
             <>
-              <p>执行目录　{review.cwd}</p>
+              <p>{msg("Working directory: ")}{review.cwd}</p>
               <pre>{review.command}</pre>
-              <button onClick={() => setReview(null)}>隐藏原文</button>
+              <button onClick={() => setReview(null)}>{msg("Hide original")}</button>
             </>
           )}
         </div>
       )}
       {open && !!i.allow_for_run && (
-        <p className="muted">
-          本轮授权持续到本轮结束或断线。按委托授权还会用于以后各轮，可在委托详情撤销。两者都允许常规命令和文件修改（包括删除），需要额外权限时仍会询问。
-        </p>
+        <p className="muted">{msg("A run grant lasts until the run ends or disconnects. An assignment grant also covers future runs and can be revoked in the assignment details. Both allow routine commands and file changes, including deletion. Extra permissions still require approval.")}</p>
       )}
       {open ? (
         <div className="actions">
@@ -219,32 +216,24 @@ function Decision({ i }: { i: Data }) {
                     update();
                     throw error;
                   }
-                }}>
-                  在本机查看完整命令
-                </Action>
+                }}>{msg("View full command locally")}</Action>
               ) : (
                 <Action
                   className="primary"
                   disabled={approvalDisabled}
                   run={() => decide("approve", review ? { reviewKey: review.reviewKey } : {})}
-                >
-                  仅允许这一次
-                </Action>
+                >{msg("Allow once")}</Action>
               )}
               {!!i.allow_for_run && (
-                <Action disabled={approvalDisabled} run={() => decide("approve_run")}>
-                  允许本轮后续操作
-                </Action>
+                <Action disabled={approvalDisabled} run={() => decide("approve_run")}>{msg("Allow for this run")}</Action>
               )}
               {!i.single_use && (!!i.allow_for_run || !!i.masked_command) && (
                 <Action disabled={approvalDisabled}
                   run={() => decide("approve_goal", review ? { reviewKey: review.reviewKey } : {})}>
-                  {i.masked_command ? "按委托授权" : "允许这项委托的后续操作"}
+                  {i.masked_command ? msg("Grant for assignment") : msg("Allow future actions for this assignment")}
                 </Action>
               )}
-              <Action disabled={busy} run={() => decide("deny")}>
-                拒绝
-              </Action>
+              <Action disabled={busy} run={() => decide("deny")}>{msg("Deny")}</Action>
             </>
           ) : i.kind === "input" ? (
             <Form
@@ -266,7 +255,7 @@ function Decision({ i }: { i: Data }) {
                   )}
                 </label>
               ))}
-              <button className="primary">提交答复</button>
+              <button className="primary">{msg("Submit answer")}</button>
             </Form>
           ) : (
             <Form
@@ -277,41 +266,33 @@ function Decision({ i }: { i: Data }) {
                 })
               }
             >
-              <label>
-                已在提供方核实的终态
-                <select name="observed" defaultValue="" required>
-                  <option value="" disabled>
-                    选择核实结果
-                  </option>
-                  <option value="succeeded">已完成</option>
-                  <option value="failed">执行失败</option>
-                  <option value="interrupted">已中断</option>
+              <label>{msg("Final state verified with the provider")}<select name="observed" defaultValue="" required>
+                  <option value="" disabled>{msg("Choose verified outcome")}</option>
+                  <option value="succeeded">{msg("Completed")}</option>
+                  <option value="failed">{msg("Failed")}</option>
+                  <option value="interrupted">{msg("Interrupted")}</option>
                 </select>
               </label>
-              <label>
-                核对依据
-                <input name="note" required />
+              <label>{msg("Verification evidence")}<input name="note" required />
               </label>
-              <button>登记实际结果</button>
+              <button>{msg("Record actual outcome")}</button>
             </Form>
           )}
           <Action
             disabled={busy || i.status === "deferred"}
             run={() => decide("defer")}
-          >
-            稍后处理
-          </Action>
+          >{msg("Defer")}</Action>
         </div>
       ) : (
         <p>
           <Badge value={i.status} />{" "}
           {i.status === "expired"
-            ? "此请求已经失效，请查看关联运行。若本轮已中断，可在委托详情的「管理委托」中继续原线程。"
-            : "本次请求已关闭。"}
+            ? msg("This request has expired. Check the linked run. If it was interrupted, open Manage assignment to resume the original thread.")
+            : msg("This request is closed.")}
         </p>
       )}
       <div className="links">
-        <a href={"#run/" + i.run_id}>查看关联运行</a>
+        <a href={"#run/" + i.run_id}>{msg("View linked run")}</a>
         <button
           onClick={() =>
             chat({
@@ -321,27 +302,25 @@ function Decision({ i }: { i: Data }) {
               title: i.title,
             })
           }
-        >
-          跟进此请求
-        </button>
+        >{msg("Follow up on request")}</button>
       </div>
       {data?.audit.length > 0 && (
         <>
-          <h3>决策记录</h3>
+          <h3>{msg("Decision log")}</h3>
           {data?.audit.map((a: Data) => (
             <p key={a.id}>
               {dt(a.created)} ·{" "}
               {
-                a.actor === "goal_grant" ? "按委托授权自动批准" : a.actor === "run_grant" ? "按本轮授权自动批准" : (
+                a.actor === "goal_grant" ? msg("Approved under assignment grant") : a.actor === "run_grant" ? msg("Approved under run grant") : (
                   {
-                    approve: "批准",
-                    approve_run: "批准本次及本轮后续操作",
-                    approve_goal: "批准本次及这项委托的后续操作",
-                    revoke_goal: "已撤销委托授权",
-                    deny: "拒绝",
-                    defer: "稍后处理",
-                    answer: "已答复",
-                    record: "已登记终态",
+                    approve: msg("Approve"),
+                    approve_run: msg("Approved for this and subsequent actions in this run"),
+                    approve_goal: msg("Approved for this and subsequent actions in this assignment"),
+                    revoke_goal: msg("Assignment grant revoked"),
+                    deny: msg("Deny"),
+                    defer: msg("Defer"),
+                    answer: msg("Answered"),
+                    record: msg("Final state recorded"),
                   } as Record<string, string>
                 )[a.action]
               }
@@ -363,7 +342,7 @@ export function Events({ rows }: { rows: Data[] }) {
             {e.type === "agent.message" && (
               <div className="message-report">
                 <div className="meta">
-                  <time>{dt(e.received)}</time> 助手消息{" "}
+                  <time>{dt(e.received)}</time>{msg(" Assistant message")}{" "}
                   {e.provider && <Provider value={e.provider} />}
                 </div>
                 <Markdown text={e.title} />
@@ -371,7 +350,7 @@ export function Events({ rows }: { rows: Data[] }) {
             )}
             <details>
               {e.type === "agent.message" ? (
-                <summary>查看事件详情 · {e.method}</summary>
+                <summary>{msg("View event details · ")}{e.method}</summary>
               ) : (
                 <summary>
                   <span className={"dot " + e.severity} />
@@ -399,13 +378,13 @@ export function Events({ rows }: { rows: Data[] }) {
                     2,
                   )}
                 </pre>
-                <a href={"#run/" + e.run_id}>打开运行详情</a>
+                <a href={"#run/" + e.run_id}>{msg("Open run details")}</a>
               </div>
             </details>
           </div>
         ))
       ) : (
-        <div className="empty">没有匹配的活动</div>
+        <div className="empty">{msg("No matching activity")}</div>
       )}
     </div>
   );
@@ -433,20 +412,20 @@ export function Activity() {
   );
   return (
     <>
-      <Head title="活动记录" sub="按时间追溯每一条原始事件。" />
+      <Head title={msg("Activity")} sub={msg("Trace original events in chronological order.")} />
       <div className="filters">
         <Filter size={16} />
         <input
-          aria-label="搜索事件"
+          aria-label={msg("Search events")}
           value={search}
           onChange={(e) => {
             setSearch(e.target.value);
             setOffset(0);
           }}
-          placeholder="搜索事件或协议方法"
+          placeholder={msg("Search events or protocol methods")}
         />
         <select
-          aria-label="筛选目标"
+          aria-label={msg("Filter by goal")}
           value={goal}
           onChange={(e) => {
             setGoal(e.target.value);
@@ -454,7 +433,7 @@ export function Activity() {
             setOffset(0);
           }}
         >
-          <option value="">全部目标</option>
+          <option value="">{msg("All goals")}</option>
           {goals.data?.map((g) => (
             <option key={g.id} value={g.id}>
               {g.title}
@@ -462,14 +441,14 @@ export function Activity() {
           ))}
         </select>
         <select
-          aria-label="筛选运行"
+          aria-label={msg("Filter by run")}
           value={run}
           onChange={(e) => {
             setRun(e.target.value);
             setOffset(0);
           }}
         >
-          <option value="">全部运行</option>
+          <option value="">{msg("All runs")}</option>
           {runs.data?.map((r) => (
             <option value={r.id} key={r.id}>
               {dt(r.created)} {r.id.slice(0, 6)}
@@ -477,42 +456,38 @@ export function Activity() {
           ))}
         </select>
         <select
-          aria-label="筛选执行方式"
+          aria-label={msg("Filter by executor")}
           value={provider}
           onChange={(e) => {
             setProvider(e.target.value);
             setOffset(0);
           }}
         >
-          <option value="">全部提供方</option>
+          <option value="">{msg("All providers")}</option>
           <option value="demo">DEMO</option>
           <option value="codex">Codex</option>
         </select>
         <select
-          aria-label="筛选级别"
+          aria-label={msg("Filter by level")}
           value={severity}
           onChange={(e) => {
             setSeverity(e.target.value);
             setOffset(0);
           }}
         >
-          <option value="">全部级别</option>
-          <option value="error">错误</option>
-          <option value="warning">警告</option>
-          <option value="info">信息</option>
+          <option value="">{msg("All levels")}</option>
+          <option value="error">{msg("Error")}</option>
+          <option value="warning">{msg("Warning")}</option>
+          <option value="info">{msg("Info")}</option>
         </select>
       </div>
       {data ? <Events rows={data} /> : <Status error={error} />}
       <div className="pager">
-        <button disabled={!offset} onClick={() => setOffset(offset - 50)}>
-          上一页
-        </button>
+        <button disabled={!offset} onClick={() => setOffset(offset - 50)}>{msg("Previous page")}</button>
         <button
           disabled={data?.length !== 50}
           onClick={() => setOffset(offset + 50)}
-        >
-          下一页
-        </button>
+        >{msg("Next page")}</button>
       </div>
     </>
   );
@@ -524,30 +499,25 @@ export function Run({ id }: { id: string }) {
   if (!r) return <Status error={error} />;
   return (
     <>
-      <a className="back" href={"#goal/" + r.goal_id}>
-        返回所属目标
-      </a>
-      <Head title="运行详情" sub={dt(r.created) + " · " + id}>
+      <a className="back" href={"#goal/" + r.goal_id}>{msg("Back to goal")}</a>
+      <Head title={msg("Run details")} sub={dt(r.created) + " · " + id}>
         <Provider value={r.provider} />
         <Badge value={r.status} />
       </Head>
       <div className="panel pad">
-        <h2>本轮指令</h2>
+        <h2>{msg("Run instruction")}</h2>
         <pre>{r.instruction}</pre>
-        <div className="meta">
-          线程 {r.thread_id || "尚未分配"} · 轮次 {r.turn_id || "尚未分配"}
+        <div className="meta">{msg("Thread ")}{r.thread_id || msg("Unassigned")}{msg(" · Turn ")}{r.turn_id || msg("Unassigned")}
         </div>
-        {r.selection && <p>本轮选用 <Selection choice={r.selection} /></p>}
+        {r.selection && <p>{msg("Selected for this run: ")}<Selection choice={r.selection} /></p>}
         {r.status === "unknown" && (
-          <Action run={() => api("/runs/" + id + "/reconcile", {})}>
-            核对提供方状态
-          </Action>
+          <Action run={() => api("/runs/" + id + "/reconcile", {})}>{msg("Check provider state")}</Action>
         )}
         {art.data?.map((a) => (
-          <p key={a.id}>已核对文件 · {a.path}</p>
+          <p key={a.id}>{msg("Verified file · ")}{a.path}</p>
         ))}
       </div>
-      <h2>事件时间线</h2>
+      <h2>{msg("Event timeline")}</h2>
       {events.data ? (
         <Events rows={[...events.data].reverse()} />
       ) : (
@@ -562,96 +532,84 @@ export function Settings() {
   if (!d) return <Status error={error} />;
   return (
     <>
-      <Head title="工作台设置" sub="管理本机连接、已授权项目与运行限制。" />
+      <Head title={msg("Workspace settings")} sub={msg("Manage local connections, authorized projects, and run limits.")} />
       <section className="panel pad">
-        <h2>Token 用量</h2>
-        <TokenUsage label="工作台合计" usage={d.usage.all} />
-        <TokenUsage label="主对话 · 理解消息" usage={d.usage.conversation} />
-        <TokenUsage label="全部委托 · 执行与筛选" usage={d.usage.goals} />
-        <p className="muted">仅统计 Codex 已报告的用量；无记录不代表零消耗。到点提醒和快捷进度查询不调用模型。</p>
+        <h2>{msg("Token usage")}</h2>
+        <TokenUsage label={msg("Workspace total")} usage={d.usage.all} />
+        <TokenUsage label={msg("Main chat · Message interpretation")} usage={d.usage.conversation} />
+        <TokenUsage label={msg("All assignments · Execution and filtering")} usage={d.usage.goals} />
+        <p className="muted">{msg("Totals cover usage reported by Codex. Missing records may still have incurred usage. Reminders and quick progress checks do not call a model.")}</p>
         <ModelRouting />
       </section>
       <section className="panel pad">
         <h2>
-          <Plug size={20} />
-          执行连接
-        </h2>
+          <Plug size={20} />{msg("Executor connections")}</h2>
         {d.connections.map((c: Data) => (
           <div className="listrow" key={c.id}>
             <div className="grow">
               <strong>
-                {c.id === "demo" ? "演示适配器" : "Codex App Server"}
+                {c.id === "demo" ? msg("Demo adapter") : "Codex App Server"}
               </strong>
-              <p>{c.detail}</p>
+              <p>{connectionDetail(c.detail)}</p>
             </div>
             <Badge value={c.state} />
             {c.id === "codex" && (
               <Action
                 run={async () => {
                   const c = await api("/agent-connections/check", {});
-                  notice(c.detail);
+                  notice(connectionDetail(c.detail));
                 }}
-              >
-                检查连接
-              </Action>
+              >{msg("Check connection")}</Action>
             )}
           </div>
         ))}
       </section>
       <section className="panel pad">
         <h2>
-          <FolderPlus size={20} />
-          已授权项目
-        </h2>
-        <p>添加你希望 Continuum 协助处理的本地项目。在对话中提到项目名，就能直接交代工作。</p>
+          <FolderPlus size={20} />{msg("Authorized projects")}</h2>
+        <p>{msg("Add a local project, then mention its name in chat to work on it.")}</p>
         {d.workspaces.map((w: Data) => (
           <div className="listrow" key={w.id}>
             <div className="grow"><strong>{w.name}</strong><div><code>{w.path}</code></div>
-              <small>{w.enabled ? `停用将影响 ${w.affected} 项委托` : "已停用，关联委托会保留"}</small></div>
+              <small>{w.enabled ? msg("Assignments affected by disabling: {0}", w.affected) : msg("Disabled. Linked assignments are retained.")}</small></div>
             <Action
               run={() =>
                 api("/workspaces/" + w.id, { enabled: !w.enabled }, "PATCH")
               }
             >
-              {w.enabled ? "停用" : "启用"}
+              {w.enabled ? msg("Disable") : msg("Enable")}
             </Action>
           </div>
         ))}
         <Form
           onSubmit={async (f) => {
             await api("/workspaces", { path: field(f, "path"), name: field(f, "name") || undefined });
-            notice("项目已授权");
+            notice(msg("Project authorized"));
           }}
         >
-          <label>
-            项目名称（选填）
-            <input name="name" maxLength={160} placeholder="例如：工作笔记" />
+          <label>{msg("Project name (optional)")}<input name="name" maxLength={160} placeholder={msg("For example, work notes")} />
           </label>
           <ProjectFolder canChoose={d.service.canChooseFolder} />
-          <button>授权项目</button>
+          <button>{msg("Authorize project")}</button>
         </Form>
       </section>
       <section className="panel pad">
         <h2>
-          <Clock3 size={19} />
-          运行与简报
-        </h2>
+          <Clock3 size={19} />{msg("Runs and briefings")}</h2>
         <Limits url="/settings" data={d} settings />
       </section>
       <section className="panel pad">
         <h2>
-          <CircleCheck size={19} />
-          本地服务
-        </h2>
-        <a href="#monitor">查看进程占用与委托状态 →</a>
+          <CircleCheck size={19} />{msg("Local service")}</h2>
+        <a href="#monitor">{msg("View process usage and assignment status →")}</a>
         <dl>
-          <dt>调度器</dt>
-          <dd>{d.worker ? "运行中 · " + dt(d.worker) : "等待首次检查"}</dd>
-          <dt>执行范围</dt>
-          <dd>新委托默认在专属目录内自行处理，不提升权限。已有项目沿用原授权策略。</dd>
-          <dt>简报生成</dt>
-          <dd>依据已保存的事件和证据生成</dd>
-          <dt>数据目录</dt>
+          <dt>{msg("Scheduler")}</dt>
+          <dd>{d.worker ? msg("Running · ") + dt(d.worker) : msg("Awaiting first check")}</dd>
+          <dt>{msg("Execution scope")}</dt>
+          <dd>{msg("New independent assignments use their own directory without privilege escalation. Existing projects use their authorized policy.")}</dd>
+          <dt>{msg("Briefing generation")}</dt>
+          <dd>{msg("Based on saved events and evidence")}</dd>
+          <dt>{msg("Data directory")}</dt>
           <dd>
             <code>{d.db}</code>
           </dd>

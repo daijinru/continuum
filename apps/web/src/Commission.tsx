@@ -1,3 +1,4 @@
+import { msg } from "./i18n.ts";
 import React, { useState } from "react";
 import { api, dt, field, Form, Modal, useApp, type Data } from "./lib.tsx";
 import { Markdown } from "./Markdown.tsx";
@@ -11,29 +12,25 @@ export function Preference({
 }) {
   const { notice } = useApp();
   return (
-    <Modal title="修改下次要求" close={close}>
+    <Modal title={msg("Edit instructions")} close={close}>
       <Form
         onSubmit={async (f) => {
           await api(`/goals/${goalId}/preferences`, { text: field(f, "text") });
           close();
-          notice("已记住，下次执行这项委托时生效。");
+          notice(msg("Saved for the next run of this assignment."));
         }}
       >
-        <label>
-          以后做这件事时，有什么要调整？
-          <textarea
+        <label>{msg("What should change for future runs?")}<textarea
             name="text"
             autoFocus
             required
             rows={3}
             maxLength={1000}
-            placeholder="例如：以后多关注普通人能直接使用的产品。"
+            placeholder={msg("For example, focus on products people can use right away.")}
           />
         </label>
-        <p className="muted">
-          只更新这项委托，不重跑本次结果，也不改变执行时间。
-        </p>
-        <button className="primary">记住这个要求</button>
+        <p className="muted">{msg("Applies to future runs of this assignment. The current result and schedule stay in place.")}</p>
+        <button className="primary">{msg("Save instructions")}</button>
       </Form>
     </Modal>
   );
@@ -54,7 +51,7 @@ export function Delivery({ r, inGoal = false }: { r: Data; inGoal?: boolean }) {
       <div className="meta">
         <time dateTime={r.updated}>{dt(r.updated)}</time>
         {!r.native && (
-          <span>{r.provider === "demo" ? "演示回复" : "助手交付"}</span>
+          <span>{r.provider === "demo" ? msg("Demo reply") : msg("Assistant delivery")}</span>
         )}
       </div>
       {!inGoal && (
@@ -67,17 +64,17 @@ export function Delivery({ r, inGoal = false }: { r: Data; inGoal?: boolean }) {
       />
       {split >= 0 && (
         <details className="read-more">
-          <summary>展开完整结果</summary>
+          <summary>{msg("Show full result")}</summary>
           <Markdown text={parts.slice(split).join("\n\n")} />
         </details>
       )}
       <div className="links">
         {r.native ? (
-          <a href={"#chat/" + r.goal_id}>在主对话中继续</a>
+          <a href={"#chat/" + r.goal_id}>{msg("Continue in main chat")}</a>
         ) : (
           <>
-            <button onClick={() => setEdit(true)}>修改下次要求</button>
-            <a href={"#run/" + r.run_id}>查看依据</a>
+            <button onClick={() => setEdit(true)}>{msg("Edit instructions")}</button>
+            <a href={"#run/" + r.run_id}>{msg("View evidence")}</a>
           </>
         )}
       </div>

@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   mkdirSync,
   readFileSync,
+  writeFileSync,
   realpathSync,
   rmSync,
 } from "node:fs";
@@ -19,6 +20,8 @@ mkdirSync(project);
 const marker = join(root, "approved");
 const output = join(project, "result.txt");
 const touch = "/usr/bin/touch " + marker;
+mkdirSync(join(root, "profile"), { recursive: true });
+writeFileSync(join(root, "profile/language"), "zh-CN");
 let desktop, page, origin;
 const launch = async () => {
   desktop = await _electron.launch({

@@ -1,7 +1,9 @@
+import { msg, useLanguage, setLanguage } from "./i18n.ts";
 import { logPage, pageId } from "./conversation-log.ts";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  Languages,
   PanelTop,
   Target,
   Inbox as Tray,
@@ -22,15 +24,16 @@ import { Goal, Goals } from "./Goals.tsx";
 import { Activity, Inbox, Run, Settings } from "./Inspect.tsx";
 import "./style.css";
 const routes = [
-  ["chat", "主对话", MessageCircle],
-  ["today", "今天", PanelTop],
-  ["goals", "我的委托", Target],
-  ["inbox", "收件箱", Tray],
-  ["activity", "活动记录", Pulse],
-  ["monitor", "运行监测", Pulse],
-  ["settings", "设置", Gear],
+  ["chat", "Main chat", MessageCircle],
+  ["today", "Today", PanelTop],
+  ["goals", "My assignments", Target],
+  ["inbox", "Inbox", Tray],
+  ["activity", "Activity", Pulse],
+  ["monitor", "Run monitor", Pulse],
+  ["settings", "Settings", Gear],
 ] as const;
 function App() {
+  const language = useLanguage();
   const [route, setRoute] = useState(location.hash.slice(1) || "chat"),
     [revision, setRev] = useState(0),
     [notice, setNotice] = useState(""),
@@ -107,7 +110,7 @@ function App() {
   }, [notice]);
   const [page, id] = route.split("/"),
     section = page === "goal" ? "goals" : page === "run" ? "activity" : page;
-  const label = routes.find((r) => r[0] === section)?.[1] || "本地工作台";
+  const label = msg(routes.find((r) => r[0] === section)?.[1] || "Local workspace");
   return (
     <AppCtx.Provider
       value={{
@@ -126,7 +129,7 @@ function App() {
             Continuum
           </a>
           <div className="workspace-tag">
-            <span>工作台</span>
+            <span>{msg("Workspace")}</span>
           </div>
           <nav>
             {routes
@@ -139,35 +142,37 @@ function App() {
                   key={key}
                 >
                   <Icon size={18} />
-                  {title}
+                  {msg(title)}
                 </a>
               ))}
           </nav>
           <div className="aside-bottom">
+            <label className="language-picker">
+              <Languages size={16} aria-hidden="true" />
+              <select aria-label={msg("Language")} value={language}
+                onChange={e => setLanguage(e.target.value === "zh-CN" ? "zh-CN" : "en")}>
+                <option value="en" lang="en">English</option>
+                <option value="zh-CN" lang="zh-CN">简体中文</option>
+              </select>
+            </label>
             <details className="secondary-nav">
-              <summary>更多工具</summary>
+              <summary>{msg("More tools")}</summary>
               <nav>
                 <a
                   href="#today"
                   aria-current={section === "today" ? "page" : undefined}
                 >
-                  <PanelTop size={16} />
-                  今天
-                </a>
+                  <PanelTop size={16} />{msg("Today")}</a>
                 <a
                   href="#inbox"
                   aria-current={section === "inbox" ? "page" : undefined}
                 >
-                  <Tray size={16} />
-                  收件箱
-                </a>
+                  <Tray size={16} />{msg("Inbox")}</a>
                 <a
                   href="#activity"
                   aria-current={section === "activity" ? "page" : undefined}
                 >
-                  <Pulse size={16} />
-                  活动记录
-                </a>
+                  <Pulse size={16} />{msg("Activity")}</a>
               </nav>
             </details>
             <nav>
@@ -175,15 +180,11 @@ function App() {
                 className={section === "settings" ? "active" : ""}
                 href="#settings"
               >
-                <Gear size={18} />
-                设置
-              </a>
+                <Gear size={18} />{msg("Settings")}</a>
             </nav>
             <a className="connection" href="#monitor" aria-current={section === "monitor" ? "page" : undefined}>
               <span className={"light " + (live ? "on" : "")} />
-              <span className="connection-copy">
-                运行监测
-                <small>{live ? "本地服务在线" : "正在连接本地服务"}</small>
+              <span className="connection-copy">{msg("Run monitor")}<small>{live ? msg("Local service online") : msg("Connecting to local service")}</small>
               </span>
             </a>
           </div>
@@ -192,7 +193,7 @@ function App() {
           <button
             className="nav-scrim"
             onClick={() => setMenu(false)}
-            aria-label="关闭导航"
+            aria-label={msg("Close navigation")}
           />
         )}
         <div className={"surface" + (page === "chat" ? " chat-surface" : "")}>
@@ -200,7 +201,7 @@ function App() {
             <div>
               <button
                 className="mobile"
-                aria-label="切换导航"
+                aria-label={msg("Toggle navigation")}
                 aria-expanded={menu}
                 aria-controls="navigation"
                 onClick={() => setMenu(!menu)}
@@ -213,14 +214,14 @@ function App() {
               {page === "chat" && (
                 <>
                   <WorkStatusLink />
-                  <a className="toolbar-link" href="#today" aria-label="今日简报" title="今日简报">
-                    <PanelTop size={15} /> <span className="brief-label">今日简报</span>
+                  <a className="toolbar-link" href="#today" aria-label={msg("Daily briefing")} title={msg("Daily briefing")}>
+                    <PanelTop size={15} /> <span className="brief-label">{msg("Daily briefing")}</span>
                   </a>
                 </>
               )}
               <button
-                aria-label="切换明暗主题"
-                title="切换明暗主题"
+                aria-label={msg("Toggle light and dark theme")}
+                title={msg("Toggle light and dark theme")}
                 onClick={() => {
                   localStorage.setItem(
                     "continuum-theme",
@@ -254,7 +255,7 @@ function App() {
             ) : page === "settings" ? (
               <Settings />
             ) : (
-              <a href="#today">返回今日简报</a>
+              <a href="#today">{msg("Back to daily briefing")}</a>
             )}
           </main>
         </div>

@@ -1,3 +1,4 @@
+import { msg } from "./i18n.ts";
 import React, { useEffect, useState } from "react";
 import {
   Plus,
@@ -43,7 +44,7 @@ function GoalForm({ close }: { close: () => void }) {
   const { data, error } = useData<Data>("/settings");
   const [path, setPath] = useState(false);
   return (
-    <Modal title="新建工作目标" close={close}>
+    <Modal title={msg("New goal")} close={close}>
       {!data ? (
         <Status error={error} />
       ) : (
@@ -65,36 +66,26 @@ function GoalForm({ close }: { close: () => void }) {
             location.hash = "goal/" + g.id;
           }}
         >
-          <label>
-            目标名称
-            <input
+          <label>{msg("Goal name")}<input
               required
               name="title"
               maxLength={120}
               autoFocus
-              placeholder="例如：完成地图交互原型"
+              placeholder={msg("For example, finish the interactive map prototype")}
             />
           </label>
-          <label>
-            预期结果
-            <textarea required name="description" rows={2} />
+          <label>{msg("Expected outcome")}<textarea required name="description" rows={2} />
           </label>
-          <label>
-            验收条件（每行一项）
-            <textarea required name="criteria" rows={2} />
+          <label>{msg("Acceptance criteria (one per line)")}<textarea required name="criteria" rows={2} />
           </label>
-          <label>
-            约束条件（选填）
-            <input name="constraints" />
+          <label>{msg("Constraints (optional)")}<input name="constraints" />
           </label>
-          <label>
-            允许使用的项目目录
-            <select
+          <label>{msg("Allowed project folder")}<select
               name="workspaceId"
               required={!path}
               onChange={(e) => setPath(e.target.value === "new")}
             >
-              <option value="">请选择</option>
+              <option value="">{msg("Choose…")}</option>
               {data?.workspaces
                 .filter((w: Data) => w.enabled)
                 .map((w: Data) => (
@@ -102,52 +93,46 @@ function GoalForm({ close }: { close: () => void }) {
                     {w.path}
                   </option>
                 ))}
-              <option value="new">添加本地目录…</option>
+              <option value="new">{msg("Add local folder…")}</option>
             </select>
           </label>
           {path && (
-            <label>
-              绝对路径
-              <input name="path" required placeholder="/Users/…/project" />
+            <label>{msg("Absolute path")}<input name="path" required placeholder="/Users/…/project" />
             </label>
           )}
           <div className="formrow">
-            <label>
-              执行方式
-              <select name="provider">
-                <option value="demo">DEMO · 模拟执行</option>
-                <option value="codex">Codex · 真实执行</option>
+            <label>{msg("Executor")}<select name="provider">
+                <option value="demo">{msg("DEMO · Simulated run")}</option>
+                <option value="codex">{msg("Codex · Live run")}</option>
               </select>
             </label>
-            <label>
-              优先级
-              <select name="priority" defaultValue="3">
+            <label>{msg("Priority")}<select name="priority" defaultValue="3">
                 {[1, 2, 3, 4, 5].map((n) => (
                   <option key={n}>{n}</option>
                 ))}
               </select>
             </label>
           </div>
-          <button className="primary">创建目标</button>
+          <button className="primary">{msg("Create goal")}</button>
         </Form>
       )}
     </Modal>
   );
 }
 const goalsViewKey = "continuum-goals-view";
-const goalsViews = { compact: "紧凑视图", detailed: "详细视图" } as const;
+const goalsViews = { compact: "Compact view", detailed: "Detailed view" } as const;
 
 const liveStatuses = new Set(["queued", "starting", "running", "waiting_approval"]);
 
 function latestDuration(goal: Data, now: number) {
-  if (!goal.latestCreated || (!goal.latestFinished && !liveStatuses.has(goal.latest))) return "耗时待确认";
+  if (!goal.latestCreated || (!goal.latestFinished && !liveStatuses.has(goal.latest))) return msg("Duration unknown");
   const end = goal.latestFinished ? Date.parse(goal.latestFinished) : now;
   const ms = Math.max(0, end - Date.parse(goal.latestCreated));
-  if (!Number.isFinite(ms)) return "耗时待确认";
+  if (!Number.isFinite(ms)) return msg("Duration unknown");
   const duration = ms < 60_000
-    ? (ms / 1000).toFixed(1) + " 秒"
-    : `${Math.floor(ms / 60_000)} 分 ${Math.floor(ms / 1000) % 60} 秒`;
-  return (goal.latestFinished ? "耗时 " : "已用时 ") + duration;
+    ? (ms / 1000).toFixed(1) + msg(" s")
+    : msg("{0} min {1} s", Math.floor(ms / 60_000), Math.floor(ms / 1000) % 60);
+  return (goal.latestFinished ? msg("Duration: ") : msg("Elapsed: ")) + duration;
 }
 
 export function Goals() {
@@ -168,16 +153,14 @@ export function Goals() {
   return (
     <>
       <Head
-        title="我的委托"
-        sub="查看你交代的事、最近的结果，或调整下一次的要求。"
+        title={msg("My assignments")}
+        sub={msg("Review your assignments, read recent results, or change the instructions for next time.")}
       >
-        <button onClick={() => set(true)}>高级创建</button>
+        <button onClick={() => set(true)}>{msg("Advanced setup")}</button>
         <button className="primary" onClick={() => (location.hash = "chat")}>
-          <Plus size={16} />
-          交代一件事
-        </button>
+          <Plus size={16} />{msg("Give an assignment")}</button>
       </Head>
-      <div className="tabs goals-view" role="group" aria-label="委托列表视图">
+      <div className="tabs goals-view" role="group" aria-label={msg("Assignment list view")}>
         {(["compact", "detailed"] as const).map((mode) => (
           <button
             key={mode}
@@ -188,14 +171,14 @@ export function Goals() {
               localStorage.setItem(goalsViewKey, mode);
             }}
           >
-            {goalsViews[mode]}
+            {msg(goalsViews[mode])}
           </button>
         ))}
       </div>
       {!data ? (
         <Status error={error} />
       ) : !data.length ? (
-        <div className="empty">创建第一个工作目标</div>
+        <div className="empty">{msg("Create your first goal")}</div>
       ) : (
         <div className="panel record-list" data-view={view}>
           {data.map((g) => (
@@ -218,10 +201,10 @@ export function Goals() {
                     {
                       (
                         {
-                          at_risk: "有待解决的风险",
-                          on_track: "按计划推进",
-                          blocked: "目标受阻",
-                          unknown: "等待工作证据",
+                          at_risk: msg("Open risks"),
+                          on_track: msg("On track"),
+                          blocked: msg("Goal blocked"),
+                          unknown: msg("Awaiting evidence"),
                         } as Record<string, string>
                       )[g.health]
                     }
@@ -230,22 +213,21 @@ export function Goals() {
                 {detailed && distinctDescription(g) && <p>{g.description}</p>}
                 <div className="meta">
                   {g.pending
-                    ? "等待审批 · " + g.pending + " 项"
+                    ? msg("Pending approvals: {0}", g.pending)
                     : g.latest === "failed"
-                      ? "运行失败，请检查记录"
+                      ? msg("Run failed. Check the log.")
                       : g.latest
-                        ? "查看运行记录"
-                        : "可启动首轮任务"}{" "}
+                        ? msg("View run history")
+                        : msg("Ready for the first run")}{" "}
                   · {dt(g.updated)}
                   {g.latest && (
-                    <span>
-                      最近一轮 · {g.provider === "codex" ? (
+                    <span>{msg("Latest run · ")}{g.provider === "codex" ? (
                         <>
-                          {g.latestModel || "模型未记录"} ·{" "}
-                          {g.latestEffort ? "推理强度 " + g.latestEffort : "推理强度未记录"} ·{" "}
-                          {g.latestTokens == null ? "用量未报告" : tokenTotal({ total: g.latestTokens })}
+                          {g.latestModel || msg("Model not recorded")} ·{" "}
+                          {g.latestEffort ? msg("Reasoning effort: ") + g.latestEffort : msg("Reasoning effort not recorded")} ·{" "}
+                          {g.latestTokens == null ? msg("Usage not reported") : tokenTotal({ total: g.latestTokens })}
                         </>
-                      ) : "演示运行"} · {latestDuration(g, now)}
+                      ) : msg("Demo run")} · {latestDuration(g, now)}
                     </span>
                   )}
                 </div>
@@ -264,7 +246,7 @@ export function Goal({ id }: { id: string }) {
     runs = useData("/goals/" + id + "/runs"),
     reports = useData("/goals/" + id + "/reports"),
     stories = useData("/stories?goalId=" + id);
-  const [tab, setTab] = useState("概况"),
+  const [tab, setTab] = useState("Overview"),
     [pref, setPref] = useState(false),
     [manage, setManage] = useState(false),
     { chat, notice, update } = useApp();
@@ -281,13 +263,11 @@ export function Goal({ id }: { id: string }) {
       <header className="goal-header">
         <div className="goal-topline">
           <a className="back" href="#goals">
-            <ChevronLeft size={15} />
-            我的委托
-          </a>
+            <ChevronLeft size={15} />{msg("My assignments")}</a>
           <div className="meta">
             <Provider value={g.provider} />
             <select
-              aria-label="目标状态"
+              aria-label={msg("Goal status")}
               value={g.state}
               onChange={async (e) => {
                 try {
@@ -307,7 +287,7 @@ export function Goal({ id }: { id: string }) {
                 "draft",
               ].map((v, i) => (
                 <option key={v} value={v}>
-                  {["进行中", "已暂停", "受阻", "已完成", "已归档", "草稿"][i]}
+                  {[msg("Active"), msg("Paused"), msg("Blocked"), msg("Completed"), msg("Archived"), msg("Draft")][i]}
                 </option>
               ))}
             </select>
@@ -322,15 +302,12 @@ export function Goal({ id }: { id: string }) {
           </span>
           {g.arrangement?.next_at && (
             <span>
-              <Clock3 size={14} />
-              下次 {dt(g.arrangement.next_at)}
+              <Clock3 size={14} />{msg("Next: ")}{dt(g.arrangement.next_at)}
             </span>
           )}
           {g.approvalGrant && (
             <span>
-              <ShieldCheck size={14} />
-              已按委托授权
-            </span>
+              <ShieldCheck size={14} />{msg("Approved for this assignment")}</span>
           )}
           {g.usage.total !== null && (
             <span>
@@ -341,9 +318,7 @@ export function Goal({ id }: { id: string }) {
         </div>
         <div className="goal-controls">
           {live ? (
-            <a className="btn primary" href={"#run/" + live.id}>
-              查看本轮运行
-            </a>
+            <a className="btn primary" href={"#run/" + live.id}>{msg("View current run")}</a>
           ) : (
             <Action
               className="primary"
@@ -354,59 +329,51 @@ export function Goal({ id }: { id: string }) {
               }
               run={() => start(false)}
             >
-              <Play size={15} />
-              开始运行
-            </Action>
+              <Play size={15} />{msg("Start run")}</Action>
           )}
           <button
             onClick={() =>
               chat({ kind: "goal", ref: id, goalId: id, title: g.title })
             }
           >
-            <MessageSquare size={15} />
-            跟进目标
-          </button>
+            <MessageSquare size={15} />{msg("Follow up on goal")}</button>
           <button
             className="manage-toggle"
             aria-expanded={manage}
             aria-controls="goal-management"
             onClick={() => setManage(!manage)}
           >
-            <SlidersHorizontal size={15} />
-            管理委托
-            <ChevronDown size={13} className="disclosure-arrow" />
+            <SlidersHorizontal size={15} />{msg("Manage assignment")}<ChevronDown size={13} className="disclosure-arrow" />
           </button>
         </div>
       </header>
       <section
         id="goal-management"
         className="goal-management"
-        aria-label="管理委托"
+        aria-label={msg("Manage assignment")}
         hidden={!manage}
       >
         <div>
-          <h3>运行与安排</h3>
+          <h3>{msg("Runs and schedule")}</h3>
           {g.arrangement && (
             <p>
               {g.arrangement.mode === "reminder"
-                ? "到点提醒"
+                ? msg("Scheduled reminder")
                 : g.arrangement.notify === "changes"
-                  ? "有新发现再报告"
-                  : "按约定交付"}{" "}
+                  ? msg("Report new findings")
+                  : msg("Deliver as agreed")}{" "}
               ·{" "}
               {g.arrangement.next_at
-                ? `原定 ${dt(g.arrangement.next_at)}`
-                : "没有待触发的排期"}{" "}
+                ? msg("Scheduled for {0}", dt(g.arrangement.next_at))
+                : msg("No upcoming run")}{" "}
               {g.arrangement.last_note}
             </p>
           )}
 
           <div className="actions">
-            <button onClick={() => setPref(true)}>调整委托要求</button>
+            <button onClick={() => setPref(true)}>{msg("Edit assignment instructions")}</button>
             {runs.data?.some((r) => r.thread_id) && (
-              <Action disabled={!!live || !isActive} run={() => start(true)}>
-                继续原线程
-              </Action>
+              <Action disabled={!!live || !isActive} run={() => start(true)}>{msg("Resume original thread")}</Action>
             )}
             <Action
               run={() =>
@@ -414,45 +381,39 @@ export function Goal({ id }: { id: string }) {
               }
             >
               <Pause size={14} />
-              {isActive ? "暂停新运行" : "恢复目标"}
+              {isActive ? msg("Pause new runs") : msg("Resume goal")}
             </Action>
             {live && live.status !== "unknown" && (
               <Action run={() => api("/goals/" + id + "/interrupt", {})}>
-                <Square size={13} />
-                中断本轮
-              </Action>
+                <Square size={13} />{msg("Interrupt run")}</Action>
             )}
           </div>
         </div>
         <div>
-          <h3>用量与授权</h3>
-          <TokenUsage label="本项委托的 token 用量" usage={g.usage} />
+          <h3>{msg("Usage and permissions")}</h3>
+          <TokenUsage label={msg("Assignment token usage")} usage={g.usage} />
           {g.approvalGrant && (
             <div className="links">
-              <a href={"#inbox/" + g.approvalGrant}>查看原始授权</a>
+              <a href={"#inbox/" + g.approvalGrant}>{msg("View original grant")}</a>
               {g.maskedCommandGrant && (
-                <a href={"#inbox/" + g.maskedCommandGrant}>
-                  已授权预览被遮盖的常规命令
-                </a>
+                <a href={"#inbox/" + g.maskedCommandGrant}>{msg("Grant includes routine commands with redacted previews")}</a>
               )}
               <Action
                 run={async () => {
                   await api("/goals/" + id + "/revoke-approval", {
                     grant: g.approvalGrant,
                   });
-                  notice("已撤销委托授权，后续操作将重新询问");
+                  notice(msg("Assignment grant revoked. Future actions will ask again."));
                 }}
-              >
-                撤销委托授权
-              </Action>
+              >{msg("Revoke assignment grant")}</Action>
             </div>
           )}
         </div>
       </section>
       {pref && <Preference goalId={id} close={() => setPref(false)} />}
       <div className="tabs line">
-        {["概况", "运行记录", "计划任务", "指令历史"]
-          .filter((t) => !(t === "计划任务" && g.arrangement))
+        {(["Overview", "Run history", "Scheduled tasks", "Instruction history"] as const)
+          .filter((t) => !(t === "Scheduled tasks" && g.arrangement))
           .map((t) => (
             <button
               key={t}
@@ -460,14 +421,14 @@ export function Goal({ id }: { id: string }) {
               aria-pressed={tab === t}
               onClick={() => setTab(t)}
             >
-              {t}
+              {msg(t)}
             </button>
           ))}
       </div>
-      {tab === "概况" && (
+      {tab === "Overview" && (
         <>
           <section>
-            <h2>历次交付</h2>
+            <h2>{msg("Past deliveries")}</h2>
             {g.nativeResults?.length || reports.data?.length ? (
               <div className="panel record-list">
                 {g.nativeResults?.length
@@ -492,25 +453,25 @@ export function Goal({ id }: { id: string }) {
             ) : (
               <p>
                 {live?.status === "waiting_approval"
-                  ? "正在等你的决定。"
+                  ? msg("Waiting for your decision.")
                   : live
-                    ? "正在处理，结果会出现在这里。"
+                    ? msg("Work is underway. Results will appear here.")
                     : runs.data?.[0]?.status === "failed" ||
                         g.messages?.[0]?.status === "failed"
-                      ? "这次没有完成。请查看运行记录了解原因。"
-                      : "还没有可阅读的交付。"}{" "}
+                      ? msg("This run did not finish. Check the run history for details.")
+                      : msg("No deliveries yet.")}{" "}
                 {live?.status === "waiting_approval" && (
-                  <a href="#inbox">去处理</a>
+                  <a href="#inbox">{msg("Review")}</a>
                 )}
               </p>
             )}
           </section>
           <details className="section-disclosure">
-            <summary>原始要求与验收记录</summary>
+            <summary>{msg("Original request and acceptance records")}</summary>
             <section>
               {g.description.trim() !== g.title.trim() &&
                 !distinctDescription(g) && <p>{g.description}</p>}
-              <h2>验收条件</h2>
+              <h2>{msg("Acceptance criteria")}</h2>
               <ul className="criteria">
                 {JSON.parse(g.criteria).map((c: string, i: number) => (
                   <li key={i}>
@@ -535,9 +496,9 @@ export function Goal({ id }: { id: string }) {
                   </li>
                 ))}
               </ul>
-              <h3>后续执行遵循的要求</h3>
+              <h3>{msg("Instructions for future runs")}</h3>
               <p>
-                {JSON.parse(g.constraints_json).join(" · ") || "未设置额外约束"}
+                {JSON.parse(g.constraints_json).join(" · ") || msg("No additional constraints")}
               </p>
               <div className="meta">
                 <Folder size={15} />
@@ -546,35 +507,35 @@ export function Goal({ id }: { id: string }) {
             </section>
           </details>
           <details className="section-disclosure">
-            <summary>工作进展与文件依据</summary>
+            <summary>{msg("Progress and file evidence")}</summary>
             <section>
-              <h2>工作进展</h2>
+              <h2>{msg("Work progress")}</h2>
               <div>
                 {stories.data?.length ? (
                   stories.data.map((st) => <Story key={st.id} s={st} />)
                 ) : (
-                  <p className="empty">尚无工作记录</p>
+                  <p className="empty">{msg("No work recorded yet")}</p>
                 )}
               </div>
             </section>
             <section>
-              <h2>已核对的文件</h2>
+              <h2>{msg("Verified files")}</h2>
               <div>
                 {g.artifacts.length
                   ? g.artifacts.map((a: Data) => (
                       <p key={a.id}>
                         <Check size={14} /> <code>{a.path}</code> ·{" "}
                         {dt(a.verified)} ·{" "}
-                        <a href={"#run/" + a.run_id}>查看来源</a>
+                        <a href={"#run/" + a.run_id}>{msg("View source")}</a>
                       </p>
                     ))
-                  : "暂无已核对的文件"}
+                  : msg("No verified files yet")}
               </div>
             </section>
           </details>
         </>
       )}
-      {tab === "运行记录" && (
+      {tab === "Run history" && (
         <div className="panel">
           {runs.data?.length ? (
             runs.data.map((r) => (
@@ -586,11 +547,11 @@ export function Goal({ id }: { id: string }) {
               </a>
             ))
           ) : (
-            <p className="empty">还没有运行</p>
+            <p className="empty">{msg("No runs yet")}</p>
           )}
         </div>
       )}
-      {tab === "指令历史" && (
+      {tab === "Instruction history" && (
         <div className="panel">
           {g.messages.length ? (
             g.messages.map((m: Data) => (
@@ -603,14 +564,14 @@ export function Goal({ id }: { id: string }) {
               </div>
             ))
           ) : (
-            <p className="empty">暂无跟进指令</p>
+            <p className="empty">{msg("No follow-up instructions yet")}</p>
           )}
         </div>
       )}
-      {tab === "计划任务" && (
+      {tab === "Scheduled tasks" && (
         <>
           <section className="panel pad">
-            <h2>授权后续运行</h2>
+            <h2>{msg("Authorize future runs")}</h2>
             <Form
               onSubmit={async (f) => {
                 await api("/goals/" + id + "/schedules", {
@@ -619,24 +580,18 @@ export function Goal({ id }: { id: string }) {
                   nextAt: new Date(field(f, "nextAt")).toISOString(),
                   instruction: field(f, "instruction"),
                 });
-                notice("计划已保存");
+                notice(msg("Schedule saved"));
               }}
             >
-              <label>
-                执行指令
-                <textarea name="instruction" required rows={2} />
+              <label>{msg("Run instructions")}<textarea name="instruction" required rows={2} />
               </label>
               <div className="formrow">
-                <label>
-                  重复方式
-                  <select name="kind">
-                    <option value="one_off">仅一次</option>
-                    <option value="interval">按间隔重复</option>
+                <label>{msg("Repeat")}<select name="kind">
+                    <option value="one_off">{msg("Once")}</option>
+                    <option value="interval">{msg("At intervals")}</option>
                   </select>
                 </label>
-                <label>
-                  间隔（分钟）
-                  <input
+                <label>{msg("Interval (minutes)")}<input
                     type="number"
                     name="minutes"
                     min="1"
@@ -645,11 +600,9 @@ export function Goal({ id }: { id: string }) {
                   />
                 </label>
               </div>
-              <label>
-                下次执行时间
-                <input required name="nextAt" type="datetime-local" />
+              <label>{msg("Next run time")}<input required name="nextAt" type="datetime-local" />
               </label>
-              <button className="primary">授权计划</button>
+              <button className="primary">{msg("Authorize schedule")}</button>
             </Form>
             {g.jobs.map((j: Data) => (
               <div className="listrow" key={j.id}>
@@ -661,15 +614,13 @@ export function Goal({ id }: { id: string }) {
                 </div>
                 <Badge value={j.state} />
                 {j.state !== "disabled" && (
-                  <Action run={() => api("/schedules/" + j.id + "/stop", {})}>
-                    停止
-                  </Action>
+                  <Action run={() => api("/schedules/" + j.id + "/stop", {})}>{msg("Stop")}</Action>
                 )}
               </div>
             ))}
           </section>
           <section className="panel pad">
-            <h2>此目标的运行限制</h2>
+            <h2>{msg("Run limits for this goal")}</h2>
             <Limits url={"/goals/" + id + "/limits"} data={g.limits} />
           </section>
         </>
@@ -695,14 +646,14 @@ export function Limits({
           cfg[k] = Number(field(f, k));
         if (settings) cfg.dailyTime = field(f, "dailyTime");
         await api(url, cfg, "PATCH");
-        notice("设置已保存");
+        notice(msg("Settings saved"));
       }}
     >
       <div className="formrow">
         {[
-          ["budget", "每日运行上限", 1, 48],
-          ["cooldown", "冷却时间（分）", 0, 1440],
-          ["maxMinutes", "最长执行（分）", 1, 240],
+          ["budget", msg("Daily run limit"), 1, 48],
+          ["cooldown", msg("Cooldown (minutes)"), 0, 1440],
+          ["maxMinutes", msg("Maximum run time (minutes)"), 1, 240],
         ].map(([k, t, min, max]) => (
           <label key={k}>
             {t}
@@ -718,9 +669,7 @@ export function Limits({
         ))}
       </div>
       {settings && (
-        <label>
-          每日简报时间
-          <input
+        <label>{msg("Daily briefing time")}<input
             required
             type="time"
             name="dailyTime"
@@ -728,7 +677,7 @@ export function Limits({
           />
         </label>
       )}
-      <button>保存设置</button>
+      <button>{msg("Save settings")}</button>
     </Form>
   );
 }

@@ -1,3 +1,4 @@
+import { msg } from "./i18n.ts";
 import { chatImageUrl, imageTypes, maxImageBytes, maxImages } from "../../../packages/contracts/src/chat-images.ts";
 import { RunProgressList } from "./RunProgressList.tsx";
 import { logPage } from "./conversation-log.ts";
@@ -47,10 +48,10 @@ export function Conversation({ focus, live }: { focus?: string; live: boolean })
     e.preventDefault();
     if (pasteInFlight.current) return;
     setError("");
-    if (files.some(file => !imageTypes.includes(file.type))) return setError("请粘贴 PNG、JPEG 或 WebP 图片");
-    if (images.length + files.length > maxImages) return setError("每条消息最多发送 4 张图片");
+    if (files.some(file => !imageTypes.includes(file.type))) return setError(msg("Paste a PNG, JPEG, or WebP image."));
+    if (images.length + files.length > maxImages) return setError(msg("You can send up to four images per message."));
     if ([...files, ...images].reduce((total, file) => total + file.size, 0) > maxImageBytes)
-      return setError("每条消息的图片合计最多 8 MB");
+      return setError(msg("Images in a message can total up to 8 MB."));
     pasteInFlight.current = true;
     setUploading(true);
     try {
@@ -195,7 +196,7 @@ export function Conversation({ focus, live }: { focus?: string; live: boolean })
           if (alive) setTarget(g);
         })
         .catch(() => {
-          if (alive) setError("找不到这项委托");
+          if (alive) setError(msg("Assignment not found"));
         });
     return () => {
       alive = false;
@@ -228,10 +229,10 @@ export function Conversation({ focus, live }: { focus?: string; live: boolean })
     let quote: ReplyQuote | undefined;
     if (!quick && reply) quote = messageQuote(reply);
     else if (!quick && focus) {
-      quote = { type: "goal", id: focus, text: target?.id === focus ? target.title : "这项委托" };
+      quote = { type: "goal", id: focus, text: target?.id === focus ? target.title : msg("this assignment") };
     }
     queueMessage({
-      key: quick ? crypto.randomUUID() : draftKey.current, text: quick ? "现在都怎么样了？" : text.trim(),
+      key: quick ? crypto.randomUUID() : draftKey.current, text: quick ? msg("How is everything going?") : text.trim(),
       ...(!quick && images.length ? { images: images.map(i => i.id) } : {}),
       ...(quote?.type === "message" ? { replyTo: quote.id } : quote ? { focus: quote.id } : {}),
     }, quote);
@@ -274,14 +275,12 @@ export function Conversation({ focus, live }: { focus?: string; live: boolean })
           {(reply || focus) && (
             <div className="reply-context">
               <CornerUpLeft size={14} />
-              <span>
-                回复：
-                {reply ? reply.body.slice(0, 75) : target?.title || "这项委托"}
+              <span>{msg("Replying to: ")}{reply ? reply.body.slice(0, 75) : target?.title || msg("this assignment")}
               </span>
               <button
                 type="button"
-                aria-label="取消关联"
-                title="取消关联"
+                aria-label={msg("Remove reply")}
+                title={msg("Remove reply")}
                 onClick={() => {
                   setReply(null);
                   if (focus) location.hash = "chat";
@@ -293,13 +292,13 @@ export function Conversation({ focus, live }: { focus?: string; live: boolean })
           )}
           {!!images.length && <div className="chat-image-list">{images.map((image, index) =>
             <div key={image.id} className="draft-image">
-              <img src={chatImageUrl(image.id)} alt={`待发送图片 ${index + 1}`} />
-              <button type="button" disabled={uploading} aria-label={`移除图片 ${index + 1}`} onClick={() => changeImages(images.filter(i => i.id !== image.id))}><X size={14}/></button>
+              <img src={chatImageUrl(image.id)} alt={msg("Image {0} to send", index + 1)} />
+              <button type="button" disabled={uploading} aria-label={msg("Remove image {0}", index + 1)} onClick={() => changeImages(images.filter(i => i.id !== image.id))}><X size={14}/></button>
             </div>)}</div>}
-          {uploading && <small role="status">正在读取图片…</small>}
+          {uploading && <small role="status">{msg("Reading images…")}</small>}
           <div className="compose-entry">
             <textarea
-              aria-label="发到主对话"
+              aria-label={msg("Message main chat")}
               name="message"
               ref={editor}
               value={text}
@@ -321,12 +320,12 @@ export function Conversation({ focus, live }: { focus?: string; live: boolean })
               }}
               maxLength={4000}
               rows={1}
-              placeholder="交代事情，或粘贴图片…"
+              placeholder={msg("Give an assignment or paste an image…")}
             />
             <button
               className="send-btn"
-              aria-label="发送"
-              title="发送（⌘↵）"
+              aria-label={msg("Send")}
+              title={msg("Send (⌘↵)")}
               disabled={uploading || (!text.trim() && !images.length)}
             >
               <ArrowUp size={18} />
@@ -336,19 +335,14 @@ export function Conversation({ focus, live }: { focus?: string; live: boolean })
           <div className="compose-tools">
             <button
               type="button"
-              disabled={outbox.some(entry => entry.submission.text === "现在都怎么样了？" && ["queued","sending"].includes(entry.status))}
+              disabled={outbox.some(entry => entry.submission.text === msg("How is everything going?") && ["queued","sending"].includes(entry.status))}
               onClick={() => void send(true)}
-            >
-              问进度
-            </button>
+            >{msg("Check progress")}</button>
             {settings?.usage && (
-              <a href="#settings" aria-label="查看主对话 token 用量明细">
-                主对话用量：{tokenTotal(settings.usage.conversation)}
+              <a href="#settings" aria-label={msg("View main chat token usage")}>{msg("Chat usage: ")}{tokenTotal(settings.usage.conversation)}
               </a>
             )}
-            <small role="status">
-              ⌘ K 输入　⌘ ↵ 发送
-            </small>
+            <small role="status">{msg("⌘ K to write　⌘ ↵ to send")}</small>
           </div>
         </div>
       </form>

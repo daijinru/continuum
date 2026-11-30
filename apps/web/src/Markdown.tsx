@@ -1,3 +1,4 @@
+import { msg } from "./i18n.ts";
 import React, { useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -54,7 +55,7 @@ export function Markdown({
                 <button
                   type="button"
                   className="message-file"
-                  title={"打开文件 " + file}
+                  title={msg("Open file ") + file}
                   onClick={() => void openFile(file)}
                 >
                   {children}
