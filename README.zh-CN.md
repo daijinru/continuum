@@ -7,16 +7,16 @@
 想了解一句话如何变成几项委托、每轮结果又如何回到这段对话，可以看[主会话与委托架构图](docs/architecture.zh-CN.md#主对话与委托)。
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="design-demos/macos/workbench-dark.png">
-  <img src="design-demos/macos/workbench-desktop.png" alt="Continuum 石墨灰主对话：窄侧栏、结果与来源、固定输入区">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/zh-CN-dark.png">
+  <img src="docs/screenshots/readme/zh-CN-light.png" alt="中文版主对话中的更新说明、关联委托，以及右上角的「中」语言图标和主题按钮">
 </picture>
 
-*正式界面，截图使用示例数据。* [浅色大图](design-demos/macos/workbench-desktop.png) · [深色大图](design-demos/macos/workbench-dark.png)
+*正式界面，截图使用示例数据。* [浅色大图](docs/screenshots/readme/zh-CN-light.png) · [深色大图](docs/screenshots/readme/zh-CN-dark.png)
 
 <details>
 <summary>查看窄屏布局</summary>
 
-<img src="design-demos/macos/workbench-mobile.png" width="320" alt="375 像素窄屏：可折叠的导航和底部输入区">
+<img src="docs/screenshots/readme/zh-CN-mobile.png" width="320" alt="375 像素窄屏：可折叠的导航和底部输入区">
 
 </details>
 
