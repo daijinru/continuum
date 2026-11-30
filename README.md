@@ -30,7 +30,7 @@ pnpm dev
 
 Open **<http://127.0.0.1:4317/>**. The first launch includes offline demo records. For an empty workspace, copy `.env.example` to `.env` and set `CONTINUUM_SEED=0` before the first launch. Existing records are preserved. Use `pnpm start` if the web assets are already built.
 
-You can switch between **English** and **简体中文** while working. Continuum starts in Chinese for a Chinese browser or desktop locale and in English otherwise. It remembers your choice. Messages, project names, and previously recorded deliveries stay in their original language.
+Click the language icon next to the theme button in the upper-right corner to switch between **English** and **简体中文**. Continuum starts in Chinese for a Chinese browser or desktop locale and in English otherwise. It remembers your choice. Messages, project names, and previously recorded deliveries stay in their original language.
 
 To restart the service, open **Settings → Local service → Restart service**. Continuum releases the database, starts a new instance on the same port and data directory, and refreshes when it is ready. Active work may be interrupted. Check Run monitor before restarting. This works with launch methods that support Node’s `process.execve`, including macOS launchd and `pnpm start`.
 

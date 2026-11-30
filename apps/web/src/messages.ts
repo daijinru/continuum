@@ -17,7 +17,6 @@ export const chinese = {
   "Pending approvals: {0}": "等待审批 · {0} 项",
   "Available text models ({0})": "可用文本模型（{0}）",
 
-  "Language": "语言",
   "{0} awaiting a decision": "{0} 项待你决定",
   "{0} running": "{0} 项执行中",
   "Earlier approvals": "查看更早的审批",
