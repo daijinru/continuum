@@ -137,3 +137,39 @@ test("A screenshot stays with its caption through project selection, restart and
   );
   assert.deepEqual(original.images, [image]);
 });
+
+test("Explicit memories survive restart, accept a correction and stay forgotten after a stale write", async (t) => {
+  const f = await fixture(t);
+  const other = await fixture(t);
+  const id = key();
+  const path = "/memory/" + id;
+  const first = {
+    version: 0,
+    kind: "preference",
+    subject: "Orchid",
+    cue: "report",
+    value: "List totals first",
+  };
+  await f.request(path, first);
+  await f.request(path, first);
+  await f.restart();
+  const [saved] = await f.request("/memory");
+  assert.equal(saved.value, first.value);
+  assert.equal(saved.version, 1);
+  assert.equal(saved.source_message, null);
+  assert.deepEqual(await other.request("/memory"), []);
+  await f.request(path, {
+    ...first,
+    version: 1,
+    value: "Lead with the evidence",
+  });
+  assert.equal((await f.request("/memory"))[0].version, 2);
+  await assert.rejects(
+    f.request(path, { ...first, version: 1, value: "Obsolete" }),
+  );
+  await f.request(path + "/forget", { version: 2 });
+  await f.request(path + "/forget", { version: 2 });
+  await f.restart();
+  assert.deepEqual(await f.request("/memory"), []);
+  await assert.rejects(f.request(path, first));
+});

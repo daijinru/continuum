@@ -1,4 +1,5 @@
 export const chinese = {
+  "This memory changed. Read its current version and try again.": "这条记忆已更改，请核对当前内容后重试。",
   "Choose a PNG, JPEG, or WebP image.": "请选择 PNG、JPEG 或 WebP 图片",
   "This image has expired. Paste it again.": "图片已失效，请重新粘贴",
   "Images in a message can total up to 8 MB.": "每条消息的图片合计最多 8 MB",

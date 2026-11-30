@@ -95,6 +95,7 @@ export class Store {
       "020_single_use_approvals.sql",
       "021_task_language.sql",
       "022_assignment_images.sql",
+      "023_chat_memory.sql",
     ].entries()) {
       const version = index + 1;
       const migrated =

@@ -1,4 +1,6 @@
 import { requestLanguage, say } from "./language.ts";
+import { memories, saveMemory, forgetMemory } from "./chat-memory.ts";
+import { editVersion, memoryEdit } from "../../../packages/contracts/src/chat-memory.ts";
 import { pageLog } from "../../../packages/contracts/src/conversation-log.ts";
 import Fastify, { type FastifyReply } from "fastify";
 import { z } from "zod";
@@ -264,6 +266,9 @@ export async function createServer(
       recent: recentCalls(db),
     };
   });
+  get("/memory", () => memories(db));
+  post("/memory/:id", ({id,body}) => db.tx(() => saveMemory(db,z.string().uuid().parse(id),memoryEdit.parse(body))));
+  post("/memory/:id/forget", ({id,body}) => db.tx(() => forgetMemory(db,z.string().uuid().parse(id),editVersion.parse(body).version)));
   get("/settings", () => ({
     ...s.config(),
     service: { instance, canRestart: !!options.restart, canChooseFolder: process.platform === "darwin" },
