@@ -91,6 +91,7 @@ export class Store {
       "017_conversation_log.sql",
       "018_model_routing.sql",
       "019_conversation_images.sql",
+      "020_single_use_approvals.sql",
     ].entries()) {
       const version = index + 1;
       const migrated =

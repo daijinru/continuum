@@ -61,6 +61,7 @@ const item = row({
   action: str,
   kind: z.enum(["approval", "input", "decision"]),
   allow_for_run: z.union([z.literal(0), z.literal(1)]),
+  single_use: z.union([z.literal(0), z.literal(1)]),
   masked_command: z.union([z.literal(0), z.literal(1)]),
   status: str,
   version: z.number().int(),
