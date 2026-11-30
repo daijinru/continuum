@@ -5,16 +5,16 @@
 Continuum is a local workspace for giving assignments, checking progress, and receiving results in one conversation. Each assignment keeps its own instructions and schedule. Ask for updates in main chat, then open an assignment when you need the details. [How a message becomes an assignment](docs/architecture.md#main-chat-and-assignments)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="design-demos/macos/workbench-dark.png">
-  <img src="design-demos/macos/workbench-desktop.png" alt="Continuum main chat with an assignment, its result, and the message composer">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/en-dark.png">
+  <img src="docs/screenshots/readme/en-light.png" alt="English main chat with a release-notes assignment, its result, and the EN language icon next to the theme toggle">
 </picture>
 
-*Running application with sample data.* [Light screenshot](design-demos/macos/workbench-desktop.png) · [Dark screenshot](design-demos/macos/workbench-dark.png)
+*Running application with sample data.* [Light screenshot](docs/screenshots/readme/en-light.png) · [Dark screenshot](docs/screenshots/readme/en-dark.png)
 
 <details>
 <summary>Mobile layout</summary>
 
-<img src="design-demos/macos/workbench-mobile.png" width="320" alt="Main chat on a narrow screen with collapsible navigation and a fixed composer">
+<img src="docs/screenshots/readme/en-mobile.png" width="320" alt="Main chat on a narrow screen with collapsible navigation and a fixed composer">
 
 </details>
 
