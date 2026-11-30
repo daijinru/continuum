@@ -81,3 +81,59 @@ test("A project answer survives restart; replay dispatches one job to the chosen
   assert.deepEqual(starts, [blue.path]);
   assert.equal((await f.request("/goals")).length, 1);
 });
+
+const png = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aousAAAAASUVORK5CYII=",
+  "base64",
+);
+async function upload(f: Awaited<ReturnType<typeof fixture>>) {
+  const response = await f.api.app.inject({
+    url: "/api/v1/conversation/images",
+    method: "POST",
+    headers: { "x-continuum-token": f.api.token, "content-type": "image/png" },
+    payload: png,
+  });
+  assert.equal(response.statusCode, 200);
+  return response.json().data.id;
+}
+test("A screenshot stays with its caption through project selection, restart and dispatch", async (t) => {
+  const f = await fixture(t);
+  const blue = await f.project("Blue");
+  f.api.conversation.route = async () => [work("Investigate the logs", "?")];
+  const caption =
+    "Trace the two jobs in the project logs; the image shows the total.";
+  const image = await upload(f);
+  const submission = { key: key(), images: [image] };
+  await f.send(caption, submission);
+  const question = (await f.request("/conversation")).at(-1);
+  assert.equal(question.kind, "project");
+  assert.deepEqual(await f.request("/goals"), []);
+  await f.restart();
+  await f.send(caption, submission);
+  const confirm = () =>
+    f.request("/conversation/projects/" + question.id, {
+      kind: "select",
+      workspaceId: blue.id,
+    });
+  await Promise.all([confirm(), confirm()]);
+  const starts: { folder: string; images?: string[]; instruction: string }[] =
+    [];
+  f.api.s.adapters.codex.start = async (ctx) => {
+    starts.push({
+      folder: ctx.workspace,
+      images: ctx.imageUrls,
+      instruction: ctx.instruction,
+    });
+  };
+  await f.api.worker.tick();
+  assert.equal(starts.length, 1);
+  assert.equal(starts[0].folder, blue.path);
+  assert.deepEqual(starts[0].images, [
+    "data:image/png;base64," + png.toString("base64"),
+  ]);
+  assert.ok(starts[0].instruction.includes(caption));
+  const original = (await f.request("/conversation")).find(
+    (m: { id: string }) => m.id === submission.key,
+  );
+  assert.deepEqual(original.images, [image]);
+});
