@@ -1,3 +1,4 @@
+import { locale, msg, serviceLabel } from "./i18n.ts";
 import React, { useState } from "react";
 import { Markdown } from "./Markdown.tsx";
 import { arrangeBriefing } from "./briefing-order.ts";
@@ -40,7 +41,7 @@ export function Evidence({ id, until }: { id: string; until?: number }) {
         <div key={e.id}>
           <time>{clock(e.received)}</time>{" "}
           {e.type === "agent.message" ? <Markdown text={e.title} /> : e.title}{" "}
-          <a href={"#run/" + e.run_id}>查看运行</a>
+          <a href={"#run/" + e.run_id}>{msg("View run")}</a>
         </div>
       ))}
     </div>
@@ -72,7 +73,7 @@ export function Story({
         <div className="story-title">
           {s.category === "insight" && digest ? (
             <div>
-              <strong>{s.goal} · 助手回复</strong>
+              <strong>{s.goal}{msg(" · Assistant reply")}</strong>
               <Markdown
                 text={(s.summary || s.title).split(/\n\s*\n/)[0].slice(0, 350)}
               />
@@ -80,7 +81,7 @@ export function Story({
                 (s.summary || s.title).split(/\n\s*\n/)[0].slice(0, 350)
                   .length && (
                 <details>
-                  <summary>阅读全文</summary>
+                  <summary>{msg("Read more")}</summary>
                   <Markdown text={s.summary || s.title} />
                 </details>
               )}
@@ -90,7 +91,7 @@ export function Story({
           ) : (
             <strong>
               {digest && s.title.startsWith("文件变更 · ")
-                ? "已更新项目文件：" + s.title.split("/").pop()
+                ? msg("Updated project file: ") + s.title.split("/").pop()
                 : s.title}
             </strong>
           )}
@@ -99,14 +100,14 @@ export function Story({
           )}
         </div>
         <div className="meta">
-          <a href={"#goal/" + s.goal_id}>{s.goal || "查看目标"}</a>
+          <a href={"#goal/" + s.goal_id}>{s.goal || msg("View goal")}</a>
           <span>·</span>
           <time>{dt(s.updated)}</time>
           <Provider value={s.provider} />
         </div>
         <div className="links">
           <button onClick={() => set(!expanded)} aria-expanded={expanded}>
-            <ChevronDown size={14} /> {expanded ? "收起证据" : "查看证据"}
+            <ChevronDown size={14} /> {expanded ? msg("Hide evidence") : msg("Show evidence")}
           </button>
           <button
             onClick={() =>
@@ -118,8 +119,7 @@ export function Story({
               })
             }
           >
-            <MessageSquare size={13} /> 跟进
-          </button>
+            <MessageSquare size={13} />{msg(" Follow up")}</button>
         </div>
         {expanded && <Evidence id={s.id} until={until} />}
       </div>
@@ -154,24 +154,22 @@ export function Today() {
   );
   const date = new Date();
   const labels: Record<string, string> = {
-    since: "上次阅读以来",
-    today: "今天",
-    week: "近七天",
+    since: msg("Since last read"),
+    today: msg("Today"),
+    week: msg("Last seven days"),
   };
   return (
     <>
       <Head
-        title="今日简报"
-        sub={date.toLocaleDateString("zh-CN", {
+        title={msg("Daily briefing")}
+        sub={date.toLocaleDateString(locale(), {
           year: "numeric",
           month: "long",
           day: "numeric",
           weekday: "long",
         })}
       >
-        <button className="primary" onClick={() => (location.hash = "chat")}>
-          交代一件事
-        </button>
+        <button className="primary" onClick={() => (location.hash = "chat")}>{msg("Give an assignment")}</button>
       </Head>
       <div className="toolbar">
         <div className="tabs">
@@ -190,11 +188,11 @@ export function Today() {
           ))}
         </div>
         <select
-          aria-label="历史简报"
+          aria-label={msg("Past briefings")}
           value={snapshot}
           onChange={(e) => setSnapshot(e.target.value)}
         >
-          <option value="">历史简报</option>
+          <option value="">{msg("Past briefings")}</option>
           {history.data?.map((h) => (
             <option key={h.id} value={h.id}>
               {dt(h.generated)} · {labels[h.window]}
@@ -210,11 +208,9 @@ export function Today() {
             <section>
               <div className="section-head">
                 <h2>
-                  <span className="marker amber" />
-                  需要你处理 <i>{b.sections.needs.length}</i>
+                  <span className="marker amber" />{msg("Needs your attention ")}<i>{b.sections.needs.length}</i>
                 </h2>
-                <a href="#inbox">
-                  查看收件箱 <ArrowUpRight size={14} />
+                <a href="#inbox">{msg("View inbox ")}<ArrowUpRight size={14} />
                 </a>
               </div>
               {[...b.sections.needs]
@@ -232,10 +228,10 @@ export function Today() {
                       <div className="meta">
                         <b>
                           {i.kind === "input"
-                            ? "待答复"
+                            ? msg("Awaiting reply")
                             : i.kind === "decision"
-                              ? "待核对"
-                              : "待审批"}
+                              ? msg("Needs verification")
+                              : msg("Needs approval")}
                         </b>
                         <span>·</span>
                         {i.goal}
@@ -245,12 +241,10 @@ export function Today() {
                       <p>
                         {i.reason === "此操作需要本次授权"
                           ? decisionCopy(i).facts[0]
-                          : i.reason}
+                          : i.provider === "demo" ? serviceLabel(i.reason || "") : i.reason}
                       </p>
                     </div>
-                    <a className="btn primary" href={"#inbox/" + i.id}>
-                      审阅请求
-                    </a>
+                    <a className="btn primary" href={"#inbox/" + i.id}>{msg("Review request")}</a>
                   </div>
                 ))}
             </section>
@@ -260,14 +254,14 @@ export function Today() {
             !b.sections.needs.length && (
               <div className="quiet">
                 <CheckCheck size={28} />
-                <h2>暂无重要变化</h2>
-                <p>这段时间没有新的交付，也没有需要你决定的事。</p>
+                <h2>{msg("No important changes")}</h2>
+                <p>{msg("No new deliveries or decisions in this period.")}</p>
               </div>
             )}
           {(
             [
-              ["需要留意的问题", ordered?.risks],
-              ["最新交付", results],
+              [msg("Issues to watch"), ordered?.risks],
+              [msg("Latest deliveries"), results],
             ] as const
           ).map(
             ([title, rows]) =>
@@ -293,7 +287,7 @@ export function Today() {
           )}
           {b.sections.next.length > 0 && (
             <section>
-              <h2>接下来</h2>
+              <h2>{msg("Up next")}</h2>
               {b.sections.next.map((j: Data) => (
                 <p key={j.id}>
                   <a href={"#goal/" + j.goal_id}>{j.instruction}</a> ·{" "}
@@ -305,20 +299,17 @@ export function Today() {
           <footer className="readbar">
             <span>
               <Clock3 size={14} />
-              {b.window_start ? dt(b.window_start) : "首次记录"} 至{" "}
-              {dt(b.window_end)} · 汇总 {b.count} 条事件
-            </span>
+              {b.window_start ? dt(b.window_start) : msg("First record")}{msg(" to")}{" "}
+              {dt(b.window_end)}{msg(" · Total: ")}{b.count}{msg(" events")}</span>
             <Action
               run={async () => {
                 await api("/briefings/" + b.id + "/acknowledge", {});
                 setSnapshot("");
                 setWin("since");
-                notice("已更新阅读位置");
+                notice(msg("Reading position saved"));
               }}
             >
-              <Check size={14} />
-              标记已读
-            </Action>
+              <Check size={14} />{msg("Mark as read")}</Action>
           </footer>
         </>
       )}

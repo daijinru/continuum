@@ -3,6 +3,12 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
 if (process.isMainFrame) {
+  contextBridge.exposeInMainWorld("continuumLanguage", {
+    initial: process.argv.includes("--continuum-language=zh-CN") ? "zh-CN" : "en",
+    save: language => ipcRenderer.send("workspace:language", language),
+  });
+}
+if (process.isMainFrame && process.argv.includes("--continuum-dev-update")) {
   contextBridge.exposeInMainWorld("continuumDevUpdate", {
     subscribe(listener) {
       const receive = (_event, state) => listener(state);

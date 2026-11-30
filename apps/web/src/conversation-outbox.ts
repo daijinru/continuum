@@ -1,3 +1,4 @@
+import { msg } from "./i18n.ts";
 import { logPage } from "./conversation-log.ts";
 import type { ReplyQuote } from "./reply-quote.ts";
 import { useSyncExternalStore } from "react";
@@ -105,7 +106,7 @@ async function deliver() {
           status: "failed",
           error:
             e instanceof TypeError
-              ? "暂时无法连接工作台"
+              ? msg("Cannot connect to the workspace")
               : (e as Error).message,
         });
       }

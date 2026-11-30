@@ -1,3 +1,4 @@
+import { msg } from "./i18n.ts";
 import React, { useState } from "react";
 import { useRowState } from "./chat-row-state.ts";
 import { api } from "./lib.tsx";
@@ -8,9 +9,7 @@ export function ProjectFolder({ canChoose }: { canChoose: boolean }) {
   const [error, setError] = useState("");
   return (
     <>
-      <label>
-        项目目录的绝对路径
-        <input
+      <label>{msg("Absolute project folder path")}<input
           name="path"
           required
           value={path}
@@ -34,9 +33,7 @@ export function ProjectFolder({ canChoose }: { canChoose: boolean }) {
               setChoosing(false);
             }
           }}
-        >
-          选择文件夹…
-        </button>
+        >{msg("Choose folder…")}</button>
       )}
       {error && <p role="alert">{error}</p>}
     </>

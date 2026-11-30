@@ -1,3 +1,4 @@
+import { say } from "./language.ts";
 import {
   directory,
   DirectoryUnavailable,
@@ -22,7 +23,7 @@ export function holdDirectory(db: Store, goal: Row, reason: string) {
     db,
     "assistant",
     "directory",
-    `「${goal.title}」本次工作还没开始，${reason}。恢复原目录后会自动继续。如果项目已搬走，可以在这里为这项委托确认新位置。`,
+    say("“{0}” has not started. {1}. Restore the original folder to resume automatically, or confirm a new location here.", goal.title, reason),
     [goal.id],
     "directory:" + uid(),
   );
@@ -45,7 +46,7 @@ export function releaseDirectory(
 ) {
   const goal = db.must("SELECT * FROM goals WHERE id=?", hold.goal_id);
   if (goal.state !== "active" || goal.workspace_id !== hold.workspace_id)
-    throw new Problem("委托已暂停、结束或变更，请先查看当前状态。", 409);
+    throw new Problem(say("This assignment was paused, ended, or changed. Check its current state."), 409);
   db.enabledWorkspace(goal.workspace_id);
   let workspaceId = goal.workspace_id;
   if (path) {
@@ -70,7 +71,7 @@ export function releaseDirectory(
     path ?? null,
     hold.notice_id,
   );
-  return `「${goal.title}」的目录已确认，原工作将继续使用 ${location}。`;
+  return say("Folder confirmed for “{0}”. Work will continue in {1}.", goal.title, location);
 }
 
 export function checkRestoredDirectories(db: Store) {

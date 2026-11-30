@@ -1,3 +1,4 @@
+import { say, requestLanguage } from "./language.ts";
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
@@ -109,14 +110,14 @@ export class Service {
     );
     if (prior) {
       if (prior.content !== redact(request))
-        throw new Problem("提交编号已使用", 409);
+        throw new Problem(say("Submission ID already used"), 409);
       return this.goal(prior.goal_id);
     }
     const managed = !workspaceId;
     if (managed) {
       const root = join(realpathSync(this.db.home), "commissions");
       mkdirSync(root, { recursive: true, mode: 0o700 });
-      if (realpathSync(root) !== root) throw new Problem("委托目录已改变");
+      if (realpathSync(root) !== root) throw new Problem(say("Assignment directory changed"));
       workspaceId = this.db.workspace(mkdtempSync(join(root, "task-")), undefined, false).id;
     }
     // The queue retains work for an enabled project even if its folder moved
@@ -208,17 +209,17 @@ export class Service {
         goal.id,
       )
     )
-      throw new Problem("该委托由工作台直接处理，不启动 Codex。");
-    if (goal.state !== "active") throw new Problem("请先将目标恢复为进行中");
+      throw new Problem(say("The workspace handles this assignment directly without starting Codex."));
+    if (goal.state !== "active") throw new Problem(say("Set the goal to active first."));
     if (
       db.one(
         "SELECT id FROM agent_runs WHERE goal_id=? AND finished IS NULL",
         goal.id,
       )
     )
-      throw new Problem("该目标已有运行或需要核对的任务", 409);
+      throw new Problem(say("This goal already has a run or an outcome awaiting verification."), 409);
     if (pendingDirectory(db, goal.id))
-      throw new Problem("请先在主对话中确认这项委托的项目目录。", 409);
+      throw new Problem(say("Confirm this assignment’s project folder in main chat first."), 409);
     db.allowed(goal.workspace_id);
     const id = uid(),
       stamp = now();
@@ -266,7 +267,7 @@ export class Service {
       message &&
       (message.goal_id !== goalId || message.content !== redact(request))
     )
-      throw new Problem("提交编号已用于其他指令", 409);
+      throw new Problem(say("Submission ID belongs to another instruction"), 409);
     const previous = message?.source_run
       ? db.one(
           "SELECT id,thread_id FROM agent_runs WHERE goal_id=? AND id=?",
@@ -279,7 +280,7 @@ export class Service {
             goalId,
           )
         : null;
-    if (continuation && !previous) throw new Problem("尚无可以继续的线程");
+    if (continuation && !previous) throw new Problem(say("No thread available to resume"));
     const prompt = [
       goal.title,
       goal.description,
@@ -337,7 +338,7 @@ export class Service {
         type: current.thread_id ? "system.disconnected" : "run.failed",
         title: redact((e as Error).message),
       });
-      throw new Problem("启动未完成，请在活动记录查看原因", 503);
+      throw new Problem(say("Could not start. Check Activity for the reason."), 503);
     }
     return this.run(run.id);
   }
@@ -483,7 +484,10 @@ export class Service {
       projectStory(db, r, event, e);
       if (e.type === "agent.message" && e.data?.delivery === "async") deliverUpdate(db, r, event);
       if (!r.finished && target && this.run(id).finished)
-        reportRun(db, r, target, e.title);
+        requestLanguage.run(
+          db.one("SELECT language FROM main_tasks WHERE goal_id=?", r.goal_id)?.language ?? "zh-CN",
+          () => reportRun(db, r, target, e.title),
+        );
       if (e.approval && !r.finished && r.status !== "unknown") {
         const item = db.one(
           "SELECT * FROM inbox_items WHERE run_id=? AND request_id=?",
@@ -552,7 +556,7 @@ export class Service {
     this.goal(goalId);
     return db.tx(() => {
       const current = db.one("SELECT source FROM goal_approval_grants WHERE goal_id=?", goalId)?.source;
-      if (current && current !== source) throw new Problem("委托授权已更换，请刷新后重试。", 409);
+      if (current && current !== source) throw new Problem(say("Assignment grant changed. Refresh and try again."), 409);
       if (current) {
         db.run("DELETE FROM goal_approval_grants WHERE goal_id=? AND source=?", goalId, source);
         db.run("INSERT INTO audit_log(actor,action,target,detail,created) VALUES('user','revoke_goal',?,?,?)",
@@ -602,13 +606,13 @@ export class Service {
       item.scope !== this.db.allowed(goal.workspace_id) ||
       goal.state !== "active"
     )
-      throw new Problem("这条命令已无法核对，请刷新审批页", 409);
+      throw new Problem(say("This command can no longer be verified. Refresh the approval page."), 409);
     const review = this.adapters[run.provider].reviewCommand?.(
       run.id,
       item.request_id,
       version,
     );
-    if (!review) throw new Problem("原请求已失效或目录已改变", 409);
+    if (!review) throw new Problem(say("The original request expired or the directory changed."), 409);
     return review;
   }
   async decide(id: string, body: unknown, grant?: ApprovalGrant) {
@@ -623,7 +627,7 @@ export class Service {
     );
     if (logged) {
       if (logged.action !== d.decision)
-        throw new Problem("幂等键已用于另一决定", 409);
+        throw new Problem(say("Idempotency key belongs to another decision."), 409);
       return item;
     }
     if (
@@ -631,14 +635,14 @@ export class Service {
       item.version !== d.version ||
       !["pending", "deferred"].includes(item.status)
     )
-      throw new Problem("审批状态已变化，请刷新", 409);
+      throw new Problem(say("Approval state changed. Refresh the page."), 409);
     const choices: Record<string, string[]> = {
       approval: ["approve", "approve_run", "approve_goal", "deny", "defer"],
       input: ["answer", "defer"],
       decision: ["record", "defer"],
     };
     if (!choices[item.kind].includes(d.decision))
-      throw new Problem("决定类型与请求不符");
+      throw new Problem(say("Decision type does not match the request."));
     if (d.decision === "answer") {
       const questions = JSON.parse(item.action) as { id: string }[];
       if (
@@ -646,16 +650,16 @@ export class Service {
         Object.keys(d.answers).length !== questions.length ||
         questions.some((q) => !Object.hasOwn(d.answers!, q.id))
       )
-        throw new Problem("请回答每个问题");
+        throw new Problem(say("Answer each question."));
     }
     if (
       d.decision === "record" &&
       (!d.observed || !d.note || run.status !== "unknown")
     )
-      throw new Problem("请提供核对依据和实际终态");
+      throw new Problem(say("Provide the verified final state and supporting evidence."));
     if (item.expires && item.expires <= now()) {
       await this.expire(item);
-      throw new Problem("请求已过期，请查看关联运行的状态", 409);
+      throw new Problem(say("Request expired. Check the linked run."), 409);
     }
     const newRunGrant = d.decision === "approve_run" && !this.goalGrant(run.goal_id);
     const approving = d.decision === "approve" || d.decision === "approve_run" || d.decision === "approve_goal";
@@ -663,14 +667,14 @@ export class Service {
       const goal = this.goal(run.goal_id);
       const workspace = db.allowed(goal.workspace_id);
       if (item.risk.includes("仅可拒绝"))
-        throw new Problem("无法完整显示请求范围");
+        throw new Problem(say("Could not display the full scope of the request."));
       if (item.masked_command && !grant) {
         if (
           d.decision === "approve_run" ||
           !d.reviewKey ||
           this.reviewCommand(id, d.version).reviewKey !== d.reviewKey
         )
-          throw new Problem("请先在本机查看这条完整命令", 409);
+          throw new Problem(say("Review the full command locally first."), 409);
       }
       if (d.decision !== "approve" || grant) {
         if (
@@ -682,7 +686,7 @@ export class Service {
           run.status === "unknown" ||
           (grant && this.approvalGrant(item)?.source !== grant.source)
         )
-          throw new Problem("这项请求当前不能使用持续授权。", 409);
+          throw new Problem(say("This request cannot use a continuing grant."), 409);
       }
       // Reserve the original scope before yielding to the provider. A project
       // switch or withdrawal during the reply must not recreate consent.
@@ -696,7 +700,7 @@ export class Service {
               id,
             );
             if (!saved.changes)
-              throw new Problem("这项委托的授权正在处理，请稍后重试。", 409);
+              throw new Problem(say("An assignment grant is being processed. Try again shortly."), 409);
           }
           if (item.masked_command && !this.maskedCommandGrant(goal.id)) {
             const saved = db.run(
@@ -705,7 +709,7 @@ export class Service {
               id,
             );
             if (!saved.changes)
-              throw new Problem("这项委托的授权正在处理，请稍后重试。", 409);
+              throw new Problem(say("An assignment grant is being processed. Try again shortly."), 409);
           }
         });
     }
@@ -740,7 +744,7 @@ export class Service {
           }
           if (["pending", "deferred"].includes(this.inbox(id).status))
             this.verifyRunAfterDecision(item, "审批答复未确认送达，正在核对原运行");
-          throw new Problem("执行器未确认收到答复，请查看关联运行", 409);
+          throw new Problem(say("The executor did not confirm the reply. Check the linked run."), 409);
         }
       }
       db.tx(() => {

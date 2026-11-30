@@ -1,3 +1,4 @@
+import { msg } from "./i18n.ts";
 import React, { useEffect, useState } from "react";
 import { useApp } from "./lib.tsx";
 
@@ -25,21 +26,19 @@ export function DevUpdateNotice() {
     <div className="dev-update">
       <span role="status">
         {state === "pending"
-          ? "开发版有更新，当前委托结束后会自动重启。"
+          ? msg("Development update available. Continuum will restart when active assignments finish.")
           : state === "restarting"
-            ? "正在重启更新…"
-            : "开发版已更新。"}
+            ? msg("Restarting to update…")
+            : msg("Development build updated.")}
       </span>
       {state === "pending" && (
         <button
           onClick={() =>
             void window.continuumDevUpdate
               ?.requestRestart()
-              .catch(() => notice("未能请求重启，请再试一次。"))
+              .catch(() => notice(msg("Could not request a restart. Try again.")))
           }
-        >
-          立即重启更新
-        </button>
+        >{msg("Restart to update")}</button>
       )}
     </div>
   );

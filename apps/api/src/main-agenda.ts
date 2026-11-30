@@ -1,3 +1,4 @@
+import { requestLanguage, say } from "./language.ts";
 import { load } from "cheerio";
 import { execMeter } from "./usage.ts";
 import type { Service } from "./service.ts";
@@ -20,7 +21,7 @@ export function trendingRepos(html: string): Repo[] {
       description: $(row).find("p").first().text().trim().slice(0, 400),
     });
   });
-  if (!repos.length) throw Error("未能识别当次 GitHub 榜单");
+  if (!repos.length) throw Error(say("Could not parse the GitHub Trending list"));
   return repos;
 }
 async function fetchTrending() {
@@ -29,9 +30,9 @@ async function fetchTrending() {
     signal: AbortSignal.timeout(15000),
     headers: { Accept: "text/html" },
   });
-  if (!r.ok) throw Error(`GitHub 返回 ${r.status}`);
+  if (!r.ok) throw Error(say("GitHub returned {0}", r.status));
   const reader = r.body?.getReader();
-  if (!reader) throw Error("榜单为空");
+  if (!reader) throw Error(say("Empty trending list"));
   const chunks: Uint8Array[] = [];
   let n = 0;
   while (true) {
@@ -40,7 +41,7 @@ async function fetchTrending() {
     n += value.length;
     if (n > 3_000_000) {
       await reader.cancel();
-      throw Error("榜单过大");
+      throw Error(say("Trending list is too large"));
     }
     chunks.push(value);
   }
@@ -77,7 +78,7 @@ export class MainAgenda {
     for (const t of due) {
       if (t.mode === "trending") {
         if (this.active.has(t.goal_id) || this.active.size >= 2) continue;
-        const task = this.watch(t, at).finally(() =>
+        const task = requestLanguage.run(t.language, () => this.watch(t, at)).finally(() =>
           this.active.delete(t.goal_id),
         );
         this.active.set(t.goal_id, task);
@@ -88,14 +89,14 @@ export class MainAgenda {
           ),
         );
       } else
-        db.tx(() => {
+        requestLanguage.run(t.language, () => db.tx(() => {
           if (t.mode === "reminder") {
             const late = +at - Date.parse(t.next_at) > 60_000;
             post(
               db,
               "assistant",
               "reminder",
-              `${late ? "补发提醒（原定 " + stamp(t.next_at) + "）" : "到时间了"}：${t.description}`,
+              say("{0}: {1}", late ? say("Delayed reminder (scheduled for ") + stamp(t.next_at) + say(")") : say("Reminder"), t.description),
               [t.goal_id],
               `remind:${t.goal_id}:${t.next_at}`,
             );
@@ -157,7 +158,7 @@ export class MainAgenda {
               db.run(
                 "UPDATE main_tasks SET next_at=?,last_note=? WHERE goal_id=?",
                 new Date(+at + 60_000).toISOString(),
-                "等待当前工作、冷却期或运行额度",
+                say("Waiting for current work, cooldown, or run quota"),
                 t.goal_id,
               );
               return;
@@ -176,10 +177,10 @@ export class MainAgenda {
             "UPDATE main_tasks SET next_at=?,attempted=?,last_note=? WHERE goal_id=?",
             this.next(t, at),
             at.toISOString(),
-            t.mode === "reminder" ? "已在主对话提醒" : "本次工作已排队",
+            t.mode === "reminder" ? say("Reminder sent in main chat") : say("Work queued"),
             t.goal_id,
           );
-        });
+        }));
     }
   }
   private next(t: Row, at: Date) {
@@ -202,10 +203,10 @@ export class MainAgenda {
       checked,
       t.goal_id,
     );
-    let phase = "读取榜单";
+    let phase = say("read the trending list");
     try {
       const items = await this.fetchRepos();
-      phase = "筛选项目";
+      phase = say("filter repositories");
       const prior = db.all(
         "SELECT item FROM main_notified WHERE goal_id=?",
         t.goal_id,
@@ -250,10 +251,10 @@ export class MainAgenda {
           t.constraints_json,
         );
         const note = picks.length
-          ? `本次推荐 ${picks.length} 项。`
-          : "本次成功检查，没有符合要求的新推荐。";
+          ? say("Recommendations: {0}.", picks.length)
+          : say("Check complete. No new repositories matched.");
         if (picks.length || t.notify === "always") {
-          const body = `${note}\n\n${picks.map((p) => `- [${p.id}](https://github.com/${p.id})：${p.reason}`).join("\n")}\n\n[来源：GitHub Trending](${source}) · ${stamp(checked)}`;
+          const body = say("{0}\n\n{1}\n\n[Source: GitHub Trending]({2}) · {3}", note, picks.map((p) => say("- [{0}](https://github.com/{1}): {2}", p.id, p.id, p.reason)).join("\n"), source, stamp(checked));
           const msg = post(
             db,
             "assistant",
@@ -282,13 +283,13 @@ export class MainAgenda {
       if (!this.current(t)) return;
       db.tx(() => {
         const count = t.failures + 1,
-          note = `这次未能${phase}，不能判断有没有新项目。`;
+          note = say("Could not {0}. New matches are unknown.", phase);
         if (count === 3)
           post(
             db,
             "assistant",
             "problem",
-            `${t.title}：连续三次检查未完成。${t.succeeded ? "最近成功检查：" + stamp(t.succeeded) + "。" : "尚无成功检查。"}`,
+            say("{0}: Three consecutive checks failed. {1}", t.title, t.succeeded ? say("Last successful check: ") + stamp(t.succeeded) + say(".") : say("No successful checks yet.")),
             [t.goal_id],
             `watch-failed:${t.goal_id}:${t.next_at}`,
           );

@@ -1,3 +1,4 @@
+import { language, say } from "./language.ts";
 import { attachImages } from "./chat-images.ts";
 import { maxImages } from "../../../packages/contracts/src/chat-images.ts";
 import { z } from "zod";
@@ -53,7 +54,7 @@ export const projectDecision = z.discriminatedUnion("kind", [
 type ProjectDecision = z.infer<typeof projectDecision>;
 type Send = z.infer<typeof sendInput>;
 export const stamp = (date: string) =>
-  new Date(date).toLocaleString("zh-CN", {
+  new Date(date).toLocaleString(language(), {
     month: "numeric",
     day: "numeric",
     hour: "2-digit",
@@ -131,10 +132,10 @@ export function reportRun(db: Store, r: Row, type: string, title: string) {
       return;
     }
     const body = type === "succeeded"
-      ? last?.title || "本轮已结束，没有可阅读的回复。"
+      ? last?.title || say("The run ended without a readable reply.")
       : type === "interrupted" && r.thread_id
-        ? `本轮已中断：${title}。回复「继续任务」可从原线程接着做。`
-        : `本轮${type === "interrupted" ? "已中断" : "未完成"}：${title}`;
+        ? say("Run interrupted: {0}. Reply “continue task” to resume the original thread.", title)
+        : say("Run {0}: {1}", type === "interrupted" ? say("interrupted") : say("incomplete"), title);
     const id = post(
       db,
       "assistant",
@@ -159,40 +160,40 @@ export function nextSlot(cadence: string, clock: string, from: Date) {
 function when(a: Intent, instant: Date) {
   if (!a.at) {
     if (a.type === "reminder" || a.type === "reschedule")
-      throw new Problem("还缺少明确的提醒时间。");
+      throw new Problem(say("Specify a reminder time."));
     return {
       next: a.cadence === "once" ? null : nextSlot(a.cadence, "09:00", instant),
       clock: "09:00",
     };
   }
   if (!/^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d$/.test(a.at))
-    throw new Problem("无法确定本地执行时间，请补充日期和时间。");
+    throw new Problem(say("Specify the local date and time."));
   const d = new Date(a.at);
   const clock = a.at.slice(-5);
   if (!Number.isFinite(+d) || d.getDate() !== Number(a.at.slice(8, 10)))
-    throw new Problem("日期无效。");
+    throw new Problem(say("Invalid date."));
   if (d <= instant && a.cadence === "once")
-    throw new Problem("该时间已过，请指定下次执行时间。");
+    throw new Problem(say("That time has passed. Choose a future time."));
   return {
     next: d <= instant ? nextSlot(a.cadence, clock, instant) : d.toISOString(),
     clock,
   };
 }
-const labels: Record<string, string> = {
-  succeeded: "上一轮已结束",
-  failed: "上一轮未完成",
-  unknown: "失联，等待核对",
-  interrupted: "上一轮中断",
-  running: "执行中",
-  starting: "启动中",
-  waiting_approval: "正在等你的决定",
-  queued: "等待执行",
-  paused: "已暂停",
-  completed: "已完成",
-  archived: "已归档",
-  blocked: "受阻",
-};
 export function progress(db: Store, g: Row) {
+  const labels: Record<string, string> = {
+    succeeded: say("Last run finished"),
+    failed: say("Last run did not finish"),
+    unknown: say("Disconnected, awaiting verification"),
+    interrupted: say("Last run interrupted"),
+    running: say("Running"),
+    starting: say("Starting"),
+    waiting_approval: say("Awaiting your decision"),
+    queued: say("Queued"),
+    paused: say("Paused"),
+    completed: say("Completed"),
+    archived: say("Archived"),
+    blocked: say("Blocked"),
+  };
   const hold = pendingDirectory(db, g.id);
   if (hold) {
     const enabled = db.must(
@@ -203,9 +204,9 @@ export function progress(db: Store, g: Row) {
       g.state !== "active"
         ? labels[g.state] || g.state
         : !enabled
-          ? "项目已停用，需要先在设置中重新启用"
-          : "恢复原目录后会自动继续，也可以在主对话的提醒里确认新位置";
-    return `${g.title}：本次工作尚未开始，${hold.reason}。${next}。`;
+          ? say("Re-enable this project in Settings first")
+          : say("Restore the original directory to resume automatically, or confirm the new location in the chat notice");
+    return say("{0} has not started. {1}. {2}.", g.title, hold.reason, next);
   }
   const t = db.one("SELECT * FROM main_tasks WHERE goal_id=?", g.id);
   const r = db.one(
@@ -224,11 +225,11 @@ export function progress(db: Store, g: Row) {
   ).enabled;
   const facts = [labels[g.state], t?.last_note];
   if (disabled)
-    facts.push("项目已停用，在设置的「已授权项目」重新启用后可继续执行");
+    facts.push(say("Project disabled. Re-enable it in Authorized projects to resume"));
   if (t?.mode === "trending") {
-    if (t.attempted) facts.push("上次尝试 " + stamp(t.attempted));
+    if (t.attempted) facts.push(say("Last attempt: ") + stamp(t.attempted));
     facts.push(
-      t.succeeded ? "最近成功读取 " + stamp(t.succeeded) : "尚无成功读取记录",
+      t.succeeded ? say("Last successful read: ") + stamp(t.succeeded) : say("No successful reads yet"),
     );
   } else if (
     g.state === "active" &&
@@ -239,24 +240,24 @@ export function progress(db: Store, g: Row) {
       g.id,
     )
   ) {
-    facts.push("本次工作已排队，等待开始");
+    facts.push(say("Queued, waiting to start"));
   } else if (r) {
     const waiting = !disabled && g.state === "active" && waitingFor(db, r.id);
     if (waiting)
-      return g.title + "：" + (r.finished ? "" : (labels[r.status] || r.status) + "。") + (waiting.last_answer ? "已收到「" + String(waiting.last_answer).slice(0, 140) + "」。" : "") +
-        "正在等你补充：" + waiting.question;
+      return g.title + say(": ") + (r.finished ? "" : (labels[r.status] || r.status) + say(".")) + (waiting.last_answer ? say("Received “") + String(waiting.last_answer).slice(0, 140) + say("”. ") : "") +
+        say("Waiting for more information: ") + waiting.question;
     facts.push(labels[r.status] || r.status);
     const e = r.status === "waiting_approval"
       ? db.one("SELECT title,masked_command FROM inbox_items WHERE run_id=? AND blocking=1 AND status IN ('pending','deferred') ORDER BY created,rowid LIMIT 1", r.id)
       : db.one("SELECT title FROM raw_events WHERE run_id=? AND type IN ('agent.message','run.failed','run.interrupted','system.disconnected','system.reconciled','approval.resolved') ORDER BY seq DESC LIMIT 1", r.id);
     if (e) facts.push(String(e.title).replace(/\s+/g, " ").slice(0, 140));
     if (e?.masked_command)
-      facts.push("请打开「需要你决定」，在本机查看完整命令后允许这一次，或直接拒绝");
+      facts.push(say("Open Decisions to inspect the full command locally, then allow it once or deny it"));
   } else if (!t?.last_note)
-    facts.push(t?.mode === "reminder" ? "提醒已登记" : "尚无执行记录");
+    facts.push(t?.mode === "reminder" ? say("Reminder registered") : say("No runs recorded"));
   if (g.state === "active" && !disabled && next)
-    facts.push("下次 " + stamp(next));
-  return `${g.title}：${facts.filter(Boolean).join("；")}。`;
+    facts.push(say("Next: ") + stamp(next));
+  return say("{0}: {1}.", g.title, facts.filter(Boolean).join(say("; ")));
 }
 
 const sameName = (a: string, b: string) =>
@@ -297,7 +298,7 @@ export class MainConversation {
     const g = this.s.createCommission(a.text, key, project?.id, immediate);
     if (immediate && a.workload) db.run("UPDATE user_messages SET workload=? WHERE id=?", a.workload, key);
     db.run(
-      "INSERT INTO main_tasks(goal_id,mode,cadence,clock,next_at,notify,workload) VALUES(?,?,?,?,?,?,?)",
+      "INSERT INTO main_tasks(goal_id,mode,cadence,clock,next_at,notify,workload,language) VALUES(?,?,?,?,?,?,?,?)",
       g.id,
       a.type,
       a.cadence,
@@ -305,8 +306,15 @@ export class MainConversation {
       a.type === "trending" && !a.at ? instant.toISOString() : next,
       a.notify,
       a.workload ?? null,
+      language(),
     );
-    const answer = `已接下「${g.title}」。${project ? `将在「${project.name}」中工作。` : ""}${a.type === "trending" ? (a.notify === "changes" ? "只在有符合要求的新项目时告诉你。" : "按约定给你一份热榜结果。") : immediate ? "已排队执行。" : ""}${next ? `下次${a.type === "reminder" ? "提醒" : "执行"}：${stamp(next)}${a.cadence === "weekdays" ? "（工作日）" : a.cadence === "daily" ? "（每天）" : ""}。` : ""}`;
+    const destination = project ? say(" Work will run in “{0}”.", project.name) : "";
+    const delivery = a.type === "trending"
+      ? (a.notify === "changes" ? say(" I will report new matches when I find them.") : say(" I will send the agreed trending report."))
+      : immediate ? say(" Queued for execution.") : "";
+    const cadence = a.cadence === "weekdays" ? say(" (weekdays)") : a.cadence === "daily" ? say(" (daily)") : "";
+    const schedule = next ? say(" Next {0}: {1}{2}.", a.type === "reminder" ? say("reminder") : say("run"), stamp(next), cadence) : "";
+    const answer = say("Accepted “{0}”.{1}{2}{3}", g.title, destination, delivery, schedule);
     return { goal: g.id as string, answer };
   }
   resolveProject(id: string, decision: ProjectDecision, reply?: Send) {
@@ -318,7 +326,7 @@ export class MainConversation {
       );
       if (q.resolved_by) {
         if (q.decision !== JSON.stringify(decision))
-          throw new Problem("这项委托的项目选择已处理，请查看最新回复。", 409);
+          throw new Problem(say("The project was already selected. Check the latest reply."), 409);
         return { id: q.resolved_by as string };
       }
       const a = action.parse(JSON.parse(q.intent));
@@ -327,9 +335,9 @@ export class MainConversation {
         project = db.workspace(decision.path, decision.name);
       } else if (decision.kind === "select") {
         project = db.projects().find((p) => p.id === decision.workspaceId);
-        if (!project) throw new Problem("请选择已授权项目。");
+        if (!project) throw new Problem(say("Choose an authorized project."));
         if (!project.enabled && !decision.enable)
-          throw new Problem("项目已停用，请确认重新启用。");
+          throw new Problem(say("Confirm re-enabling this disabled project."));
         if (!project.enabled)
           db.run("UPDATE workspaces SET enabled=1 WHERE id=?", project.id);
       }
@@ -345,10 +353,10 @@ export class MainConversation {
         reply
           ? redact(reply.text)
           : project
-            ? `使用项目「${project.name}」`
+            ? say("Use project “{0}”", project.name)
             : created
-              ? "作为独立委托处理"
-              : "取消这项委托",
+              ? say("Use a separate workspace")
+              : say("Cancel this assignment"),
         refs,
         "project-answer:" + id,
         reply ? reply.replyTo || null : id,
@@ -361,7 +369,7 @@ export class MainConversation {
         db,
         "assistant",
         "ack",
-        created?.answer || `已取消「${a.text}」。`,
+        created?.answer || say("Cancelled “{0}”.", a.text),
         refs,
         "ack:" + user,
         user,
@@ -384,7 +392,7 @@ export class MainConversation {
       );
       if (hold.resolved_at) {
         if (path && path !== hold.replacement_path)
-          throw new Problem("这次目录变更已处理，请查看当前委托。", 409);
+          throw new Problem(say("This folder change was already handled. Check the assignment."), 409);
         if (!reply) return { id: hold.resolved_by ?? id };
       }
       const refs = [hold.goal_id];
@@ -396,8 +404,8 @@ export class MainConversation {
         reply
           ? redact(reply.text)
           : path
-            ? `为这项委托确认新位置：${path}`
-            : "原目录已恢复，继续",
+            ? say("Confirm the new assignment folder: {0}", path)
+            : say("Original folder restored. Continue"),
         refs,
         "in:" + key,
         reply ? (reply.replyTo ?? null) : id,
@@ -407,11 +415,11 @@ export class MainConversation {
       let answer: string;
       try {
         answer = hold.resolved_at
-          ? `这次目录问题已处理。${progress(db, this.s.goal(hold.goal_id))}`
+          ? say("The folder issue has been resolved. {0}", progress(db, this.s.goal(hold.goal_id)))
           : releaseDirectory(db, hold, user, path);
       } catch (e) {
         if (!reply || path || !(e instanceof DirectoryUnavailable)) throw e;
-        answer = `${e.message}，本次工作仍在等原目录恢复。也可以在提醒里确认新位置。`;
+        answer = say("{0}. Work is waiting for the original folder. You can also confirm a new location in the notice.", e.message);
       }
       post(db, "assistant", "ack", answer, refs, "ack:" + user, user);
       return { id: user };
@@ -429,7 +437,7 @@ export class MainConversation {
         previous.reply_to !== (b.replyTo || null) ||
         (previous.reply_goal && previous.reply_goal !== b.focus)
       )
-        throw new Problem("消息编号冲突", 409);
+        throw new Problem(say("Message ID conflict"), 409);
       return { id: b.key };
     }
     const reply = b.replyTo
@@ -437,10 +445,10 @@ export class MainConversation {
       : undefined;
     if (b.images?.length) {
       const images = b.images;
-      const instruction = text || "请分析随消息发送的图片。";
+      const instruction = text || say("Analyze the attached images.");
       return db.tx(() => {
         const related = reply ? db.all("SELECT goal_id FROM main_refs WHERE message_id=?", reply.id) : [];
-        if (!b.focus && related.length > 1) throw new Problem("请先选择要接收图片的委托");
+        if (!b.focus && related.length > 1) throw new Problem(say("Select the assignment that should receive the images."));
         const question = reply ?? db.one("SELECT * FROM main_messages ORDER BY seq DESC LIMIT 1");
         const followup = question && (reply || question.kind === "question") ? followupFor(db, question) : undefined;
         const target = b.focus ?? related[0]?.goal_id ?? followup?.goal;
@@ -450,16 +458,16 @@ export class MainConversation {
         if (target) {
           const mode = db.one("SELECT mode FROM main_tasks WHERE goal_id=?", target)?.mode;
           if (goal.state !== "active" || goal.provider !== "codex" || (mode && mode !== "work"))
-            throw new Problem("请选择可继续执行的 Codex 委托，或取消关联后发送图片");
+            throw new Problem(say("Choose a resumable Codex assignment or remove the link to send images."));
           if (followup && followup.goal === target) {
             if (!answerFollowup(db, followup, user, instruction))
-              throw new Problem("原问题当前不能接收资料，请取消关联后发送图片");
+              throw new Problem(say("This question can no longer receive information. Remove the link to send images."));
           } else {
             const prior = db.one("SELECT id FROM agent_runs WHERE goal_id=? AND thread_id IS NOT NULL ORDER BY created DESC,rowid DESC LIMIT 1", target);
             db.run("INSERT INTO user_messages(id,goal_id,scope,ref,content,created,status,source_run) VALUES(?,?,'goal',?,?,?,'queued',?)", user,target,target,instruction,now(),prior?.id ?? null);
           }
         }
-        post(db, "assistant", "ack", "已收到图片，已排队分析。", [goal.id], "ack:" + user, user);
+        post(db, "assistant", "ack", say("Images received and queued for analysis."), [goal.id], "ack:" + user, user);
         return { id: user };
       });
     }
@@ -478,7 +486,7 @@ export class MainConversation {
     if (pending.length === 1) {
       const question = pending[0];
       if (question.resolved_by)
-        throw new Problem("项目已确定，请回复接单消息。", 409);
+        throw new Problem(say("Project already selected. Reply to the acceptance message."), 409);
       const name = text
         .replace(/^(?:使用|选择|用)\s*/, "")
         .replace(/[。！!]$/, "")
@@ -499,7 +507,7 @@ export class MainConversation {
       if (/^(取消这项委托|取消)$/.test(text))
         return this.resolveProject(question.message_id, { kind: "cancel" }, b);
       if (b.replyTo)
-        throw new Problem("请在这条问题下确认项目，或回复已启用的项目名称。");
+        throw new Problem(say("Confirm a project below the question or reply with an enabled project name."));
     }
     const goals = db.all(
       `SELECT g.id,g.title,g.state,g.updated,h.notice_id directoryNotice FROM goals g
@@ -547,7 +555,7 @@ export class MainConversation {
     if (newLocation && reply)
       return this.resolveDirectory(reply.id, newLocation[1].trim(), b);
     let directoryChoices: Row[] = [];
-    const continueRequest = /^(?:请|那就|现在)?(?:(?:原)?目录(?:已恢复|恢复了)[，, ]*)?(?:继续(?:(?:原|这个|这项)?(?:任务|委托)|执行|工作|吧)?|接着做)[。！!\s]*$/.test(text);
+    const continueRequest = /^continue task[.!]?$/i.test(text) || /^(?:请|那就|现在)?(?:(?:原)?目录(?:已恢复|恢复了)[，, ]*)?(?:继续(?:(?:原|这个|这项)?(?:任务|委托)|执行|工作|吧)?|接着做)[。！!\s]*$/.test(text);
     if (continueRequest) {
       if (reply?.kind === "directory")
         return this.resolveDirectory(reply.id, undefined, b);
@@ -574,6 +582,7 @@ export class MainConversation {
       if (!directoryChoices.length && !targets && fresh && last.kind === "directory")
         return this.resolveDirectory(last.id, undefined, b);
     }
+    const quickProgress = text === "How is everything going?";
     const generic =
       /^(?:那|现在|目前|最近|都|总体|全部|这些委托|进度|任务|我的委托|请问|了|呢|的|如何|情况|怎么样|到哪一步|安排好了吗|进展|有什么|怎样|[？?！!。\s])+$/;
     const statusTitle = text
@@ -601,7 +610,7 @@ export class MainConversation {
           at: "",
           cadence: "once",
           notify: "always",
-          text: `这几项委托都在等目录恢复：${directoryChoices.map((h) => `「${h.title}」`).join("、")}。请回复要继续的那条目录提醒。`,
+          text: say("These assignments are waiting for their folders: {0}. Reply to the notice for the assignment you want to resume.", directoryChoices.map((h) => say("“{0}”", h.title)).join(say(", "))),
         },
       ];
     else if (continueRequest && !followup) {
@@ -610,7 +619,7 @@ export class MainConversation {
       actions = [{
         type: target ? "continue" : "clarify",
         target,
-        text: target ? text : "要继续哪项委托？请回复这项委托的消息。",
+        text: target ? text : say("Which assignment should resume? Reply to its message."),
         at: "",
         cadence: "once",
         notify: "always",
@@ -627,13 +636,13 @@ export class MainConversation {
         },
       ];
     else if (
-      generic.test(text) &&
+      quickProgress || generic.test(text) &&
       /怎么样|进度|进展|到哪一步|安排好了吗|情况|如何/.test(text)
     )
       actions = [
         {
           type: "status",
-          target: /都|总体|全部/.test(text) ? "" : focus,
+          target: quickProgress || /都|总体|全部/.test(text) ? "" : focus,
           text: "",
           at: "",
           cadence: "once",
@@ -648,7 +657,7 @@ export class MainConversation {
       actions = [
         {
           type: "clarify",
-          text: "要暂停哪一项委托？请告诉我名称。",
+          text: say("Which assignment should pause? Give its name."),
           target: "",
           at: "",
           cadence: "once",
@@ -680,7 +689,7 @@ export class MainConversation {
     const supplements = actions.filter(a => a.type === "supply" || a.type === "supply_partial");
     if (supplements.length && (!followup || actions.length !== 1 || supplements[0].target !== followup.goal ||
         (supplements[0].type === "supply_partial" && !supplements[0].text.trim())))
-      throw new Problem("无法将补充资料关联到原问题，请回复要补充的那条消息。");
+      throw new Problem(say("Reply to the original question to link this information."));
     // A clarifying question supersedes proposed side effects.
     const clarify = actions.find((a) => a.type === "clarify");
     if (clarify) actions = [clarify];
@@ -703,7 +712,7 @@ export class MainConversation {
           {
             ...a,
             type: "clarify",
-            text: "你指的是哪一项委托？请告诉我名称，或回复它的消息。",
+            text: say("Which assignment do you mean? Give its name or reply to its message."),
           },
         ];
         break;
@@ -730,9 +739,9 @@ export class MainConversation {
           links.push(target.goal);
           const missing = a.type === "supply_partial" ? redact(a.text.trim()) : undefined;
           if (!answerFollowup(db, target, user, text, missing))
-            answers.push("原问题当前不能继续接收资料。" + progress(db, this.s.goal(target.goal)));
+            answers.push(say("The original question can no longer accept information. ") + progress(db, this.s.goal(target.goal)));
           else if (!missing)
-            answers.push(this.s.run(target.run).finished ? "资料已收到，已排队继续原委托。" : "资料已收到，已排队在当前运行结束后继续原委托。");
+            answers.push(this.s.run(target.run).finished ? say("Information received. The assignment is queued to resume.") : say("Information received. The assignment will resume after the active run."));
           continue;
         }
         if (a.type === "talk" || a.type === "clarify") {
@@ -746,16 +755,16 @@ export class MainConversation {
           const show = targets.length ? targets : goals.slice(0, 5);
           answers.push(
             show.map((g) => progress(db, this.s.goal(g.id))).join("\n\n") ||
-              "目前没有委托。",
+              say("No assignments yet."),
           );
           links.push(...show.map((g) => g.id));
           continue;
         }
         if (["work", "reminder", "trending"].includes(a.type)) {
-          if (!a.text.trim()) throw new Problem("委托内容不能为空。");
+          if (!a.text.trim()) throw new Problem(say("An assignment needs a description."));
           if (a.type === "work" && a.notify === "changes")
             throw new Problem(
-              "当前有变化再报支持 GitHub 热榜；其他委托可按时交付。",
+              say("Change-only reports are supported for GitHub Trending. Other assignments can deliver on a schedule."),
             );
           const hint = a.type === "work" ? a.project?.trim() : "";
           let project: Row | undefined;
@@ -772,10 +781,10 @@ export class MainConversation {
               when(a, instant);
               const question =
                 hint === "?" || matches.length > 1
-                  ? `「${a.text}」要在哪个项目里做？`
+                  ? say("Which project should I use for “{0}”?", a.text)
                   : matches.length === 1 && !matches[0].enabled
-                    ? `「${hint}」已停用。要重新启用它来处理「${a.text}」吗？`
-                    : `要处理「${a.text}」，请确认「${hint}」对应的本地项目。`;
+                    ? say("“{0}” is disabled. Re-enable it for “{1}”?", hint, a.text)
+                    : say("For “{0}”, confirm which local project corresponds to “{1}”.", a.text, hint);
               const id = post(
                 db,
                 "assistant",
@@ -840,7 +849,7 @@ export class MainConversation {
           const canContinue = (!t || t.mode === "work") && run?.status === "interrupted" &&
             db.one("SELECT 1 FROM dispatchable_goals WHERE id=?", g.id);
           if (canContinue && !run.thread_id) {
-            answers.push(`「${g.title}」上一轮中断前没有留下线程，可以选择重新执行。`);
+            answers.push(say("“{0}” has no thread from its interrupted run. You can start a new run.", g.title));
           } else if (canContinue && !db.one(
             "SELECT 1 FROM user_messages WHERE goal_id=? AND status IN ('queued','dispatching')", g.id,
           )) {
@@ -848,7 +857,7 @@ export class MainConversation {
               "INSERT INTO user_messages(id,goal_id,scope,ref,content,created,status,source_run) VALUES(?,?,'goal',?,?,?,'queued',?)",
               uid(), g.id, g.id, text, now(), run.id,
             );
-            answers.push(`「${g.title}」已排队，将从中断的原线程继续。`);
+            answers.push(say("“{0}” is queued to resume its original thread.", g.title));
           } else {
             answers.push(progress(db, this.s.goal(g.id)));
           }
@@ -856,7 +865,7 @@ export class MainConversation {
         }
         if (a.type === "pause" || a.type === "stop" || a.type === "resume") {
           if (["archived", "completed"].includes(g.state))
-            throw new Problem("这项委托已经结束。");
+            throw new Problem(say("This assignment has ended."));
           if (a.type === "resume" && g.state === "active") {
             answers.push(progress(db, g));
             continue;
@@ -884,12 +893,12 @@ export class MainConversation {
             db.run("UPDATE main_tasks SET next_at=NULL WHERE goal_id=?", g.id);
           }
           answers.push(
-            `${g.title}：${a.type === "pause" ? "已暂停新的执行。" : a.type === "stop" ? "已停止后续工作，不再投递结果。" : "已恢复。"} `,
+            say("{0}: {1} ", g.title, a.type === "pause" ? say("New runs paused.") : a.type === "stop" ? say("Future work and delivery stopped.") : say("Resumed.")),
           );
         } else if (a.type === "preference") {
           const prefs: string[] = JSON.parse(g.constraints_json);
           if (!prefs.includes(a.text)) {
-            if (prefs.length >= 30) throw new Problem("委托要求过多。");
+            if (prefs.length >= 30) throw new Problem(say("Too many assignment instructions."));
             prefs.push(redact(a.text));
           }
           db.run(
@@ -899,11 +908,11 @@ export class MainConversation {
             g.id,
           );
           answers.push(
-            `已记住「${g.title}」的新要求：${a.text}。下次生效，不会重跑。`,
+            say("Saved new instructions for “{0}”: {1}. They apply to the next run.", g.title, a.text),
           );
         } else if (a.type === "reschedule") {
           if (!t || g.state !== "active")
-            throw new Problem("该委托不能在此修改排期，请查看委托详情。");
+            throw new Problem(say("Open the assignment details to change its schedule."));
           const { next, clock } = when(a, instant);
           db.run(
             "UPDATE main_tasks SET next_at=?,clock=?,cadence=? WHERE goal_id=?",
@@ -912,10 +921,10 @@ export class MainConversation {
             a.cadence,
             g.id,
           );
-          answers.push(`已调整「${g.title}」：下次 ${stamp(next!)}。`);
+          answers.push(say("Updated “{0}”. Next run: {1}.", g.title, stamp(next!)));
         } else if (a.type === "rerun") {
           if (g.state !== "active" || t?.mode === "reminder")
-            throw new Problem("这项委托当前不能重新执行。");
+            throw new Problem(say("This assignment cannot be rerun now."));
           if (
             t?.mode !== "trending" &&
             !db.must(
@@ -924,7 +933,7 @@ export class MainConversation {
             ).enabled
           ) {
             answers.push(
-              `「${g.title}」关联的项目已停用，请在设置的「已授权项目」中重新启用后再继续。`,
+              say("The project for “{0}” is disabled. Re-enable it in Authorized projects before continuing.", g.title),
             );
             continue;
           }
@@ -944,7 +953,7 @@ export class MainConversation {
               now(),
               a.workload ?? null,
             );
-          answers.push(`已安排重新执行「${g.title}」。`);
+          answers.push(say("Queued “{0}” for another run.", g.title));
         }
       }
       for (const goal of new Set(links))

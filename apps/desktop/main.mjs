@@ -9,7 +9,7 @@ import {
   Tray,
 } from "electron";
 import { fork } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 
 const development = !app.isPackaged;
@@ -24,6 +24,9 @@ if (development) {
   }
 }
 const profile = app.getPath("userData");
+const languageFile = join(profile, "language");
+let language;
+const nativeText = (english, chinese) => language === "zh-CN" ? chinese : english;
 const root = development
   ? join(import.meta.dirname, "../..")
   : join(process.resourcesPath, "workbench");
@@ -47,7 +50,7 @@ function environment() {
     !isAbsolute(data) ||
     (config.codexBinDirectory && !isAbsolute(config.codexBinDirectory))
   )
-    throw Error("工作台数据目录和 Codex 工具目录需要绝对路径。");
+    throw Error(nativeText("Use absolute paths for the workspace data and Codex tools directories.", "工作台数据目录和 Codex 工具目录需要绝对路径。"));
   return {
     ...process.env,
     PORT: process.env.PORT || (development ? "0" : "4317"),
@@ -74,9 +77,11 @@ function showWindow() {
       width: 1180,
       height: 820,
       webPreferences: {
-        preload: supervised
-          ? join(import.meta.dirname, "dev-preload.cjs")
-          : undefined,
+        preload: join(import.meta.dirname, "dev-preload.cjs"),
+        additionalArguments: [
+          "--continuum-language=" + language,
+          ...(supervised ? ["--continuum-dev-update"] : []),
+        ],
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
@@ -151,8 +156,8 @@ function startService() {
     }
     if (crashes.length >= 3) {
       dialog.showErrorBox(
-        "工作台服务未能启动",
-        "请检查端口、数据目录和旧工作台是否仍在运行，再重新打开 Continuum。",
+        nativeText("Workspace service could not start", "工作台服务未能启动"),
+        nativeText("Check the port and data directory, then quit any older workspace and reopen Continuum.", "请检查端口、数据目录和旧工作台是否仍在运行，再重新打开 Continuum。"),
       );
       quitting = true;
       app.quit();
@@ -208,10 +213,10 @@ async function confirmImmediateUpdate(event) {
   try {
     const { response } = await dialog.showMessageBox(win, {
       type: "warning",
-      message: "立即重启更新？",
+      message: nativeText("Restart now to update?", "立即重启更新？"),
       detail:
-        "立即重启会中断正在执行的委托。选择「继续等待」，委托结束后会自动更新。",
-      buttons: ["继续等待", "中断委托并重启"],
+        nativeText("Restarting now interrupts active assignments. Choose Wait to update after they finish.", "立即重启会中断正在执行的委托。选择「继续等待」，委托结束后会自动更新。"),
+      buttons: [nativeText("Wait", "继续等待"), nativeText("Interrupt and restart", "中断委托并重启")],
       defaultId: 0,
       cancelId: 0,
     });
@@ -260,9 +265,9 @@ async function quitWorkbench() {
         });
         const { data } = await res.json();
         if (data.tasks.some((task) => task.runId || task.state === "watching"))
-          warning = "有委托正在执行。现在退出可能会中断这些工作。";
+          warning = nativeText("Assignments are running. Quitting now may interrupt them.", "有委托正在执行。现在退出可能会中断这些工作。");
       } catch {
-        warning = "暂时无法确认委托状态。退出将停止本机服务。";
+        warning = nativeText("Assignment status is unavailable. Quitting will stop the local service.", "暂时无法确认委托状态。退出将停止本机服务。");
       }
       if (
         warning &&
@@ -270,7 +275,7 @@ async function quitWorkbench() {
           await dialog.showMessageBox({
             type: "warning",
             message: warning,
-            buttons: ["继续运行", "完全退出"],
+            buttons: [nativeText("Keep running", "继续运行"), nativeText("Quit", "完全退出")],
             cancelId: 0,
             defaultId: 0,
           })
@@ -287,9 +292,9 @@ async function quitWorkbench() {
 function menu() {
   const login = app.getLoginItemSettings();
   return [
-    { label: "打开工作台", click: showWindow },
+    { label: nativeText("Open workspace", "打开工作台"), click: showWindow },
     {
-      label: "登录时启动 Continuum",
+      label: nativeText("Start Continuum at login", "登录时启动 Continuum"),
       type: "checkbox",
       enabled: !development,
       checked: login.openAtLogin,
@@ -301,16 +306,17 @@ function menu() {
           status.status === "requires-approval"
         )
           void dialog.showMessageBox({
-            message: "请在系统设置的登录项中确认 Continuum 的启动权限。",
+            message: nativeText("Allow Continuum to start in System Settings under Login Items.", "请在系统设置的登录项中确认 Continuum 的启动权限。"),
           });
         updateMenus();
       },
     },
     { type: "separator" },
-    { role: "quit", label: "完全退出 Continuum" },
+    { role: "quit", label: nativeText("Quit Continuum", "完全退出 Continuum") },
   ];
 }
 function updateMenus() {
+  tray.setToolTip(nativeText("Continuum workspace", "Continuum 工作台"));
   tray.setContextMenu(Menu.buildFromTemplate(menu()));
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
@@ -336,6 +342,16 @@ else {
   app
     .whenReady()
     .then(() => {
+      const saved = existsSync(languageFile) ? readFileSync(languageFile, "utf8") : "";
+      language = ["en", "zh-CN"].includes(saved) ? saved :
+        app.getLocale().toLowerCase().startsWith("zh") ? "zh-CN" : "en";
+      ipcMain.on("workspace:language", (event, next) => {
+        if (!isWorkbenchFrame(event) || !["en", "zh-CN"].includes(next)) return;
+        writeFileSync(languageFile + ".tmp", next, { mode: 0o600 });
+        renameSync(languageFile + ".tmp", languageFile);
+        language = next;
+        updateMenus();
+      });
       if (development)
         app.dock?.setIcon(join(import.meta.dirname, "assets/continuum.png"));
       wantWindow =
@@ -371,7 +387,6 @@ else {
       app.on("activate", showWindow);
       tray = new Tray(nativeImage.createEmpty());
       tray.setTitle("Continuum");
-      tray.setToolTip("Continuum 工作台");
       updateMenus();
       serviceEnv = environment();
       startService();
@@ -381,7 +396,7 @@ else {
         console.error("Continuum 开发客户端启动失败", err);
         return app.exit(1);
       }
-      dialog.showErrorBox("Continuum 启动失败", err.message);
+      dialog.showErrorBox(nativeText("Continuum could not start", "Continuum 启动失败"), err.message);
       quitting = true;
       app.quit();
     });

@@ -52,6 +52,7 @@ try {
     "node_modules",
     "apps/api/node_modules",
     "apps/web/node_modules",
+    "packages/contracts/node_modules",
   ]) {
     await symlink(resolve(name), path(name), "dir");
   }
@@ -64,7 +65,7 @@ try {
     import assert from "node:assert/strict";
     import { existsSync, readFileSync, unlinkSync } from "node:fs";
     app.on("web-contents-created", (_event, contents) => {
-      contents.on("did-finish-load", () => console.log("TEST page", contents.getTitle(), contents.getURL()));
+      contents.on("did-finish-load", async () => console.log("TEST page", await contents.executeJavaScript('document.documentElement.dataset.build || document.title'), contents.getURL()));
     });
     let updateChoice = 0;
     dialog.showMessageBox = async (win, options) => {
@@ -110,6 +111,8 @@ try {
     }, 100).unref();
   `,
   );
+  await mkdir(join(temp, "profile"));
+  await writeFile(join(temp, "profile/language"), "zh-CN");
   const control = join(temp, "control");
   const command = async (action) => {
     await writeFile(control + ".tmp", action);
@@ -158,7 +161,7 @@ try {
   await command("navigate");
   await writeFile(
     web,
-    html.replace(/<title>.*?<\/title>/, "<title>updated</title>"),
+    html.replace("<html ", '<html data-build="updated" '),
   );
   await logged("TEST page updated " + url + "/#today");
   await command("check-notice");

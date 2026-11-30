@@ -1,3 +1,4 @@
+import { msg } from "./i18n.ts";
 import React from "react";
 import { useRowState } from "./chat-row-state.ts";
 import { Badge, dt, Status, api, useLoad, type Data } from "./lib.tsx";
@@ -22,7 +23,7 @@ function ApprovalList({ goal, before, revision }: { goal: string; before?: numbe
         (more ? (
           <ApprovalList goal={goal} revision={revision} before={data[data.length - 1].seq} />
         ) : (
-          <button onClick={() => setMore(true)}>查看更早的审批</button>
+          <button onClick={() => setMore(true)}>{msg("Earlier approvals")}</button>
         ))}
     </>
   );
@@ -40,30 +41,28 @@ export function ChatApprovals({
     <section className="chat-approvals">
       <details open={open}>
         <summary onClick={e => { e.preventDefault(); setOpen(!open); }}>
-          <strong>操作审批</strong>
+          <strong>{msg("Action approval")}</strong>
           <span className="approval-goal" title={message.refs[0]?.title}>
-            {message.refs[0]?.title || "这项委托"}
+            {message.refs[0]?.title || msg("this assignment")}
           </span>
           <span>
             {message.approvalPending
-              ? message.approvalPending + " 条待处理"
-              : "已处理 " + message.approvalTotal + " 条"}
+              ? msg("{0} pending", message.approvalPending)
+              : msg("Handled requests: {0}", message.approvalTotal)}
           </span>
         </summary>
         {open && (
           <>
             <ApprovalList goal={message.approvalGoal} revision={message.approvalRevision} />
             <div className="links">
-              <a href={"#goal/" + message.approvalGoal}>查看委托</a>
-              <button onClick={reply}>回复这条</button>
+              <a href={"#goal/" + message.approvalGoal}>{msg("View assignment")}</a>
+              <button onClick={reply}>{msg("Reply")}</button>
             </div>
           </>
         )}
       </details>
       {message.nextApproval && (
-        <a className="approval-next" href={"#inbox/" + message.nextApproval}>
-          去处理
-        </a>
+        <a className="approval-next" href={"#inbox/" + message.nextApproval}>{msg("Review")}</a>
       )}
     </section>
   );
