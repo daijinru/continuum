@@ -291,15 +291,16 @@ export class MainConversation {
   async drain() {
     await this.tail;
   }
-  private accept(a: Intent, instant: Date, project?: Row) {
+  private accept(a: Intent, instant: Date, project?: Row, imageMessage?: string) {
     const { db } = this.s;
     const { next, clock } = when(a, instant),
       immediate = a.type === "work" && !a.at;
     const key = uid();
     const g = this.s.createCommission(a.text, key, project?.id, immediate);
+    if (immediate && imageMessage) db.run("UPDATE user_messages SET image_message=? WHERE id=?", imageMessage, key);
     if (immediate && a.workload) db.run("UPDATE user_messages SET workload=? WHERE id=?", a.workload, key);
     db.run(
-      "INSERT INTO main_tasks(goal_id,mode,cadence,clock,next_at,notify,workload,language) VALUES(?,?,?,?,?,?,?,?)",
+      "INSERT INTO main_tasks(goal_id,mode,cadence,clock,next_at,notify,workload,language,image_message) VALUES(?,?,?,?,?,?,?,?,?)",
       g.id,
       a.type,
       a.cadence,
@@ -308,6 +309,7 @@ export class MainConversation {
       a.notify,
       a.workload ?? null,
       language(),
+      imageMessage ?? null,
     );
     const destination = project ? say(" Work will run in “{0}”.", project.name) : "";
     const delivery = a.type === "trending"
@@ -344,7 +346,8 @@ export class MainConversation {
       }
       const created =
         decision.kind !== "cancel"
-          ? this.accept(a, new Date(q.asked_at), project)
+          ? this.accept(a, new Date(q.asked_at), project,
+              db.one("SELECT message_id FROM conversation_images WHERE message_id=? LIMIT 1", q.request_id)?.message_id)
           : null;
       const refs = created ? [created.goal] : [];
       const user = post(
@@ -444,7 +447,9 @@ export class MainConversation {
     const reply = b.replyTo
       ? db.must("SELECT * FROM main_messages WHERE id=?", b.replyTo)
       : undefined;
-    if (b.images?.length) {
+    const linkedImage = reply && db.one("SELECT 1 FROM main_refs WHERE message_id=?", reply.id);
+    const simpleImage = !text || /^(?:读图|分析图片|看图|analy[sz]e (?:the )?image)[。.!！]?$/i.test(text);
+    if (b.images?.length && (b.focus || linkedImage || (simpleImage && !reply))) {
       const images = b.images;
       const instruction = text || say("Analyze the attached images.");
       return db.tx(() => {
@@ -673,6 +678,7 @@ export class MainConversation {
           projects: db
             .projects()
             .map(({ name, enabled }) => ({ name, enabled: !!enabled })),
+          ...(b.images?.length ? { attachedImages: b.images.length } : {}),
           replyTargets: bound,
           recentFocus: focus,
           replyText: followup ? followup.question : reply?.body.slice(0, 400) ?? null,
@@ -687,6 +693,11 @@ export class MainConversation {
         },
         execMeter(db, null),
       );
+    if (b.images?.length) {
+      const jobs = actions.filter(a => a.type === "work");
+      if (jobs.length > 1) throw new Problem(say("Select the assignment that should receive the images."));
+      if (actions.length === 1 && jobs.length) actions = [{ ...jobs[0], text }];
+    }
     const supplements = actions.filter(a => a.type === "supply" || a.type === "supply_partial");
     if (supplements.length && (!followup || actions.length !== 1 || supplements[0].target !== followup.goal ||
         (supplements[0].type === "supply_partial" && !supplements[0].text.trim())))
@@ -734,6 +745,7 @@ export class MainConversation {
         b.key,
         b.focus ?? null,
       );
+      if (b.images?.length) attachImages(db, user, b.images);
       for (const a of actions) {
         if (a.type === "supply" || a.type === "supply_partial") {
           const target = followup!;
@@ -806,7 +818,7 @@ export class MainConversation {
               continue;
             }
           }
-          const created = this.accept(a, instant, project);
+          const created = this.accept(a, instant, project, a.type === "work" && b.images?.length ? user : undefined);
           links.push(created.goal);
           answers.push(created.answer);
           continue;
