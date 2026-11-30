@@ -125,9 +125,10 @@ export function reportRun(db: Store, r: Row, type: string, title: string) {
       r.id,
     );
     const question = type === "succeeded" && last?.question;
-    if (type === "succeeded" && last?.delivery === "async") {
-      // The turn may end directly after an explicitly delivered message.
-      if (question && db.one("SELECT 1 FROM main_messages WHERE id=?", last.id))
+    // Reconciliation may replay an async message that never reached main chat.
+    if (type === "succeeded" && last?.delivery === "async" &&
+        db.one("SELECT 1 FROM main_messages WHERE id=?", last.id)) {
+      if (question)
         db.run("INSERT OR IGNORE INTO followup_questions(message_id,run_id,question) VALUES(?,?,?)", last.id, r.id, question);
       return;
     }

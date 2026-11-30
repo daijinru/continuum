@@ -52,6 +52,46 @@ test("另一委托执行时独立投递即时消息，普通说明保持安静�
   ]);
 });
 
+test("Reconciliation delivers a missed final reply or question exactly once", async (t) => {
+  const { s, db, app } = await createServer({
+    home: mkdtempSync(join(tmpdir(), "continuum-replay-")),
+    worker: false,
+    seed: false,
+  });
+  t.after(() => app.close());
+  for (const deliveredBeforeDisconnect of [false, true]) {
+    for (const followup of ["", "Which draft should I use?"]) {
+      const goal = s.createCommission("Review the drafts", uid(), undefined, false);
+      const run = s.reserve(goal, uid(), "Review the drafts", uid());
+      const final = {
+        key: "final",
+        type: "agent.message",
+        title: "Drafts are ready.",
+        data: { phase: "final_answer", delivery: "async", followup },
+      };
+      s.event(run.id, { key: "start", type: "run.started", title: "Started" });
+      if (deliveredBeforeDisconnect) s.event(run.id, final);
+      s.event(run.id, { key: "loss", type: "system.disconnected", title: "Disconnected" });
+      s.adapters.codex.reconcile = async (context) => {
+        context.emit(final);
+        return "succeeded";
+      };
+      assert.equal((await s.reconcile(run.id)).status, "succeeded");
+      await s.reconcile(run.id);
+      const replies = timeline(db).filter((m) => m.refs.some((ref: { id: string }) => ref.id === goal.id));
+      assert.equal(replies.length, 1);
+      const [reply] = replies;
+      assert.equal(reply.body, followup ? final.title + "\n\n" + followup : final.title);
+      assert.equal(reply.kind, followup ? "question" : deliveredBeforeDisconnect ? "update" : "result");
+      if (followup) {
+        const saved = db.must("SELECT run_id,question FROM followup_questions WHERE message_id=?", reply.id);
+        assert.equal(saved.run_id, run.id);
+        assert.equal(saved.question, followup);
+      }
+    }
+  }
+});
+
 test("协议的异步标记和问题选项抵达主对话；回复归属本轮，不依赖结束通知", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "continuum-live-cli-"));
   writeFileSync(
