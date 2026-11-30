@@ -1,3 +1,4 @@
+import { memoryInstruction } from "./chat-memory.ts";
 import { say, requestLanguage } from "./language.ts";
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
@@ -66,7 +67,7 @@ export class Service {
     return this.db.must("SELECT * FROM inbox_items WHERE id=?", id);
   }
   config() {
-    return JSON.parse(this.db.must("SELECT * FROM settings").config);
+    return { memoryMode: "suggest", ...JSON.parse(this.db.must("SELECT * FROM settings").config) };
   }
   createGoal(input: GoalInput) {
     this.db.allowed(input.workspaceId);
@@ -166,7 +167,8 @@ export class Service {
         goal.id,
         goal.workspace_id,
       ),
-      instruction: run.instruction + followupInstruction(this.db, run.goal_id, run.key),
+      instruction: run.instruction + followupInstruction(this.db, run.goal_id, run.key) +
+        (!run.thread_id && this.config().memoryMode === "automatic" ? memoryInstruction(this.db,goal.id) : ""),
       thread: run.thread_id,
       turn: run.turn_id,
       threadUsage: (thread, counts) => {

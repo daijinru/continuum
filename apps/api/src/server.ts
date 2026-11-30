@@ -607,7 +607,7 @@ export async function createServer(
   });
   route("PATCH", "/goals/:id/limits", ({ id, body }) => {
     s.goal(id);
-    const cfg = settingsInput.omit({ dailyTime: true }).parse(body);
+    const cfg = settingsInput.omit({ dailyTime: true, memoryMode: true }).parse(body);
     db.run(
       "INSERT INTO goal_limits VALUES(?,?) ON CONFLICT(goal_id) DO UPDATE SET config=excluded.config",
       id,

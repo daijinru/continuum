@@ -1,4 +1,6 @@
 export const chinese = {
+  "For “{0}”, your memory for “{1}” suggests “{2}”. Use this project or choose another.": "处理「{0}」时，关于「{1}」的记忆建议使用「{2}」。你可以确认或改选项目。",
+  " Used your saved project for “{0}”.": " 项目来自你为「{0}」保存的记忆。",
   "This memory changed. Read its current version and try again.": "这条记忆已更改，请核对当前内容后重试。",
   "Choose a PNG, JPEG, or WebP image.": "请选择 PNG、JPEG 或 WebP 图片",
   "This image has expired. Paste it again.": "图片已失效，请重新粘贴",
