@@ -1,4 +1,13 @@
 export const chinese = {
+  "Specify the subject, activity and memory to change, or edit it in Settings.": "请说明要修改哪一项记忆、适用对象和内容，也可以在设置中编辑。",
+  "Project association": "常用项目",
+  "Project knowledge": "项目知识",
+  "Reporting preference": "汇报偏好",
+  "Forget the following memory?": "忘记下面这条记忆吗？",
+  "Save the following memory?": "保存下面这条记忆吗？",
+  "Memory change cancelled.": "已取消这次记忆更改。",
+  "Memory forgotten.": "已忘记这条记忆。",
+  "Saved memory for “{0}” · {1}": "已保存「{0}」的记忆 · {1}",
   "For “{0}”, your memory for “{1}” suggests “{2}”. Use this project or choose another.": "处理「{0}」时，关于「{1}」的记忆建议使用「{2}」。你可以确认或改选项目。",
   " Used your saved project for “{0}”.": " 项目来自你为「{0}」保存的记忆。",
   "This memory changed. Read its current version and try again.": "这条记忆已更改，请核对当前内容后重试。",

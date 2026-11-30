@@ -1,0 +1,236 @@
+import { memoryEdit } from "../../../packages/contracts/src/chat-memory.ts";
+import { forgetMemory, memories, mentions, saveMemory } from "./chat-memory.ts";
+import { post } from "./main-messages.ts";
+import { say } from "./language.ts";
+import { Problem, type Store, uid, type Row } from "./db.ts";
+import type { MemoryPlan } from "./main-model.ts";
+
+export function linkedMemoryRequest(db: Store, id: string) {
+  return db.one(
+    "SELECT * FROM chat_memory_requests WHERE message_id=? OR receipt=?",
+    id,
+    id,
+  );
+}
+export function memoryCommand(text: string, linked: boolean) {
+  return (
+    /^(?:请(?:帮我)?)?(?:记住|记下|忘掉|忘记)|^(?:please\s+)?(?:remember|forget)\b/i.test(
+      text,
+    ) ||
+    /^(?:今后|以后|从今以后).*(?:都用|改用|迁到|一律|优先)/.test(text) ||
+    (linked && /^(?:改为|改用|删掉|改成|change|use|update)\s*/i.test(text))
+  );
+}
+export function directMemoryChange(
+  db: Store,
+  text: string,
+  entry: Row | undefined,
+): MemoryPlan | undefined {
+  if (!entry) return;
+  const command = text.trim().replace(/[。.!！]$/, "");
+  if (
+    /^(?:忘掉|忘记|删除)(?:这条|这个)(?:记忆)?$|^forget this(?: memory)?$/i.test(
+      command,
+    )
+  )
+    return { op: "forget", kind: entry.kind, subject: "", cue: "", value: "" };
+  if (entry.kind !== "project") return;
+  const name =
+    /^(?:(?:以后|今后)?(?:迁到|改用|改到)|(?:move to|switch to)\s+)\s*(.+)$/i
+      .exec(command)?.[1]
+      ?.trim();
+  if (!name) return;
+  const matched = db
+    .projects()
+    .filter((p) => p.enabled && p.name.toLowerCase() === name.toLowerCase());
+  if (matched.length === 1)
+    return {
+      op: "save",
+      kind: "project",
+      subject: "",
+      cue: "",
+      value: matched[0].name,
+    };
+}
+export function proposeMemory(
+  db: Store,
+  key: string,
+  text: string,
+  plan: MemoryPlan,
+  reply?: Row,
+) {
+  const previous = reply && linkedMemoryRequest(db, reply.id);
+  const user = post(
+    db,
+    "user",
+    "message",
+    text,
+    [],
+    "in:" + key,
+    reply?.id ?? null,
+    key,
+  );
+  const question = () => {
+    post(
+      db,
+      "assistant",
+      "question",
+      say(
+        "Specify the subject, activity and memory to change, or edit it in Settings.",
+      ),
+      [],
+      "memory-question:" + key,
+      user,
+    );
+    return { id: user };
+  };
+  if (plan.op === "ordinary") return question();
+  const linked =
+    previous?.applied === 1
+      ? db.one(
+          "SELECT * FROM chat_memory WHERE id=? AND kind IS NOT NULL",
+          previous.memory_id,
+        )
+      : undefined;
+  if (previous && (!linked || linked.version !== previous.version + 1))
+    return question();
+  const subject = plan.subject.trim() || linked?.subject;
+  const cue = plan.cue.trim() || linked?.cue || "";
+  if (
+    !subject ||
+    (!mentions(text, subject) && subject !== linked?.subject) ||
+    (cue && !mentions(text, cue) && cue !== linked?.cue)
+  )
+    return question();
+  const kind = linked?.kind ?? plan.kind;
+  const matches = linked
+    ? [linked]
+    : memories(db).filter(
+        (r) =>
+          r.kind === kind &&
+          r.subject.toLowerCase() === subject.toLowerCase() &&
+          (r.cue.toLowerCase() === cue.toLowerCase() ||
+            (plan.op === "forget" && !cue)),
+      );
+  if (matches.length > 1 || (plan.op === "forget" && !matches.length))
+    return question();
+  const existing = matches[0];
+  let value = plan.value.trim();
+  let display = value;
+  if (plan.op === "forget") {
+    value = existing.value;
+    display =
+      kind === "project"
+        ? (db.projects().find((w) => w.id === value)?.name ?? "")
+        : value;
+  } else {
+    if (!value || !text.toLowerCase().includes(value.toLowerCase()))
+      return question();
+    if (kind === "project") {
+      const projects = db
+        .projects()
+        .filter(
+          (w) => w.enabled && w.name.toLowerCase() === value.toLowerCase(),
+        );
+      if (projects.length !== 1) return question();
+      value = projects[0].id;
+      display = projects[0].name + " · " + projects[0].path;
+    }
+  }
+  const edit = memoryEdit.parse({
+    kind,
+    subject,
+    cue: plan.op === "forget" ? existing.cue : cue,
+    value,
+    version: existing?.version ?? 0,
+  });
+  const scope = [subject, edit.cue].filter(Boolean).join(" · ");
+  const label =
+    kind === "project"
+      ? say("Project association")
+      : kind === "fact"
+        ? say("Project knowledge")
+        : say("Reporting preference");
+  const body =
+    say(
+      plan.op === "forget"
+        ? "Forget the following memory?"
+        : "Save the following memory?",
+    ) +
+    "\n\n" +
+    scope +
+    "\n" +
+    label +
+    " · " +
+    display;
+  const id = post(
+    db,
+    "assistant",
+    "memory",
+    body,
+    [],
+    "memory-proposal:" + key,
+    user,
+  );
+  db.run(
+    "INSERT INTO chat_memory_requests(message_id,source_message,memory_id,version,operation,edit) VALUES(?,?,?,?,?,?)",
+    id,
+    user,
+    existing?.id ?? uid(),
+    edit.version,
+    plan.op,
+    JSON.stringify(edit),
+  );
+  return { id: user };
+}
+export function decideMemory(db: Store, id: string, apply: boolean) {
+  return db.tx(() => {
+    const q = db.must(
+      "SELECT * FROM chat_memory_requests WHERE message_id=?",
+      id,
+    );
+    if (q.receipt) {
+      if (!!q.applied !== apply)
+        throw new Problem(
+          say("This memory changed. Read its current version and try again."),
+          409,
+        );
+      return { id: q.receipt };
+    }
+    const edit = memoryEdit.parse(JSON.parse(q.edit));
+    let body = say("Memory change cancelled.");
+    if (apply) {
+      if (q.operation === "forget") {
+        forgetMemory(db, q.memory_id, q.version);
+        body = say("Memory forgotten.");
+      } else {
+        saveMemory(db, q.memory_id, edit, q.source_message);
+        const value =
+          edit.kind === "project"
+            ? db.must("SELECT name FROM workspaces WHERE id=?", edit.value).name
+            : edit.value;
+        body = say(
+          "Saved memory for “{0}” · {1}",
+          [edit.subject, edit.cue].filter(Boolean).join(" · "),
+          value,
+        );
+      }
+    }
+    const receipt = post(
+      db,
+      "assistant",
+      "memory-receipt",
+      body,
+      [],
+      "memory-decision:" + id,
+      id,
+    );
+    db.run(
+      "UPDATE chat_memory_requests SET applied=?,receipt=?,edit='{}' WHERE message_id=?",
+      Number(apply),
+      receipt,
+      id,
+    );
+    return { id: receipt };
+  });
+}

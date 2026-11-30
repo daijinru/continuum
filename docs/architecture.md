@@ -34,6 +34,12 @@ Before dispatch, the service checks that the folder exists and still resolves to
 
 `main-agenda.ts` handles schedules created in chat. After sleep it coalesces missed runs using the local calendar. Reminders go straight to chat. Ordinary work uses a durable queue. GitHub Trending reads and model filtering have concurrency limits. Successful source snapshots go into `main_observations` and delivered repository IDs into `main_notified`, independently of the user’s read cursor. Before delivery the scheduler rechecks state, preferences, and the time slot. The result, deduplication record, and next schedule commit together. Three consecutive failures trigger one notice.
 
+### Main chat memory
+
+In Settings, add a subject and optionally an activity keyword to a project association, fact or reporting preference. You can also write “Remember that Orchid logs are in Blue” in main chat. Check the proposed subject, activity and project, then confirm. Reply to the saved receipt to correct or forget that entry. Settings shows the source and last change. The original conversation remains available as history.
+
+The default mode suggests a matching project and waits for your choice. Automatic mode can use one unambiguous authorized project and supply up to three matched notes (at most 1,200 UTF-8 bytes together) to a new execution. An explicit destination for this assignment takes precedence. Off disables retrieval. Each local data profile has its own records. The real desktop regression runs with `pnpm build && node tests/desktop-memory.mjs` and uses synthetic folders and the installed Codex.
+
 ## Sending and reading long conversations
 
 The browser immediately displays the outgoing message, clears the composer, and stores its text, key, and reply target in the tab’s outbox. Confirmation merges the optimistic row with the saved message using that key. Retrying after a lost receipt reuses the key. [Conversation outbox](../apps/web/src/conversation-outbox.ts)

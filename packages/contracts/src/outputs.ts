@@ -126,6 +126,7 @@ const conversationRows = z.array(
 import { memoryRow } from "./chat-memory.ts";
 
 export const outputs: Record<string, ZodTypeAny> = {
+  "POST /conversation/memory/:id": row({id}),
   "GET /memory": z.array(memoryRow),
   "POST /memory/:id": row({ id }),
   "POST /memory/:id/forget": row({ id }),
