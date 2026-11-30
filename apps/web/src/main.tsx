@@ -34,6 +34,7 @@ const routes = [
 ] as const;
 function App() {
   const language = useLanguage();
+  const switchLabel = language === "en" ? "Switch to Simplified Chinese" : "切换到英文";
   const [route, setRoute] = useState(location.hash.slice(1) || "chat"),
     [revision, setRev] = useState(0),
     [notice, setNotice] = useState(""),
@@ -147,14 +148,6 @@ function App() {
               ))}
           </nav>
           <div className="aside-bottom">
-            <label className="language-picker">
-              <Languages size={16} aria-hidden="true" />
-              <select aria-label={msg("Language")} value={language}
-                onChange={e => setLanguage(e.target.value === "zh-CN" ? "zh-CN" : "en")}>
-                <option value="en" lang="en">English</option>
-                <option value="zh-CN" lang="zh-CN">简体中文</option>
-              </select>
-            </label>
             <details className="secondary-nav">
               <summary>{msg("More tools")}</summary>
               <nav>
@@ -219,6 +212,14 @@ function App() {
                   </a>
                 </>
               )}
+              <button
+                type="button"
+                aria-label={switchLabel}
+                title={switchLabel}
+                onClick={() => setLanguage(language === "en" ? "zh-CN" : "en")}
+              >
+                <Languages size={17} aria-hidden="true" />
+              </button>
               <button
                 aria-label={msg("Toggle light and dark theme")}
                 title={msg("Toggle light and dark theme")}
