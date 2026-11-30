@@ -398,7 +398,7 @@ export class Service {
       if (e.approval && !r.finished && r.status !== "unknown") {
         const a = e.approval;
         db.run(
-          "INSERT OR IGNORE INTO inbox_items(id,goal_id,run_id,request_id,status,title,action,reason,scope,risk,created,expires,kind,blocking,allow_for_run,masked_command) VALUES(?,?,?,?,'pending',?,?,?,?,?,?,?,?,?,?,?)",
+          "INSERT OR IGNORE INTO inbox_items(id,goal_id,run_id,request_id,status,title,action,reason,scope,risk,created,expires,kind,blocking,allow_for_run,masked_command,single_use) VALUES(?,?,?,?,'pending',?,?,?,?,?,?,?,?,?,?,?,?)",
           uid(),
           r.goal_id,
           id,
@@ -424,6 +424,7 @@ export class Service {
               r.provider === "codex" &&
               (a.kind ?? "approval") === "approval",
           ),
+          Number(!!a.singleUse),
         );
       }
       if (e.type === "provider.request_closed")
@@ -535,6 +536,7 @@ export class Service {
     );
   }
   private approvalGrant(item: Row): ApprovalGrant | undefined {
+    if (item.single_use) return;
     if (item.masked_command) {
       const source = this.maskedCommandGrant(item.goal_id);
       return source ? { source, actor: "goal_grant" } : undefined;
@@ -565,7 +567,7 @@ export class Service {
     const pending = this.db.all(
       `SELECT i.id,i.goal_id,i.run_id,i.version,i.allow_for_run,i.masked_command,
         EXISTS(SELECT 1 FROM main_messages WHERE origin='inbox:'||i.id) asked
-       FROM inbox_items i WHERE i.status='pending' AND (i.allow_for_run=1 OR i.masked_command=1) ORDER BY i.created,i.rowid`,
+       FROM inbox_items i WHERE i.status='pending' AND i.single_use=0 AND (i.allow_for_run=1 OR i.masked_command=1) ORDER BY i.created,i.rowid`,
     );
     for (const item of pending) {
       if (this.deciding.has(item.id)) continue;
@@ -672,6 +674,7 @@ export class Service {
       }
       if (d.decision !== "approve" || grant) {
         if (
+          item.single_use ||
           !(item.allow_for_run || item.masked_command) ||
           item.scope !== workspace ||
           goal.state !== "active" ||

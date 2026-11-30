@@ -189,7 +189,7 @@ function Decision({ i }: { i: Data }) {
       </details>
       {open && !!i.masked_command && (
         <div>
-          <p>完整命令可能含敏感信息，仅在本机展示。按委托授权后，这项委托各轮的常规操作将自动通过，包括预览有遮盖的命令。</p>
+          <p>完整命令可能含敏感信息，仅在本机展示。{i.single_use ? "核对后可以允许这一次，也可以直接拒绝。" : "按委托授权后，这项委托各轮的常规操作将自动通过，包括预览有遮盖的命令。"}</p>
           {review ? (
             <>
               <p>执行目录　{review.cwd}</p>
@@ -224,7 +224,7 @@ function Decision({ i }: { i: Data }) {
                   允许本轮后续操作
                 </Action>
               )}
-              {(!!i.allow_for_run || !!i.masked_command) && (
+              {!i.single_use && (!!i.allow_for_run || !!i.masked_command) && (
                 <Action disabled={approvalDisabled}
                   run={() => decide("approve_goal", review ? { reviewKey: review.reviewKey } : {})}>
                   {i.masked_command ? "按委托授权" : "允许这项委托的后续操作"}

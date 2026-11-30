@@ -50,6 +50,7 @@ export type Observation = {
     blocking?: boolean;
     allowForRun?: boolean;
     maskedCommand?: boolean;
+    singleUse?: boolean;
   };
 };
 export type Sink = (event: Observation) => void;

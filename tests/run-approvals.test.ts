@@ -35,7 +35,8 @@ const file = (id, path) => {
   send({id,method:"item/fileChange/requestApproval",params:{...base,itemId:item.id}});
 };
 require("node:readline").createInterface({input:process.stdin}).on("line", line => {
-  const {method,id,result} = JSON.parse(line);
+  const {method,id,result,params} = JSON.parse(line);
+  if (["thread/start","thread/resume","turn/start"].includes(method)) fs.appendFileSync("policies", JSON.stringify({method,params})+"\\n");
   if (id === undefined) return;
   if (!method) {
     fs.appendFileSync("responses",id+" "+result.decision+"\\n");
@@ -70,111 +71,41 @@ require("node:readline").createInterface({input:process.stdin}).on("line", line 
   );
 }
 
-test("本轮授权经真实审批协议逐条答复，区分普通操作、额外授权、陈旧范围和其他运行", async () => {
-  const root = mkdtempSync(join(tmpdir(), "continuum-grant-"));
-  const project = join(root, "project"),
-    oldPath = process.env.PATH;
+test("已有项目新建和继续都在沙箱内按需审批，执行器索取额外权限时只允许单次决定", async () => {
+  const root = mkdtempSync(join(tmpdir(), "continuum-on-request-"));
+  const project = join(root, "project"), oldPath = process.env.PATH;
   mkdirSync(project);
   mkdirSync(join(project, "sub"));
   installCodex(root);
   process.env.PATH = root + ":" + oldPath;
-  const { app, s, db, token, worker } = await createServer({
-    home: join(root, "db"),
-    seed: false,
-    worker: false,
-  });
-  const decide = (id: string, decision: string, key = uid()) =>
-    app.inject({
-      method: "POST",
-      url: "/api/v1/inbox/" + id + "/decision",
-      headers: { "x-continuum-token": token },
-      payload: { decision, key, version: 1 },
-    });
+  const { app, s, db, worker } = await createServer({ home: join(root, "db"), seed: false, worker: false });
   try {
-    const w = db.workspace(project);
-    const make = () =>
-      s.createGoal({
-        title: "整理资料",
-        description: "协议测试",
-        workspaceId: w.id,
-        provider: "codex",
-        priority: 3,
-        criteria: ["记录实际答复"],
-        constraints: [],
-      });
-    const goal = make();
-    const r = await s.start(goal.id, uid());
-    const row = (id: number, run = r.id) =>
-      db.must(
-        "SELECT * FROM inbox_items WHERE run_id=? AND request_id=?",
-        run,
-        String(id),
-      );
-    const count = (run: string) =>
-      db.must("SELECT count(*) n FROM inbox_items WHERE run_id=?", run).n;
-    await until(() => count(r.id) === 2);
-    assert.equal(row(101).allow_for_run, 1);
-    const key = uid(),
-      first = row(101).id;
-    assert.equal((await decide(first, "approve_run", key)).statusCode, 200);
-    assert.equal((await decide(first, "approve_run", key)).statusCode, 200);
-    assert.equal((await decide(first, "approve", key)).statusCode, 409);
-    await until(() => count(r.id) === 8);
-    const other = await s.start(make().id, uid());
-    await until(() => count(other.id) === 2);
-    renameSync(join(project, "sub"), join(root, "moved"));
-    symlinkSync(join(root, "moved"), join(project, "sub"));
-    db.run("UPDATE workspaces SET enabled=0 WHERE id=?", w.id);
+    const goal = s.commission("检查项目", uid(), db.workspace(project).id);
+    const first = await s.start(goal.id, uid());
+    const item = (run: string, request: number) =>
+      db.one("SELECT * FROM inbox_items WHERE run_id=? AND request_id=?", run, String(request));
+    await until(() => !!item(first.id, 102));
+    const request = item(first.id, 101)!;
+    for (const decision of ["approve_run", "approve_goal"])
+      await assert.rejects(s.decide(request.id, { decision, key: uid(), version: 1 }));
+    await s.decide(request.id, { decision: "approve", key: uid(), version: 1 });
+    await until(() => !!item(first.id, 108));
     await worker.tick();
-    assert.equal(row(102).status, "pending");
-    db.run("UPDATE workspaces SET enabled=1 WHERE id=?", w.id);
-    await worker.tick();
-    await worker.tick();
-    const responses = () =>
-      readFileSync(join(project, "responses"), "utf8").trim().split("\n");
-    await until(() => responses().length === 4);
-    assert.deepEqual(responses(), [
-      "101 accept",
-      "102 accept",
-      "103 accept",
-      "104 accept",
-    ]);
-    for (const id of [102, 103, 104]) {
-      const audit = db.must(
-        "SELECT * FROM audit_log WHERE target=?",
-        row(id).id,
-      );
-      assert.equal(row(id).status, "approved");
-      assert.equal(audit.actor, "run_grant");
-      assert.equal(JSON.parse(audit.detail).grant, first);
+    assert.equal(item(first.id, 106)!.status, "pending");
+    assert.equal(item(first.id, 104)!.allow_for_run, 0);
+    s.event(first.id, {key: "done", type: "run.completed", title: "完成"});
+    await s.start(goal.id, uid(), undefined, true);
+    const policies = readFileSync(join(project, "policies"), "utf8").trim().split("\n").map(line => JSON.parse(line));
+    assert.deepEqual(policies.map(p => p.method), ["thread/start", "turn/start", "thread/resume", "turn/start"]);
+    for (const {method, params} of policies) {
+      assert.equal(params.approvalPolicy, "on-request");
+      assert.equal(params.approvalsReviewer, "user");
+      if (method === "turn/start") {
+        assert.equal(params.sandboxPolicy.type, "workspaceWrite");
+        assert.deepEqual(params.sandboxPolicy.writableRoots, [db.allowed(goal.workspace_id)]);
+        assert.equal(params.sandboxPolicy.networkAccess, false);
+      } else assert.equal(params.sandbox, "workspace-write");
     }
-    for (const id of [105, 106, 107, 108]) {
-      assert.equal(row(id).status, "pending");
-      assert.equal(row(id).allow_for_run, 0);
-      assert.notEqual(
-        (await decide(row(id).id, "approve_run")).statusCode,
-        200,
-      );
-      assert.notEqual(
-        (await decide(row(id).id, "approve_goal")).statusCode,
-        200,
-      );
-    }
-    assert.equal(row(101, other.id).status, "pending");
-    assert.equal(row(102, other.id).status, "pending");
-    assert.equal(
-      (await decide(row(101, other.id).id, "approve")).statusCode,
-      200,
-    );
-    await until(() => count(other.id) === 8);
-    await worker.tick();
-    assert.equal(row(103, other.id).status, "pending");
-    s.event(r.id, { key: "done", type: "run.completed", title: "完成" });
-    const next = await s.start(goal.id, uid(), undefined, true);
-    await until(() => count(next.id) === 2);
-    await worker.tick();
-    assert.equal(row(101, next.id).status, "pending");
-    assert.equal(row(102, next.id).status, "pending");
   } finally {
     await app.close();
     process.env.PATH = oldPath;
@@ -182,7 +113,7 @@ test("本轮授权经真实审批协议逐条答复，区分普通操作、额�
   }
 });
 
-test("在本机查看原文后按委托授权遮盖命令，跨重启生效且原文不进入历史", async () => {
+test("兼容历史脱敏授权，新的额外权限始终需要本机单次核对", async () => {
   const root = mkdtempSync(join(tmpdir(), "continuum-command-review-"));
   const project = join(root, "project"),
     oldPath = process.env.PATH;
@@ -207,7 +138,7 @@ test("在本机查看原文后按委托授权遮盖命令，跨重启生效且�
       });
     const first = goal(),
       second = goal();
-    const start = async (id: string) => {
+    const start = async (id: string, legacy = false) => {
       const run = await api.s.start(id, uid());
       const rows = () =>
         api.db.all(
@@ -215,6 +146,10 @@ test("在本机查看原文后按委托授权遮盖命令，跨重启生效且�
           run.id,
         );
       await until(() => rows().length === 10);
+      // Reconstruct the flags stored by releases before on-request approval.
+      if (legacy) api.db.run(
+        "UPDATE inbox_items SET single_use=0,allow_for_run=request_id IN ('100','101') WHERE run_id=?", run.id,
+      );
       return { run, rows: rows() };
     };
     const post = (url: string, payload: object, auth = true) =>
@@ -228,7 +163,7 @@ test("在本机查看原文后按委托授权遮盖命令，跨重启生效且�
       post(id + "/decision", { decision, reviewKey, key: uid(), version: 1 });
     const review = (id: string, auth = true) =>
       post(id + "/review", { version: 1 }, auth);
-    const { run, rows } = await start(first.id);
+    const { run, rows } = await start(first.id, true);
     const [probe, plain, once, source, next, ...excluded] = rows;
     assert.equal(probe.masked_command, 0);
     assert.equal(probe.status, "pending");
@@ -307,14 +242,13 @@ test("在本机查看原文后按委托授权遮盖命令，跨重启生效且�
     const later = await start(first.id),
       other = await start(second.id);
     await api.worker.tick();
-    assert.equal(api.s.inbox(later.rows[2].id).status, "approved");
+    assert.equal(api.s.inbox(later.rows[2].id).status, "pending");
+    assert.equal(api.s.inbox(later.rows[1].id).status, "pending");
     assert.equal(api.s.inbox(other.rows[2].id).status, "pending");
-    const audit = api.db.must(
-      "SELECT actor,detail FROM audit_log WHERE target=?",
-      later.rows[2].id,
-    );
-    assert.equal(audit.actor, "goal_grant");
-    assert.equal(JSON.parse(audit.detail).grant, source.id);
+    const fresh = later.rows[2].id;
+    const reviewed = (await review(fresh)).json().data;
+    assert.equal((await decide(fresh, "approve_goal", reviewed.reviewKey)).statusCode, 409);
+    assert.equal((await decide(fresh, "approve", reviewed.reviewKey)).statusCode, 200);
     api.s.revokeGoalGrant(first.id, plain.id);
     assert.equal(api.s.maskedCommandGrant(first.id), null);
     api.s.event(later.run.id, {
@@ -322,7 +256,7 @@ test("在本机查看原文后按委托授权遮盖命令，跨重启生效且�
       type: "run.completed",
       title: "完成",
     });
-    const after = await start(first.id);
+    const after = await start(first.id, true);
     await api.worker.tick();
     assert.equal(api.s.inbox(after.rows[2].id).status, "pending");
     // A newly created grant can include masked commands from its first approval.

@@ -134,7 +134,7 @@ export class CodexAdapter implements AgentAdapter {
       const policy = {
         cwd: c.workspace,
         sandbox: "workspace-write" as const,
-        approvalPolicy: c.managedCommission ? ("never" as const) : ("untrusted" as const),
+        approvalPolicy: c.managedCommission ? ("never" as const) : ("on-request" as const),
         approvalsReviewer: "user" as const,
       };
       const result = c.thread
@@ -358,7 +358,8 @@ export class CodexAdapter implements AgentAdapter {
               : allowed
                 ? "需审查"
                 : "范围无法完整核验，仅可拒绝",
-            allowForRun: allowed && ordinary,
+            // Under on-request, every provider callback asks for a fresh decision.
+            singleUse: true,
             maskedCommand: masked,
           },
         });
