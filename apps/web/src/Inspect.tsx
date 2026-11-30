@@ -111,7 +111,7 @@ export function Inbox({ id }: { id?: string }) {
   );
 }
 function Decision({ i }: { i: Data }) {
-  const { chat, notice } = useApp(),
+  const { chat, notice, update } = useApp(),
     { data } = useData<Data>("/inbox/" + i.id),
     [busy, setBusy] = useState(false),
     [review, setReview] = useState<{command: string; cwd: string; reviewKey: string} | null>(null);
@@ -124,8 +124,11 @@ function Decision({ i }: { i: Data }) {
         version: i.version,
         ...extra,
       });
-      notice("决定已记录");
+      notice(d === "approve" ? "已向执行器发送本次允许" : d === "deny" ? "已向执行器发送拒绝" : "决定已记录");
       setReview(null);
+    } catch (error) {
+      update();
+      throw error;
     } finally {
       setBusy(false);
     }
@@ -190,16 +193,12 @@ function Decision({ i }: { i: Data }) {
       {open && !!i.masked_command && (
         <div>
           <p>完整命令可能含敏感信息，仅在本机展示。{i.single_use ? "核对后可以允许这一次，也可以直接拒绝。" : "按委托授权后，这项委托各轮的常规操作将自动通过，包括预览有遮盖的命令。"}</p>
-          {review ? (
+          {review && (
             <>
               <p>执行目录　{review.cwd}</p>
               <pre>{review.command}</pre>
               <button onClick={() => setReview(null)}>隐藏原文</button>
             </>
-          ) : (
-            <Action disabled={busy} run={async () => setReview(await api("/inbox/" + i.id + "/review", { version: i.version }))}>
-              在本机查看完整命令
-            </Action>
           )}
         </div>
       )}
@@ -212,13 +211,26 @@ function Decision({ i }: { i: Data }) {
         <div className="actions">
           {i.kind === "approval" ? (
             <>
-              <Action
-                className="primary"
-                disabled={approvalDisabled}
-                run={() => decide("approve", review ? { reviewKey: review.reviewKey } : {})}
-              >
-                仅允许这一次
-              </Action>
+              {i.masked_command && !review ? (
+                <Action className="primary" disabled={busy} run={async () => {
+                  try {
+                    setReview(await api("/inbox/" + i.id + "/review", { version: i.version }));
+                  } catch (error) {
+                    update();
+                    throw error;
+                  }
+                }}>
+                  在本机查看完整命令
+                </Action>
+              ) : (
+                <Action
+                  className="primary"
+                  disabled={approvalDisabled}
+                  run={() => decide("approve", review ? { reviewKey: review.reviewKey } : {})}
+                >
+                  仅允许这一次
+                </Action>
+              )}
               {!!i.allow_for_run && (
                 <Action disabled={approvalDisabled} run={() => decide("approve_run")}>
                   允许本轮后续操作
@@ -294,7 +306,7 @@ function Decision({ i }: { i: Data }) {
         <p>
           <Badge value={i.status} />{" "}
           {i.status === "expired"
-            ? "此请求已经失效，请查看运行记录。"
+            ? "此请求已经失效，请查看关联运行。若本轮已中断，可在委托详情的「管理委托」中继续原线程。"
             : "本次请求已关闭。"}
         </p>
       )}

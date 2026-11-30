@@ -244,11 +244,12 @@ export function progress(db: Store, g: Row) {
       return g.title + "：" + (r.finished ? "" : (labels[r.status] || r.status) + "。") + (waiting.last_answer ? "已收到「" + String(waiting.last_answer).slice(0, 140) + "」。" : "") +
         "正在等你补充：" + waiting.question;
     facts.push(labels[r.status] || r.status);
-    const e = db.one(
-      "SELECT title FROM raw_events WHERE run_id=? AND type IN ('agent.message','run.failed','system.disconnected','approval.requested','input.requested') ORDER BY seq DESC LIMIT 1",
-      r.id,
-    );
+    const e = r.status === "waiting_approval"
+      ? db.one("SELECT title,masked_command FROM inbox_items WHERE run_id=? AND blocking=1 AND status IN ('pending','deferred') ORDER BY created,rowid LIMIT 1", r.id)
+      : db.one("SELECT title FROM raw_events WHERE run_id=? AND type IN ('agent.message','run.failed','run.interrupted','system.disconnected','system.reconciled','approval.resolved') ORDER BY seq DESC LIMIT 1", r.id);
     if (e) facts.push(String(e.title).replace(/\s+/g, " ").slice(0, 140));
+    if (e?.masked_command)
+      facts.push("请打开「需要你决定」，在本机查看完整命令后允许这一次，或直接拒绝");
   } else if (!t?.last_note)
     facts.push(t?.mode === "reminder" ? "提醒已登记" : "尚无执行记录");
   if (g.state === "active" && !disabled && next)
