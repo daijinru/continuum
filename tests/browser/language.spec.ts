@@ -18,6 +18,7 @@ test("switch languages without losing the draft or translating stored messages",
   );
   await page.reload();
   await expect(page.getByRole("heading", { name: "主对话" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "切换到英文" })).toHaveText("中");
   await page.getByRole("button", { name: "切换到英文" }).click();
   await page.getByRole("button", { name: "Check progress" }).click();
   await expect(page.locator("article.user").last()).toContainText(
@@ -35,6 +36,7 @@ test("switch languages without losing the draft or translating stored messages",
   ).toBeVisible();
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await expect(page.getByRole("button", { name: "Switch to Simplified Chinese" })).toHaveText("EN");
 });
 
 test("the icon stays next to the theme toggle on a narrow screen", async ({
@@ -54,8 +56,7 @@ test("the icon stays next to the theme toggle on a narrow screen", async ({
     name: "Toggle light and dark theme",
   });
   await expect(page.locator(".work-status")).toBeVisible();
-  await expect(language).toHaveText("");
-  await expect(language.locator("svg")).toBeVisible();
+  await expect(language).toHaveText("EN");
   await expect(
     language.locator("xpath=following-sibling::*[1]"),
   ).toHaveAccessibleName("Toggle light and dark theme");
