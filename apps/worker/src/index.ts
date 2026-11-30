@@ -55,11 +55,7 @@ export class Worker {
         "SELECT * FROM inbox_items WHERE expires<=? AND status IN('pending','deferred')",
         stamp,
       )) {
-        if (!s.deciding.has(item.id)) {
-          s.expire(item);
-          const r = s.run(item.run_id);
-          await s.adapters[r.provider].interrupt(r.id).catch(() => {});
-        }
+        await s.expire(item);
       }
       for (const r of db.all(
         "SELECT * FROM agent_runs WHERE status IN('running','waiting_approval') AND provider!='demo'",

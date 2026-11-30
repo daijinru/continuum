@@ -1,3 +1,4 @@
+import { progress } from "../apps/api/src/main-conversation.ts";
 import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
@@ -175,14 +176,17 @@ test("委托授权跨重启沿用于定时执行，区分同项目的其他委�
 test("执行器未确认或授权过程中项目被更换，不能为以后各轮留下授权", async (t) => {
   const f = await fixture(t),
     goal = f.goal();
-  const r = await f.api.s.start(goal.id, uid());
+  const lost = await f.api.s.start(goal.id, uid());
   const decide = (id: string) =>
     f.api.s.decide(id, { decision: "approve_goal", key: uid(), version: 1 });
   f.api.s.adapters.codex.respond = async () => {
     throw Error("连接失效");
   };
-  await assert.rejects(decide(f.request(r.id, "失败请求").id));
+  await assert.rejects(decide(f.request(lost.id, "失败请求").id));
   assert.equal(f.api.db.one("SELECT 1 FROM goal_approval_grants"), undefined);
+  f.api.s.adapters.codex.reconcile = async () => "interrupted";
+  await f.api.s.reconcile(lost.id);
+  const r = await f.api.s.start(goal.id, uid());
   const canceled = f.request(r.id, "发送期间撤销").id;
   f.api.s.adapters.codex.respond = async () => {
     f.api.s.revokeGoalGrant(goal.id, canceled);
@@ -275,4 +279,51 @@ test("主对话折叠同委托审批后再分页，补充信息独立显示，�
   const detail = await get("/inbox/" + requests[0].id);
   assert.equal(detail.goal, first.title);
   assert.equal(detail.status, "denied");
+});
+
+test("处理一项审批后进度反映仍在等待的请求，全部答复后回到原运行", async t => {
+  const f = await fixture(t), goal = f.goal();
+  const run = await f.api.s.start(goal.id, uid());
+  const first = f.request(run.id, "第一步");
+  const second = f.request(run.id, "第二步");
+  await f.api.s.decide(second.id, {decision: "deny", version: 1, key: uid()});
+  assert.equal(f.api.s.run(run.id).status, "waiting_approval");
+  assert.match(progress(f.api.db, goal), /第一步/);
+  await f.api.s.decide(first.id, {decision: "approve", version: 1, key: uid()});
+  assert.deepEqual(f.replies, ["第二步", "第一步"]);
+  assert.equal(f.api.s.run(run.id).status, "running");
+  assert.match(progress(f.api.db, goal), /已批准本次操作/);
+});
+
+test("允许或拒绝未能送达时进入核对，已失效的请求不会继续阻挡同一运行", async t => {
+  const f = await fixture(t);
+  for (const decision of ["approve", "deny"]) {
+    const goal = f.goal(), run = await f.api.s.start(goal.id, uid());
+    const item = f.request(run.id, "失联的请求");
+    f.api.s.adapters.codex.respond = async () => { throw Error("连接失效"); };
+    await assert.rejects(f.api.s.decide(item.id, {decision, version:1, key:uid()}));
+    assert.equal(f.api.s.inbox(item.id).status, "expired");
+    assert.equal(f.api.s.run(run.id).status, "unknown");
+    f.api.s.adapters.codex.reconcile = async () => "interrupted";
+    await f.api.s.reconcile(run.id);
+    assert.equal(f.api.s.run(run.id).status, "interrupted");
+  }
+});
+
+test("点击过期审批与定时检查会对原运行发出一次中断，并等待实际终态", async t => {
+  const f = await fixture(t), goal = f.goal();
+  const run = await f.api.s.start(goal.id, uid()), item = f.request(run.id, "过期的请求");
+  const other = f.request(run.id, "同轮另一个过期请求");
+  f.api.db.run("UPDATE inbox_items SET expires='2000-01-01' WHERE run_id=?", run.id);
+  const interrupted: string[] = [];
+  f.api.s.adapters.codex.interrupt = async id => { interrupted.push(id); };
+  await Promise.all([
+    assert.rejects(f.api.s.decide(item.id, {decision:"approve", version:1, key:uid()}), /过期/),
+    assert.rejects(f.api.s.decide(other.id, {decision:"deny", version:1, key:uid()})),
+    f.api.worker.tick(),
+  ]);
+  assert.deepEqual(interrupted, [run.id]);
+  assert.equal(f.api.s.inbox(item.id).status, "expired");
+  assert.notEqual(f.api.s.run(run.id).status, "waiting_approval");
+  assert.deepEqual(f.replies, []);
 });

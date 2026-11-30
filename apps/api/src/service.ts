@@ -654,8 +654,8 @@ export class Service {
     )
       throw new Problem("请提供核对依据和实际终态");
     if (item.expires && item.expires <= now()) {
-      this.expire(item);
-      throw new Problem("请求已过期", 409);
+      await this.expire(item);
+      throw new Problem("请求已过期，请查看关联运行的状态", 409);
     }
     const newRunGrant = d.decision === "approve_run" && !this.goalGrant(run.goal_id);
     const approving = d.decision === "approve" || d.decision === "approve_run" || d.decision === "approve_goal";
@@ -738,8 +738,9 @@ export class Service {
             );
             throw new Problem(error.message, 409);
           }
-          this.expire(item);
-          throw new Problem("提供方无法接收答复，请核对运行状态", 409);
+          if (["pending", "deferred"].includes(this.inbox(id).status))
+            this.verifyRunAfterDecision(item, "审批答复未确认送达，正在核对原运行");
+          throw new Problem("执行器未确认收到答复，请查看关联运行", 409);
         }
       }
       db.tx(() => {
@@ -823,17 +824,29 @@ export class Service {
       this.deciding.delete(id);
     }
   }
-  expire(item: Row) {
-    this.db.run(
-      "UPDATE inbox_items SET status='expired',version=version+1 WHERE id=? AND status IN " +
-        open,
+  private verifyRunAfterDecision(item: Row, title: string) {
+    const run = this.run(item.run_id);
+    if (!run.finished && run.status !== "unknown")
+      this.event(run.id, { key: "verify-approval:" + item.id, type: "system.disconnected", title });
+  }
+  async expire(item: Row) {
+    if (this.deciding.has(item.id)) return;
+    const changed = this.db.run(
+      "UPDATE inbox_items SET status='expired',version=version+1 WHERE id=? AND status IN " + open,
       item.id,
     );
+    if (!changed.changes) return;
     this.event(item.run_id, {
       key: "expire:" + item.id,
       type: "approval.expired",
-      title: "审批已过期，需要重新核对",
+      title: "审批已过期",
     });
+    const run = this.run(item.run_id);
+    if (run.finished || run.status === "unknown") return;
+    // Claim the run before yielding. Other expired cards belong to the same
+    // interrupted turn. Only a provider event or reconciliation confirms its end.
+    this.verifyRunAfterDecision(item, "审批已过期，正在核对原运行是否已中断");
+    await this.adapters[run.provider].interrupt(run.id).catch(() => {});
   }
   async reconcile(id: string) {
     const r = this.run(id);
