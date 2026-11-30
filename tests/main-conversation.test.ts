@@ -4,6 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "../apps/api/src/server.ts";
+import { holdDirectory, pendingDirectory } from "../apps/api/src/directory-recovery.ts";
 import { MainAgenda, trendingRepos } from "../apps/api/src/main-agenda.ts";
 import {
   MainConversation,
@@ -438,4 +439,49 @@ test("回复旧进度继续任务只续跑已核实中断的原线程，重复�
     db.all("SELECT id FROM agent_runs WHERE goal_id=?", g.id).length,
     2,
   );
+});
+
+test("Group replies keep progress and continuation scoped to the quoted assignments", async (t) => {
+  const { app, db, s } = await createServer({
+    home: fixture(),
+    worker: false,
+    seed: false,
+  });
+  t.after(() => app.close());
+  const chat = new MainConversation(s, async () => [
+    intent("work", "整理校样"),
+    intent("work", "核对目录"),
+  ]);
+  await chat.send({ key: key(), text: "整理校样并核对目录" });
+  const group = timeline(db).at(-1)!;
+  const ids = (row: typeof group) =>
+    row.refs.map((ref: { id: string }) => ref.id).sort();
+  const pair = ids(group);
+  const other = s.createCommission("第三项独立工作", key(), undefined, false);
+  const send = async (text: string, replyTo?: string) => {
+    await chat.send({ key: key(), text, replyTo });
+    return timeline(db).at(-1)!;
+  };
+  assert.deepEqual(ids(await send("进度怎么样了", group.id)), pair);
+  chat.route = async () => [intent("status", "")];
+  assert.deepEqual(
+    ids(await send("Any updates on those two?", group.id)),
+    pair,
+  );
+  chat.route = async () => [intent("status", "", { target: other.id })];
+  assert.equal(
+    (await send("How are those coming along?", group.id)).kind,
+    "question",
+  );
+  assert.deepEqual(
+    ids(await send("How is everything going?")),
+    [...pair, other.id].sort(),
+  );
+
+  db.tx(() => holdDirectory(db, s.goal(pair[0]), "等待确认目录"));
+  for (const text of ["继续任务", "Continue task"]) {
+    assert.equal((await send(text, group.id)).kind, "question");
+    assert.ok(pendingDirectory(db, pair[0]));
+  }
+  assert.equal(db.all("SELECT id FROM agent_runs").length, 0);
 });
