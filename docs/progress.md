@@ -1,9 +1,9 @@
-# 开发与验证记录
+# Implementation and verification log
 
-1. 环境检查与数据库。CLI 生成协议文件成功，pnpm 安装 9 个工作区。`pnpm db:migrate` 创建版本 1，`pnpm test` 通过两项基础测试。
+**English** | [简体中文](progress.zh-CN.md)
 
-
-2. 本机协议与适配器。核对生成类型、JSONL 请求编号、命令与文件审批的答复形式。通过类型检查。真实临时项目先验证拒绝写入，再通过指定 README 的补丁审批验证文件存在。
-3. 进展与简报。实现按工作单元聚合、证据历史、重要性排序、快照、历史证据截止序号和已读游标。真实 SQLite 测试覆盖迟到事件、重复通知、失败后恢复和安静状态。
-4. 收件箱与后台执行。加入乐观锁、审计、输入答复、人工核对、受控跟进、租约、配额与重启恢复。集成测试发现了启动时约束列名不一致，已修复并重新通过新目标和计划任务流程。
-5. 页面和交付。中文页面、响应式样式、亮暗主题与上下文指令均已构建。Playwright 验证 2 项通过并保存 7 张截图。最终服务端测试 13 项通过。真实 API 流程成功落库，第二轮保持同一线程。具体命令、验证范围及环境限制见 test-report.md，未接入项见 README。
+1. **Environment and database.** The CLI generated protocol files and pnpm installed nine workspaces. `pnpm db:migrate` created version 1. Two initial database tests passed.
+2. **Local protocol and adapters.** Verified generated types, JSONL request IDs, and command and file approval responses. Type checking passed. In a temporary live project, first denied a write, then approved the specific README patch and checked the file on disk.
+3. **Progress and briefings.** Added work-unit aggregation, evidence history, importance ranking, snapshots, historical evidence cutoffs, and the read cursor. Real SQLite tests covered late events, duplicate notifications, recovery after failure, and quiet periods.
+4. **Inbox and background work.** Added optimistic locking, audits, input responses, manual reconciliation, controlled follow-up, leases, quotas, and restart recovery. Integration tests found a mismatched constraint column during startup. After the fix, new goals and scheduled jobs passed.
+5. **UI and delivery.** The initial Chinese UI included responsive layouts, light and dark themes, and contextual instructions. Two Playwright tests passed and saved seven screenshots. All 13 server tests passed. The live API workflow persisted its results and kept the same thread for the second run. [Historical test report](test-report.md) · [README](../README.md)

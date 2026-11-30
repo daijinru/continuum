@@ -1,13 +1,17 @@
-# Continuum 仓库协作约定
+# Working on Continuum
 
-维护本仓库时，从 `pnpm harness status` 开始。命令和示例见 [docs/harness.md](docs/harness.md)。这是仓库开发工具，不是产品里的委托或审批页面。
+**English** | [简体中文](AGENTS.zh-CN.md)
 
-**默认交付到 main。** 用户交办会改动仓库的任务（含代码、测试、文档和协作规则），即授权在当前检出的工作分支上提交、推送、创建或更新 PR，并按分支保护规则合入 `main`。用户明确要求只改本地、只提交、草稿、仅评审或暂不合并时，以用户指定的阶段为终点。纯咨询、只读调查以答复为终点。
+Start with `pnpm harness status`. For commands, task splitting, recovery, and branch cleanup, see the [repository harness](docs/harness.md).
 
-- **建单前先分任务。** 对照用户请求，判断哪些结果可以分别验收、单独合入。遇到多项需求或“全局优化”，先向用户简述拆出的结果、验收方式和交付顺序，再直接执行。每个独立结果用一个 Issue、一个分支、一个 PR。完成同一结果所需的前后端、测试和说明一起交付。已有总 Issue、任务有依赖或中途发现独立改动时，按[拆分示例](docs/harness.md#如何拆分一次请求)处理。
-- **逐项认领。** 只处理用户交办的结果。为每项查找同题 Issue，找到就复用，没有就创建。标题写用户想得到的结果，正文写背景和验收方式。读取 Issue 和最近的提交，确认范围相符。
-- **一次解决一件事。** 检查工作区，从最新 `origin/main` 为本项建立工作分支，或接续这项已有的分支和 PR。只暂存本项涉及的改动，同一文件夹杂其他改动时用 `git add -p`。不要用 `git add .`、重置工作区或替别人清空暂存区。
-- **先验证，再提交。** 运行与变更相关的检查，核对 `git diff --cached`。执行 `pnpm harness commit create --issue N "说明" -- 路径…`，确认回执含本次提交 SHA；提交保留 `Refs: #N`。不编造验证证据，不把本机数据库、凭据或真实委托内容发到 GitHub。
-- **提交 PR。** 取得本地提交 SHA 后，逐项核对分支相对 `origin/main` 的全部改动是否服务于本 Issue 的验收条件。发现第二个可独立验收的结果就拆出，再执行 `pnpm harness commit push` 和回执的 `next` 命令（`pnpm harness pr submit --issue N`）。
-- **跟到合入为止。** `pr submit` 默认持续监听；绿灯或启用自动合并不是完成。若返回失败检查，负责交付的 agent 读取对应日志，在同一分支修复、验证、推送，继续 `pr watch N --finish`；分支落后就同步 `origin/main` 后再验。中断后按原 PR 编号接续。若合入回执显示 `local.status: pending`，处理其中的原因后执行 `local.next` 完成本地收尾。直到返回 `outcome: merged` 和合并 SHA 才报告合入；确需他人批准、权限或决定时才交代阻塞。
-- **用回执报告完成。** 每项在对应 Issue 用一条消息汇总结果和链接，达到解决条件后关单。继续处理清单中的下一项，直到每项都达到用户指定的交付阶段。最终答复逐项列出 Issue、PR、合并 SHA 和实际验证结果。外部写入结果不确定时先回查。
+**Deliver repository changes to main by default.** A request to change code, tests, docs, or collaboration rules authorizes committing, pushing, opening or updating a PR, and merging under branch protection. Stop at an explicitly requested stage such as local edits, commit only, draft, review only, or hold for merge. Answer read-only investigations directly.
+
+**Write commit messages and GitHub issues primarily in English**, including issue titles, bodies, and delivery comments. Preserve original quotations, UI labels, and error text when they help identify or verify the issue.
+
+1. **Split before opening issues.** Identify results that can ship and be tested independently. For multiple requests or a broad improvement, tell the user the outcomes, acceptance checks, and delivery order, then proceed. Give each result one issue, branch, and PR. Keep its frontend, backend, tests, and instructions together. For umbrella issues, dependencies, or separate results discovered later, follow the [splitting examples](docs/harness.md#split-a-request).
+2. **Claim each result.** Work within the user's request. Look for a matching issue and reuse it, or create one. Name the intended outcome in the title and describe the background and acceptance checks in the body. Read the issue and recent commits to confirm the scope.
+3. **Work on one result at a time.** Inspect the checkout. Branch from the latest `origin/main`, or resume the issue’s existing branch and PR. Stage only changes for this issue. Use `git add -p` for mixed files. Avoid `git add .`, resetting the checkout, or clearing someone else’s index.
+4. **Verify before committing.** Run the relevant checks and inspect `git diff --cached`. Run `pnpm harness commit create --issue N "English subject" -- paths…` and confirm the receipt contains the new SHA and the commit has `Refs: #N`. Report actual evidence. Keep local databases, credentials, and real assignment content off GitHub.
+5. **Submit the PR.** After obtaining the local SHA, review every change against `origin/main` and the issue's acceptance criteria. Split out independent results. Run `pnpm harness commit push`, then its returned `next` command, `pnpm harness pr submit --issue N`.
+6. **Follow through to merge.** Submission watches the PR. Inspect failed checks, fix on the same branch, verify, push, and resume with `pr watch N --finish`. Sync with `origin/main` and reverify when behind. Resume interrupted work by PR number. If `local.status` is `pending`, address the reason and run `local.next`. Report a merge only on `outcome: merged` with a merge SHA. Identify the blocker if another person's approval, permission, or decision is required.
+7. **Report from receipts.** Post one result comment with links on each issue and close it once resolved. Continue until each result reaches the requested stage. Report the issue, PR, merge SHA, and actual verification for each. Read back an uncertain external write before retrying it.

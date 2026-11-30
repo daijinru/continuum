@@ -1,26 +1,26 @@
-# Continuum · 本地委托工作台
+# Continuum
 
-在一个主对话里交代事情、询问进度、接收结果。每项委托有自己的排期和偏好；你不用打开多个聊天室，也不用盯着执行日志。
+**English** | [简体中文](README.zh-CN.md)
 
-想了解一句话如何变成几项委托、每轮结果又如何回到这段对话，可以看[主会话与委托架构图](docs/architecture.md#主对话与委托)。
+Continuum is a local workspace for giving assignments, checking progress, and receiving results in one conversation. Each assignment keeps its own instructions and schedule. Ask for updates in main chat, then open an assignment when you need the details. [How a message becomes an assignment](docs/architecture.md#main-chat-and-assignments)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="design-demos/macos/workbench-dark.png">
-  <img src="design-demos/macos/workbench-desktop.png" alt="Continuum 石墨灰主对话：窄侧栏、结果与来源、固定输入区">
+  <img src="design-demos/macos/workbench-desktop.png" alt="Continuum main chat with an assignment, its result, and the message composer">
 </picture>
 
-*正式界面，截图使用示例数据。* [浅色大图](design-demos/macos/workbench-desktop.png) · [深色大图](design-demos/macos/workbench-dark.png)
+*Running application with sample data.* [Light screenshot](design-demos/macos/workbench-desktop.png) · [Dark screenshot](design-demos/macos/workbench-dark.png)
 
 <details>
-<summary>查看窄屏布局</summary>
+<summary>Mobile layout</summary>
 
-<img src="design-demos/macos/workbench-mobile.png" width="320" alt="375 像素窄屏：可折叠的导航和底部输入区">
+<img src="design-demos/macos/workbench-mobile.png" width="320" alt="Main chat on a narrow screen with collapsible navigation and a fixed composer">
 
 </details>
 
-## 在本机启动
+## Run locally
 
-已验证 macOS、Node.js 24.x（至少 24.10）、pnpm 10.4.1。
+Tested on macOS with Node.js 24.x (24.10 or later) and pnpm 10.4.1.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -28,65 +28,67 @@ pnpm db:migrate
 pnpm dev
 ```
 
-打开 **<http://127.0.0.1:4317/>**。首次启动默认带有无需账号的 DEMO 记录；想从空工作台开始，在首次启动前把 `.env.example` 复制为 `.env`，加入 `CONTINUUM_SEED=0`。这不会清空已有数据。已有前端构建时可直接 `pnpm start`。
+Open **<http://127.0.0.1:4317/>**. The first launch includes offline demo records. For an empty workspace, copy `.env.example` to `.env` and set `CONTINUUM_SEED=0` before the first launch. Existing records are preserved. Use `pnpm start` if the web assets are already built.
 
-需要重启时，打开「设置 → 本地服务 → 重启服务」。工作台会释放数据库后以原来的端口和数据目录重新启动，页面确认新实例就绪后自动刷新。运行中的工作可能中断；建议先在「运行监测」查看。适用于支持 Node `process.execve` 的本机启动方式，包括 macOS 的 launchd 和 `pnpm start`。
+You can switch between **English** and **简体中文** while working. Continuum starts in Chinese for a Chinese browser or desktop locale and in English otherwise. It remembers your choice. Messages, project names, and previously recorded deliveries stay in their original language.
 
-自然语言研判与真实执行需要本机 Codex CLI 和有效登录，已验证的协议基线是 `0.169.1`。在「设置 → 检查连接」核对；DEMO 不代表模型已连接。
+To restart the service, open **Settings → Local service → Restart service**. Continuum releases the database, starts a new instance on the same port and data directory, and refreshes when it is ready. Active work may be interrupted. Check Run monitor before restarting. This works with launch methods that support Node’s `process.execve`, including macOS launchd and `pnpm start`.
 
-## macOS 桌面端
+Natural-language interpretation and live execution require a signed-in local Codex CLI. The verified protocol baseline is `0.169.1`. Use **Settings → Check connection** to check your installation. Demo mode runs independently.
 
-每次开始桌面开发时运行一次 `pnpm desktop:dev`。修改界面后，构建成功就会自动刷新窗口。构建出错时仍可使用上一版，保存修复后会再试。修改后台、执行器、共享包、数据库迁移或 Electron 代码时，窗口会提示有更新，默认等当前运行的委托结束再重启。要提前更新，点「立即重启更新」，再选「中断委托并重启」。选「继续等待」会让委托继续执行。更新后保留原来的页面和主对话草稿，关着的窗口会保持关闭。新增或升级依赖时需要先运行 `pnpm install`。
+## macOS desktop app
 
-开发版使用独立的数据目录和系统分配的本机端口，可与安装版同时运行。从 Dock 或菜单栏可以打开工作台。网页开发入口 `pnpm dev` 在浏览器标签页显示同款图标。选择「完全退出」或在启动终端按 Ctrl+C 会结束这次桌面开发会话。用 `node tests/desktop-dev.mjs` 可以在临时源码和数据上验证自动更新。
+Run `pnpm desktop:dev` once per development session. A successful UI build refreshes the window. If the build fails, the previous UI stays usable until you save a fix. Changes to the backend, executors, shared packages, migrations, or Electron code trigger an update. By default it waits for active assignments to finish. To apply it immediately, choose **Restart to update → Interrupt and restart**. Choose **Wait** to let work finish. The app restores the current page and draft after an update and keeps a closed window closed. Run `pnpm install` after changing dependencies.
 
-在目标架构的 Mac 上安装依赖后运行 `pnpm desktop:package`，把输出的 `Continuum.app` 复制到「应用程序」，双击打开。这个本机签名的包自带 Node 和网页资源。新工作台默认使用空数据。真实执行仍需要已登录的 Codex CLI。
+The development app uses a separate data directory and a system-assigned local port, so it can run alongside the installed app. Open it from the Dock or menu bar. The browser app uses the same icon. Quit from the menu or press Ctrl+C in the launch terminal to end the session. Run `node tests/desktop-dev.mjs` to exercise updates with temporary source and data.
 
-关闭最后一个窗口后，可以从菜单栏重新打开主对话；等待中的提醒会继续执行。「完全退出 Continuum」（⌘Q）同时停止本机服务。菜单栏的「登录时启动 Continuum」可选，登录启动时只显示菜单栏。用户手动退出后，下次打开才恢复调度。服务子进程意外退出时会重启，若一分钟内连续失败三次，会提示检查配置。
+On a Mac of the target architecture, install dependencies, run `pnpm desktop:package`, and copy the resulting `Continuum.app` to Applications. The locally signed app includes Node and the web assets. A new desktop workspace starts empty. Live work needs a signed-in Codex CLI.
 
-已有工作台切换前，先运行 `pnpm desktop:test`。它会打开刚构建的应用，使用临时数据检查关窗后的提醒、服务异常恢复和完全退出。正式切换前等运行中的委托结束，停用原工作台启动项，确认端口释放，备份原数据目录。可在 `~/Library/Application Support/Continuum/workbench.json` 中设置 `dataDirectory` 为原数据目录的绝对路径。若原服务使用特定的 Codex CLI，再将 `codexBinDirectory` 设为包含该命令的绝对目录。直接沿用原目录可以保留历史记录中引用的项目路径。回退时完全退出桌面端，再恢复原启动项。工作台默认监听本机 4317 端口。
+Closing the last window leaves reminders running. Reopen main chat from the menu bar. **Quit Continuum** (⌘Q) stops the service. Enable **Start Continuum at login** for a menu-bar-only launch at login. After quitting manually, scheduling resumes when you reopen the app. If the service crashes, the app restarts it. Three failures in a minute prompt a configuration check.
 
-## 试着交代两件事
+Before switching an existing workspace, run `pnpm desktop:test` against the packaged app. It uses temporary data to check background reminders, crash recovery, and quitting. Wait for active assignments to finish, disable the old launcher, confirm the port is available, and back up the data directory. In `~/Library/Application Support/Continuum/workbench.json`, set `dataDirectory` to the existing absolute path. Set `codexBinDirectory` if you need a particular Codex CLI. Reusing the directory preserves paths referenced by historical records. To roll back, quit the desktop app and restore the old launcher. The default local port is 4317.
 
-> 帮我留意 GitHub 热榜上适合普通人用的新工具，有值得看的再说。另外，周五上午提醒我准备周会。
+## Try two assignments
 
-- 工作台在主对话里确认两项安排。「有变化再报」和「每天给我一份」是不同的承诺；读取失败不会被当成没有变化。
-- 点 **问进度** 只查询记录，不重跑委托，也不会覆盖输入框里的草稿。点某条结果下的 **回复这条**，可以单独调整那项委托。发出的回复会引用原消息，从委托中继续对话则引用委托标题。点引用可以回看，刷新后也能找到。
-- **我的委托** 查看排期与历史，**今日简报** 阅读交付、查看待决定的事。需要追溯时再展开「关联记录」。
-- 点击侧栏底部的 **运行监测** 查看正在工作、等待决定、等待排期和暂停的委托，以及工作台和子进程的 CPU、常驻内存。可从进程明细打开关联运行；仅在监测页可见时自动采样。
-- `⌘K` 聚焦输入，`⌘↵` 发送。未手动指定时跟随系统明暗外观。
+> Watch GitHub Trending for new tools that non-developers can use. Tell me when you find something worth trying. Also remind me on Friday morning to prepare for the weekly meeting.
 
-当前原生关注来源是 GitHub Trending 日榜；支持单次、每天、工作日的本地排期。提醒发到主对话，不是 macOS 系统通知。机器睡眠或服务关闭时不能准点执行，恢复后的补发提醒会标明原定时间。
+- Main chat confirms both arrangements. A watch reports new matches, while a daily report arrives on schedule even if there are none. Failed reads are recorded separately.
+- **Check progress** reads existing records and preserves the composer draft. Use **Reply** under a delivery to change that assignment’s instructions. Replies quote the original message. Starting from an assignment quotes its title. Follow the quote to revisit the source, including after a reload.
+- **My assignments** shows schedules and history. **Daily briefing** collects deliveries and pending decisions. Expand **Related records** to trace a result.
+- **Run monitor** shows active, scheduled, paused, and decision-blocked assignments, plus CPU and resident memory for the service and its children. Open a linked run from the process details. Sampling runs while the monitor is visible.
+- Press ⌘K to focus the composer and ⌘↵ to send. The theme follows the system until you choose one.
 
-## 在主对话里继续工作
+The built-in watch source is GitHub Trending’s daily list. Schedules support one-time, daily, and weekday delivery in local time. Reminders arrive in main chat. If the machine is asleep or the service is stopped, a catch-up reminder includes its originally scheduled time.
 
-**发送和翻历史。** 点发送后，消息立即出现在对话里，可以接着写下一条。如果消息显示「发送未确认」，在原消息上点「重试发送」，之前选的回复对象会保留。打开主对话会先看到最近的消息，向上点「查看更早的消息」可以逐页往回读。翻页或收到新回复时，正在读的旧消息会留在原处。断线重连后，页面会补上错过的消息和审批状态变化。
+## Continue in main chat
 
-执行器明确要求即时送出的阶段结果或问题会直接出现在主对话；普通过程说明会在输入框上方按委托各显示一行，随执行更新。点击可查看完整运行记录，运行结束后该行自动收起。
+**Send and read history.** A sent message appears immediately. You can start typing the next one while it is in flight. If it shows **Delivery unconfirmed**, use **Retry sending** on the message to retain its original reply target. Chat opens on recent messages. **Earlier messages** pages back without moving the passage you are reading. Reconnecting catches up on messages and approval changes.
 
-**补充线索。** 如果委托停下来等资料，点问题下的「回复这条」补充即可。可以分几次回答，问进度时能看到还差什么。资料齐备后工作台会把回复交回原委托继续执行。
+An executor can explicitly send an intermediate result or question to chat. Ordinary progress appears in one line per assignment above the composer. Open that line for the run record. It disappears when the run finishes.
 
-**指定项目。** 交代事情时提到项目名即可。每项委托分别匹配「设置 → 已授权项目」，归属不明确或首次需要授权时，工作台会在对话里询问。已经接下的委托如果因项目目录找不到而无法开始，会提醒一次。恢复原目录，或在提醒里为这项委托确认新位置，就能接着做。
+**Supply missing information.** Reply beneath the question. You can answer in several messages and ask what is still missing. Once enough information arrives, Continuum continues the original assignment.
 
-**处理审批。** 已有项目中的 Codex 委托直接在工作目录沙箱内执行常规命令和文件修改。需要额外权限时，主对话会出现「去处理」入口。可以允许这一次或拒绝。命令预览有遮盖时，先点「在本机查看完整命令」核对原文再批准。
+**Choose a project.** Mention a project name in your request. Continuum matches each assignment to **Settings → Authorized projects** and asks in chat if the project is ambiguous or needs authorization. If a folder disappears before work starts, Continuum posts one notice. Restore the folder or confirm its new location in that notice to continue.
 
-## 数据与执行边界
+**Handle approvals.** In existing projects, Codex runs ordinary commands and file changes in the workspace sandbox. Actions that need extra permissions appear in chat for review. Allow once or deny. If a command preview is redacted, choose **View full command locally** before approving it.
 
-SQLite 默认在 `.local/continuum.sqlite`，API 监听本机回环地址。独立委托在专属目录的写入沙箱内运行，已有项目沿用其授权策略。运行失联时，工作台先核对上次执行到哪一步，再决定如何继续。[本机配置](.env.example)
+## Data and execution
 
-**查看 token 用量。** 主对话输入框下方显示理解消息的用量，委托详情显示该项执行与筛选的用量，「设置」汇总工作台累计的输入、输出和总量。统计来自 Codex 上报的数据。没有用量记录的委托显示「暂无记录」，缓存和推理用量各只计入一次。
+SQLite defaults to `.local/continuum.sqlite`. The API listens on loopback. Independent assignments run in a dedicated writable directory. Existing projects keep their authorized policy. If a run disconnects, Continuum checks the provider’s records before continuing. [Local configuration](.env.example)
 
-临时研判的用量来自 `codex exec --json` 的 `turn.completed.usage`。执行委托时，工作台按线程更新 `thread/tokenUsage/updated` 累计快照。要从本机会话日志生成日、月或会话报告，可以使用 [ccusage](https://ccusage.com/guide/codex/)。
+The composer shows token usage for interpreting chat. Assignment details show execution and filtering usage. Settings totals the inputs, outputs, and tokens reported by Codex. Missing reports appear as **No usage recorded**. Cached and reasoning tokens are counted once.
 
-## 开发与验证
+Short-lived model calls read `turn.completed.usage` from `codex exec --json`. Assignment runs track cumulative `thread/tokenUsage/updated` snapshots by thread. For daily, monthly, or session reports from local logs, see [ccusage](https://ccusage.com/guide/codex/).
+
+## Development and verification
 
 ```sh
 pnpm harness status
 pnpm lint
 ```
 
-日常 PR 以 GitHub Actions 的 `lint` 为必需检查；按改动补跑 `pnpm typecheck`、`pnpm test`、`pnpm build` 或构建后的 `pnpm test:e2e`。浏览器测试使用临时数据库和 4389 端口，可设置 `CHROME_PATH`。`pnpm test:codex` 是独立的真实模型验收，需要有效登录并消耗模型配额。 在 macOS 上，构建后运行 `node tests/desktop-resume.mjs` 可用独立桌面实例和真实 Codex 验证批准、退出、重启及原线程续跑。
+GitHub Actions requires `lint` for PRs. Run `pnpm typecheck`, `pnpm test`, `pnpm build`, or `pnpm test:e2e` after building, as appropriate to the change. Browser tests use a temporary database on port 4389 and accept `CHROME_PATH`. `pnpm test:codex` uses a real signed-in model and consumes quota. On macOS, build first and run `node tests/desktop-resume.mjs` for a live approval, quit, restart, and original-thread continuation test.
 
-工作分支推送后，用 `pnpm harness pr submit --issue N` 申请自动合并并跟到合入 **`main`**。若检查失败，在原分支修复、验证并推送，用 `pnpm harness pr watch <PR编号> --finish` 接续。合入后 harness 自动切回并同步 `main`，再清理已合并的本地分支。收尾回执和分支保留条件见 [分支清理](docs/harness.md#分支清理)。
+Push the work branch and run `pnpm harness pr submit --issue N` to enable auto-merge and follow it into **main**. Fix failed checks on the same branch, verify and push, then resume with `pnpm harness pr watch <PR-number> --finish`. After merge the harness switches back to main, fast-forwards it, and cleans up eligible local branches. [Branch cleanup](docs/harness.md#branch-cleanup)
 
-第一次接手开发，可以从[开发交接](docs/development-handoff.md)了解一条消息如何变成委托，以及该从哪个测试开始。按需查阅[架构与恢复](docs/architecture.md)、[本机 API](docs/api.md)、[Codex 协议](docs/protocol.md)、[仓库 harness](docs/harness.md) 和[界面设计](design-demos/macos/direction-approved.md)。
+Start with the [developer handoff](docs/development-handoff.md) to trace a message into an assignment and find its tests. See also the [architecture](docs/architecture.md), [local API](docs/api.md), [Codex protocol](docs/protocol.md), [repository harness](docs/harness.md), and [interface design](design-demos/macos/direction-approved.md).

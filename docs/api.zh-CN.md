@@ -1,0 +1,49 @@
+# 本机 API
+
+[English](api.md) | **简体中文**
+
+统一前缀为 `/api/v1`。成功响应使用 `{"data": ...}`，失败返回 `{"data":null,"error":"说明"}`。读取 `GET /session` 可以取得当前进程的令牌，修改操作通过 `X-Continuum-Token` 请求头携带令牌。浏览器请求须同源。本服务仅供本机用户使用。界面通过 `Accept-Language` 指定服务回复的语言；未发送该请求头的已有客户端默认使用中文。
+
+| 资源 | 主要操作 |
+| --- | --- |
+| 系统 | GET /health、/system/status、/settings、/agent-connections；POST /agent-connections/check |
+| 运行监测 | GET /system/monitor：`sampledAt`、`processes`（采样失败为 null）、`tasks`；仅在读取时采样，3 秒内复用进程快照。 |
+| 服务重启 | `GET /settings` 的 `service` 提供 `instance` 和 `canRestart`。同源 `POST /system/restart` 需会话令牌和 `{ "instance": "当前实例 UUID" }`。收到 `accepted` 仅表示已受理；以 `GET /health` 返回不同的 `instance` 且 `ready: true` 为准。 |
+| 自动选模 | `GET /models` 返回可见通用文本模型、三档候选与最近 20 次调用。`GET /runs/:id` 的 `selection` 返回本轮选择与已报告用量，历史运行可能为 null。 |
+| 设置 | PATCH /settings；POST /workspaces；PATCH /workspaces/:id |
+| 目标 | GET、POST /goals；GET、PATCH /goals/:id；POST /goals/:id/check |
+| 控制 | POST /goals/:id/start、/pause、/resume、/interrupt；POST /runs/:id/reconcile |
+| 运行 | GET /goals/:id/runs、/runs/:id、/runs/:id/events、/runs/:id/artifacts |
+| 进展和证据 | GET /stories、/stories/:id、/stories/:id/events、/events/:id |
+| 简报 | GET /briefings、/briefings/:id；POST /briefings/generate、/briefings/:id/acknowledge |
+| 收件箱 | GET /inbox、/inbox/:id；POST /inbox/:id/decision |
+| 跟进 | POST /chat/messages；目标详情返回指令历史 |
+| 主对话消息 | `POST /conversation/messages` 接受 `text`、唯一的 UUID `key`，以及可选的回复消息 ID `replyTo` 或委托 ID `focus`。成功后返回已保存的 `id`、`seq`、`created`、`body`。重试沿用原请求。读取历史与更新见[主对话同步](#主对话同步)。 |
+| 主对话审批 | `GET /conversation` 将已提醒的操作审批按委托汇总，返回委托 ID、总数、待处理数及下一项待办 ID。用 `GET /conversation/approvals/:id` 按委托读取明细，每页 30 条，`before` 取上一页最后一条的 `seq`。 |
+| 主对话中的目录提醒 | `GET /conversation` 返回提醒及原路径。向 `POST /conversation/directories/:id` 传 `{}` 可立即检查原目录，传 `{"path":"/new/project"}` 可为这项委托确认新位置。`:id` 为提醒消息的 ID。同一提醒重试会返回已有处理结果。 |
+| 计划 | POST /goals/:id/schedules、/schedules/:id/stop；PATCH /goals/:id/limits |
+| 活动 | GET /activity、/stream |
+
+新建目标提供 `title, description, criteria[], workspaceId, provider`。启动请求提供 UUID 格式的 `key`；携带 `continue:true` 可继续上次已有线程。审批答复提供 `decision, version, key`。审批使用 approve、deny、defer。输入类请求用 answer 和 answers。失联核对使用 record、observed 和 note。过期或并发竞争返回 409。输入错误及策略拒绝返回 422。
+
+Codex 在已有项目使用按需审批。沙箱内的常规操作直接执行。执行器发来的额外权限审批带有 `single_use: 1`，需要用户逐次决定。命令有遮盖时仍需本机核对并携带 `reviewKey`。以下持续授权规则适用于 `single_use: 0` 的历史请求。
+
+当待处理审批返回 `allow_for_run: 1` 时，可提交 `decision: "approve_run"`。它批准当前请求，并允许同一轮 Codex 执行中符合条件的待批命令和文件修改。每次答复都会重新检查项目授权。额外权限和补充信息继续单独询问。自动批准的决策记录用 `actor: "run_grant"` 标记，记录详情中的 `grant` 指向用户最初批准的请求。运行结束、断线或工作台重启后授权失效。
+
+同一类待处理审批也接受 `decision: "approve_goal"`。这会把授权保存在本机，只用于这项委托在当前项目中的常规操作，后续手动或定时运行均可沿用。暂停期间不自动批准。结束委托、更换项目或停用项目会取消委托授权。自动批准记为 `actor: "goal_grant"`，详情中的 `grant` 指向原始审批。委托详情 `GET /goals/:id` 返回 `approvalGrant`（原审批 ID 或 null）。向 `POST /goals/:id/revoke-approval` 提交 `{"grant":"原审批 ID"}` 可撤销它。
+
+对于 `masked_command: 1` 的待处理命令，本机会话可向 `POST /inbox/:id/review` 提交当前 `version`，临时查看原始命令和执行目录。选择 `approve` 或 `approve_goal` 时带上响应的 `reviewKey`。选择委托授权后，同一委托后续符合条件的脱敏命令可自动通过。普通委托授权和本轮授权不会自动扩大。委托详情的 `maskedCommandGrant` 指向这次扩展授权的审批；撤销委托授权时一并撤销。历史记录仅包含脱敏预览。
+
+列表通常接受 limit 和 offset。活动列表可按 goalId、runId、provider、severity、type、search 过滤。活动不带 cursor 时逆序，带 cursor 时返回该序号以后的事件并升序排列。故事证据支持 until，以便重现历史快照。
+
+## 主对话同步
+
+1. **打开主对话。** `GET /conversation` 在 `data` 数组中返回最近最多 80 行，按 `seq` 从小到大排列。同一委托的操作审批合为一行。保存响应头 `X-Conversation-Version`，后续用它追更新。
+2. **翻看更早的消息。** `GET /conversation?before=<当前最早一行的 seq>` 返回严格早于该行的一页，顺序相同。把结果加在列表前面，继续沿用原来的变更版本。
+3. **补上变化。** `GET /stream` 在连接、重连和主对话变化时发送 `conversation` 事件，`data` 是当前变更版本。如果版本有差异，用上次已同步的版本请求 `GET /conversation/changes?since=<version>`。响应的 `data` 含 `rows`、`version`、`more`。按消息 `id` 合并，审批汇总按委托 `approvalGoal` 合并。每次处理后保存返回的 `version`，只要 `more` 为真就用它继续读。审批汇总可能把多条变更合成一行，不能用行数判断是否读完。
+
+历史页和增量更新都返回 `quote`。回复消息时，`quote.type` 为 `message`，含原消息 ID、作者角色、类别、创建时间、来源和正文开头的 240 个字符。针对委托发送时，类型为 `goal`，含委托 ID 和当前标题。两者的预览文字都放在 `text` 字段里。普通消息的 `quote` 为 `null`。
+
+例如，页面上已有一行操作审批。用户在另一个标签页处理后，`rows` 可以只返回更新后的汇总行。按 `approvalGoal` 替换原行就能显示最新待处理数。
+
+同一条 SSE 连接也发送活动流的 `change` 事件，其 `id` 是原始活动的 SQLite 序号，`data` 含事件和目标标识。活动重放支持首次连接的 `cursor` 及重连的 `Last-Event-ID`。主对话的 `conversation` 事件只带版本数据，两种进度分别保存。心跳为 SSE 注释。

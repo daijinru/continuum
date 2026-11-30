@@ -1,6 +1,8 @@
-# Codex 协议记录
+# Codex protocol record
 
-验证版本为 `codex-cli 0.169.1`。本机命令行报告已通过 ChatGPT 登录；实际验收还完成了初始化、账号读取和模型轮次。
+**English** | [简体中文](protocol.zh-CN.md)
+
+The verified baseline is `codex-cli 0.169.1`. The local CLI reported an active ChatGPT login. The original acceptance run also initialized the server, read the account, and completed a model turn.
 
 ```sh
 codex --version
@@ -12,18 +14,17 @@ pnpm test
 pnpm test:codex
 ```
 
-后端通过参数数组启动 `codex app-server --stdio`。客户端发出 initialize，成功后发送 initialized。RPC 超时为 30 秒，进程退出会终止未完成的客户端请求。服务端主动发出的请求使用自己的编号空间。审批答复保留原编号的字符串或数字类型。
+The backend starts `codex app-server --stdio` using an argument array. The client sends `initialize` followed by `initialized` after success. RPC requests time out after 30 seconds. Process exit terminates outstanding client requests. Server-initiated requests use their own ID space. Approval responses preserve the original string or numeric ID type.
 
-| 操作 | 方法与处理 |
+| Operation | Method and handling |
 | --- | --- |
-| 确认账号 | account/read，检查返回的账号对象 |
-| 新目标 / 继续原线程 | thread/start 或 thread/resume，随后 turn/start |
-| 状态和证据 | turn/started、thread/status/changed、turn/plan/updated、item/started、item/completed、turn/completed |
-| 本次审批 | item/commandExecution/requestApproval、item/fileChange/requestApproval，返回 accept 或 decline |
-| 人工输入 | item/tool/requestUserInput，按每个问题的原 id 返回 answers。秘密输入及不可完整展示的请求拒绝接收 |
-| 撤销待批请求 | serverRequest/resolved，关闭仍然有效的本地请求 |
-| 中断 | turn/interrupt，等待提供方报告终态 |
-| 恢复 | thread/read 携带 includeTurns，按原 turn id 匹配并补入可确认的事项 |
+| Verify account | `account/read`. Inspect the returned account object. |
+| Start or resume a thread | `thread/start` or `thread/resume`, followed by `turn/start`. |
+| Status and evidence | `turn/started`, `thread/status/changed`, `turn/plan/updated`, `item/started`, `item/completed`, `turn/completed`. |
+| One-time approval | `item/commandExecution/requestApproval` and `item/fileChange/requestApproval`. Return `accept` or `decline`. |
+| User input | `item/tool/requestUserInput`. Return answers keyed by the original question ID. Decline secret input or requests that cannot be fully displayed. |
+| Withdraw a pending request | `serverRequest/resolved` closes the active local request. |
+| Interrupt | `turn/interrupt`. Wait for the provider to report a final state. |
+| Recover | `thread/read` with `includeTurns`. Match the original turn ID and backfill facts the provider can confirm. |
 
-本机生成的协议类型是实现的编译依据。升级 CLI 后先重新生成类型，再跑协议和真实任务测试。当前真实验收验证了文件补丁审批、继续线程、最终文件与简报证据。参考 [OpenAI App Server 官方文档](https://learn.chatgpt.com/docs/app-server)。
-
+The locally generated types are the compile-time contract. After upgrading the CLI, regenerate the types and rerun the protocol and live task tests. The recorded live acceptance covered file-patch approval, thread continuation, final files, and briefing evidence. [OpenAI App Server documentation](https://learn.chatgpt.com/docs/app-server)

@@ -1,108 +1,110 @@
-# 架构与数据流
+# Architecture and data flow
 
-## 主对话与委托
+**English** | [简体中文](architecture.zh-CN.md)
 
-主会话是用户看到的唯一一条消息流。每件需要持续照看的事保存为一项委托（`Goal`），有自己的状态、要求和排期。例如，“在项目甲排查更新问题，周五提醒我准备周会”会产生两项委托。之后在排查结果下面点「回复这条」，工作台能沿着这条消息找到排查委托，周五的提醒仍按原定时间触发。
+## Main chat and assignments
+
+One conversation carries the user’s requests and deliveries. Each ongoing assignment is a `Goal` with its own state, instructions, and schedule. “Investigate the update problem in Project A and remind me on Friday to prepare for the weekly meeting” creates two assignments. Reply beneath the investigation result to change that work. The Friday reminder keeps its schedule.
 
 ```mermaid
 flowchart TD
-    msg["主会话里的一条消息"] --> work["委托 A · 排查更新问题"]
-    msg --> remind["委托 B · 周五提醒"]
-    work --> project["项目甲 · 本机工作目录"]
-    work --> attempt["一次或多次执行 · AgentRun"]
-    attempt --> result["排查结果"]
-    remind --> notice["到点生成提醒"]
-    result --> chat["出现在同一主会话"]
+    msg["Message in main chat"] --> work["Investigate an update problem"]
+    msg --> remind["Friday reminder"]
+    work --> project["Project A · local working directory"]
+    work --> attempt["One or more attempts · AgentRun"]
+    attempt --> result["Investigation result"]
+    remind --> notice["Reminder when due"]
+    result --> chat["Delivered in the same main chat"]
     notice --> chat
 ```
 
-| 关系 | 在产品里意味着什么 |
+| Relationship | Effect in the workspace |
 | --- | --- |
-| 消息与委托可以多对多（`main_refs`） | 一条交代可以涉及多项委托，一项委托也能关联多条追问、审批和交付。普通闲聊可以没有关联。 |
-| 一项工作委托在一个工作目录里执行 | 多项委托可以共用已授权项目，独立工作有专属目录。选择「按委托授权」后，常规操作的许可跟随这项委托及其当前项目。更换项目或撤销授权后需重新批准。 |
-| 每条 `AgentRun` 记录属于一项委托 | 重新执行会登记新的一轮，同一项委托最多有一个活跃运行。Codex 的 thread 和 turn 用来追踪执行器上下文。到点提醒可以直接交付，无需创建运行。 |
+| Messages and assignments are many-to-many through `main_refs` | One message may request several assignments. Each assignment may have questions, approvals, and deliveries. Casual conversation may have no assignment. |
+| A work assignment runs in one working directory | Assignments may share an authorized project. Independent work gets its own directory. An assignment grant covers routine actions for that assignment and project. Changing the project or revoking the grant requires fresh approval. |
+| Each `AgentRun` belongs to one assignment | A rerun creates a new attempt. At most one run per assignment can be active. Codex thread and turn IDs track executor context. A reminder can be delivered directly. |
 
-服务先根据明确的回复对象和查询内容判断归属，常见的“进度怎样了”直接读已有记录。需要模型理解时，模型提出动作，由服务核对目标和权限后写入。如果用户说“先停一下”而几项委托都可能符合，就在主会话里问清楚。同一次提交沿用唯一消息键，丢失回执后重试也只接单一次。[执行与结果回流图（HTML）](continuum-architecture.html)
+The service uses explicit reply targets and the question itself to determine scope. Common progress questions read saved records directly. When interpretation requires a model, the model proposes actions and the service checks scope and authority before writing them. If “pause it” could refer to several assignments, main chat asks which one. A unique message key allows retries after a lost response without accepting the same work twice. [Execution and delivery diagram](continuum-architecture.html)
 
-实现上，`POST /api/v1/conversation/messages` 可以只提交消息键和原文。服务依次处理用户输入，在同一事务中保存这句话触发的委托变更、给用户的确认和待派发指令。`main_messages` 保存发言、回复对象与唯一来源键，`main_refs` 保存它涉及的委托。执行器接收本项工作所需的指令和偏好。[主对话实现](../apps/api/src/main-conversation.ts)
+`POST /api/v1/conversation/messages` can take only a key and message text. The service handles inputs in order and uses one transaction for assignment changes, acknowledgment, and queued instructions. `main_messages` stores the message, reply target, and unique origin key. `main_refs` records its assignments. The executor receives the instructions and preferences for its own work. [Main conversation implementation](../apps/api/src/main-conversation.ts)
 
-设置中的「已授权项目」保存用户登记的项目名和本机路径。主对话为每项新工作分别判断归属，服务用原话核对项目名和授权状态。独立工作使用专属目录。需要确认时，待办保存在 `main_project_questions`，用户可在问题下面选择项目或首次授权。确认和派发在同一事务内完成，其他已明确的委托可以先行。停用项目后保留队列和排期，重新启用后可继续。
+**Authorized projects** in Settings stores names and local paths. The service matches each new assignment against the user’s wording and project authorization. Independent work gets a dedicated directory. Ambiguous or first-time choices go into `main_project_questions`. The user can select or authorize a project beneath the question. Confirmation and dispatch commit together, while unambiguous assignments can proceed independently. Disabling a project preserves its queue and schedule for later resumption.
 
-已接单的工作启动前会检查项目目录。如果目录消失或指向了别处，服务把原因和一条主对话提醒一起存入 `directory_holds`，保留原指令或原定时任务。问进度时可以查到这次中断的原因。调度器发现原目录恢复后会继续派发。用户也可以在提醒中为当前委托确认新位置。两种恢复方式都沿用同一个执行键，服务重启和重复确认也只会启动原来的工作一次。已经交给执行器的任务沿用运行记录中的失败或失联核对流程。
+Before dispatch, the service checks that the folder exists and still resolves to the expected location. On failure, `directory_holds` stores the reason and one chat notice, retaining the original instruction or scheduled job. Progress queries report the hold. Restoring the original folder lets the scheduler resume. The user can also confirm a new location for that assignment in the notice. Both paths reuse the execution key across restarts and repeated confirmations. Already dispatched work uses the run’s failure or disconnection recovery flow.
 
-`main-agenda.ts` 处理主对话创建的排期。机器从睡眠中恢复后，按本地日历合并错过的轮次。到点提醒直接写入主对话，普通工作经持久队列派发，GitHub 日榜采集和模型筛选各有并发上限。成功检查的来源快照和已推荐的仓库分别存入 `main_observations` 和 `main_notified`，均独立于用户已读位置。投递前复查状态、偏好与时段，结果、去重凭据和下一次排期一起提交。连续三次读取失败会提醒一次。
+`main-agenda.ts` handles schedules created in chat. After sleep it coalesces missed runs using the local calendar. Reminders go straight to chat. Ordinary work uses a durable queue. GitHub Trending reads and model filtering have concurrency limits. Successful source snapshots go into `main_observations` and delivered repository IDs into `main_notified`, independently of the user’s read cursor. Before delivery the scheduler rechecks state, preferences, and the time slot. The result, deduplication record, and next schedule commit together. Three consecutive failures trigger one notice.
 
-## 长对话如何收发和显示
+## Sending and reading long conversations
 
-浏览器发消息时先清空输入框，把原文、消息键和回复对象记入当前标签页的待发送队列，并立即显示这条消息。服务确认后，页面用同一个键把临时消息与数据库记录合并。即使服务已接单但回执在途中丢失，点击重试也会使用原键，只接单一次。[发送队列](../apps/web/src/conversation-outbox.ts)
+The browser immediately displays the outgoing message, clears the composer, and stores its text, key, and reply target in the tab’s outbox. Confirmation merges the optimistic row with the saved message using that key. Retrying after a lost receipt reuses the key. [Conversation outbox](../apps/web/src/conversation-outbox.ts)
 
-读历史和追更新用两个不同的编号。消息的 `seq` 决定它在对话中的位置，向上翻页时读取更小的序号。变更版本 `version` 记录哪条消息的显示内容有了变化。例如，一条旧审批刚被处理，即使对话里没有新发言，它的待办数也要更新。SQLite 在同一事务中登记受影响的消息，每条只保留最近的变更版本。服务通过 SSE 通知浏览器，再由浏览器按上次收到的版本补读。正常连接且没有变化时，主对话无需定时重读消息。[数据库迁移](../migrations/014_conversation_changes.sql) · [同步接口](api.md#主对话同步)
+Message positions use `seq`; earlier pages have smaller sequence numbers. Changes use a separate `version`. Handling an old approval changes its pending count even if nobody sends a new message. In the same SQLite transaction, the service records the latest change version for every affected row. SSE notifies the browser, which reads changes since its saved version. An idle connected conversation does not periodically reload its history. [Change tracking migration](../migrations/014_conversation_changes.sql) · [Synchronization API](api.md#main-chat-synchronization)
 
-页面先取最近一页，只有向上翻页才加载更早的历史。已经加载的消息保存在当前视图的内存里，界面只渲染屏幕附近的行。向上翻页时用正在阅读的消息定位，停在底部时才自动跟随新回复。判断用户意图时另行取上下文，包括本次输入、委托摘要、项目名称和启用状态、所回复消息的摘录，以及最多八条近期相关类型的消息，每条最多 400 字符。[历史列表](../apps/web/src/ChatHistory.tsx) · [意图判断](../apps/api/src/main-conversation.ts)
+The UI opens on the latest page and fetches older pages on demand. It retains loaded rows in memory and renders the rows near the viewport. Prepending anchors the passage being read. Incoming replies follow automatically when the reader is at the bottom. Intent routing builds a separate context from the input, assignment summaries, project names and authorization, the quoted excerpt, and up to eight recent relevant messages of up to 400 characters each. [History list](../apps/web/src/ChatHistory.tsx) · [Intent routing](../apps/api/src/main-conversation.ts)
 
-## 进程和代码位置
+## Processes and source layout
 
-浏览器通过同一端口访问静态 React 页面、Fastify API 和 SSE。API 拥有一个 SQLite 写连接。调度器在同一进程内运行，额外的 SQLite 排他锁防止另一个服务同时接管该数据目录。进程退出后操作系统释放锁。
+React assets, Fastify routes, and SSE share a port. The API owns a single SQLite writer and runs the scheduler in-process. A separate exclusive SQLite lock prevents a second service from taking over the data directory. The OS releases that lock when the process exits.
 
-| 目录 | 职责 |
+| Directory | Responsibility |
 | --- | --- |
-| apps/web | 主对话、我的委托、今日简报、收件箱、运行监测与设置 |
-| apps/api | 路由、会话保护、运行生命周期、事务、恢复和静态网页 |
-| apps/worker | 每日简报、计划任务、跟进队列、期限和未知状态核对 |
-| packages/contracts | Zod 请求和响应校验 |
-| packages/agent-core | 提供方接口、事件类型、状态转换与脱敏 |
-| packages/demo-adapter | 固定的演示事件、等待审批与恢复 |
-| packages/codex-adapter | 本机生成的类型、双向 JSONL 协议和真实进程 |
-| packages/briefing | 按工作单元归集证据、评分、生成不可变快照和记录已读位置 |
-| migrations | 顺序 SQL 迁移及版本记录 |
+| apps/web | Main chat, assignments, briefing, inbox, monitor, and settings |
+| apps/api | Routes, session protection, run lifecycle, transactions, recovery, static assets |
+| apps/worker | Daily briefings, schedules, follow-up queue, deadlines, reconciliation |
+| packages/contracts | Zod request and response validation |
+| packages/agent-core | Provider interface, events, state transitions, redaction |
+| packages/demo-adapter | Deterministic demo evidence, approvals, and recovery |
+| packages/codex-adapter | Locally generated types, bidirectional JSONL, and live processes |
+| packages/briefing | Evidence grouped by unit of work, scoring, immutable snapshots, read cursors |
+| migrations | Ordered SQL migrations and version tracking |
 
-## 一轮运行如何变成简报
+## From a run to a briefing
 
-API 先在事务中登记运行并占用该目标的执行名额。适配器取得的真实线程和轮次编号写回运行。每次观测都按运行号和指纹去重，并取得数据库分配的全局序号。同一事务更新工作进展、版本、证据关联、文件记录及收件箱。事务提交后才通知浏览器。网络重连时以最后看到的序号重放。
+A transaction registers the run and reserves the goal’s execution slot. The adapter records the real thread and turn IDs. Observations are deduplicated by run and fingerprint and receive a database sequence number. The same transaction updates progress, versions, evidence links, file records, and inbox items. Browser notifications follow the commit. Reconnection replays events after the last seen sequence.
 
-事件的发生时间与本机收到时间分别保存。迟到的旧测试会留在证据集合中，避免覆盖更晚的测试结论。长期存在的目标可以跨轮次汇合同一测试或文件。代理的文字报告只标记为「代理报告」。
+Occurrence time and local receipt time are separate. Late test observations remain in the evidence history without superseding newer results. A long-lived goal can aggregate evidence about the same test or file across runs. An agent’s textual claim carries the **Agent-reported** verification level.
 
-每份简报保存窗口、最新序号、工作进展版本、排序、生成时的文案、待处理事项及已授权计划。点击已读才推进阅读游标；打开较旧快照不会倒退游标。历史快照展开证据时按当时的截止序号查询。
+Each briefing saves its window, high-water sequence, progress versions, order, text at generation, pending items, and authorized plans. Marking it read advances the read cursor. Opening an old snapshot preserves the cursor. Expanded evidence is bounded by that snapshot’s cutoff sequence.
 
-## 定时执行与恢复
+## Scheduling and recovery
 
-一次性计划和间隔计划保存下一次执行时间、租约、尝试次数和错误。先占用租约，再用「计划编号 + 原触发时间」作为本轮唯一键。重启后遇到同一键时复用已登记运行。实际派发之后发生错误时暂停该计划，避免重复执行。派发前的可恢复错误最多尝试三次。目标暂停、额度已满、处于冷却期或有活跃运行时，调度器不会开启另一轮。
+One-time and interval jobs persist their next execution time, lease, attempt count, and error. The scheduler acquires the lease and identifies the run by job ID plus original due time. A restart reuses an existing run with the same key. After dispatch, an error pauses the job to prevent duplicate execution. Recoverable pre-dispatch errors retry up to three times. A paused goal, exhausted budget, cooldown, or active run prevents another run.
 
-演示适配器可以从持久化的待批请求恢复等待。真实进程的审批句柄随连接失效。恢复过程只查询历史并回填已完成事项，继续运行需要新一轮明确指令。
+The demo adapter can reconstruct its wait from a persisted request. Live approval handles expire with their connection. Recovery reads provider history and fills in confirmed events. Continuing work requires an explicit new instruction.
 
-### 在本机追查两条消息是否一起到达
+### Trace two messages on one machine
 
-打开「设置 → 主对话日志」，点击「查看日志」即可按写入顺序查看最近 100 条记录。时间按本机时区显示，展开一条可查看关联标识，点击「刷新日志」获取最新记录。
+Open **Settings → Main chat log → View log** for the latest 100 entries in write order. Times use the local zone. Expand a row for identifiers or refresh to fetch the latest entries.
 
-工作台会在当前数据目录的 `continuum.sqlite` 中保留最近约两万条主对话诊断记录。设置里的「本地服务」可查看数据库位置。在该目录执行：
+The data directory’s `continuum.sqlite` retains roughly 20,000 diagnostic records. Settings lists the directory under **Local service**. From that directory run:
 
 ```sh
 sqlite3 -readonly -header -column continuum.sqlite "SELECT seq,at,client_at,stage,page_id,message_id,version FROM conversation_log ORDER BY seq DESC LIMIT 100"
 ```
 
-时间均为 UTC，`client_at` 是页面实际观察到事件的时间，`at` 是服务写日志的时间。按以下顺序核对同一个消息 ID、页面 ID 和变更版本：
+Stored times are UTC. `client_at` is the browser observation time and `at` is the service write time. Trace the same message ID, page ID, and change version:
 
-- 用户消息从页面 `queued → sending` 到服务 `received → handling`。发送失败记为 `send_failed`，处理失败记为 `handling_failed`。重试沿用消息 ID。
-- 后台消息在 SQLite 事务提交时留下 `committed` 记录。与 `main_messages.id` 关联即可查消息类型及来源。来源为 `run:<运行编号>` 的最终回复可关联 `raw_events.run_id`，比较执行器回复和运行结束的 `received` 时间。普通执行说明留在运行记录。
-- 服务对每条 SSE 连接记录 `stream_write` 的版本。一次通知可以覆盖多个较小版本。按同一个 `page_id` 查找不低于目标版本的 `notice`（页面收到通知）和 `applied`（主对话已应用该批数据），再按消息 ID 查 `on_screen`（消息行进入可见区域）。这不代表用户已阅读。
-- 窗口切换和连线异常可查 `hidden / visible`、`stream_open / stream_close`、`disconnected`、`backpressure / drain`、`load_failed`。页面回执在本机分批写入，突然退出、离线或旧版本页面可能缺少回执。缺失回执本身不足以证明阻塞。
+- Follow outgoing messages from `queued → sending` on the page to `received → handling` on the service. Failures use `send_failed` or `handling_failed`. A retry keeps the ID.
+- Background messages record `committed` with the transaction. Join `main_messages.id` for message kind and source. For a final reply with origin `run:<run ID>`, compare the executor reply and completion timestamps in `raw_events.received` for that run. Routine commentary stays in the run record.
+- Look for `stream_write` on the SSE connection. One notification may cover several earlier versions. Find `notice` and `applied` for the same page and at least that version, then `on_screen` for the message ID. An on-screen receipt records visibility.
+- Inspect `hidden / visible`, `stream_open / stream_close`, `disconnected`, `backpressure / drain`, and `load_failed` for window or connection changes. Client receipts are batched locally. A sudden exit, offline page, or older client can leave gaps.
 
-诊断表只记录阶段、标识、时间和版本。委托正文、命令、审批内容和会话凭据不写入诊断表。
+The diagnostic table contains stages, IDs, timestamps, and versions. Message bodies, commands, approvals, and session credentials stay out of it.
 
-### 每轮委托怎样选模型
+### Model selection for each run
 
-明确的进度查询、到点提醒和简报生成走本地逻辑。主对话需要理解原话时，在同一次解析中给每项工作标记轻量、常规或深入。摘要、格式整理适合轻量档，根因排查、跨模块修改和高返工成本的任务适合深入档。需要普通判断或拿不准时用常规档。排期保存这项工作的档位，重新交代工作可以改变本轮档位。补充资料后继续原执行时沿用该次判断。没有历史判断的委托按本轮指令选档。主会话理解和热榜候选筛选自身使用轻量档。
+Progress shortcuts, reminders, and briefings use local logic. During natural-language interpretation the model labels each assignment light, standard, or deep. Summarization and formatting suit light workloads. Root-cause analysis, cross-module changes, and expensive rework suit deep workloads. Standard covers routine judgment or uncertainty. Schedules retain their tier. A rerun can choose another tier, while supplying information to continue a run reuses its judgment. Older assignments without a tier use the current instruction. Chat interpretation and trending-candidate filtering use the light tier.
 
-工作台通过 Codex 的 `model/list` 分页读取可见的通用文本模型。目录按提供方与执行目录缓存五分钟，读取失败后十五秒即可再次查询。每次执行从当前候选里选型，不要求用户维护列表。选择规则如下，同分沿用目录顺序。
+Codex `model/list` supplies visible general text models across all pages. The catalog is cached per provider and execution directory for five minutes. A failed read can retry after 15 seconds. Runs select from current candidates. Ties preserve catalog order.
 
-| 信号 | 分数 |
+| Signal in the catalog | Score |
 | --- | --- |
-| 目录标为默认模型 | 各档加 2 |
-| 描述标明旧代或弃用 | 各档减 8 |
-| 描述标明经济型或适合简单任务 | 轻量档加 6 |
-| 标明快速、低延迟或 mini | 轻量档加 3 |
-| 描述标明最强能力、复杂任务或高级推理 | 深入档加 7 |
+| Default model | +2 for every tier |
+| Legacy or deprecated | −8 for every tier |
+| Economical or suited to simple tasks | +6 for light |
+| Fast, low-latency, or mini | +3 for light |
+| Highest capability, complex tasks, or advanced reasoning | +7 for deep |
 
-轻量、常规、深入分别优先 low、medium、high，只提交模型声明支持的推理强度。目录无法取得时沿用 Codex 默认配置。明确拒绝所选模型或推理档位且尚未开始委托时，允许使用默认配置再试一次。中途断线沿用原运行核对流程，防止重复执行。
+Light, standard, and deep prefer low, medium, and high reasoning effort respectively. Only supported efforts are submitted. If the catalog is unavailable, Codex uses its defaults. An explicit rejection of the selected model or effort before work starts permits one retry with defaults. Mid-run connection loss uses normal reconciliation to avoid duplicate work.
 
-设置的「自动选模与用量记录」提供当前目录、三档推荐和最近 20 次调用。运行详情保留该轮选用的档位和模型。用量取提供方报告的数据，续跑按线程累计用量的增量计算；缺少基线时显示未报告。记录用于核对耗时和 token，两者都不能直接换算成账单金额。
+**Settings → Model selection and usage** shows the catalog, three recommendations, and the most recent 20 calls. Run details retain the actual tier and model. Usage uses provider reports. Continuations take the difference between cumulative thread totals. Without a baseline, usage is marked unreported. Duration and tokens are diagnostic measurements and do not establish a billed amount.
