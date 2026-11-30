@@ -4,7 +4,6 @@ export const chinese = {
   "Apply memory change": "确认更改记忆",
   "Cancel memory change": "取消更改记忆",
   "How chat uses memory": "主会话如何使用记忆",
-  "Save memory mode": "保存使用方式",
   "Off": "关闭",
   "Suggest a project for confirmation": "建议项目，由我确认",
   "Use unambiguous matches and relevant notes": "自动使用明确匹配的项目和相关资料",
