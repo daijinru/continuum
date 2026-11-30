@@ -302,6 +302,20 @@ nav i {
   border: none;
   padding: 7px;
 }
+.language-glyph {
+  display: inline-grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border: 1.4px solid currentColor;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+}
+.language-glyph:lang(zh-CN) {
+  font-size: 12px;
+}
 .mobile {
   display: none;
 }

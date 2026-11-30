@@ -3,7 +3,6 @@ import { logPage, pageId } from "./conversation-log.ts";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  Languages,
   PanelTop,
   Target,
   Inbox as Tray,
@@ -218,7 +217,9 @@ function App() {
                 title={switchLabel}
                 onClick={() => setLanguage(language === "en" ? "zh-CN" : "en")}
               >
-                <Languages size={17} aria-hidden="true" />
+                <span className="language-glyph" aria-hidden="true">
+                  {language === "en" ? "EN" : "中"}
+                </span>
               </button>
               <button
                 aria-label={msg("Toggle light and dark theme")}
