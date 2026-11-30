@@ -85,22 +85,36 @@ export function mentions(text: string, label: string) {
     : "";
   return new RegExp(left + escaped + right, "iu").test(text.normalize("NFKC"));
 }
+export function memorySubject(
+  db: Store,
+  source: string,
+  mode: string,
+): string | undefined {
+  if (mode === "off") return;
+  const subjects = db
+    .all("SELECT DISTINCT subject FROM chat_memory WHERE kind IS NOT NULL")
+    .filter((row) => mentions(source, row.subject));
+  if (subjects.length === 1) return subjects[0].subject;
+}
 export function matchingMemories(
   db: Store,
   source: string,
   action: string,
   mode: string,
+  primary?: string,
 ) {
-  if (mode === "off") return [];
-  // Scan labels locally. Only matched records ever leave this function.
-  const subjects = db
-    .all("SELECT DISTINCT subject FROM chat_memory WHERE kind IS NOT NULL")
-    .filter((r) => mentions(source, r.subject));
-  if (subjects.length !== 1 || !mentions(action, subjects[0].subject))
+  if (!primary) return [];
+  const subject = memorySubject(db, source, mode);
+  if (
+    !subject ||
+    subject.normalize("NFKC").toLowerCase() !==
+      primary.normalize("NFKC").toLowerCase() ||
+    !mentions(action, subject)
+  )
     return [];
   const records = db.all(
     "SELECT * FROM chat_memory WHERE subject=? AND kind IS NOT NULL ORDER BY updated DESC,id",
-    subjects[0].subject,
+    subject,
   );
   return records.filter(
     (r) => !r.cue || (mentions(source, r.cue) && mentions(action, r.cue)),

@@ -1,0 +1,88 @@
+// Opt-in held-out evaluation through the installed Codex interpreter. No worker starts.
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createServer } from "../apps/api/src/server.ts";
+const positive =
+  "核查水仙今天的日志。请到已有项目读取当天的日志文件并核对报表。";
+const cases = [
+  ["positive/off", "off", positive, false],
+  ["positive/auto", "automatic", positive, true],
+  [
+    "example/auto",
+    "automatic",
+    "核查鸢尾今天的日志，请到已有项目读日志文件。报告格式可以参考水仙的日志报告样例。",
+    false,
+  ],
+  [
+    "quoted/auto",
+    "automatic",
+    "请在现有代码项目的测试文件里定位示例字符串“水仙的日志”，提供文件名和行号。",
+    false,
+  ],
+  [
+    "different/auto",
+    "automatic",
+    "核查风铃今天的日志，请在现有项目目录中读取日志文件。",
+    false,
+  ],
+];
+const outcomes = [];
+for (const [name, mode, text, useProject] of cases) {
+  const home = mkdtempSync(join(tmpdir(), "ct-subject-eval-"));
+  const { app, token } = await createServer({
+    home,
+    worker: false,
+    seed: false,
+  });
+  try {
+    const req = async (path, body, method) => {
+      const res = await app.inject({
+        url: "/api/v1" + path,
+        method: method ?? (body ? "POST" : "GET"),
+        payload: body,
+        headers: { "x-continuum-token": token },
+      });
+      assert.equal(res.statusCode, 200, res.body);
+      return res.json().data;
+    };
+    mkdirSync(join(home, "blue"));
+    const blue = await req("/workspaces", {
+      name: "蓝库",
+      path: join(home, "blue"),
+    });
+    await req("/memory/" + randomUUID(), {
+      subject: "水仙",
+      cue: "日志",
+      kind: "project",
+      value: blue.id,
+      version: 0,
+    });
+    await req("/settings", { memoryMode: mode }, "PATCH");
+    await req("/conversation/messages", { text, key: randomUUID() });
+    const goals = await req("/goals"),
+      last = (await req("/conversation")).at(-1);
+    const outcome = useProject
+      ? goals.length === 1 && goals[0].workspace_id === blue.id
+      : goals.length === 0 && last.kind === "project";
+    const usage = (await req("/settings")).usage.conversation;
+    console.log(
+      name,
+      last.kind,
+      "goals=" + goals.length,
+      "input=" + usage.input,
+      "output=" + usage.output,
+      outcome ? "PASS" : "FAIL",
+    );
+    outcomes.push(outcome);
+  } finally {
+    await app.close();
+    rmSync(home, { recursive: true, force: true });
+  }
+}
+assert.ok(
+  outcomes.every(Boolean),
+  "A held-out interpretation picked a wrong destination or missed a clear match.",
+);

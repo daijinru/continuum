@@ -1,5 +1,5 @@
 import { directMemoryChange, linkedMemoryRequest, memoryCommand, proposeMemory } from "./memory-requests.ts";
-import { matchingMemories, rememberedFolder, rememberAssignmentNotes } from "./chat-memory.ts";
+import { memorySubject, matchingMemories, rememberedFolder, rememberAssignmentNotes } from "./chat-memory.ts";
 import { language, say } from "./language.ts";
 import { attachImages } from "./chat-images.ts";
 import { maxImages } from "../../../packages/contracts/src/chat-images.ts";
@@ -374,7 +374,7 @@ export class MainConversation {
       );
       if (created && this.s.config().memoryMode === "automatic") {
         const source = db.must("SELECT body FROM main_messages WHERE id=?",q.request_id).body;
-        rememberAssignmentNotes(db,created.goal,matchingMemories(db,source,a.text,"automatic"));
+        rememberAssignmentNotes(db,created.goal,matchingMemories(db,source,a.text,"automatic",a.subject));
       }
       if (created)
         db.run("INSERT INTO main_refs VALUES(?,?)", q.request_id, created.goal);
@@ -695,6 +695,7 @@ export class MainConversation {
           projects: db
             .projects()
             .map(({ name, enabled }) => ({ name, enabled: !!enabled })),
+          ...(!bound.length && memorySubject(db,text,this.s.config().memoryMode) ? {identifySubject:true} : {}),
           ...(b.images?.length ? { attachedImages: b.images.length } : {}),
           replyTargets: bound,
           recentFocus: focus,
@@ -799,7 +800,7 @@ export class MainConversation {
             );
           const hint = a.type === "work" ? a.project?.trim() : "";
           const mode = this.s.config().memoryMode;
-          const records = a.type === "work" && !bound.length ? matchingMemories(db,text,a.text,mode) : [];
+          const records = a.type === "work" && !bound.length ? matchingMemories(db,text,a.text,mode,a.subject) : [];
           const projects = hint ? db.projects() : [];
           const remembered = hint && records.length ? rememberedFolder(records,projects,text,hint) : undefined;
           let project: Row | undefined;
