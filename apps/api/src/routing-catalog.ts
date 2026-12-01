@@ -111,6 +111,14 @@ export const directedActions = new Set([
   "status",
 ]);
 
+export function matchingGoalNames(goals: Row[], name: string, minFragmentLength = 2) {
+  const token = normalize(name);
+  if (!token || !/[\p{L}\p{N}]/u.test(token)) return [];
+  const exact = goals.filter(g => normalize(g.title) === token);
+  if (exact.length || token.length < minFragmentLength) return exact;
+  return goals.filter(g => contains(normalize(g.title), token));
+}
+
 // A directory entry is a hint. A literal mention must resolve to the same
 // unique goal across the whole catalog; an explicit reply narrows that scope.
 export function resolveCatalogTarget(
@@ -141,12 +149,7 @@ export function resolveCatalogTarget(
   }
   if (!shortened || !contains(source, token) || !/[\p{L}\p{N}]/u.test(token))
     return "";
-  const exact = goals.filter((g) => normalize(g.title) === token);
-  const matches = exact.length
-    ? exact
-    : token.length >= 2
-      ? goals.filter((g) => contains(normalize(g.title), token))
-      : [];
+  const matches = matchingGoalNames(goals, token);
   if (bound.length === 1 && matches.some((g) => g.id === bound[0]))
     return bound[0];
   return matches.length === 1 ? matches[0].id : "";

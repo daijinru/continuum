@@ -1,5 +1,6 @@
 import { directStatus, statusTargets } from "./progress-request.ts";
-import { routingCatalog, routingProjects, resolveCatalogTarget, directedActions } from "./routing-catalog.ts";
+import { routingCatalog, routingProjects, resolveCatalogTarget, directedActions, matchingGoalNames } from "./routing-catalog.ts";
+import { isLifecycleOperation, namedLifecycleRequest, requestedControl, selectedAssignmentName } from "./assignment-controls.ts";
 import { decideMemory, directMemoryChange, linkedMemoryRequest, memoryCommand, proposeMemory, scopedProjectChange } from "./memory-requests.ts";
 import { mentions, memorySubject, matchingMemories, rememberedFolder, rememberAssignmentNotes } from "./chat-memory.ts";
 import { declinesProjectLearning, observeProjectChoice, projectReplyChoice } from "./project-choices.ts";
@@ -616,14 +617,15 @@ export class MainConversation {
     const adjacentResult = !reply && !b.focus && latest?.kind === "result";
     // A separate action can still be waiting for its target after the worker
     // answering the first clause has delivered. Use only its own question.
+    const answerName = goals.some(g => sameName(g.title, text)) ? text.trim() : selectedAssignmentName(text);
     const lastQuestion =
-      adjacentResult && goals.some((g) => sameName(g.title, text))
+      adjacentResult && goals.some((g) => sameName(g.title, answerName ?? text))
         ? db.one(`SELECT * FROM main_messages WHERE kind='question'
           AND reply_to=(SELECT id FROM main_messages WHERE role='user' ORDER BY seq DESC LIMIT 1)
           ORDER BY seq DESC LIMIT 1`)
         : latest;
     const selectionQuestion =
-      !b.focus && lastQuestion?.origin?.startsWith("additional-question:")
+      !b.focus && /^(?:additional|control)-question:/u.test(lastQuestion?.origin ?? "")
         ? lastQuestion
         : undefined;
     // Every retry of this question shares the original user message's ID.
@@ -633,6 +635,18 @@ export class MainConversation {
     const alreadySelected =
       receipt && db.one("SELECT id FROM main_messages WHERE origin=?", receipt);
     const selection = alreadySelected ? undefined : selectionQuestion;
+    const controlQuestion = selectionQuestion?.origin.startsWith("control-question:")
+      ? db.one(`SELECT q.id,q.origin,u.body request FROM main_messages q JOIN main_messages u ON q.reply_to=u.id
+                WHERE q.reply_to=? AND q.origin LIKE 'control-question:%' ORDER BY q.seq LIMIT 1`, selectionKey) : undefined;
+    const [, , savedType, tier] = String(controlQuestion?.origin ?? "").split(":");
+    const originalType = isLifecycleOperation(savedType) ? savedType : undefined;
+    const originalWorkload = tier === "light" || tier === "standard" || tier === "deep" ? tier : undefined;
+    const offered = controlQuestion ? refs(controlQuestion.id) : [];
+    const offeredIds = new Set(offered);
+    const options = offeredIds.size ? goals.filter(g => offeredIds.has(g.id)) : goals;
+    const answerMatches = controlQuestion && answerName
+      ? matchingGoalNames(options, answerName, offeredIds.size ? 1 : 2) : [];
+    const choice = answerMatches.length === 1 ? answerMatches[0] : undefined;
     let questionMessage =
       reply ??
       (latest?.kind === "question" || adjacentResult ? latest : undefined);
@@ -729,8 +743,15 @@ export class MainConversation {
     const control = bound.length === 1 && !followup && !b.images?.length ? selectedControl(text) : undefined;
     const statusScope = b.images?.length ? undefined : directStatus(text);
     let actions: Intent[];
-    if (alreadySelected && goals.some(g => sameName(g.title, text)))
+    let pendingControl: { type: string; workload?: Intent["workload"]; choices: string[] } | undefined;
+    if (alreadySelected && (choice || goals.some(g => sameName(g.title, text))))
       actions = [{type:"talk",target:"",text:say("This clarification was already answered. Check the latest message."),at:"",cadence:"once",notify:"always"}];
+    else if (selection && controlQuestion && originalType && choice && answerName && !b.images?.length)
+      actions = [{ type: originalType, target: choice.id, targetMention: answerName, text: controlQuestion.request,
+        workload: originalWorkload, at: "", cadence: "once", notify: "always" }];
+    else if (selection && controlQuestion && !choice && answerName && !b.images?.length &&
+      (answerMatches.length || matchingGoalNames(goals, answerName).length))
+      actions = [{ type: "clarify", target: "", text: selection.body, at: "", cadence: "once", notify: "always" }];
     else if (directoryChoices.length > 1)
       actions = [
         {
@@ -844,6 +865,31 @@ export class MainConversation {
         },
         execMeter(db, null),
       );
+      // A model UUID cannot disambiguate a literal name shared by several
+      // assignments. Check both sides of the asynchronous interpretation.
+      const single = goals.length > 1 && !followup && !selection && !b.images?.length && actions.length === 1 && !actions[0].clause
+        ? actions[0] : undefined;
+      const explicit = single && requestedControl(text, single, goals, bound, modelFocus);
+      if (explicit) {
+        const original = matchingGoalNames(goals, explicit.name);
+        const current = matchingGoalNames(db.all("SELECT id,title FROM goals"), explicit.name);
+        const picked = bound.length === 1 && current.find(g => g.id === bound[0]);
+        if (picked && original.some(g => g.id === picked.id)) {
+          actions = [{ ...actions[0], type: explicit.type, target: picked.id }];
+        } else if (current.length === 1 && original.length === 1 && current[0].id === original[0].id) {
+          actions = [{ ...actions[0], type: explicit.type, target: current[0].id, targetMention: explicit.name, clause: text }];
+        } else {
+          pendingControl = {type: explicit.type, workload: single?.workload, choices: current.map(g => g.id)};
+          const names = [...new Set(current.map(g => g.title))].slice(0, 5).map(name => "“" + name + "”");
+          const question = current.length > 1
+            ? say("Which assignment do you mean by “{0}”? Matching titles include {1}. Give the full title or reply to the assignment’s own message.", explicit.name, names.join(", "))
+            : say("Which assignment do you mean? Give its name or reply to its message.");
+          actions = [{ ...actions[0], type: "clarify", text: question, target: "" }];
+        }
+      }
+      if (controlQuestion && !choice && !namedLifecycleRequest(text) && actions.some(a => isLifecycleOperation(a.type))) {
+        actions = [{ type: "clarify", target: "", text: selectionQuestion!.body, at: "", cadence: "once", notify: "always" }];
+      }
       if (actions.some(a => directedActions.has(a.type))) {
         const current = db.all("SELECT id,title,state FROM goals");
         for (const a of actions) {
@@ -960,12 +1006,11 @@ export class MainConversation {
       ].includes(a.type) ||
       (a.type === "status" && !!a.target);
     for (const a of actions) {
-      const mention = a.targetMention?.trim().toLowerCase();
+      const mention = a.targetMention?.trim();
       const nameSource = a.clause ?? (selection ? text : "");
-      const candidates = mention && nameSource.toLowerCase().includes(mention)
-        ? goals.filter((g) => g.title.toLowerCase().includes(mention)) : [];
-      const exact = candidates.filter((g) => g.title.toLowerCase() === mention);
-      const namedTargets = exact.length ? exact : candidates;
+      const withinOptions = selection && controlQuestion && offeredIds.size;
+      const namedTargets = mention && mentions(nameSource, mention)
+        ? matchingGoalNames(withinOptions ? options : goals, mention, withinOptions ? 1 : 2) : [];
       if (
         targetsGoal(a) &&
         (!a.target ||
@@ -1158,7 +1203,7 @@ export class MainConversation {
           )) {
             db.run(
               "INSERT INTO user_messages(id,goal_id,scope,ref,content,created,status,source_run) VALUES(?,?,'goal',?,?,?,'queued',?)",
-              uid(), g.id, g.id, a.clause ?? text, now(), run.id,
+              uid(), g.id, g.id, a.clause ?? (controlQuestion && choice?.id === g.id ? controlQuestion.request : text), now(), run.id,
             );
             answers.push(say("“{0}” is queued to resume its original thread.", g.title));
           } else {
@@ -1277,8 +1322,9 @@ export class MainConversation {
               ? "question"
               : "ack",
           repeatSelection ? selection.body : answers.join("\n\n"),
-          links,
-          resolveSelection ? receipt : repeatSelection ? "additional-question:" + selectionKey + ":" + user : "ack:" + user,
+          pendingControl?.choices ?? (repeatSelection && controlQuestion ? offered : links),
+          resolveSelection ? receipt : repeatSelection ? selection.origin.split(":")[0] + ":" + selectionKey + ":" + user
+            : pendingControl ? ["control-question", user, pendingControl.type, pendingControl.workload].filter(Boolean).join(":") : "ack:" + user,
           user,
         );
       if (otherQuestion)
