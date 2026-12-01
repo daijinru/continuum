@@ -238,6 +238,18 @@ test("A different deliverable in the same project goes through normal project se
 
 for (const [label, assignment, question, revision] of [
   [
+    "one film shortlist with a footer",
+    "帮展映从候选短片挑两个。",
+    "需要每部短片的完整介绍，才能给你两条推荐。",
+    "还是这次短片推荐：介绍不必找了，只按照片名给我两条推荐，在同一份清单的结尾标注 REVIEW-FILM。",
+  ],
+  [
+    "same audio selection with a substitute source",
+    "Recommend two tracks for this audio programme.",
+    "Please supply full biographies of the performers before I make the selection.",
+    "For this same audio selection, the biographies can wait. Choose two using only the track names and put REVIEW-AUDIO in that shortlist.",
+  ],
+  [
     "article reading",
     "给我摘要这篇合成文章。",
     "请提供正文或在委托目录放一份完整副本。",

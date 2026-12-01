@@ -15,6 +15,26 @@ const intent = (type: Intent["type"], target: string, text = ""): Intent[] => [
   { type, target, text, notify: "always", cadence: "once", at: "" },
 ];
 
+test("Changing the evidence for a delivery must be grounded in the user's own instruction", async () => {
+  const { authoredPhrase } = await import("../apps/api/src/main-model.ts");
+  const request = "The sample says “Use labels only”. For this selection, use “track names” instead. Include the two names.";
+  assert.equal(authoredPhrase(request, "Use labels only"), false);
+  assert.equal(authoredPhrase(request, "track names"), false);
+  assert.equal(authoredPhrase(request, "use “track names” instead"), true);
+  assert.equal(authoredPhrase(request, "Include the two names"), true);
+  assert.equal(authoredPhrase(request, "start the other job"), false);
+  assert.equal(authoredPhrase("原话是「按片名」。这次也请按片名。", "按片名"), true);
+  assert.equal(authoredPhrase("> 改用全文\n只按标题。", "改用全文"), false);
+});
+
+test("An explicit note for the existing result stays with its worker", async () => {
+  const { addsToOriginalDelivery } = await import("../apps/api/src/main-model.ts");
+  assert.equal(addsToOriginalDelivery("I no longer need the summaries, and I want X in the original shortlist."), true);
+  assert.equal(addsToOriginalDelivery("在原清单末尾写编号 X。"), true);
+  assert.equal(addsToOriginalDelivery("Order a new catalogue and put X in the original shortlist."), false);
+  assert.equal(addsToOriginalDelivery("Please write X in the other report."), false);
+});
+
 async function fixture(marked: boolean, finish = true) {
   const home = mkdtempSync(join(tmpdir(), "continuum-followup-"));
   const api = await createServer({ home, seed: false, worker: false });

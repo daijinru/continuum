@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import {
   mkdtempSync,
   mkdirSync,
+  readFileSync,
   writeFileSync,
   rmSync,
   realpathSync,
@@ -14,7 +15,9 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { createServer } from "../apps/api/src/server.ts";
 
-test("Live worker delivers from local headings after the user revises the waiting assignment", async (t) => {
+for (const withFile of [false, true]) test(
+  withFile ? "Live worker keeps the revised evidence and file instructions together after restart"
+    : "Live worker delivers from local headings after the user revises the waiting assignment", async (t) => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "ct-live-revision-")));
   const project = join(root, "project");
   mkdirSync(project);
@@ -87,8 +90,10 @@ test("Live worker delivers from local headings after the user revises the waitin
   assert.ok(first.thread_id);
   await server.app.close();
   server = await open();
-  const revision =
-    "你看标题也行呀。只用目录里两个标题给我推荐，每个标题完整照录，再说一句从标题看哪里有趣。";
+  const footer = "签收-" + randomUUID();
+  const revision = withFile
+    ? "还是这次刊物推荐：正文不必找了，只按现有标题推荐这两篇。把两个完整标题写进项目内的推荐.txt，最后一行写 " + footer + "。在主会话也完整照录两个标题。"
+    : "你看标题也行呀。只用目录里两个标题给我推荐，每个标题完整照录，再说一句从标题看哪里有趣。";
   const key = randomUUID();
   await chat(revision, undefined, key);
   const ack = await last();
@@ -102,6 +107,15 @@ test("Live worker delivers from local headings after the user revises the waitin
   assert.equal(delivery.kind, "result", delivery.body);
   for (const title of titles)
     assert.ok(delivery.body.includes(title), delivery.body);
+  if (withFile) {
+    const written = readFileSync(join(project, "推荐.txt"), "utf8").trim();
+    for (const title of titles) assert.ok(written.includes(title), written);
+    assert.equal(written.split(/\r?\n/u).at(-1), footer);
+    await server.app.close();
+    server = await open();
+    await server.worker.tick();
+    assert.equal((await runs()).length, 2);
+  }
   assert.equal((await api("/goals")).length, 1);
   assert.equal(
     (await api("/conversation")).filter(

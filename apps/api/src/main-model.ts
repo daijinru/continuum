@@ -548,8 +548,8 @@ function namedAssignmentParts(parts: string[], waitingTitle: string) {
   return { groups, waitingAt: chosen };
 }
 
-// Resolve a hold on one method before interpreting clauses as independent
-// commands. The user must have addressed an actual waiting worker.
+// A replacement source and instructions for presenting its result belong to
+// one worker. Assess the whole reply before anyone can dispatch its clauses.
 async function revisesMethod(
   input: RoutingInput,
   followup: PendingQuestion,
@@ -557,57 +557,42 @@ async function revisesMethod(
   otherGoals: NonNullable<RoutingInput["goals"]>,
   meter: Meter,
 ) {
-  if (
-    parts.length < 2 ||
-    followup.addressedBy === "previous_message" ||
-    followup.clarification ||
-    followup.unmarkedResult
-  )
-    return false;
+  if (parts.length < 2 || followup.clarification || followup.unmarkedResult) return false;
+  const prose = input.text.replace(quotedPassages, " ");
+  const same = /(?:原(?:来|先)?的?|同一|还是这|仍是这|这次|这份|这批|本批|本次)(?:一?[个项份张次])?[^。！？；]{0,16}(?:委托|任务|推荐|工作|结果|报告|清单|交付|核查|速览)|\b(?:same|original|pending|this|current) (?:assignment|task|job|selection|shortlist|delivery|result|report|list|inventory)\b/iu;
+  const changesMethod = /改(?:成|为|用|按|一下)|缩到|略掉|删去|省去|跳过|不(?:用|必|需要|需)|无须|无需|够了|就行|只(?:按|用|据|凭|看|从|读|需要)|(?:先别|先不|暂不|暂缓|暂时不)|\b(?:hold off|defer|skip|avoid|leave out|no (?:longer )?need|(?:do not|don['’]t) (?:use|wait|look)|instead|unnecessary|suffic(?:e|es|ient)|is enough|can wait|using only|use only|from (?:just |the )?available)\b/iu;
+  const another = /另外|另(?:起|开|建|行)|独立(?:任务|委托)|\b(?:separately|(?:another|new|independent|separate) (?:assignment|task|job))\b/iu;
+  const lifecycle = /(?:暂停|撤回|恢复|取消|停止|重跑)(?:这[项个份]|原|当前|整个)?(?:委托|任务)|\b(?:pause|cancel|withdraw|resume|stop|abort|close|rerun) (?:the |this |that |my |original |whole |current )*(?:job|task|assignment)\b/iu;
+  if ((!same.test(prose) && (followup.addressedBy === "previous_message" || !changesMethod.test(prose))) ||
+      another.test(prose) || lifecycle.test(prose) || otherGoals.some(g => mentions(input.text, g.title))) return false;
+  // A deferred method followed by "for this [literally named subject]" ties
+  // the next outcome to the same work, even if it replaces the old deliverable.
   const first = parts[0].trim().replace(/[.,;，。；]+$/u, "");
+  const withheld = /^(?:(?:please )?(?:hold off on|defer|skip|avoid|do not|don't)\s+|(?:先别|先不|暂不|不要|暂缓|暂时不))(.+)$/iu.exec(first)?.[1];
   const rest = parts.slice(1).join("").trim();
-  const withheld =
-    /^(?:(?:please )?(?:hold off on|defer|skip|avoid|do not|don't)\s+|(?:先别|先不|暂不|不要|暂缓|暂时不))(.+)$/iu.exec(
-      first,
-    )?.[1];
-  const whole =
-    /\b(?:task|job|assignment|everything|all work|the whole|it for now)\b|委托|任务|全部工作|所有工作/iu;
-  const separate =
-    /\b(?:separately|another (?:job|task|assignment)|new (?:job|task|assignment))\b|另外|另(?:开|起|行|建)|其他委托/iu;
-  const control =
-    /(?:\b(?:pause|cancel|withdraw|resume|stop|abort|close|rerun)\s+(?:(?:this|that|the|my|original|entire|whole|current)\s+)*(?:job|task|assignment|it)\b|(?:暂停|撤回|恢复|取消|停止|重跑)(?:这[项份个]|原|当前|整个)?(?:委托|任务))/iu;
-  if (
-    !withheld ||
-    whole.test(withheld) ||
-    !rest ||
-    separate.test(input.text) ||
-    control.test(input.text) ||
-    otherGoals.some((goal) =>
-      input.text.toLowerCase().includes(goal.title.toLowerCase()),
-    )
-  )
-    return false;
-
-  // "For this subject, …" can be checked against the original assignment.
-  // Otherwise ask the interpreter to compare both clauses before marking a revision.
-  const subject =
-    /^(?:for (?:this|the same) |(?:就|对于|关于)(?:这[个项份次场篇件期]?|同一))([^，,:：.!?。！？]{1,80})[,，:：]\s*(.+)$/iu.exec(
-      rest,
-    );
+  const subject = /^(?:for (?:this|the same) |(?:就|对于|关于)(?:这[个项份次场篇件期]?|同一))([^，,:：.!?。！？]{1,80})[,，:：]\s*(.+)$/iu.exec(rest);
   const context = followup.assignment + "\n" + followup.question.slice(-1200);
-  const linked =
-    subject && context.toLowerCase().includes(subject[1].trim().toLowerCase());
-  const passage = linked ? subject[2] : rest;
-  const prompt = linked
-    ? `Does this clause explicitly ask the worker to produce or assess something? Return the verbatim requested outcome, or empty for a pause, cancellation, restart, progress question, a separate commission, information, quotation, hypothetical, or no work request. Read only this clause: ${JSON.stringify(passage)}`
-    : `The user is replying directly to the worker and has put a specific method on hold. Return a verbatim phrase requesting the replacement outcome ONLY when the rest of the message requests another method or deliverable on the same subject INSTEAD. Return empty for a lifecycle command, another assignment, mere information, quoted or hypothetical instructions, or uncertainty. Assignment, withheld clause, remaining text: ${JSON.stringify([context, first, rest])}`;
-  const outcome = await structured(
-    prompt,
-    object({ outcome: str }),
-    meter,
-    (value) => z.object({ outcome: z.string() }).parse(value).outcome.trim(),
+  if (withheld && !/\b(?:task|job|assignment|everything|all work|the whole)\b|委托|任务|全部工作|所有工作/iu.test(withheld)
+      && subject && context.toLowerCase().includes(subject[1].trim().toLowerCase())) {
+    const outcome = await structured(
+      "Does this clause explicitly ask the worker to produce or assess something? Return the verbatim requested outcome, or empty for a pause, cancellation, restart, progress question, a separate commission, information, quotation, hypothetical, or no work request. Read only this clause: " + JSON.stringify(subject[2]),
+      object({outcome:str}), meter, value => z.object({outcome:z.string()}).parse(value).outcome);
+    return authoredPhrase(subject[2], outcome);
+  }
+  const relation = z.enum(["one_revised_delivery", "separate_or_mixed", "other"]);
+  const decision = await structured(
+    'Compare the user’s WHOLE reply with the original assignment and its outstanding question. ' +
+    'Choose one_revised_delivery only if the user authorizes changing what evidence, method, or result is sufficient for that original work now. ' +
+    'A ranking, a count, a footer or a note in that same result can all be part of one instruction. An explicit request to add something to the original list identifies its destination even if the user describes a previous input in different words. ' +
+    'Copy exact words that relax or replace the old requirement into change, and exact words requesting or accepting the resulting delivery into outcome. ' +
+    'A different subject or separately requested output is separate_or_mixed. Discussion, conditional future consent, merely missing materials, a lifecycle operation, a quoted example or uncertainty is other. ' +
+    'Assignment, pending question and latest user message: ' +
+    JSON.stringify([followup.assignment, followup.question.slice(-1200), input.text]),
+    object({relation:{type:"string",enum:relation.options}, change:str, outcome:str}), meter,
+    value => z.object({relation, change:z.string(), outcome:z.string()}).parse(value),
   );
-  return !!outcome && passage.includes(outcome);
+  return decision.relation === "one_revised_delivery" &&
+    authoredPhrase(input.text, decision.change) && authoredPhrase(input.text, decision.outcome);
 }
 
 function statusAction(reading: StatusReading): Intent {
@@ -621,6 +606,27 @@ function literalExcerpt(text: string, quote: string) {
   if (closing[value[0]] !== value.at(-1)) return "";
   const inner = value.slice(1, -1).trim();
   return text.includes(inner) ? inner : "";
+}
+
+// A source name may itself be quoted. The surrounding instruction must
+// contain at least one word authored outside the example or quoted passage.
+export function authoredPhrase(text: string, evidence: string) {
+  const phrase = literalExcerpt(text, evidence);
+  if (!phrase) return false;
+  const mask = (value: string) => " ".repeat(value.length);
+  const prose = text.replace(/```[\s\S]*?(?:```|$)|^\s*>.*$/gmu, mask).replace(quotedPassages, mask);
+  for (let at = text.indexOf(phrase); at !== -1; at = text.indexOf(phrase, at + phrase.length)) {
+    if (/\p{L}/u.test(prose.slice(at, at + phrase.length))) return true;
+  }
+  return false;
+}
+
+export function addsToOriginalDelivery(text: string) {
+  const parts = replyParts(text.replace(quotedPassages, " "), [])
+    .map(part => part.trim().replace(/^(?:and\b|also\b|并且|并|以及)\s*/iu, "").replace(/[\s，,。.;；!?！？]+$/u, "").trim()).filter(Boolean);
+  const note = /^(?:请|再)?(?:在|于)?(?:原(?:来)?的?|同一[份张]?|这[份张]|该)?(?:清单|片单|回执|报告|交付表|表格|结果)(?:中|里|内|末尾|底部|结尾|最后一行)?(?:标注|附上?|写上?|加上?|注明|标记)|^(?:(?:please |also )?(?:put|add|append|place|include|write|record|mark)|I want)\b.{1,180}\b(?:in|to|on|at the end of) (?:the (?:original|same|existing)|this|that(?: same)?) (?:shortlist|ranking|list|report|table|receipt|delivery|result)\b/iu;
+  const waive = /^(?:I (?:no longer|do not|don['’]t) need\b|(?:we )?no (?:longer )?need (?:for|to)\b|(?:原(?:来)?(?:要求|需要)的)?[^，。；]{1,28}(?:不必|不用|无需)(?:再)?(?:等|看|找|提供))/iu;
+  return parts.some(part => note.test(part)) && parts.every(part => note.test(part) || waive.test(part));
 }
 
 const waitingForConsent = /(?:等|待)(?:到)?(?:我|我们)[^。！？；\n]{0,32}(?:确认|同意|批准|点头|通知)|(?:我|我们)(?:确认|同意|批准|点头)(?:之?[前后]|才|再)|(?:我|我们)(?:之后|稍后|过后)才(?:会)?(?:确认|批准)|\b(?:wait for (?:my|our) (?:explicit )?(?:approval|confirmation|go-ahead)|(?:until|once|after) (?:I|we) (?:approve|confirm)|(?:I|we) will (?:give|send) (?:the |my |our )?(?:go-ahead|approval))\b/iu;
@@ -938,14 +944,21 @@ export const interpret: Interpret = async (input, meter) => {
     (a.targetMention && extra.includes(a.targetMention) && g.title.toLowerCase().includes(a.targetMention.toLowerCase()))));
   const independentClause = /^(?:另外|另行|另把|另起|另开|separately\b)|(?:另[一项份个]|那[个项份]|另一项|独立委托|other assignment|another (?:task|job|assignment))/iu.test(extra);
   if (!directed && reply.type === "revise" && !addressesAnotherGoal && !independentClause) {
-    const sameDelivery = await structured(
-      `Does the other clause specify a method, restriction, format, or content for the SAME worker's deliverable? A footer, example sentence, field value or note to include belongs to the delivery receiving it. Read names inside that supplied content as data. Return false for a separately requested outcome, an actual operation on another assignment, or uncertainty. Use the destination the user expressed in the other clause. Assignment: ${JSON.stringify(followup.assignment)}. Worker revision: ${JSON.stringify(clause)}. Other clause: ${JSON.stringify(extra)}`,
-      object({ sameDelivery: { type: "boolean" } }),
-      meter,
-      (value) =>
-        z.object({ sameDelivery: z.boolean() }).parse(value).sameDelivery,
+    if (addsToOriginalDelivery(extra)) return [reply];
+    const scope = z.enum(["same_delivery", "additional_outcome", "uncertain"]);
+    const result = await structured(
+      "Read the whole reply in context. Does the other clause specify evidence, method, restriction, format, or content for the original worker's SAME deliverable? " +
+      "A footer, sample, field or note belongs to the requested delivery. Choose additional_outcome only when the other clause actually commissions another result or control, and copy its exact request into evidence. " +
+      "Choose uncertain when a separate outcome cannot be established and the destination remains unclear. Assignment, pending question, complete message, proposed worker clause and other clause: " +
+      JSON.stringify([followup.assignment, followup.question.slice(-1200), input.text, clause, extra]),
+      object({scope:{type:"string",enum:scope.options}, evidence:str}), meter,
+      value => z.object({scope,evidence:z.string()}).parse(value),
     );
-    if (sameDelivery) return [reply];
+    if (result.scope === "same_delivery") return [reply];
+    if (others.some(a => a.type === "work" || a.type === "clarify") &&
+        (result.scope !== "additional_outcome" || !authoredPhrase(extra, result.evidence)))
+      return [{type:"clarify_followup", target:followup.goal,
+        text:say("Which part answers the waiting assignment, and what should I handle separately?"), at:"", cadence:"once", notify:"always"}];
   }
   return [
     { ...reply, clause },
