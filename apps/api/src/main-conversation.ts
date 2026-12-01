@@ -276,6 +276,21 @@ export function progress(db: Store, g: Row) {
 const sameName = (a: string, b: string) =>
   a.trim().toLowerCase() === b.trim().toLowerCase();
 
+// The UI already selected one assignment. Recognize a complete, direct control
+// even when a separate clause says to leave other assignments alone.
+function selectedControl(text: string): "stop" | "pause" | undefined {
+  const clauses = text.trim().split(/[，,。.!！；;\n]+/u).map(s => s.trim()).filter(Boolean);
+  const instructions = clauses.filter(s =>
+    !/^(?:(?:其他的?|其余的?|别的|另[一外]份)(?:委托|任务)?(?:保持原样|照常|不变)|everything else stays as it is|leave (?:the others|everything else) alone)$/iu.test(s),
+  );
+  if (instructions.length !== 1) return;
+  const clause = instructions[0];
+  const verb = /^(?:请)?(?:把|将)?这(?:一)?(?:项|份|个)(?:委托|任务)?(?:先)?(撤回|取消|暂停)$/u.exec(clause)?.[1]
+    ?? /^(?:请)?(?:先)?(撤回|取消|暂停)这(?:一)?(?:项|份|个)(?:委托|任务)?$/u.exec(clause)?.[1]
+    ?? /^(?:please )?(cancel|withdraw|pause) this (?:one|assignment|task)$/iu.exec(clause)?.[1];
+  if (verb) return /^(?:暂停|pause)$/iu.test(verb) ? "pause" : "stop";
+}
+
 export class MainConversation {
   s: Service;
   route: Interpret;
@@ -663,6 +678,7 @@ export class MainConversation {
       );
     const observeChoices = !reply && !b.focus && (!followup || possibleLegacyQuestion) && this.s.config().memoryMode !== "off" &&
       !!db.one("SELECT 1 FROM authorized_projects LIMIT 1");
+    const control = bound.length === 1 && !followup && !b.images?.length ? selectedControl(text) : undefined;
     let actions: Intent[];
     if (directoryChoices.length > 1)
       actions = [
@@ -686,6 +702,8 @@ export class MainConversation {
         cadence: "once",
         notify: "always",
       }];
+    } else if (control) {
+      actions = [{ type: control, target: bound[0], text, at: "", cadence: "once", notify: "always" }];
     } else if (named && named.length === 1)
       actions = [
         {
@@ -730,7 +748,10 @@ export class MainConversation {
       actions = await this.route(
         {
           text,
-          goals: goals.map(({ id, title, state }) => ({ id, title, state })),
+          goals: goals.map(({ id, title, state }) => ({
+            id, title, state,
+            ...(bound.length === 1 && bound[0] === id ? { addressedByUser: true } : {}),
+          })),
           projects: db
             .projects()
             .map(({ name, enabled }) => ({ name, enabled: !!enabled })),

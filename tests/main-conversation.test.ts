@@ -87,6 +87,11 @@ test("一个主对话：复合承诺、幂等提交、静默、单项回复、�
     assert.match(report.body, /one\/app/);
     conversation.route = async (ctx) => {
       assert.deepEqual(ctx.replyTargets, [watch.goal_id]);
+      assert.ok(Array.isArray(ctx.goals));
+      assert.deepEqual(
+        ctx.goals.filter((goal) => goal.addressedByUser).map((goal) => goal.id),
+        [watch.goal_id],
+      );
       return [
         intent("preference", "以后关注本地工具", { target: watch.goal_id }),
       ];
@@ -463,7 +468,13 @@ test("Group replies keep progress and continuation scoped to the quoted assignme
     return timeline(db).at(-1)!;
   };
   assert.deepEqual(ids(await send("进度怎么样了", group.id)), pair);
-  chat.route = async () => [intent("status", "")];
+  chat.route = async (ctx) => {
+    assert.ok(Array.isArray(ctx.replyTargets));
+    assert.deepEqual([...ctx.replyTargets].sort(), pair);
+    assert.ok(Array.isArray(ctx.goals));
+    assert.ok(ctx.goals.every((goal) => !goal.addressedByUser));
+    return [intent("status", "")];
+  };
   assert.deepEqual(
     ids(await send("Any updates on those two?", group.id)),
     pair,
@@ -484,4 +495,31 @@ test("Group replies keep progress and continuation scoped to the quoted assignme
     assert.ok(pendingDirectory(db, pair[0]));
   }
   assert.equal(db.all("SELECT id FROM agent_runs").length, 0);
+});
+
+test("Explicit assignment controls respect exclusion clauses and require a unique UI target", async (t) => {
+  const { app, conversation, db, s } = await createServer({ home: fixture(), worker: false, seed: false });
+  t.after(() => app.close());
+  async function seed(title: string) {
+    conversation.route = async () => [intent("work", title)];
+    await conversation.send({ key: key(), text: title });
+    const ack = timeline(db).at(-1)!;
+    return { message: ack.id, goal: ack.refs[0].id };
+  }
+  const first = await seed("Meeting summary");
+  const second = await seed("Editorial index");
+  const third = await seed("Document outline");
+  let routed = 0;
+  conversation.route = async () => { routed++; return [intent("clarify", "Which assignment?")]; };
+  await conversation.send({ key: key(), replyTo: first.message, text: "其他的保持原样，把这项取消。" });
+  await conversation.send({ key: key(), focus: second.goal, text: "Pause this assignment. Everything else stays as it is." });
+  assert.equal(routed, 0);
+  assert.equal(s.goal(first.goal).state, "archived");
+  assert.equal(s.goal(second.goal).state, "paused");
+  for (const text of ["这份照常，另外那一份撤回。", "如果撤回这项呢？", "别取消这份。", "Explain ‘cancel this one’."]) {
+    await conversation.send({ key: key(), replyTo: third.message, text });
+  }
+  await conversation.send({ key: key(), text: "把这项取消。" });
+  assert.equal(routed, 5);
+  assert.equal(s.goal(third.goal).state, "active");
 });
