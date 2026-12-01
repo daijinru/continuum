@@ -847,3 +847,22 @@ test("An explicit comparison in chat and a wait for the user to approve keep exe
     "第一项先不安排执行。另外请马上写第二项的票据。",
   ]) assert.equal(discussionHold(source),undefined,source);
 });
+
+test("An explicit change of assignment preserves the historical clause and the working location", async () => {
+  const { independentReplySections } = await import("../apps/api/src/main-model.ts");
+  const { declaredAssignmentProject } = await import("../apps/api/src/assignment-source.ts");
+  for (const prefix of ["这次请", "本次", "这回请"]) {
+    const original = "以前做过的是另一份审计。";
+    const separate = prefix + "另起委托检查当前项目里的纸票缺章数量。";
+    assert.deepEqual(independentReplySections(original + separate), {original, separate});
+    assert.equal(independentReplySections("请记录这句话：“" + original + separate + "”"), undefined);
+    assert.equal(independentReplySections("先改清单。" + prefix + "另起一行写备注。"), undefined);
+  }
+  for (const verb of ["examine", "verify", "tally"]) {
+    const work = verb + " the returns in the “West” project";
+    assert.deepEqual(declaredAssignmentProject("For a separate deliverable, " + work + ".", "West", work),
+      {kind:"named", name:"West"});
+    assert.notEqual(declaredAssignmentProject("If you " + work + ", what would you find?", "West", work)?.kind, "named");
+    assert.notEqual(declaredAssignmentProject("Copy the sample: ‘" + work + "’.", "West", work)?.kind, "named");
+  }
+});
