@@ -1019,14 +1019,18 @@ export class MainConversation {
       const meter = execMeter(db, null);
       actions = await this.routeWithReply(routing, meter);
       if (freshRequest && !selection && !followup && !b.images?.length && actions.length === 1 &&
-          actions[0].type === "talk" && requestsNextRecordBatch(text)) {
+          ["talk","continue","rerun"].includes(actions[0].type) && requestsNextRecordBatch(text)) {
         try {
-          if (await this.readBatchRepeat(text,"",meter) === "new_work") {
+          const relation = await this.readBatchRepeat(text,"",meter);
+          if (relation === "new_work") {
             const fresh = await this.routeWithReply({...routing, confirmedNewBatch:true, goals:[], recent:[], recentFocus:"", replyText:null},meter);
-            if (fresh.length === 1 && (fresh[0].type === "work" || fresh[0].type === "clarify")) actions = fresh;
+            actions = fresh.length === 1 && (fresh[0].type === "work" || fresh[0].type === "clarify")
+              ? fresh : [{type:"clarify",target:"",text:say("Should I start a new assignment for this batch, or repeat the previous one?"),at:"",cadence:"once",notify:"always"}];
+          } else if (relation === "unclear" && actions[0].type !== "talk") {
+            actions = [{type:"clarify",target:"",text:say("Should I start a new assignment for this batch, or repeat the previous one?"),at:"",cadence:"once",notify:"always"}];
           }
         } catch (err) {
-          if (!(err instanceof Problem && err.statusCode === 503)) throw err;
+          if (!(err instanceof Problem && err.statusCode === 503) || actions[0].type !== "talk") throw err;
         }
       }
       const possibleRepeat = !bound.length && !selection && !followup && actions.length === 1 && actions[0].type === "rerun" &&

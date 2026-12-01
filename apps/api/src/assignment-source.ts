@@ -213,5 +213,5 @@ export function requestsNextRecordBatch(text: string) {
   if (/[?？]|如果|假如|先别|不要|仅讨论|只讨论|怎么|如何|进度|举例|示例|复述|\b(?:if|unless|whether|would|could|might|example|discuss|explain|status|do not|don't|hold|wait)\b/iu.test(prose)) return false;
   const batch = /(?:下(?:一[个份]?)?|新一?)批(?:次)?|\b(?:next|new|following) (?:batch|lot)\b/iu;
   const directive = /(?:^|[。；;.!！]\s*)(?:(?:请|麻烦)(?:帮我)?)?(?:从[^。；;!?！？]{0,35})?(?:核对|核查|查验|检查|清点|统计|读取)|^\s*(?:please\s+)?(?:inspect|verify|audit|check|read|reconcile|review)\b/iu;
-  return batch.test(prose) && directive.test(prose) && readsLocalRecords(text);
+  return batch.test(prose) && directive.test(prose) && (readsLocalRecords(text) || /\blocal (?:project|workspace|repository) (?:files|records|logs)\b/iu.test(prose));
 }

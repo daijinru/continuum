@@ -1130,3 +1130,16 @@ test("Local batch questions, examples, progress and conditions cannot turn chat 
   assert.deepEqual(await f.run(),[]);
   assert.equal(f.app.db.must("SELECT count(*) n FROM goals").n,0);
 });
+
+test("A batch incorrectly read as continuing the old thread can start in its own folder",async t=>{
+  const f=await fixture(t);
+  const folder=f.app.db.workspace(mkdtempSync(join(f.app.db.home,"batch-")),"Birch");
+  const old=f.app.s.createCommission("Earlier audit",uid(),undefined,false);
+  const text="Check the next batch of local project files in the Birch project.";
+  f.app.conversation.route=async input=>input.confirmedNewBatch
+    ? [work(text,{project:"Birch"})] : [work(text,{type:"continue",target:old.id})];
+  f.app.conversation.readBatchRepeat=async()=>"new_work";
+  await f.send(text);
+  assert.deepEqual((await f.run()).map(c=>c.workspace),[folder.path]);
+  assert.equal(f.app.db.must("SELECT count(*) n FROM agent_runs WHERE goal_id=?",old.id).n,0);
+});
