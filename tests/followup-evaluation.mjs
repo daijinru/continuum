@@ -105,6 +105,37 @@ test("Wording for the revised delivery reaches only the selected worker", async 
   assert.ok(f.starts[1].instruction.includes(message));
 });
 
+test("A revision and a new assignment keep their own complete instructions after replay", async t => {
+  const f = await waitingChat(t, "Select two features for the magazine.", "Please supply their full articles before I can choose.");
+  const dir = mkdtempSync(join(tmpdir(), "ct-compound-receipts-"));
+  t.after(() => rmSync(dir, {recursive:true, force:true}));
+  const folder = await f.api("/workspaces", {path:dir, name:"Harbor Desk"});
+  const original = "Choose two for the original selection using titles only, and put ORIGINAL-37 at the end of that list.";
+  const separate = "Also open a separate task in project “Harbor Desk” to tally the local ticket stubs and mark that receipt AUDIT-18.";
+  const key = randomUUID();
+  await f.send(original + " " + separate, f.original.id, key);
+  await f.tick();
+  await f.restart();
+  await f.send(original + " " + separate, f.original.id, key);
+  await f.tick();
+  assert.equal((await f.api("/goals")).length, 2);
+  assert.equal(f.starts.length, 3);
+  const editor = f.starts.find(ctx => ctx.thread);
+  const audit = f.starts.find(ctx => ctx.workspace === folder.path);
+  assert.ok(editor?.instruction.includes(original) && !editor.instruction.includes("AUDIT-18"));
+  assert.ok(audit?.instruction.includes(separate) && !audit.instruction.includes("ORIGINAL-37"));
+});
+
+test("Leaving an existing question open and declining new work keeps its assignment active", async t => {
+  const f = await waitingChat(t, "Select the features.", "Can you send the interviews?");
+  await f.send("For now, leave the reading assignment waiting for the interviews. Please do not open a separate ticket audit or start any work.", f.original.id);
+  await f.restart();
+  await f.tick();
+  const goals = await f.api("/goals");
+  assert.deepEqual(goals.map(g => [g.id, g.state]), [[f.goal.id, "active"]]);
+  assert.equal(f.starts.length, 1);
+});
+
 test("Asking which detail is missing after a partial answer keeps the worker waiting", async (t) => {
   const f = await waitingChat(t, "用受理号和日期核对这次盘点。", "请告诉我受理号和复核日期。");
   await f.send("受理号是 STAMP-47，日期稍后给。", f.original.id);

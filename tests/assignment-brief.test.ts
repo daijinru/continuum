@@ -237,6 +237,53 @@ test("A verified independent clause keeps its steps while a private answer stays
   assert.equal(queued.find((v) => v.goal_id === n.id)?.content, separate);
 });
 
+test("A project question next to a worker revision keeps only its own commission across restart", async t => {
+  const f = await fixture(t);
+  const folder = f.app.db.workspace(mkdtempSync(join(f.app.db.home, "ticket-")), "票房");
+  const original = f.app.s.commission("刊物推荐", uid());
+  f.app.s.adapters.codex.start = async c => {
+    c.reference("editor-thread", "first-turn");
+    c.emit({key:"started", type:"run.started", title:"Started"});
+    c.emit({key:"ask", type:"agent.message", title:"需要正文。", data:{followup:"需要正文。"}});
+    c.emit({key:"done", type:"run.completed", title:"Ended"});
+  };
+  await f.app.worker.tick();
+  const question = timeline(f.app.db).at(-1)!;
+  const revision = "按标题完成选稿，页脚写 EDITOR-8。";
+  const separate = "另请清点本地车票，回执写 TICKET-7，执行目录由我选。";
+  f.app.conversation.route = async () => [
+    work("", {type:"revise", target:original.id, clause:revision}),
+    work("应在哪个项目清点车票？", {type:"clarify", clause:separate}),
+  ];
+  f.app.conversation.parseProjectIntake = async source => {
+    assert.equal(source, separate);
+    return work(source, {project:"?", workload:"standard"});
+  };
+  const key = uid();
+  await f.send(revision + separate, key, question.id);
+  const card = timeline(f.app.db).find(m => m.kind === "project")!;
+  assert.ok(card);
+  assert.equal(f.app.db.must("SELECT count(*) n FROM goals").n, 1);
+  const pending = f.app.db.must("SELECT content FROM user_messages WHERE goal_id=? AND status='queued'", original.id);
+  assert.equal(pending.content, revision);
+  await f.restart();
+  const choice = uid();
+  for (let i = 0; i < 2; i++) {
+    await f.send(revision + separate, key, question.id);
+    await f.send("用票房项目。", choice, card.id);
+  }
+  const second = f.app.db.must("SELECT description,workspace_id FROM goals WHERE id<>?", original.id);
+  assert.deepEqual([second.description, second.workspace_id], [separate, folder.id]);
+  const workers = await f.run();
+  assert.equal(workers.length, 2);
+  const independent = workers.find(c => c.workspace === folder.path)!;
+  assert.ok(independent.instruction.includes(separate));
+  assert.ok(!independent.instruction.includes("EDITOR-8"));
+  const editor = workers.find(c => c.thread === "editor-thread")!;
+  assert.ok(editor.instruction.includes(revision));
+  assert.ok(!editor.instruction.includes("TICKET-7"));
+});
+
 test("Choosing a separate assignment after a clarification and restart carries only its original material and the choice", async (t) => {
   const f = await fixture(t);
   const g = f.app.s.commission(
@@ -420,6 +467,14 @@ test("An inline working location belongs to the current commission, including af
     ["我单独交办一份清点，在工作区「Jetty, East」里查存根。", "", chosen],
     ['Create a separate assignment named “Tally” in project “Jetty, East” to count ticket stubs.', 'in project “Jetty, East”', chosen],
     ['Create a separate ticket audit in project “Jetty, East” and return the count.', 'Create a separate ticket audit in project “Jetty, East”', chosen],
+    ['Also open a separate task in project “Jetty, East” to tally the ticket stubs.', 'in project “Jetty, East”', chosen],
+    ["另外，请另建一个任务在项目「Jetty, East」读取本周收据，给出合计。", "在项目「Jetty, East」", chosen],
+    ["先另开一份工作，把「Jetty, East」项目的收条合计，写入回执。", "「Jetty, East」项目", chosen],
+    ['For a separate assignment, read receipts in the “Jetty, East” project and return the total.', 'read receipts in the “Jetty, East” project', chosen],
+    ['I also need a separate ticket count from the “Jetty, East” project, marked FINAL.', '“Jetty, East” project', chosen],
+    ['Separately, create a delivery from the “Jetty, East” project with the local total.', 'create a delivery from the “Jetty, East” project', chosen],
+    ['If approved later, read receipts from the “Jetty, East” project. The actual workspace is undecided.', 'read receipts from the “Jetty, East” project', ""],
+    ['The report quotes “read receipts in the Jetty, East project”. Please calculate the total after I choose a folder.', 'read receipts in the Jetty, East project', ""],
     ['The previous assignment used project “Studio”. For this separate ticket audit, use folder “Jetty, East” to count the stubs.', 'use folder “Jetty, East”', chosen],
     ["上一单在「Studio」项目，本次明确在项目「Jetty, East」核对存根。", "本次明确在项目「Jetty, East」", chosen],
     ["上一单已结束。这份独立清点请在项目「Jetty, East」中核对票根。", "请在项目「Jetty, East」中", chosen],

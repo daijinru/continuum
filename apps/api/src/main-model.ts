@@ -662,6 +662,56 @@ function chatWhileWaiting(input: RoutingInput, text: string, keepPlan = false): 
 
 const awaitApproval = () => say("I’ll wait for your approval before starting the work.");
 
+const commissionOpenings = [
+  /(?:另外[，,]?\s*)?(?:请|先)?(?:不要|别)?(?:另[请做建开起]|新建|独立做)/u,
+  /我(?:还要|另(?:外)?有|有|需要)(?:[一件项个份]|另外?|的)*(?:事|独立|单独)/u,
+  /(?:also\s+|please\s+)?(?:(?:do not|don['’]t)\s+)?(?:create|start|open)\s+(?:(?:a|an)\s+(?:new|separate|independent)|another)\b/u,
+  /for (?:the|a|an) (?:new|separate|independent|other) (?:assignment|task|job)\b/u,
+  /I (?:also )?(?:need|want) (?:a|an) (?:separate|independent|new)\b/u,
+  /separately[,，]?\s+(?:(?:please|also)\s+)?(?:create|start|open)\b/u,
+];
+const commissionBoundary = new RegExp(
+  "(?<=[。！？.!?；;，,\\n])[ \\t]*(?:" + commissionOpenings.map(re => re.source).join("|") + ")", "giu",
+);
+
+// Keep each side verbatim. A comma in a title or an instruction in a quoted
+// example cannot mark a change of assignment.
+export function independentReplySections(text: string) {
+  const mask = (value: string) => "□".repeat(value.length);
+  const prose = text.replace(quotedBlocks, mask).replace(quotedPassages, mask);
+  const matches = [...prose.matchAll(commissionBoundary)];
+  if (matches.length !== 1) return;
+  const at = matches[0].index;
+  if (!/\p{L}/u.test(prose.slice(0, at))) return;
+  return { original:text.slice(0, at).trim(), separate:text.slice(at).trim() };
+}
+
+async function interpretPairedReply(input: RoutingInput, sections: {original: string; separate: string}, meter: Meter):
+  Promise<{order: boolean; original?: Intent} | undefined> {
+  const waiting = input.followup!;
+  const disposition = z.enum(["unchanged", "revise", "answer", "other"]);
+  const separate = z.enum(["order", "declined", "other"]);
+  const result = await structured(
+    "用户在一条消息里先后写了甲、乙两段。分别理解这两段的意图，不需要执行任务，也不需要核实文件或补齐材料。\n" +
+    "先判断甲对原委托做什么。unchanged 表示原追问保持等待，比如等作者补材料；revise 表示现在按新要求完成原工作，包括改变筛选依据、数量或页脚；answer 表示提供了追问所需的资料；其他填 other。暂停整项委托或只讨论可行性属于 other。originalEvidence 从甲里逐字摘录依据。\n" +
+    "再判断乙是否另行交办一项新工作。用户说另做一件事并给出了目标，就选 order，从乙里逐字摘录这项要求到 newEvidence。标题、目录、数量、页脚可以同属一项工作。即使还要选目录，也可以已经交办。乙明确要求不做新工作且没有其他诉求时选 declined，摘录否定原话。假设、征求建议、将来可能做、引述、多个新委托或乙还在说原工作，选 other。\n" +
+    "此前原委托及追问仅供理解指代：" + JSON.stringify([waiting.assignment, waiting.question.slice(-1200)]) +
+    "\n甲（用户自己的前半段）：" + JSON.stringify(sections.original) + "\n乙（用户自己的后半段）：" + JSON.stringify(sections.separate),
+    object({disposition:{type:"string", enum:disposition.options}, originalEvidence:str, separate:{type:"string",enum:separate.options}, newEvidence:str}), meter,
+    value => z.object({disposition, originalEvidence:z.string(), separate, newEvidence:z.string()}).parse(value),
+  );
+  if (result.separate === "other" || result.disposition === "other" || !authoredPhrase(sections.original, result.originalEvidence) ||
+      !authoredPhrase(sections.separate, result.newEvidence)) return;
+  const order = result.separate === "order";
+  if (result.disposition === "unchanged") return {order};
+  if (waiting.clarification?.plan || waiting.unmarkedResult) return;
+  if (result.disposition === "revise")
+    return {order, original:{type:"revise", target:waiting.goal, clause:sections.original, text:"", at:"", cadence:"once", notify:"always"}};
+  const [answer] = await interpretSingle({...input, text:sections.original}, meter, true);
+  if (answer && ["supply", "supply_partial", "revise"].includes(answer.type) && answer.target === waiting.goal)
+    return {order, original:{...answer, clause:sections.original}};
+}
+
 // Reopen the saved proposal itself, including after restart. The unrelated
 // branch keeps normal status and control handling but cannot implicitly accept
 // a proposal by treating an acknowledgement as worker input.
@@ -834,6 +884,19 @@ export const interpret: Interpret = async (input, meter) => {
   if (!followup) {
     const discussion = !heading && await interpretExecutionHold(input, meter);
     return discussion ? [discussion] : interpretActions(ordinary, meter, false, !!input.targetQuestion);
+  }
+  if (!input.attachedImages && !input.targetQuestion) {
+    const sections = independentReplySections(input.text);
+    if (sections) {
+      const pair = await interpretPairedReply(input, sections, meter);
+      if (pair) {
+        const actions = pair.original ? [pair.original] : [];
+        if (!pair.order) return actions.length ? actions :
+          [{type:"talk", target:"", text:say("I kept the assignment as it is."), at:"", cadence:"once", notify:"always"}];
+        const independent = await planNamed(sections.separate);
+        return [...actions, ...independent.map(a => ({...a, clause:sections.separate}))];
+      }
+    }
   }
   // “Keep the original job open. Separately, …” preserves the outstanding
   // question. Route only the explicitly independent request.
@@ -1043,7 +1106,7 @@ Latest user message to classify: ${JSON.stringify(input.text)}`,
       ? fresh.map((a) =>
           a.type === "work" ? { ...a, target: followup.goal } : a,
         )
-      : fresh;
+      : fresh.map(a => fresh.length === 1 && a.type === "clarify" ? {...a, clause:input.text} : a);
   }
   let type: Intent["type"] = "clarify_followup";
   let text = say(
