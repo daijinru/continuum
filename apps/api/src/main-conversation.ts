@@ -1,6 +1,6 @@
 import { directStatus, statusTargets } from "./progress-request.ts";
 import { routingCatalog, resolveCatalogTarget, directedActions } from "./goal-catalog.ts";
-import { decideMemory, directMemoryChange, linkedMemoryRequest, memoryCommand, proposeMemory } from "./memory-requests.ts";
+import { decideMemory, directMemoryChange, linkedMemoryRequest, memoryCommand, proposeMemory, scopedProjectChange } from "./memory-requests.ts";
 import { memorySubject, matchingMemories, rememberedFolder, rememberAssignmentNotes } from "./chat-memory.ts";
 import { observeProjectChoice } from "./project-choices.ts";
 import { language, say } from "./language.ts";
@@ -517,11 +517,12 @@ export class MainConversation {
       }
       const linked = reply && ["memory", "memory-receipt"].includes(reply.kind)
         ? linkedMemoryRequest(db, reply.id) : undefined;
-      if (linked || (!reply && memoryCommand(text))) {
+      const projectChange = !reply ? scopedProjectChange(db, text) : undefined;
+      if (linked || projectChange || (!reply && memoryCommand(text))) {
         const entry = linked && db.one(
           "SELECT subject,cue,kind FROM chat_memory WHERE id=? AND kind IS NOT NULL", linked.memory_id,
         );
-        const plan = directMemoryChange(db, text, entry) ?? await this.parseMemory(
+        const plan = projectChange ?? directMemoryChange(db, text, entry) ?? await this.parseMemory(
           text, execMeter(db, null), entry ? { subject: entry.subject, cue: entry.cue, kind: entry.kind } : undefined,
         );
         if (linked || plan.op !== "ordinary")

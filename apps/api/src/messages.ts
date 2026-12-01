@@ -12,6 +12,8 @@ export const chinese = {
   "This project suggestion no longer applies.": "这条项目建议已失效。",
   "Edit the existing personal reporting default.": "请编辑已有的个人汇报默认设置。",
   "All assignments in this profile": "此工作台的所有委托",
+  "Which saved project association should change? Specify its subject and activity.": "要修改哪条已保存的项目关联？请提供这条记忆的适用对象和活动。",
+  "Which enabled project should this memory use? Give its exact name.": "这条记忆要改用哪个已启用的项目？请提供确切的项目名称。",
   "Specify the subject, activity and memory to change, or edit it in Settings.": "请说明要修改哪一项记忆、适用对象和内容，也可以在设置中编辑。",
   "Project association": "常用项目",
   "Project knowledge": "项目知识",
