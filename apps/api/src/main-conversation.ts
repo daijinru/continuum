@@ -4,7 +4,7 @@ import { routingCatalog, routingProjects, resolveCatalogTarget, directedActions,
 import { isLifecycleOperation, namedLifecycleRequest, requestedControl, selectedAssignmentName } from "./assignment-controls.ts";
 import { decideMemory, directMemoryChange, linkedMemoryRequest, memoryCommand, proposeMemory, scopedProjectChange } from "./memory-requests.ts";
 import { mentions, memorySubject, matchingMemories, rememberedFolder, rememberAssignmentNotes } from "./chat-memory.ts";
-import { declinesProjectLearning, observeProjectChoice, projectReplyChoice } from "./project-choices.ts";
+import { couldAskForWorkingProject, declinesProjectLearning, observeProjectChoice, projectReplyChoice, requiresApprovalToStart, startsSeparateAssignment } from "./project-choices.ts";
 import { language, say } from "./language.ts";
 import { attachImages } from "./chat-images.ts";
 import { maxImages } from "../../../packages/contracts/src/chat-images.ts";
@@ -27,6 +27,7 @@ import {
   interpret,
   namedControl,
   interpretMemory,
+  interpretProjectIntake,
   type Intent,
   type Interpret,
 } from "./main-model.ts";
@@ -79,6 +80,17 @@ export const projectDecision = z.discriminatedUnion("kind", [
 ]);
 type ProjectDecision = z.infer<typeof projectDecision>;
 type Send = z.infer<typeof sendInput>;
+function writtenProjectDecision(text: string, projects: Row[]): {decision: ProjectDecision; once?: boolean} | undefined {
+  const choice = projectReplyChoice(text, projects);
+  if (choice) return {decision: {kind: "select", workspaceId: choice.project.id}, once: choice.once};
+  const command = text.trim().replace(/[。.!！]$/u, "");
+  if (/^(?:独立执行|作为独立委托处理|use a separate workspace)$/iu.test(command)) return {decision: {kind: "independent"}};
+  if (/^(?:取消这项委托|取消|cancel(?: this assignment)?)$/iu.test(command)) return {decision: {kind: "cancel"}};
+}
+function saveProjectQuestion(db: Store, card: string, request: string, intent: Intent, brief: AcceptedBrief | undefined, askedAt: string) {
+  db.run("INSERT INTO main_project_questions(message_id,request_id,intent,asked_at) VALUES(?,?,?,?)",
+    card, request, JSON.stringify(pendingProjectAssignment.parse({...intent, brief})), askedAt);
+}
 export const stamp = (date: string) =>
   new Date(date).toLocaleString(language(), {
     month: "numeric",
@@ -317,6 +329,7 @@ export class MainConversation {
   s: Service;
   route: Interpret;
   parseMemory = interpretMemory;
+  parseProjectIntake = interpretProjectIntake;
   private tail: Promise<unknown> = Promise.resolve();
   constructor(s: Service, route: Interpret = interpret) {
     this.s = s;
@@ -376,9 +389,15 @@ export class MainConversation {
     const answer = say("Accepted “{0}”.{1}{2}{3}", g.title, destination, delivery, schedule);
     return { goal: g.id as string, answer };
   }
-  resolveProject(id: string, decision: ProjectDecision, reply?: Send & {oneTimeChoice?: boolean}) {
+  resolveProject(id: string, decision: ProjectDecision, reply?: Send & {oneTimeChoice?: boolean},
+    older?: {original: Row; intent: Intent}) {
     const { db } = this.s;
     return db.tx(() => {
+      if (older && !db.one("SELECT 1 FROM main_project_questions WHERE message_id=?", id)) {
+        const {original, intent} = older;
+        saveProjectQuestion(db, id, original.id, intent, {request: original.body}, original.created);
+        db.run("UPDATE main_messages SET kind='project' WHERE id=?", id);
+      }
       const q = db.must(
         "SELECT * FROM main_project_questions WHERE message_id=?",
         id,
@@ -456,6 +475,33 @@ export class MainConversation {
       }
       return { id: user };
     });
+  }
+  private async answerOlderProjectQuestion(card: Row | undefined, input: Send) {
+    if (!card || card.role !== "assistant" || !["question", "ack"].includes(card.kind) ||
+      card.origin !== "ack:" + card.reply_to || !couldAskForWorkingProject("", card.body)) return;
+    const { db } = this.s;
+    const projects = db.projects();
+    const answer = writtenProjectDecision(input.text, projects);
+    if (!answer) return;
+    const original = db.one(`SELECT u.* FROM main_messages u WHERE u.id=? AND u.role='user' AND u.reply_goal IS NULL
+      AND NOT EXISTS (SELECT 1 FROM main_refs WHERE message_id IN (?,u.id,u.reply_to))`, card.reply_to, card.id);
+    if (!original) return;
+    const prior = db.all(`SELECT a.body FROM main_messages a WHERE a.role='user' AND
+      (a.reply_to=? OR (a.reply_to IS NULL AND a.seq=(SELECT min(seq) FROM main_messages WHERE seq>?)))
+      AND EXISTS (SELECT 1 FROM main_refs WHERE message_id=a.id)`, card.id, card.seq);
+    if (prior.some(a => writtenProjectDecision(a.body, projects)))
+      throw new Problem(say("Project already selected. Reply to the acceptance message."), 409);
+    if (answer.decision.kind === "select" && requiresApprovalToStart(original.body)) {
+      return db.tx(() => {
+        const user = post(db, "user", "message", redact(input.text), [], "in:" + input.key, input.replyTo ?? null, input.key);
+        post(db, "assistant", "ack", say("Your project choice is recorded. Work is waiting for your separate approval."), [], "ack:" + user, user);
+        return {id: user};
+      });
+    }
+    if (!couldAskForWorkingProject(original.body, card.body)) return;
+    const intent = await this.parseProjectIntake(original.body, card.body, new Date(original.created), execMeter(db,null));
+    if (!intent) return;
+    return this.resolveProject(card.id, answer.decision, {...input, oneTimeChoice: answer.once}, {original, intent});
   }
   resolveDirectory(id: string, path?: string, reply?: Send) {
     const { db } = this.s;
@@ -589,27 +635,20 @@ export class MainConversation {
         ? db.all(`SELECT * FROM main_project_questions WHERE resolved_by IS NULL AND
           request_id=(SELECT id FROM main_messages WHERE role='user' ORDER BY seq DESC LIMIT 1)`)
         : [];
-    if (pending.length === 1) {
+    const separateFromProject = pending.length === 1 && !!b.replyTo && startsSeparateAssignment(text);
+    if (pending.length === 1 && !separateFromProject) {
       const question = pending[0];
+      const written = writtenProjectDecision(text, db.projects());
+      if (written)
+        return this.resolveProject(question.message_id, written.decision, {...b, oneTimeChoice: written.once});
       if (question.resolved_by)
         throw new Problem(say("Project already selected. Reply to the acceptance message."), 409);
-      const choice = projectReplyChoice(text, db.projects());
-      if (choice)
-        return this.resolveProject(
-          question.message_id,
-          { kind: "select", workspaceId: choice.project.id },
-          { ...b, oneTimeChoice: choice.once },
-        );
-      if (/^(独立执行|作为独立委托处理)$/.test(text))
-        return this.resolveProject(
-          question.message_id,
-          { kind: "independent" },
-          b,
-        );
-      if (/^(取消这项委托|取消)$/.test(text))
-        return this.resolveProject(question.message_id, { kind: "cancel" }, b);
       if (b.replyTo)
         throw new Problem(say("Confirm a project below the question or reply with an enabled project name."));
+    } else if (!pending.length && !b.focus && !b.images?.length) {
+      const last = reply ?? db.one("SELECT * FROM main_messages ORDER BY seq DESC LIMIT 1");
+      const handled = await this.answerOlderProjectQuestion(last, b);
+      if (handled) return handled;
     }
     const goals = db.all(
       `SELECT g.id,g.title,g.state,g.updated,h.notice_id directoryNotice FROM goals g
@@ -858,7 +897,7 @@ export class MainConversation {
           replyTargets: bound.filter(id => visible.has(id)),
           recentFocus: modelFocus,
           ...(selection ? { targetQuestion: selection.body } : {}),
-          replyText: !alreadySelected && reply ? (followup?.clarification?.question ?? followup?.question ?? reply.body.slice(0, 400)) : null,
+          replyText: !alreadySelected && !separateFromProject && reply ? (followup?.clarification?.question ?? followup?.question ?? reply.body.slice(0, 400)) : null,
           followup: followup && {
             ...followup,
             clarification: followup.clarification && {
@@ -950,6 +989,19 @@ export class MainConversation {
         a.text = say("Which assignment do you mean? Give its name or reply to its message.");
       }
     }
+    let awaitingProject: Intent | undefined;
+    const only = actions.length === 1 ? actions[0] : undefined;
+    if (freshRequest && !reply && !followup && !selection && only && (only.type === "clarify" || only.type === "talk") &&
+      couldAskForWorkingProject(text, only.text)) {
+      try {
+        awaitingProject = await this.parseProjectIntake(text, only.text, instant, execMeter(db,null));
+      } catch (e) {
+        // The first interpretation already produced a useful question. A
+        // later project reply can recover it if the optional check is offline.
+        if (!(e instanceof Problem) || e.statusCode !== 503) throw e;
+      }
+      if (awaitingProject) actions = [awaitingProject];
+    }
     if (b.images?.length) {
       const jobs = actions.filter(a => a.type === "work");
       if (jobs.length > 1 || (jobs.length && actions.some(a => a.clause && a.type !== "work"))) throw new Problem(say("Select the assignment that should receive the images."));
@@ -967,7 +1019,7 @@ export class MainConversation {
       } else if (actions.length === 1) {
         if (followup?.clarification && a.target === followup.goal) {
           briefs.set(a, { request: followup.clarification.request, clarification: text });
-        } else if (followup || b.images?.length || (!reply && !b.focus && latest?.kind !== "question")) {
+        } else if (followup || b.images?.length || separateFromProject || (!reply && !b.focus && latest?.kind !== "question")) {
           briefs.set(a, { request: text });
         }
       }
@@ -1119,7 +1171,8 @@ export class MainConversation {
             projectSourceForAction(text, a.text, actions.filter(other => other !== planned).map(other => other.text)) : "";
           const evidence = a.projectEvidence?.trim();
           const unplaced = a.type === "work" && !ownSource && !modelProject && evidence && text.includes(evidence);
-          const declared = declaredAssignmentProject(ownSource, modelProject, evidence) ?? (unplaced ? "?" : undefined);
+          const declared = awaitingProject ? "?" :
+            declaredAssignmentProject(ownSource, modelProject, evidence) ?? (unplaced ? "?" : undefined);
           const hint = declared ?? (modelProject || (readsLocalRecords(ownSource) ? "?" : ""));
           const mode = this.s.config().memoryMode;
           const source = ownSource || a.clause || text;
@@ -1154,16 +1207,8 @@ export class MainConversation {
                 "project:" + uid(),
                 user,
               );
-              db.run(
-                "INSERT INTO main_project_questions(message_id,request_id,intent,asked_at) VALUES(?,?,?,?)",
-                id,
-                user,
-                JSON.stringify(pendingProjectAssignment.parse({
-                  ...a, brief, project: remembered?.folder.name ?? hint,
-                  activity: observeChoices && actions.length === 1 && !remembered ? a.activity : undefined,
-                })),
-                instant.toISOString(),
-              );
+              saveProjectQuestion(db, id, user, {...a, project: remembered?.folder.name ?? hint,
+                activity: observeChoices && actions.length === 1 && !remembered ? a.activity : undefined}, brief, instant.toISOString());
               continue;
             }
           }

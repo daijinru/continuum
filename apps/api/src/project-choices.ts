@@ -39,6 +39,27 @@ export function declinesProjectLearning(source: string) {
   return clauses(outsideQuotes(source)).some(oneTimeClause);
 }
 
+// A folder choice supplies a location. Some users explicitly reserve a
+// separate decision about starting all work, even after naming the folder.
+export function requiresApprovalToStart(source: string) {
+  return clauses(outsideQuotes(source)).some(clause =>
+    /^(?:(?:这项|整个)(?:委托|任务))?(?:正式)?(?:开工|开始(?:工作|执行)?|动手|执行)(?:前|之前).{0,15}我.{0,5}(?:同意|批准|授权|点头)|(?:要|须|请)?(?:等|待)我.{0,5}(?:同意|批准|授权|点头)(?:之后|后)?再(?:正式)?(?:开工|开始|动手|执行)(?:这项委托|这项任务)?$|选(?:好|完)项目后.{0,10}我(?:再|另行|单独)(?:同意|批准|授权)/u.test(clause) ||
+    /\b(?:wait for|require|need) (?:my|our) (?:separate |explicit |fresh )?(?:approval|authorization|permission|go-ahead) (?:to (?:start|begin|proceed)|before (?:starting|beginning|doing|(?:you|we) (?:start|begin)))(?: any work| work| the (?:task|assignment))?$|\b(?:do not|don['’]t) (?:start|begin|proceed) (?:until|without) (?:I|we|my|our)\b/iu.test(clause));
+}
+
+export function couldAskForWorkingProject(source: string, question: string) {
+  const ask = outsideQuotes(question).split(/(?<=[.!?。！？；;\n])/u)
+    .filter(s => !/(?:记住|记下|保存为默认|设为默认)|\b(?:remember|memorize|save as (?:a |the )?default)\b/iu.test(s)).join(" ");
+  if (!/项目|目录|工作区|文件夹|\b(?:projects?|workspaces?|folders?|director(?:y|ies)|repositor(?:y|ies))\b/iu.test(ask) ||
+    !/哪|选|指定|确认|[?？]|\b(?:which|choose|select|specify|confirm)\b/iu.test(ask)) return false;
+  const authored = outsideQuotes(source);
+  return !requiresApprovalToStart(source) && !/(?:先|暂时)?(?:别|不要|不用|不必)(?:实际)?(?:开工|执行|动手|行动|开始)|(?:先|只)(?:讨论|聊聊|谈谈)|先问我.{0,12}(?:同意|批准)|\b(?:do not|don['’]t) (?:start|execute|proceed|take action)|\b(?:only|just) (?:discuss|explain)\b/iu.test(authored);
+}
+
+export function startsSeparateAssignment(text: string) {
+  return /^(?:请)?(?:另[开起建]|新建|创建)(?:另)?(?:一[份个项]?)?(?:新的?)?(?:独立|单独|另外)?(?:委托|任务)|^(?:please\s+)?(?:start|create|open)\s+(?:a|one|another)\s+(?:new\s+|independent\s+|separate\s+)+(?:assignment|task)\b/iu.test(text.trim());
+}
+
 function skipProjectObservation(source: string) {
   const text = outsideQuotes(source);
   return clauses(text).some(oneTimeClause) ||
@@ -62,9 +83,10 @@ export function projectReplyChoice(text: string, projects: Row[]) {
     const parts = clauses(outsideQuotes(form));
     const selection = parts.find(s => s.includes("\u0000"));
     if (!selection || parts.some(s => s !== selection && !oneTimeClause(s))) continue;
-    const [prefix, suffix] = selection.split("\u0000").map(s => s.trim());
-    if (!/^(?:(?:请|只|就|这次|本次|这回|这一次)*(?:使用|选择|选|用)|(?:please\s+)?(?:use|choose|select))?$/iu.test(prefix) ||
-        (suffix && !oneTimeClause(suffix))) continue;
+    const [prefix, afterName] = selection.split("\u0000").map(s => s.trim());
+    const suffix = afterName.replace(/^(?:这个)?(?:项目|工作区|文件夹|目录)|^(?:project|workspace|folder|directory)\b/iu, "").trim();
+    if (!/^(?:(?:请|只|就|这次|本次|这回|这一次)*(?:使用|选择|选|用)(?:项目|目录|工作区)?|(?:please\s+)?(?:use|choose|select)(?: the)?(?: (?:project|folder|workspace))?)?$/iu.test(prefix) ||
+      (suffix && !oneTimeClause(suffix))) continue;
     if (result || !project.enabled) return;
     result = {project, once: !!suffix || parts.length > 1 || /这次|本次|这回|这一次/u.test(prefix)};
   }

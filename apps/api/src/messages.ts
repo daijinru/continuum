@@ -128,6 +128,7 @@ export const chinese = {
   "This question can no longer receive information. Remove the link to send images.": "原问题当前不能接收资料，请取消关联后发送图片",
   "Images received and queued for analysis.": "已收到图片，已排队分析。",
   "Project already selected. Reply to the acceptance message.": "项目已确定，请回复接单消息。",
+  "Your project choice is recorded. Work is waiting for your separate approval.": "已记下这次选择的项目，等你单独同意开工。",
   "Confirm a project below the question or reply with an enabled project name.": "请在这条问题下确认项目，或回复已启用的项目名称。",
   "These assignments are waiting for their folders: {0}. Reply to the notice for the assignment you want to resume.": "这几项委托都在等目录恢复：{0}。请回复要继续的那条目录提醒。",
   "“{0}”": "「{0}」",
