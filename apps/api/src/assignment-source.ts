@@ -120,5 +120,11 @@ export function declaredAssignmentProject(text: string, hint = "", evidence = ""
 export function readsLocalRecords(text: string) {
   const prose = text.replace(quotedPassages, " ");
   if (/示例|例句|如果|假如|(?:不必|不需(?:要)?|不用|不要|别).{0,16}(?:读取|查看|检查|查阅|本地)|\b(?:for example|unless|if|don't|do not|no need to)\b/iu.test(prose)) return false;
-  return /(?:从|读取|核查|查阅|查看|打开|检查)(?:原有的?|已有的?|现有的?)?本地(?:的)?(?:清单|日志|记录|文件|台账|账本|表格)|\b(?:check|inspect|read|open|consult|verify)\s+(?:the |an? )?(?:original |existing |actual )?local\s+(?:[\p{L}-]+\s+){0,3}(?:files?|logs?|ledger|records?|manifest|inventory)\b/iu.test(prose);
+  if (/(?:从|读取|核查|查阅|查看|打开|检查)(?:原有的?|已有的?|现有的?)?本地(?:的)?(?:清单|日志|记录|文件|台账|账本|表格)|\b(?:check|inspect|read|open|consult|verify)\s+(?:the |an? )?(?:original |existing |actual )?local\s+(?:[\p{L}-]+\s+){0,3}(?:files?|logs?|ledger|records?|manifest|inventory)\b/iu.test(prose)) return true;
+  // A remaining folder selection matters when existing project files are
+  // the source, including when their name was omitted from the model summary.
+  const pieces = prose.split(/[。；;！？!?，,\n]|\.(?=\s|$)|\band\s+(?=(?:save|write|export|store|place|put)\b)/iu);
+  return pieces.some(clause =>
+    /(?:从|拿|根据|依据|读取|查看|检查|查阅)(?:本地|现有|已有|这个|该)?(?:项目|工作区)(?:目录)?(?:[里内中]的?|的)?(?:文件|资料|日志|记录|清单)|在(?:本地|现有|已有)?(?:项目|工作区)(?:[里内中]的?|的)?(?:文件|资料|日志|记录|清单)[里内中].{0,12}(?:核实|核对|查验|找|查看|检索|统计|检查|核查)/u.test(clause) ||
+    /\b(?:inspect|check|read|review|consult|search|verify|reconcile|audit)\b(?:(?!\b(?:save|write|export|store|output)\b).){0,160}\b(?:in|from|against|using|within) (?:the |its |our )?(?:local |existing )?(?:project|workspace) (?:files|records|logs)\b/iu.test(clause));
 }

@@ -1,5 +1,5 @@
 import { quotedPassages } from "./assignment-source.ts";
-import { mentions, postMemoryProposal } from "./chat-memory.ts";
+import { labelPattern, mentions, postMemoryProposal } from "./chat-memory.ts";
 import type { Row, Store } from "./db.ts";
 import { say } from "./language.ts";
 import type { Intent } from "./main-model.ts";
@@ -15,7 +15,7 @@ function oneTimeClause(text: string) {
       /^(?:just this (?:once|time)|(?:for )?this (?:time|run|assignment|task) only|only (?:for )?this (?:time|run|assignment|task)|one[- ]off)$/iu.test(value))
     return true;
   // Strip only the addressee and the subject of the user's selection.
-  const instruction = value.replace(/^(?:(?:请|也|就|这一次|这次|这回|本次|我的|我选的|我选择的|所选的?|这个|该|的|项目|目录|文件夹|选择)\s*)+/u, "");
+  const instruction = value.replace(/^(?:(?:请|也|就|这一次|这次|这回|本次|我的|(?:我|所)?(?:选|选择|指定|用)的|所选|这个|该|的|项目|目录|文件夹|选择)\s*)+/u, "");
   const negative = /^(?:别|不要|不用|不必|无需)(?:再)?(.+)$/u.exec(instruction)?.[1];
   if (negative) {
     const memory = /^(?:记住|记下|记录|保存|学习|记)(.*)$/u.exec(negative);
@@ -101,6 +101,73 @@ export function hasProjectMemory(db: Store, subject: string, cue: string) {
   );
 }
 
+// General storage words describe where the work happens. They do not
+// distinguish two kinds of work on the same product.
+const storageLabel = /^(?:(?:(?:本地|项目|工作区|原始|现有)的?)?(?:文件|资料|材料|数据|目录|项目|工作区|文件夹)|(?:(?:local|project|workspace|existing|source|input|original) )*(?:files?|data|materials?|folders?|projects?|workspaces?|director(?:y|ies)))$/iu;
+const plainLabel = (value: string) =>
+  value.length <= 80 && /^[\p{L}][\p{L}\p{M}\p{N} _-]*$/u.test(value);
+
+function observedScope(intent: Intent, source: string) {
+  if (source.includes("\u0000")) return;
+  const supplied = intent.subject?.trim();
+  const normalized = (s: string) => s.normalize("NFKC").toLowerCase();
+  const names = new Map<string, string>();
+  // A quoted product label can be the target. A whole quoted sentence and a
+  // fenced sample are evidence only, even if they contain the same labels.
+  const unfenced = source.replace(/```[\s\S]*?(?:```|$)/gu, "…");
+  const prose = unfenced.replace(quotedPassages, (q, offset: number) => {
+    const name = q.slice(1,-1).trim();
+    if (plainLabel(name) && /(?:产品|应用|服务|\b(?:product|application|service))\s*$/iu.test(unfenced.slice(0,offset))) {
+      names.set(normalized(name), name);
+      return name;
+    }
+    return supplied && normalized(name) === normalized(supplied) ? name : "…";
+  })
+    .replace(/[\w.+-]+@[\w.-]+\.[\w-]+|(?:^|\s)(?:~?\/|[A-Za-z]:\\)[^\s，。；;]+/gu, "…")
+    .normalize("NFKC");
+  for (const [,name] of prose.matchAll(/\b(?:[Pp]roduct|[Aa]pplication|[Ss]ervice) (\p{Lu}[\p{L}\p{N}_-]*(?: \p{Lu}[\p{L}\p{N}_-]*){0,3})/gu))
+    names.set(normalized(name), name);
+  const subject = supplied || names.values().next().value;
+  if (!subject || names.size > 1 || (names.size && !names.has(normalized(subject))) ||
+    !plainLabel(subject) || storageLabel.test(subject) || !mentions(intent.text,subject)) return;
+  if (!mentions(prose, subject)) return;
+  const activity = intent.activity?.trim() ?? "";
+  if (activity && (!plainLabel(activity) || !mentions(prose, activity))) return;
+
+  const marked = prose.replace(labelPattern(subject, true), "\u0000");
+  if (/对照|对比|比较|分别|\b(?:compare|comparison|both|versus)\b/iu.test(marked) &&
+    /\u0000\s*(?:和|与|及|、|and\b|or\b|vs\b)|(?:和|与|及|、|and\b|or\b|vs\b)\s*\u0000/iu.test(marked)) return;
+  const person = /(?:账号|用户|员工|客户|患者|联系人|\b(?:user|account|patient|employee|customer))\s*\u0000/iu;
+  const joinedNames = /\u0000\s*(?:和|与|及|以及|跟|、)\s*(?:…|产品|项目|[\p{Script=Han}]{1,12}的)|\u0000\s+(?:and|or|versus|vs\.?)\s+(?:product|project|service|…)|(?:…|\b(?:product|project|service) [\w-]+)\s*(?:和|与|及|、|and|versus|vs\.?)\s*(?:产品|项目|product |project )?\u0000/iu;
+  if (person.test(marked) || joinedNames.test(marked)) return;
+
+  // Use an object explicitly tied to this subject, such as a possessive or
+  // “the <object> for product <name>”. Never invent a synonym for the label.
+  const instructions = clauses(marked);
+  const objects = new Map<string, string>();
+  for (const clause of instructions) {
+    const chinese = /\u0000\s*的\s*([\p{Script=Han}]{2,16})$/u.exec(clause)?.[1];
+    const english = /\b(?:the|an?) ([a-z][a-z-]*(?: [a-z][a-z-]*){0,3}) (?:for|of) (?:(?:the )?(?:product|project|service|package|application) )?\u0000/iu.exec(clause)?.[1];
+    const possessive = /\u0000['’]s\s+(.+)$/iu.exec(clause)?.[1]?.split(/\s+(?:in|within|from|for|with|using|against|via|before|after|and)\b/iu)[0];
+    const object = chinese ?? english ?? possessive;
+    if (object && plainLabel(object) && !storageLabel.test(object) && object.split(/\s+/u).length <= 4 &&
+      !/(?:今天|昨天|本次|这次|编号|密码|令牌|账号|是否|怎么|需要|必须|来自|存放在|里面的|作为|\b(?:today|yesterday|password|token|identifier)\b)/iu.test(object))
+      objects.set(normalized(object), object);
+  }
+  if (objects.size > 1) return;
+  const [object] = objects.values();
+  if (object) {
+    if (!activity || storageLabel.test(activity) || mentions(object, activity)) return {subject, cue: object};
+    // A separately stated source used to verify this object is not another
+    // name for the work. A second independent object leaves the scope unclear.
+    const references = instructions.filter(clause => mentions(clause, activity));
+    if (references.length && references.every(clause => /^(?:拿|依据|根据|通过|以.+为依据|(?:从|在)(?:本地|项目|工作区)|using\b|from\b|against\b)/iu.test(clause))) return {subject, cue: object};
+    return;
+  }
+  if (!activity || storageLabel.test(activity) || !mentions(intent.text, activity)) return;
+  return {subject, cue: normalized(activity) === normalized(subject) ? "" : activity};
+}
+
 export function observeProjectChoice(
   db: Store,
   intent: Intent,
@@ -108,22 +175,10 @@ export function observeProjectChoice(
   answer: string,
   project?: Row,
 ) {
-  const { subject, activity } = intent;
-  // A literal short label from the assignment is enough to group choices.
-  // The observations store no transcript or attachment content.
-  const grounded = (s?: string): s is string =>
-    !!s &&
-    s.length <= 80 &&
-    /^[\p{L}][\p{L}\p{M}\p{N} _-]*$/u.test(s) &&
-    mentions(source, s) &&
-    mentions(intent.text, s);
-  if (
-    !grounded(subject) ||
-    !grounded(activity) ||
-    skipProjectObservation(source)
-  )
-    return;
-  const cue = subject.toLowerCase() === activity.toLowerCase() ? "" : activity;
+  if (skipProjectObservation(source)) return;
+  const scope = observedScope(intent, source);
+  if (!scope) return;
+  const {subject, cue} = scope;
   const cutoff = new Date(Date.now() - 30 * 86400000).toISOString();
   db.run(
     "DELETE FROM project_choice_patterns WHERE proposal IS NULL AND last_choice < ?",

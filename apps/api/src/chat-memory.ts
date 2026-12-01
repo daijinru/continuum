@@ -108,8 +108,7 @@ export function forgetMemory(db: Store, id: string, version: number) {
 
 // Labels are literal user input. Keep Latin identifiers distinct from longer names,
 // while allowing a Chinese product name to touch ordinary Chinese prose.
-export function mentions(text: string, label: string) {
-  if (!label) return false;
+export function labelPattern(label: string, global = false) {
   const escaped = label
     .normalize("NFKC")
     .replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -119,7 +118,10 @@ export function mentions(text: string, label: string) {
   const right = /[\p{Script=Latin}\d_]$/u.test(label)
     ? "(?![\\p{Script=Latin}\\d_])"
     : "";
-  return new RegExp(left + escaped + right, "iu").test(text.normalize("NFKC"));
+  return new RegExp(left + escaped + right, global ? "giu" : "iu");
+}
+export function mentions(text: string, label: string) {
+  return !!label && labelPattern(label).test(text.normalize("NFKC"));
 }
 export function memorySubject(
   db: Store,

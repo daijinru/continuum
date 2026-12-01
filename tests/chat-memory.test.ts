@@ -698,10 +698,11 @@ async function chooseFor(
   text = "Inspect Orchid logs",
   subject = "Orchid",
   activity = "logs",
+  hint = "?",
 ) {
   f.api.conversation.route = async (input) => [
     {
-      ...work(text, "?"),
+      ...work(text, hint),
       subject,
       ...(input.observeProjectChoice ? { activity } : {}),
     },
@@ -721,6 +722,83 @@ const offers = async (f: ChatFixture) =>
   (await f.request("/conversation")).filter((m: { origin: string }) =>
     m.origin.startsWith("project-memory-suggestion:"),
   );
+
+test("Repeated project choices learn the named work from the request when the router supplies only a storage label", async t => {
+  const scenarios = [
+    { subject: "云鹜", cue: "交班清单", generic: "项目文件", text: (n: number) => `请核对产品「云鹜」的交班清单，在项目文件中查验第${n}批。` },
+    { subject: "Sedge", cue: "handover checklist", generic: "project files", text: (n: number) => `Inspect the handover checklist for product Sedge in the project files. Verify batch ${n}.` },
+    { subject: "Marula", cue: "incident register", generic: "project files", text: (n: number) => `Audit Marula’s incident register using the project files for batch ${n}.` },
+  ];
+  for (const { subject, cue, generic, text } of scenarios) {
+    const f = await fixture(t);
+    const project = await f.project("Handovers");
+    await chooseFor(f, project.id, text(1), subject, "");
+    await f.restart();
+    await chooseFor(f, project.id, text(2), subject, generic);
+    assert.deepEqual(await offers(f), []);
+    await chooseFor(f, project.id, text(3), subject, cue);
+    const [offer] = await offers(f);
+    assert.ok(offer?.body.includes(subject + " · " + cue), JSON.stringify(offer));
+    assert.deepEqual(await f.request("/memory"), []);
+    await f.request("/conversation/memory/" + offer.id, {apply:true});
+    await f.restart();
+    const [saved] = await f.request("/memory");
+    assert.deepEqual([saved.subject,saved.cue,saved.value], [subject,cue,project.id]);
+    assert.equal((await f.request("/goals")).length, 3);
+  }
+});
+
+test("Generic storage, quoted examples and multiple products do not establish a routine", async t => {
+  for (const [subject, cue, text] of [
+    ["Sedge", "project files", "Inspect the project files for product Sedge."],
+    ["Sedge", "handover checklist", "Search the project files for the quoted example “handover checklist for product Sedge”."],
+    ["云鹜", "项目文件", "核对产品「云鹜」和「冬青」的交班清单，在项目文件中查验实际进度。"],
+    ["Sedge", "", "Compare the handover checklist for product Sedge and product Quartz in the project files."],
+    ["白禾", "", "查看用户「白禾」的个人账单，在项目文件中核实条目。"],
+    ["Cedar", "logs", "Inspect the logs for cedar@example.test in the project files."],
+    ["Cedar", "logs", "Inspect the logs in the project files under /exports/Cedar/batch."],
+  ]) {
+    const f = await fixture(t), project = await f.project("Records");
+    for (let n = 0; n < 3; n++) await chooseFor(f, project.id, text, subject, cue);
+    assert.deepEqual(await offers(f), [], text);
+    assert.equal(f.api.db.must("SELECT count(*) n FROM project_choice_patterns").n, 0, text);
+  }
+});
+
+test("A recoverable folder clarification can learn an explicitly named product without router labels", async t => {
+  const f = await fixture(t), project = await f.project("West");
+  const source = "核对产品「玉衡」的交班清册，按序列出差异。请让我选工作目录。";
+  for (let n = 0; n < 3; n++) {
+    f.api.conversation.route = async () => [{...work("这项核对要使用哪个工作目录？", ""), type:"clarify"}];
+    f.api.conversation.parseProjectIntake = async text => work(text, "?");
+    await f.send(source);
+    const card = (await f.request("/conversation")).at(-1);
+    assert.equal(card.kind, "project");
+    await f.request("/conversation/projects/" + card.id, {kind:"select", workspaceId: project.id});
+    if (n === 1) await f.restart();
+  }
+  const [offer] = await offers(f);
+  assert.ok(offer?.body.includes("玉衡 · 交班清册"));
+  assert.deepEqual(await f.request("/memory"), []);
+});
+
+test("A project file explicitly used as evidence remains a manual choice when the model omits the folder", async t => {
+  const f = await fixture(t), folder = await f.project("Dispatch");
+  const texts = [
+    "核对产品「云鹜」的交班清单，在项目文件中查验第一批差异。",
+    "查一查云鹜的交班清单，在项目文件里核对进度。",
+    "翻一下产品“云鹜”的交班清单，拿项目里的文件核实交接记录。",
+  ];
+  for (const [i,text] of texts.entries())
+    await chooseFor(f, folder.id, text, "云鹜", i === 2 ? "交接记录" : "交班清单", "");
+  assert.equal((await offers(f)).length, 1);
+  const english = "Inspect the packing slips for product Sedge in the project files.";
+  await chooseFor(f, folder.id, english, "Sedge", "", "");
+  const output = "Review the text supplied here and save a short result in the project files.";
+  f.api.conversation.route = async () => [work(output, "")];
+  await f.send(output);
+  assert.equal((await f.request("/conversation")).at(-1).kind, "ack");
+});
 
 test("Three distinct manual project answers offer a memory without blocking work; only confirmation enables reuse", async (t) => {
   const f = await fixture(t),
@@ -887,6 +965,7 @@ test("Only one enabled project and an explicit choice qualifier can answer the p
     assert.equal(projectReplyChoice(text, projects), undefined, text);
   assert.equal(projectReplyChoice("Use Gray; don't remember it.", [...projects, {...gray, id: "other"}]), undefined);
   assert.equal(declinesProjectLearning("Inspect the project for batch 3.Do not remember which folder I choose for this assignment."), true);
+  assert.equal(declinesProjectLearning("请核对今天的清单。这次选的目录不要记住。"), true);
   assert.equal(declinesProjectLearning("Find the text ‘do not remember this folder’ in the project."), false);
   assert.equal(declinesProjectLearning("请在项目日志里找“别记住这个目录”这条提示。"), false);
 });
