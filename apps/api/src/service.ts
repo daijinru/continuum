@@ -105,6 +105,7 @@ export class Service {
     key: string,
     workspaceId?: string,
     queue = true,
+    assignmentName?: string,
   ) {
     const prior = this.db.one(
       "SELECT goal_id,content FROM user_messages WHERE id=?",
@@ -126,7 +127,7 @@ export class Service {
     // before intake. Dispatch checks the actual location before starting.
     this.db.enabledWorkspace(workspaceId!);
     const g = this.insertGoal({
-      title: request.split(/\n/)[0].slice(0, 80),
+      title: assignmentName ?? request.split(/\n/)[0].slice(0, 80),
       description: request,
       criteria: ["按原始要求交付可直接使用的结果"],
       constraints: [],
