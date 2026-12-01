@@ -25,6 +25,7 @@ import type { Service } from "./service.ts";
 import {
   action,
   interpret,
+  interpretBatchRepeat,
   namedControl,
   interpretMemory,
   interpretProjectMemoryReply,
@@ -337,6 +338,7 @@ export class MainConversation {
   parseMemory = interpretMemory;
   parseMemoryReply = interpretProjectMemoryReply;
   parseProjectIntake = interpretProjectIntake;
+  readBatchRepeat = interpretBatchRepeat;
   private tail: Promise<unknown> = Promise.resolve();
   constructor(s: Service, route: Interpret = interpret) {
     this.s = s;
@@ -918,44 +920,55 @@ export class MainConversation {
       const directory = routingProjects(db, text);
       const visible = new Set(catalog.goals.map(g => g.id));
       const subject = !bound.length ? memorySubject(db, text, this.s.config().memoryMode) : undefined;
-      actions = await this.route(
-        {
-          text,
-          goals: catalog.goals.map(({ id, title, state }) => ({
-            id, title, state,
-            ...(bound.length === 1 && bound[0] === id ? { addressedByUser: true } : {}),
-          })),
-          ...(catalog.shortened ? { limitedGoalCatalog: true } : {}),
-          projects: directory.projects,
-          ...(directory.shortened ? {limitedProjectCatalog: true} : {}),
-          ...(subject ? { identifySubject: subject } : {}),
-          ...(observeChoices ? {observeProjectChoice:true} : {}),
-          ...(oneTimeChoice ? {oneTimeProjectChoice:true} : {}),
-          ...(b.images?.length ? { attachedImages: b.images.length } : {}),
-          replyTargets: bound.filter(id => visible.has(id)),
-          recentFocus: modelFocus,
-          ...(selection ? { targetQuestion: selection.body } : {}),
-          replyText: !alreadySelected && !separateFromProject && reply ? (followup?.clarification?.question ?? followup?.question ?? reply.body.slice(0, 400)) : null,
-          followup: followup && {
-            ...followup,
-            clarification: followup.clarification && {
-              request: followup.clarification.request,
-              question: followup.clarification.question,
-              ...(followup.clarification.plan ? { plan: true } : {}),
-            },
-            addressedBy: reply ? "reply" : b.focus ? "selected_assignment" : "previous_message",
-            ...(possibleLegacyQuestion ? {unmarkedResult:true} : {}),
+      const routing: Parameters<Interpret>[0] = {
+        text,
+        goals: catalog.goals.map(({ id, title, state }) => ({
+          id, title, state,
+          ...(bound.length === 1 && bound[0] === id ? { addressedByUser: true } : {}),
+        })),
+        ...(catalog.shortened ? { limitedGoalCatalog: true } : {}),
+        projects: directory.projects,
+        ...(directory.shortened ? {limitedProjectCatalog: true} : {}),
+        ...(subject ? { identifySubject: subject } : {}),
+        ...(observeChoices ? {observeProjectChoice:true} : {}),
+        ...(oneTimeChoice ? {oneTimeProjectChoice:true} : {}),
+        ...(b.images?.length ? { attachedImages: b.images.length } : {}),
+        replyTargets: bound.filter(id => visible.has(id)),
+        recentFocus: modelFocus,
+        ...(selection ? { targetQuestion: selection.body } : {}),
+        replyText: !alreadySelected && !separateFromProject && reply ? (followup?.clarification?.question ?? followup?.question ?? reply.body.slice(0, 400)) : null,
+        followup: followup && {
+          ...followup,
+          clarification: followup.clarification && {
+            request: followup.clarification.request,
+            question: followup.clarification.question,
+            ...(followup.clarification.plan ? { plan: true } : {}),
           },
-          recent: selectionQuestion ? [] : recent.map((m) => ({
-            role: m.role,
-            text: m.body,
-            goals: refs(m.id).filter(id => visible.has(id)),
-            time: m.created,
-          })),
-          localTime: instant.toString(),
+          addressedBy: reply ? "reply" : b.focus ? "selected_assignment" : "previous_message",
+          ...(possibleLegacyQuestion ? {unmarkedResult:true} : {}),
         },
-        execMeter(db, null),
-      );
+        recent: selectionQuestion ? [] : recent.map((m) => ({
+          role: m.role,
+          text: m.body,
+          goals: refs(m.id).filter(id => visible.has(id)),
+          time: m.created,
+        })),
+        localTime: instant.toString(),
+      };
+      const meter = execMeter(db, null);
+      actions = await this.route(routing, meter);
+      const possibleRepeat = !bound.length && !selection && !followup && actions.length === 1 && actions[0].type === "rerun" &&
+        /第[零〇一二两三四五六七八九十百千万\d]+(?:批|期)|\b(?:batch|lot)[\s#-]+\d/iu.test(text)
+        ? goals.find(g => g.id === actions[0].target) : undefined;
+      if (possibleRepeat) {
+        const relation = await this.readBatchRepeat(text, possibleRepeat.title, meter);
+        if (relation === "new_work") {
+          actions = await this.route({...routing, goals:[], recent:[], recentFocus:"", replyText:null}, meter);
+        }
+        if (relation === "unclear" || (relation === "new_work" && (!actions.length || !actions.every(a => ["work","clarify","talk"].includes(a.type))))) {
+          actions = [{type:"clarify",target:"",text:say("Should I start a new assignment for this batch, or repeat the previous one?"),at:"",cadence:"once",notify:"always"}];
+        }
+      }
       // A model UUID cannot disambiguate a literal name shared by several
       // assignments. Check both sides of the asynchronous interpretation.
       const single = goals.length > 1 && !followup && !selection && !b.images?.length && actions.length === 1 && !actions[0].clause

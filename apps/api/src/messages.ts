@@ -164,6 +164,7 @@ export const chinese = {
   "Open the assignment details to change its schedule.": "该委托不能在此修改排期，请查看委托详情。",
   "Updated “{0}”. Next run: {1}.": "已调整「{0}」：下次 {1}。",
   "This assignment cannot be rerun now.": "这项委托当前不能重新执行。",
+  "Should I start a new assignment for this batch, or repeat the previous one?": "这批要新开委托，还是重做上一项委托？",
   "The project for “{0}” is disabled. Re-enable it in Authorized projects before continuing.": "「{0}」关联的项目已停用，请在设置的「已授权项目」中重新启用后再继续。",
   "Queued “{0}” for another run.": "已安排重新执行「{0}」。",
   "Could not interpret the message. Check your Codex connection and try again.": "暂时无法理解这条消息，请检查 Codex 连接后重试。",

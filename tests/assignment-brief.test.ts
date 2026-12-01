@@ -857,3 +857,79 @@ test("A new assignment uses its own declared project when its summary omits the 
     assert.equal(f.app.db.must("SELECT count(*) n FROM agent_runs WHERE goal_id=?", original.id).n, 1);
   }
 });
+
+test("A newly arrived local batch can use its scoped directory even when the planner shortens the user's words", async t => {
+  for (const [request, accepted] of [
+    ["请调查产品「云湾」的交班清单，从本地工程文件核对第9批。", true],
+    ["核查产品「云湾」的交班清单第八批。请读项目文件，给我该批次的差异。", true],
+    ["调查产品「云湾」的交班清单，去现有仓库查原始文件。", true],
+    ["新一份交班清单到了。调查产品「云湾」第十批，从项目文件核对差异。", true],
+    ["刚收到一份交班清单。请核对产品「云湾」第16批，从本地仓库文件整理差异。", true],
+    ["A fresh 交班清单 has arrived. Audit product 云湾 for batch 13 using the existing project files.", true],
+    ["上一单是交班清单。调查产品「云湾」第十批的退货单，从项目文件核对。", false],
+    ["例句是“新一份交班清单到了”。调查产品「云湾」第十批的退货单，从项目文件核对。", false],
+    ["新的交班清单和退款清单到了。调查产品「云湾」第十批，从项目文件核对。", false],
+    ["新一份交班清单到了。调查产品「云湾」第十批的退款单，从项目文件核对。", false],
+    ["A previous 交班清单 has arrived. Audit product 云湾 for batch 13 using the existing project files.", false],
+  ] as const) {
+    const f = await fixture(t);
+    const w = f.app.db.workspace(mkdtempSync(join(f.app.db.home, "project-")), "Checks");
+    saveMemory(f.app.db, uid(), {version:0, scope:"subject", kind:"project",subject:"云湾",cue:"交班清单",value:w.id});
+    const response = await f.app.app.inject({method:"PATCH",url:"/api/v1/settings",headers:{"x-continuum-token":f.app.token},payload:{memoryMode:"automatic"}});
+    assert.equal(response.statusCode,200);
+    f.app.conversation.route = async () => [work("核对云湾本批次的差异。", {subject:"云湾", project:""})];
+    const posted = await f.send(request);
+    assert.equal(posted.kind,accepted ? "ack" : "project",request);
+    const workers = await f.run();
+    assert.deepEqual(workers.map(c => c.workspace),accepted ? [w.path] : [],request);
+  }
+});
+
+test("A mistaken unlinked batch rerun is replanned without the earlier project or thread", async t => {
+  const f = await fixture(t);
+  const old = f.app.db.workspace(mkdtempSync(join(f.app.db.home,"old-")), "Past");
+  const fresh = f.app.db.workspace(mkdtempSync(join(f.app.db.home,"new-")), "New");
+  const previous = f.app.s.createCommission("Inspect batch 7 in Past", uid(), old.id, false);
+  const text = "Audit batch 9 in the New project and deliver its differences.";
+  const wrong = work(text,{type:"rerun",target:previous.id});
+  let calls = 0;
+  f.app.conversation.route = async input => {
+    calls++;
+    if (calls === 1) return [wrong];
+    assert.deepEqual(input.goals,[]);
+    assert.deepEqual(input.recent,[]);
+    assert.equal(input.text,text);
+    return [work(text,{project:"New"})];
+  };
+  f.app.conversation.readBatchRepeat = async (request, title) => {
+    assert.equal(request,text);
+    assert.match(title,/batch 7/);
+    return "new_work";
+  };
+  const key = uid();
+  const receipt = await f.send(text,key);
+  assert.equal(receipt.kind,"ack");
+  assert.equal(calls,2);
+  assert.equal(f.app.db.must("SELECT count(*) n FROM agent_runs WHERE goal_id=?",previous.id).n,0);
+  const workers = await f.run();
+  assert.deepEqual(workers.map(c=>c.workspace),[fresh.path]);
+  await f.restart();
+  await f.send(text,key);
+  assert.equal(timeline(f.app.db).filter(m => m.id === receipt.id).length,1);
+  assert.equal(f.app.db.must("SELECT count(*) n FROM goals").n,2);
+  assert.deepEqual(await f.run(),[]);
+});
+
+test("An ambiguous batch repeat asks and an explicit repeat retains its original project", async t => {
+  const f = await fixture(t);
+  const folder = f.app.db.workspace(mkdtempSync(join(f.app.db.home,"prior-")), "Prior");
+  const previous = f.app.s.createCommission("Receipt check for batch 7",uid(),folder.id,false);
+  f.app.conversation.route = async () => [work("Receipt check", {type:"rerun",target:previous.id})];
+  f.app.conversation.readBatchRepeat = async () => "unclear";
+  assert.equal((await f.send("Would it be possible to repeat batch 7?")).kind,"question");
+  assert.deepEqual(await f.run(),[]);
+  f.app.conversation.readBatchRepeat = async () => "repeat";
+  await f.send("Run the previous check for batch 7 again, exactly as before.");
+  assert.deepEqual((await f.run()).map(c=>c.workspace),[folder.path]);
+  assert.equal(f.app.db.must("SELECT count(*) n FROM goals").n,1);
+});
