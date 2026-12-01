@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { uid } from "../apps/api/src/db.ts";
 import { createServer } from "../apps/api/src/server.ts";
 import type { Intent } from "../apps/api/src/main-model.ts";
+import { timeline } from "../apps/api/src/main-conversation.ts";
 
 test("Large histories keep explicit targets, reject ambiguous mutations and retain full status scope", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "ct-goal-catalog-"));
@@ -109,4 +110,86 @@ test("Large histories keep explicit targets, reject ambiguous mutations and reta
   assert.equal((await call("GET", "/goals/" + old.id)).state, "paused");
   const overview = await send("How is everything going?");
   assert.ok(overview.refs.length > 12);
+});
+
+test("Project hints stay bounded while the chooser and dispatch use the complete local directory", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "ct-project-catalog-"));
+  const api = await createServer({home: join(root, "data"), seed: false, worker: false});
+  t.after(async () => {
+    await api.app.close();
+    rmSync(root, {recursive: true, force: true});
+  });
+  let size = 0;
+  const project = (name: string) => {
+    const folder = join(root, "project-" + ++size);
+    mkdirSync(folder);
+    return api.db.workspace(folder, name);
+  };
+  const owner = project("Amber North");
+  project("Amber");
+  project("Amberly");
+  const disabled = project("Idle archive");
+  api.db.run("UPDATE workspaces SET enabled=0 WHERE id=?", disabled.id);
+  project("Shared desk");
+  project("Shared desk");
+  let hint = "", subject = "";
+  const observed: {name: string; enabled: boolean}[][] = [];
+  api.conversation.route = async input => {
+    observed.push(input.projects as (typeof observed)[number]);
+    return [{type: "work", text: input.text, target: "", project: hint, subject,
+      at: "", cadence: "once", notify: "always"}];
+  };
+  async function send(text: string, name: string) {
+    hint = name;
+    await api.conversation.send({key: uid(), text});
+    return timeline(api.db).at(-1)!;
+  }
+  for (const count of [10, 100, 500]) {
+    while (size < count) project("Station " + size);
+    const ack = await send("In the Amber North project, open the shift log.", "Amber North");
+    assert.equal(ack.kind, "ack");
+    assert.equal(api.s.goal(ack.refs[0].id).workspace_id, owner.id);
+    const names = observed.at(-1)!.map(p => p.name);
+    assert.ok(names.length <= 12);
+    assert.ok(names.includes("Amber North"));
+    if (count > 12) assert.ok(!names.includes("Amberly"));
+    const independent = await send("Make a short checklist from these three lines.", "");
+    assert.equal(independent.kind, "ack");
+    assert.ok(!api.db.one("SELECT 1 FROM authorized_projects WHERE workspace_id=?",
+      api.s.goal(independent.refs[0].id).workspace_id));
+    if (count > 12) assert.deepEqual(observed.at(-1), []);
+  }
+  for (const folder of ["Shared desk", "Idle archive", "Unregistered place"]) {
+    assert.equal((await send("Read the files in the " + folder + " project.", folder)).kind, "project");
+    if (folder === "Idle archive") assert.deepEqual(observed.at(-1), [{name: folder, enabled: false}]);
+  }
+  const references = Array.from({length: 14}, (_, i) => "Station " + (100 + i));
+  const beyondHints = await send("Look for references to " + references.join(", ") +
+    " in the files of the Station 99 project.", "Station 99");
+  assert.equal(observed.at(-1)!.length, 12);
+  assert.ok(!observed.at(-1)!.some(p => p.name === "Station 99"));
+  assert.equal(api.s.goal(beyondHints.refs[0].id).workspace_id,
+    api.db.must("SELECT id FROM workspaces WHERE name='Station 99'").id);
+  // A model hint can be shorter than the user's literal project name.
+  const abbreviated = await send("In the Amber North project, check the logs.", "Amber");
+  assert.equal(api.s.goal(abbreviated.refs[0].id).workspace_id, owner.id);
+  for (const requested of ["Amberlyn", "Amber North Annex"]) {
+    const question = await send("In the " + requested + " project, check the logs.", "Amber");
+    assert.equal(question.kind, "project");
+    assert.equal(question.project, requested);
+  }
+  const settings = (await api.app.inject("/api/v1/settings")).json().data;
+  assert.equal(settings.workspaces.length, 500);
+  const remembered = await api.app.inject({method: "POST", url: "/api/v1/memory/" + uid(),
+    headers: {"x-continuum-token": api.token},
+    payload: {kind: "project", subject: "Violet", cue: "", value: owner.id, version: 0}});
+  assert.equal(remembered.statusCode, 200, remembered.body);
+  const settingsChange = await api.app.inject({method: "PATCH", url: "/api/v1/settings",
+    headers: {"x-continuum-token": api.token}, payload: {memoryMode: "automatic"}});
+  assert.equal(settingsChange.statusCode, 200);
+  subject = "Violet";
+  const saved = await send("Read the Violet logs.", "?");
+  assert.equal(saved.kind, "ack");
+  assert.equal(api.s.goal(saved.refs[0].id).workspace_id, owner.id);
+  assert.deepEqual(observed.at(-1), []);
 });

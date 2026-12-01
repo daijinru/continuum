@@ -1,4 +1,4 @@
-import type { Row } from "./db.ts";
+import type { Row, Store } from "./db.ts";
 
 // Fit the common case in one routing call; explicit names are resolved against
 // all assignments even if the matching row fell outside the model's directory.
@@ -13,8 +13,8 @@ const projected = (g: Row) => ({
 });
 const tokenChar = /[\p{Script=Latin}\p{Number}_]/u;
 
-function contains(haystack: string, needle: string) {
-  if (!needle) return false;
+function mentionAt(haystack: string, needle: string) {
+  if (!needle) return -1;
   for (
     let i = haystack.indexOf(needle);
     i >= 0;
@@ -25,9 +25,32 @@ function contains(haystack: string, needle: string) {
       (!tokenChar.test(needle.at(-1)!) ||
         !tokenChar.test(haystack[i + needle.length] ?? ""))
     )
-      return true;
+      return i;
   }
-  return false;
+  return -1;
+}
+
+const contains = (source: string, token: string) => mentionAt(source, token) >= 0;
+
+export function routingProjects(db: Store, text: string) {
+  const directory = db.all(`SELECT DISTINCT w.name, w.enabled FROM authorized_projects p
+    JOIN workspaces w ON w.id=p.workspace_id ORDER BY w.name,w.enabled`);
+  const shortened = directory.length > limit;
+  const source = normalize(text);
+  // Prefer the user's order of mention. Where two names start at the same
+  // place, the longer name identifies the more specific project.
+  const relevant = shortened
+    ? directory
+        .map(project => ({project, at: mentionAt(source, normalize(project.name))}))
+        .filter(match => match.at >= 0)
+        .sort((a, b) => a.at - b.at || b.project.name.length - a.project.name.length)
+        .slice(0, limit)
+        .map(match => match.project)
+    : directory;
+  return {
+    shortened,
+    projects: relevant.map(p => ({name: String(p.name), enabled: !!p.enabled})),
+  };
 }
 
 export function routingCatalog(
