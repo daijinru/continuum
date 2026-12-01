@@ -39,6 +39,17 @@ const acceptedBrief = z.object({
 });
 type AcceptedBrief = z.infer<typeof acceptedBrief>;
 
+// Store execution inputs only. Earlier project cards also contain transient
+// routing hints, which must be ignored when the user eventually answers.
+const pendingProjectAssignment = action.pick({
+  target: true, text: true, at: true, cadence: true, notify: true,
+  project: true, assignmentName: true, workload: true, subject: true, activity: true,
+}).extend({
+  type: z.enum(["work", "reminder", "trending"]),
+  clause: z.string().optional(),
+  brief: acceptedBrief.optional(),
+}).strip();
+
 export const sendInput = z
   .object({
     key: z.string().uuid(),
@@ -377,10 +388,7 @@ export class MainConversation {
           throw new Problem(say("The project was already selected. Check the latest reply."), 409);
         return { id: q.resolved_by as string };
       }
-      const { brief, ...a } = action.extend({
-        clause: z.string().optional(),
-        brief: acceptedBrief.optional(),
-      }).parse(JSON.parse(q.intent));
+      const { brief, ...a } = pendingProjectAssignment.parse(JSON.parse(q.intent));
       let project: Row | undefined;
       if (decision.kind === "authorize") {
         project = db.workspace(decision.path, decision.name);
@@ -1142,8 +1150,10 @@ export class MainConversation {
                 "INSERT INTO main_project_questions(message_id,request_id,intent,asked_at) VALUES(?,?,?,?)",
                 id,
                 user,
-                JSON.stringify({...a, brief, targetMention: undefined, project: remembered?.folder.name ?? hint,
-                  activity: observeChoices && actions.length === 1 && !remembered ? a.activity : undefined}),
+                JSON.stringify(pendingProjectAssignment.parse({
+                  ...a, brief, project: remembered?.folder.name ?? hint,
+                  activity: observeChoices && actions.length === 1 && !remembered ? a.activity : undefined,
+                })),
                 instant.toISOString(),
               );
               continue;
