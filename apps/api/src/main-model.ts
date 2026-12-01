@@ -1,4 +1,4 @@
-import { namedHeading, quotedPassages } from "./assignment-source.ts";
+import { namedHeading, quotedBlocks, quotedPassages } from "./assignment-source.ts";
 import { couldAskForStatus, type StatusReading } from "./progress-request.ts";
 import { lifecycleOperations } from "./assignment-controls.ts";
 import { mentions } from "./chat-memory.ts";
@@ -614,7 +614,7 @@ export function authoredPhrase(text: string, evidence: string) {
   const phrase = literalExcerpt(text, evidence);
   if (!phrase) return false;
   const mask = (value: string) => " ".repeat(value.length);
-  const prose = text.replace(/```[\s\S]*?(?:```|$)|^\s*>.*$/gmu, mask).replace(quotedPassages, mask);
+  const prose = text.replace(quotedBlocks, mask).replace(quotedPassages, mask);
   for (let at = text.indexOf(phrase); at !== -1; at = text.indexOf(phrase, at + phrase.length)) {
     if (/\p{L}/u.test(prose.slice(at, at + phrase.length))) return true;
   }

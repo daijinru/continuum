@@ -1,6 +1,7 @@
 import { mentions } from "./chat-memory.ts";
 
 export const quotedPassages = /“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』|"[^"]*"|(?<![\p{L}\d])'[^'\n]+'(?![\p{L}\d])/gu;
+export const quotedBlocks = /(`{3,}|~{3,})[\s\S]*?(?:\1|$)|(?:^|(?<=\n))[ \t]*>[^\r\n]*/gu;
 const sentenceBreak = /[。；;！？!?\n]+|\.(?=\s|$)/u;
 const quoteMark = /\u0000(\d+)\u0000/gu;
 
@@ -20,7 +21,7 @@ export function projectSourceForAction(text: string, summary: string, siblings: 
   const needle = phrase(summary);
   const characters = needle.match(/\p{Script=Han}/gu) ?? [];
   if (characters.length < 4 && !/\p{L}+\s+\p{L}+/u.test(needle)) return "";
-  const { prose, original } = maskQuotes(text);
+  const { prose, original } = maskQuotes(text.replace(quotedBlocks, "\n"));
   const visible = (s: string) => s.replace(quoteMark, " ").replace(/\s+/gu, " ").toLowerCase();
   const matches = prose.split(sentenceBreak).filter(s => visible(s).includes(needle));
   if (matches.length !== 1) return "";
@@ -34,6 +35,37 @@ export function projectSourceForAction(text: string, summary: string, siblings: 
 export const namedHeading =
   /^\s*(?:(?:请)?(?:新建|创建|另开|另起|新开)(?:另)?(?:一[份个项]?)?(?:新的?)?(?:独立)?(?:委托|任务)(?:(?:命名|取名|名)为|叫)?|(?:please\s+)?(?:create|start|open)\s+(?:a|one|another)\s+(?:(?:new|separate|independent)\s+)*(?:assignment|task)(?:\s+(?:called|named))?)\s*[‘“「『"'][^’”」』"']{1,80}[’”」』"']\s*[,，。.;；:：]+\s*(?=\S)/iu;
 
+// Quoted prose is already masked. Only a location in an instruction can
+// select a folder. A project being audited or mentioned in a sample cannot.
+const conditionOrExample = /如果|假如|假设|例句|示例|转述|写着|原话|样本文案|样本(?:中|说)|\b(?:if|unless|suppose|for example|the sample|the example)\b/iu;
+const previousProject = /上一单|上一个(?:任务|项目)|以前在|\b(?:the (?:previous|earlier) assignment|(?:in|during) a prior)\b/iu;
+function inlineWorkingLocations(sentence: string) {
+  const locations: string[] = [];
+  let previous = false;
+  for (const part of sentence.split(/[，,]|\band\s+(?=(?:in|within|use)\b)|并且?(?=在项目)/iu)) {
+    let clause = part.trim();
+    if (conditionOrExample.test(clause)) break;
+    if (/^(?:本次|本单|这次)(?:实际|明确)|^实际(?:请|在)|^for (?:this|the) (?:new|separate|current)\b/iu.test(clause)) previous = false;
+    if (previousProject.test(clause)) previous = true;
+    if (previous) continue;
+    clause = clause
+      .replace(/^(?:这[份项个]|本[单项次])[\p{Script=Han}]{0,16}?(?=请(?:在|到|去|使用))/u, "")
+      .replace(/^(?:(?:这次|本次|本单|实际|明确|另外|同时|另|请)\s*)+/u, "")
+      .replace(/^(?:please\s+)?(?:create|start|open)\s+(?:(?:a|an|one|another|new|separate|independent)\s+)*(?:task|assignment|job|(?:[\p{L}-]+\s+){0,2}(?:audit|review|report|inventory|reconciliation))(?:\s+(?:called|named)\s+\u0000\d+\u0000)?\s+(?=(?:in|within)\b)/iu, "")
+      .replace(/^(?:(?:first|second|separately|please)\s+)*(?:check|inspect|read|review|count|audit)\s+(?:the\s+)?(?:[\p{L}-]+\s+){0,3}(?:files?|records?|logs?|ledgers?|stubs?)\s+(?=(?:in|within)\b)/iu, "");
+    const location = /^(?:在|到|去|放到|使用|用|选择|(?:执行|工作)地点(?:选在|是|为))\s*(?:(?:项目|目录|工作区|文件夹)\s*(\u0000\d+\u0000)|(\u0000\d+\u0000)\s*(?:这[个项])?(?:项目|目录|工作区|文件夹))/u.exec(clause)
+      ?? /^(?:please\s+)?(?:in|within|(?:work|run) in|use|choose|select)\s+(?:the\s+)?(?:(?:project|workspace|folder)\s+(\u0000\d+\u0000)|(\u0000\d+\u0000)\s+(?:project|workspace|folder)\b)/iu.exec(clause);
+    if (location) {
+      locations.push(location[1] ?? location[2]);
+      const tail = clause.slice(location[0].length);
+      const alternative = /^\s*(?:或(?:者)?|还是|or\b)\s*(?:(?:在|in|the)\s*)?(?:(?:项目|目录|工作区|project|workspace|folder)\s*)?(\u0000\d+\u0000)/iu.exec(tail);
+      if (alternative) locations.push(alternative[1]);
+      else if (/^\s*(?:或(?:者)?|还是|or\b).{0,80}(?:项目|目录|工作区|\b(?:project|workspace|folder)\b)/iu.test(tail)) locations.push("?");
+    }
+  }
+  return locations;
+}
+
 // Read only the source of this assignment. A quoted project name can contain
 // punctuation, and a quote containing a whole example cannot choose a folder.
 export function declaredAssignmentProject(text: string, hint = "", evidence = ""): string | undefined {
@@ -42,7 +74,8 @@ export function declaredAssignmentProject(text: string, hint = "", evidence = ""
     /^(?:(?:(?:原来(?:的)?|原先(?:的)?|旧的?)(?:事|问题|委托|任务)(?:先)?(?:放着|留着|搁置|保持原样)|我另有件事|另外|separately)[。.!；;，,]\s*)+/iu, "",
   );
   const heading = namedHeading.exec(opening);
-  const body = opening.slice(heading?.[0].length ?? 0).trim();
+  const source = opening.slice(heading?.[0].length ?? 0).trim();
+  const body = source.replace(quotedBlocks, "\n");
   const { quotes, prose, original } = maskQuotes(body);
   const nameOf = (s: string) => {
     const mark = /^\u0000(\d+)\u0000$/u.exec(s.trim());
@@ -52,14 +85,15 @@ export function declaredAssignmentProject(text: string, hint = "", evidence = ""
   const excerpt = evidence.trim().replace(/[。.!！?？；;，,]+$/u, "").trim();
   const authored = (s: string) => s.replace(/\u0000(\d+)\u0000/gu, (_, n) =>
     quotes[Number(n)].slice(1, -1).trim().toLowerCase() === hint.toLowerCase() ? hint : "…");
-  let excluded = false;
+  let excluded = !!hint && mentions(source, hint) && !mentions(body, hint);
   for (const sentence of prose.split(sentenceBreak).map(s => s.trim()).filter(Boolean)) {
+    const locations = inlineWorkingLocations(sentence);
     const words = authored(sentence);
     const at = hint ? words.toLowerCase().indexOf(hint.toLowerCase()) : -1;
     // A condition or a sample introducing the name governs it. “In this
     // project, inspect the examples” still chooses a real execution folder.
     const preceding = at < 0 ? words : words.slice(0, at);
-    if (/如果|假如|假设|例句|示例|样本文案|样本中|上一单|上一个项目|\b(?:if|unless|for example|the sample|the previous assignment)\b/iu.test(preceding)) {
+    if (!locations.length && (conditionOrExample.test(preceding) || previousProject.test(preceding))) {
       if (hint && mentions(original(sentence), hint)) excluded = true;
       continue;
     }
@@ -84,6 +118,13 @@ export function declaredAssignmentProject(text: string, hint = "", evidence = ""
     }
     if (/(?:先别|不要|不在|不使用|别用).{0,30}(?:用|项目|目录)|\b(?:do not use|don't use)\b/iu.test(sentence)) {
       if (hint && mentions(original(sentence), hint)) excluded = true;
+      continue;
+    }
+    if (locations.length) {
+      for (const location of locations) {
+        const name = nameOf(location);
+        if (name && name.length <= 160) names.set(name.toLowerCase(), name);
+      }
       continue;
     }
     const named = /^(?:please\s+)?(?:use|choose|select|work in)\s+(?:the\s+)?(?:project|workspace|folder)\s+(\u0000\d+\u0000)(?=\s|[,.:]|$)/iu.exec(clause)

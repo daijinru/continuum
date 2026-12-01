@@ -411,6 +411,44 @@ test("Project evidence belongs to the user's own instruction and later examples 
   }
 });
 
+test("An inline working location belongs to the current commission, including after restart", async t => {
+  const chosen = "Jetty, East";
+  const other = "Studio";
+  for (const [text, evidence, expected] of [
+    ["旧事先放着。我另有件事，请在「Jetty, East」项目从已有票根文件核对数量。", "请在「Jetty, East」项目", chosen],
+    ["新建一项叫「清点」的委托，在项目「Jetty, East」核对本地票根。", "在项目「Jetty, East」", chosen],
+    ["我单独交办一份清点，在工作区「Jetty, East」里查存根。", "", chosen],
+    ['Create a separate assignment named “Tally” in project “Jetty, East” to count ticket stubs.', 'in project “Jetty, East”', chosen],
+    ['Create a separate ticket audit in project “Jetty, East” and return the count.', 'Create a separate ticket audit in project “Jetty, East”', chosen],
+    ['The previous assignment used project “Studio”. For this separate ticket audit, use folder “Jetty, East” to count the stubs.', 'use folder “Jetty, East”', chosen],
+    ["上一单在「Studio」项目，本次明确在项目「Jetty, East」核对存根。", "本次明确在项目「Jetty, East」", chosen],
+    ["上一单已结束。这份独立清点请在项目「Jetty, East」中核对票根。", "请在项目「Jetty, East」中", chosen],
+    ['Separately, inspect the invoice files in the “Jetty, East” project and total their amounts.', 'inspect the invoice files in the “Jetty, East” project', chosen],
+    ['If we receive permission, use folder “Jetty, East” to count the records.', 'use folder “Jetty, East”', ""],
+    ['If the client approves, for this new assignment, use folder “Jetty, East” to count the records.', 'use folder “Jetty, East”', ""],
+    ['The brief says “work in project Jetty, East”. Count the stubs in a separate assignment.', 'work in project Jetty, East', ""],
+    ['In a prior audit we worked in project “Jetty, East”. Count this batch after I select a folder.', 'in project “Jetty, East”', ""],
+    ['The old instructions follow.\n> Use folder “Jetty, East” to count the packages.\nPlease open an independent audit of the stubs.', 'Use folder “Jetty, East” to count the packages.', ""],
+    ['A sample from the archived brief:\n```\nUse folder “Jetty, East” to count the stubs.\n```\nCreate a separate ticket audit.', 'Use folder “Jetty, East” to count the stubs.', ""],
+    ["新委托要调查名为「Jetty, East」的项目，在哪里执行待定。", "名为「Jetty, East」的项目", ""],
+    ["另建一个任务，在项目「Jetty, East」核对；同时在项目「Studio」也核对。", "在项目「Jetty, East」", ""],
+    ['For this batch, use folder “Jetty, East” or the Studio project to verify the receipts.', 'use folder “Jetty, East”', ""],
+  ]) {
+    const f = await fixture(t);
+    const folder = f.app.db.workspace(mkdtempSync(join(f.app.db.home, "east-")), chosen);
+    f.app.db.workspace(mkdtempSync(join(f.app.db.home, "studio-")), other);
+    f.app.conversation.route = async () => [work("Count the ticket stubs.", {project: chosen, projectEvidence: evidence})];
+    const key = uid();
+    const first = await f.send(text, key);
+    assert.equal(first.kind, expected ? "ack" : "project", text);
+    await f.restart();
+    assert.equal((await f.send(text, key)).id, first.id);
+    const workers = await f.run();
+    assert.equal(workers.length, expected ? 1 : 0);
+    if (expected) assert.equal(workers[0].workspace, folder.path);
+  }
+});
+
 test("A blank project hint preserves an applicable default for an explicit local-file check", async t => {
   const f = await fixture(t);
   const project = f.app.db.workspace(mkdtempSync(join(f.app.db.home, "project-")), "Default lab");
