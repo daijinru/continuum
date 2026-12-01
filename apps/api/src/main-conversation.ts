@@ -7,7 +7,7 @@ import { maxImages } from "../../../packages/contracts/src/chat-images.ts";
 import { z } from "zod";
 import { post } from "./main-messages.ts";
 import { pendingDirectory, releaseDirectory } from "./directory-recovery.ts";
-import { followupFor, waitingFor, answerFollowup } from "./followups.ts";
+import { followupFor, waitingFor, answerFollowup, askFollowupClarification, resolveFollowupClarification } from "./followups.ts";
 import { execMeter } from "./usage.ts";
 import {
   DirectoryUnavailable,
@@ -353,7 +353,7 @@ export class MainConversation {
       const created =
         decision.kind !== "cancel"
           ? this.accept(a, new Date(q.asked_at), project,
-              db.one("SELECT message_id FROM conversation_images WHERE message_id=? LIMIT 1", q.request_id)?.message_id)
+              db.one("SELECT message_id FROM main_input_images WHERE message_id=? LIMIT 1", q.request_id)?.message_id)
           : null;
       const refs = created ? [created.goal] : [];
       const user = post(
@@ -489,7 +489,7 @@ export class MainConversation {
     }
     const linkedImage = reply && db.one("SELECT 1 FROM main_refs WHERE message_id=?", reply.id);
     const simpleImage = !text || /^(?:读图|分析图片|看图|analy[sz]e (?:the )?image)[。.!！]?$/i.test(text);
-    if (b.images?.length && (b.focus || linkedImage || (simpleImage && !reply))) {
+    if (b.images?.length && !reply?.origin.startsWith("followup-clarify:") && (b.focus || linkedImage || (simpleImage && !reply))) {
       const images = b.images;
       const instruction = text || say("Analyze the attached images.");
       return db.tx(() => {
@@ -724,9 +724,13 @@ export class MainConversation {
           ...(observeChoices ? {observeProjectChoice:true} : {}),
           ...(b.images?.length ? { attachedImages: b.images.length } : {}),
           replyTargets: bound,
-          recentFocus: focus,
-          replyText: followup ? followup.question : reply?.body.slice(0, 400) ?? null,
-          followup,
+          recentFocus: followup && !bound.length ? "" : focus,
+          replyText: reply ? (followup?.clarification?.question ?? followup?.question ?? reply.body.slice(0, 400)) : null,
+          followup: followup && {
+            ...followup,
+            clarification: followup.clarification && { request: followup.clarification.request, question: followup.clarification.question },
+            addressedBy: reply ? "reply" : b.focus ? "selected_assignment" : "previous_message",
+          },
           recent: recent.map((m) => ({
             role: m.role,
             text: m.body,
@@ -790,6 +794,12 @@ export class MainConversation {
         b.focus ?? null,
       );
       if (b.images?.length) attachImages(db, user, b.images);
+      if (followup?.clarification && actions.some(a =>
+        a.type === "supply" || a.type === "supply_partial" ||
+        (a.type === "work" && a.target === followup.goal) ||
+        (a.type === "clarify_followup" && a.target === followup.goal))) {
+        resolveFollowupClarification(db, followup, user);
+      }
       for (const a of actions) {
         if (a.type === "supply" || a.type === "supply_partial") {
           const target = followup!;
@@ -799,6 +809,10 @@ export class MainConversation {
             answers.push(say("The original question can no longer accept information. ") + progress(db, this.s.goal(target.goal)));
           else if (!missing)
             answers.push(this.s.run(target.run).finished ? say("Information received. The assignment is queued to resume.") : say("Information received. The assignment will resume after the active run."));
+          continue;
+        }
+        if (a.type === "clarify_followup" && followup && a.target === followup.goal) {
+          askFollowupClarification(db, followup, user, redact(a.text));
           continue;
         }
         if (a.type === "talk" || a.type === "clarify") {
@@ -868,7 +882,9 @@ export class MainConversation {
               continue;
             }
           }
-          const created = this.accept(a, instant, project, a.type === "work" && b.images?.length ? user : undefined);
+          const imageMessage = a.type === "work" && (b.images?.length || (followup?.clarification && a.target === followup.goal))
+            ? db.one("SELECT message_id FROM main_input_images WHERE message_id=? LIMIT 1", user)?.message_id : undefined;
+          const created = this.accept(a, instant, project, imageMessage);
           links.push(created.goal);
           if (a.type === "work" && mode === "automatic") rememberAssignmentNotes(db,created.goal,records);
           answers.push(created.answer + (remembered && project?.id === remembered.folder.id ? say(" Used your saved project for “{0}”.",remembered.subject) : ""));

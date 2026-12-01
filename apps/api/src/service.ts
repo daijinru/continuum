@@ -159,8 +159,10 @@ export class Service {
     return {
       id: run.id,
       workspace,
-      imageUrls: this.db.all(`SELECT i.mime,i.bytes FROM conversation_images i
-        JOIN user_messages u ON coalesce(u.image_message,u.id)=i.message_id WHERE u.id=? AND u.goal_id=? ORDER BY i.position`, run.key, goal.id)
+      imageUrls: this.db.all(`SELECT i.mime,i.bytes FROM user_messages u
+        JOIN main_input_images m ON m.message_id=coalesce(u.image_message,u.id)
+        JOIN conversation_images i ON i.id=m.image_id WHERE u.id=? AND u.goal_id=?
+        ORDER BY m.input_order,m.position`, run.key, goal.id)
         .map(i => "data:" + i.mime + ";base64," + Buffer.from(i.bytes).toString("base64")),
       managedCommission: !!this.db.one(
         "SELECT 1 FROM managed_commissions WHERE goal_id=? AND workspace_id=?",

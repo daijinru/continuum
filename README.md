@@ -89,6 +89,8 @@ pnpm lint
 
 GitHub Actions requires `lint` for PRs. Run `pnpm typecheck`, `pnpm test`, `pnpm build`, or `pnpm test:e2e` after building, as appropriate to the change. Browser tests use a temporary database on port 4389 and accept `CHROME_PATH`. `pnpm test:codex` uses a real signed-in model and consumes quota. On macOS, build first and run `node tests/desktop-resume.mjs` for a live approval, quit, restart, and original-thread continuation test.
 
+Run `node --test tests/followup-evaluation.mjs` to replay main chat follow-ups with the signed-in Codex interpreter. It uses temporary profiles and a controlled worker to check which assignment receives each message, including after a restart.
+
 Push the work branch and run `pnpm harness pr submit --issue N` to enable auto-merge and follow it into **main**. Fix failed checks on the same branch, verify and push, then resume with `pnpm harness pr watch <PR-number> --finish`. After merge the harness switches back to main, fast-forwards it, and cleans up eligible local branches. [Branch cleanup](docs/harness.md#branch-cleanup)
 
 Start with the [developer handoff](docs/development-handoff.md) to trace a message into an assignment and find its tests. See also the [architecture](docs/architecture.md), [local API](docs/api.md), [Codex protocol](docs/protocol.md), [repository harness](docs/harness.md), and [interface design](design-demos/macos/direction-approved.md).
