@@ -567,6 +567,42 @@ test("A main-chat project clarification waits for a selection and carries the co
   assert.equal(f.app.db.must("SELECT count(*) n FROM main_project_questions WHERE resolved_by IS NOT NULL").n, 1);
 });
 
+test("Recovered project intake honors a declared enabled folder and otherwise keeps its picker", async t => {
+  for (const [request, enabled, expected] of [
+    ["本次调查要从本地文件读取运单。来源文件的一个标签叫「Studio」。我选的执行目录是「Jetty, East」。", true, "ack"],
+    ['Read the local manifest. For this run, use the “Jetty, East” project.', true, "ack"],
+    ['Review the manifest. The sample says “use the Jetty, East project”.', true, "project"],
+    ['For this audit, use folder “Jetty, East” or the Studio project.', true, "project"],
+    ['Review the manifest. Use folder “Jetty, East”.', false, "project"],
+  ] as const) {
+    const f = await fixture(t);
+    f.app.conversation.route = async () => [{ ...work("Which table did you mean?"), type: "clarify" }];
+    await f.send("Talk about the tables first.");
+    const folder = f.app.db.workspace(mkdtempSync(join(f.app.db.home, "east-")), "Jetty, East");
+    f.app.db.workspace(mkdtempSync(join(f.app.db.home, "studio-")), "Studio");
+    if (!enabled) f.app.db.run("UPDATE workspaces SET enabled=0 WHERE id=?", folder.id);
+    f.app.conversation.route = async () => [{ ...work("请确认这项工作所选择的执行目录。"), type: "talk" }];
+    let recovered = 0;
+    f.app.conversation.parseProjectIntake = async source => {
+      assert.equal(source, request);
+      recovered++;
+      return work(source, {project:"?", workload:"deep"});
+    };
+    const key = uid();
+    const reply = await f.send(request, key);
+    assert.equal(recovered, 1);
+    assert.equal(reply.kind, expected, request);
+    await f.restart();
+    assert.equal((await f.send(request, key)).id, reply.id);
+    const workers = await f.run();
+    assert.equal(workers.length, expected === "ack" ? 1 : 0);
+    if (workers.length) {
+      assert.equal(workers[0].workspace, folder.path);
+      assert.ok(workers[0].instruction.includes(request));
+    }
+  }
+});
+
 test("An older text-only project question can receive a quoted answer after other messages and a restart", async t => {
   const f = await fixture(t);
   const project = f.app.db.workspace(mkdtempSync(join(f.app.db.home, "project-")), "青瓦");

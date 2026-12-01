@@ -1020,7 +1020,7 @@ export class MainConversation {
       } else if (actions.length === 1) {
         if (followup?.clarification && a.target === followup.goal) {
           briefs.set(a, { request: followup.clarification.request, clarification: text });
-        } else if (followup || b.images?.length || separateFromProject || (!reply && !b.focus && latest?.kind !== "question")) {
+        } else if (a === awaitingProject || followup || b.images?.length || separateFromProject || (!reply && !b.focus && latest?.kind !== "question")) {
           briefs.set(a, { request: text });
         }
       }
@@ -1172,8 +1172,8 @@ export class MainConversation {
             projectSourceForAction(text, a.text, actions.filter(other => other !== planned).map(other => other.text)) : "";
           const evidence = a.projectEvidence?.trim();
           const unplaced = a.type === "work" && !ownSource && !modelProject && evidence && text.includes(evidence);
-          const declared = awaitingProject ? "?" :
-            declaredAssignmentProject(ownSource, modelProject, evidence) ?? (unplaced ? "?" : undefined);
+          const declared = declaredAssignmentProject(ownSource, modelProject, evidence) ??
+            (planned === awaitingProject || unplaced ? "?" : undefined);
           const hint = declared ?? (modelProject || (readsLocalRecords(ownSource) ? "?" : ""));
           const mode = this.s.config().memoryMode;
           const source = ownSource || a.clause || text;
