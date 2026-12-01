@@ -140,6 +140,7 @@ export const chinese = {
   "Which assignment do you mean by “{0}”? Matching titles include {1}. Give the full title or reply to the assignment’s own message.": "「{0}」匹配多项委托，包括{1}。请告诉我完整名称，或回复目标委托的原消息。",
   "The original question can no longer accept information. ": "原问题当前不能继续接收资料。",
   "Agreed approach: {0}\nUser confirmation: {1}": "已确认的方案：{0}\n用户确认：{1}",
+  "I’ll wait for your approval before starting the work.": "我会等你确认后再开始这项工作。",
   "Information received. The assignment is queued to resume.": "资料已收到，已排队继续原委托。",
   "Information received. The assignment will resume after the active run.": "资料已收到，已排队在当前运行结束后继续原委托。",
   "No assignments yet.": "目前没有委托。",

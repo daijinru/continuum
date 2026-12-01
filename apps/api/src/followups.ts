@@ -3,6 +3,16 @@ import { say } from "./language.ts";
 import { post } from "./main-messages.ts";
 
 export function followupFor(db: Store, message: Row) {
+  // Several acknowledgements may point to one undecided proposal. Approval
+  // through any of them must consume the same durable question.
+  if (message.origin?.startsWith("followup-clarify:hold:")) {
+    message = db.must("SELECT * FROM main_messages WHERE id=?", message.origin.split(":")[2]);
+  } else if (!message.origin?.startsWith("followup-clarify:")) {
+    const proposal = db.one(`SELECT m.* FROM followup_clarifications c JOIN main_messages m ON m.id=c.message_id
+      WHERE c.question_id=? AND c.resolved_by IS NULL AND m.origin LIKE 'followup-clarify:plan:%'
+      ORDER BY m.seq DESC LIMIT 1`, message.id);
+    if (proposal) message = proposal;
+  }
   const choice = message.origin?.startsWith("followup-clarify:")
     ? db.must(
         `SELECT c.*,r.body request FROM followup_clarifications c
@@ -172,8 +182,16 @@ export function askFollowupClarification(
   target: Followup,
   user: string,
   question: string,
-  proposedPlan = false,
+  plan?: "proposed" | "held" | "accepted",
 ) {
+  if (plan === "held" && target.clarification?.plan) {
+    if (!db.one("SELECT 1 FROM followup_clarifications WHERE message_id=? AND resolved_by IS NULL", target.clarification.id))
+      throw new Problem(say("This clarification was already answered. Check the latest message."), 409);
+    post(db, "assistant", "question", question, [target.goal],
+      "followup-clarify:hold:" + target.clarification.id + ":" + user, user);
+    return;
+  }
+  const proposedPlan = plan === "proposed";
   const id = post(
     db,
     "assistant",

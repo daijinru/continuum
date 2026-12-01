@@ -37,6 +37,65 @@ async function fixture(marked: boolean, finish = true) {
   return { api, home, goal, original: timeline(api.db).at(-1)! };
 }
 
+test("Only an authored reservation of consent holds the whole discussion", async () => {
+  const { discussionHold } = await import("../apps/api/src/main-model.ts");
+  assert.equal(discussionHold("先讨论用短标题的得失，我同意之后再实际选。你会怎样筛选？"), "discuss");
+  assert.equal(discussionHold("Walk me through the method. Start once I approve."), "discuss");
+  assert.equal(discussionHold("If only the labels were available, how would you choose?"), "discuss");
+  assert.equal(discussionHold("If we had only labels, what criteria would you apply?"), "discuss");
+  assert.equal(discussionHold("假如改用标题，你准备怎么挑？"), "discuss");
+  assert.equal(discussionHold("开始前先问我是否同意，再继续「样例」。现在还没同意。"), "wait");
+  assert.equal(discussionHold("Thanks. Still not approved."), "wait");
+  for (const text of [
+    "请在页脚保留例句「先解释方法，我确认之后你再做」。",
+    "Translate this example: “Walk me through the plan. Wait for my approval.”",
+    "Explain the method, and write the draft now. Wait for my approval before publishing.",
+    "先解释筛选方法，同时完成初稿给我内审，发布要等我同意。",
+    "先讨论方法，我批准之后再实际选择。另外新建一个任务，整理文字档案。",
+    "不必等我确认。先解释方法，然后马上开始。",
+  ]) assert.equal(discussionHold(text), undefined, text);
+});
+
+test("A repeated hold keeps both the original plan and its latest acknowledgement usable across restart", async (t) => {
+  for (const replyTo of ["proposal", "acknowledgement", "worker"]) {
+    const { api, home, goal, original } = await fixture(true);
+    const proposal = "First compare the two timestamps in the same timezone.";
+    const request = "Explain the method here. Wait for my approval before starting.";
+    api.conversation.route = async () => [{ ...intent("clarify_followup", goal.id, proposal)[0], discussionPlan: "proposed" }];
+    await api.conversation.send({ key: uid(), text: request, replyTo: original.id });
+    const offered = timeline(api.db).at(-1)!;
+    api.conversation.route = async () => [{ ...intent("clarify_followup", goal.id, "Waiting for your approval.")[0], discussionPlan: "held" }];
+    await api.conversation.send({ key: uid(), text: "Understood. Still not approved.", replyTo: offered.id });
+    await api.worker.tick();
+    assert.equal(api.db.must("SELECT count(*) n FROM agent_runs").n, 1);
+    assert.equal(api.db.must("SELECT count(*) n FROM followup_clarifications WHERE resolved_by IS NULL").n, 1);
+    await api.app.close();
+    const next = await createServer({ home, seed: false, worker: false });
+    t.after(() => next.app.close());
+    next.conversation.route = async (input) => {
+      assert.deepEqual(input.followup?.clarification, { request, question: proposal, plan: true });
+      return [{ ...intent("revise", goal.id)[0], discussionPlan: "accepted" }];
+    };
+    const approval = { key: uid(), text: "Go ahead with the plan.",
+      ...(replyTo === "worker" ? {replyTo:original.id} : replyTo === "proposal" ? {replyTo:offered.id} : {}) };
+    await next.conversation.send(approval);
+    await next.conversation.send(approval);
+    await assert.rejects(next.conversation.send({key:uid(), text:"Go ahead with the plan.", replyTo:offered.id}),
+      e => e instanceof Error && "statusCode" in e && e.statusCode === 409);
+    next.conversation.route = async () => [{ ...intent("clarify_followup", goal.id, "Still waiting.")[0], discussionPlan:"held" }];
+    await assert.rejects(next.conversation.send({key:uid(), text:"Still waiting.", replyTo:offered.id}),
+      e => e instanceof Error && "statusCode" in e && e.statusCode === 409);
+    const starts: Context[] = [];
+    next.s.adapters.codex.start = async ctx => {
+      starts.push(ctx);
+      ctx.emit({key:"done", type:"run.completed", title:"done"});
+    };
+    await next.worker.tick();
+    assert.deepEqual(starts.map(ctx => ctx.thread), ["test-thread"]);
+    assert.ok(starts[0].instruction.includes(proposal));
+  }
+});
+
 test("A proposed approach stays linked across restart and reaches the worker only after confirmation", async (t) => {
   const { api, home, goal, original } = await fixture(true);
   let current = api;

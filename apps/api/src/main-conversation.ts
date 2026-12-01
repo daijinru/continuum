@@ -1119,7 +1119,7 @@ export class MainConversation {
       if (followup?.clarification && actions.some(a =>
         a.type === "supply" || a.type === "supply_partial" || a.type === "revise" ||
         (a.type === "work" && a.target === followup.goal) ||
-        (a.type === "clarify_followup" && a.target === followup.goal))) {
+        (a.type === "clarify_followup" && a.discussionPlan !== "held" && a.target === followup.goal))) {
         resolveFollowupClarification(db, followup, user);
       }
       for (const planned of actions) {
@@ -1143,7 +1143,7 @@ export class MainConversation {
           continue;
         }
         if (a.type === "clarify_followup" && followup && a.target === followup.goal) {
-          askFollowupClarification(db, followup, user, redact(a.text), a.discussionPlan === "proposed");
+          askFollowupClarification(db, followup, user, redact(a.text), a.discussionPlan);
           continue;
         }
         if (a.type === "talk" || a.type === "clarify") {
