@@ -1,4 +1,5 @@
 import { couldAskForStatus, type StatusReading } from "./progress-request.ts";
+import { mentions } from "./chat-memory.ts";
 import { language, say } from "./language.ts";
 import type { Followup } from "./followups.ts";
 import { execFile } from "node:child_process";
@@ -318,6 +319,42 @@ function replyParts(text: string, goals: RoutingInput["goals"]) {
   return parts;
 }
 
+const quotedPassages = /“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』|"[^"]*"|(?<![\p{L}\d])'[^'\n]+'(?![\p{L}\d])/gu;
+const continueWords = /继续|接着|续做|续跑|恢复|\b(?:continue|resume|pick up|carry on)\b/iu;
+const pointsToReply = /我(?:正在|所)?(?:回复|引用|选中)的|\b(?:the (?:one|assignment|task) I (?:selected|replied to)|this (?:assignment|task))\b/iu;
+
+// A reply link is the default target. To override it, the user must refer to
+// a different registered title in the same clause as an authored instruction.
+export function namedContinuationCandidate(text: string, goals: NonNullable<RoutingInput["goals"]>) {
+  const selected = goals.find(g => g.addressedByUser);
+  if (!selected || !continueWords.test(text)) return;
+  const conditional = /如果|假如|假设|要是|等.{0,35}(?:确认|同意|批准).{0,10}再|\b(?:if|unless|suppose|assuming|imagine|only (?:after|when|once)|wait until)\b/iu;
+  if (conditional.test(text.replace(quotedPassages, ""))) return;
+  const alternatives = goals.filter(g => g.id !== selected.id && mentions(text, g.title));
+  if (!alternatives.length) return;
+  const candidates: { target: string; title: string; clause: string; linked?: true }[] = [];
+  const negated = /不要|不用|不必|禁止|别|\b(?:not|never|don['’]t)\b/iu;
+  for (const raw of replyParts(text, [])) {
+    const clause = raw.trim();
+    const quotedNames = [...clause.matchAll(quotedPassages)].map(match => match[0].slice(1, -1).toLowerCase());
+    const unquoted = clause.replace(quotedPassages, " ");
+    if (continueWords.test(unquoted) && !negated.test(unquoted) && pointsToReply.test(unquoted) &&
+        !alternatives.some(g => mentions(clause, g.title))) {
+      candidates.push({ target: selected.id, title: selected.title, clause, linked: true });
+    }
+    for (const goal of alternatives) {
+      if (["completed", "archived"].includes(goal.state)) continue;
+      const name = goal.title.toLowerCase();
+      if (!quotedNames.includes(name) && !mentions(unquoted, goal.title)) continue;
+      const words = unquoted.toLowerCase().replaceAll(name, " ");
+      if (!continueWords.test(words) || negated.test(words)) continue;
+      if (goals.filter(g => g.title.toLowerCase() === name).length !== 1) continue;
+      candidates.push({ target: goal.id, title: goal.title, clause });
+    }
+  }
+  if (candidates.length === 1) return candidates[0];
+}
+
 // Match a complete imperative. Quotes may delimit its target name. Punctuation
 // or quotation marks outside that name remain part of the user's command.
 function controlVerb(part: string, goalTitle: string) {
@@ -372,8 +409,7 @@ function requestsCopy(words: string) {
 // Use the words outside the sample to determine its destination. A separate
 // command after a closed quotation still goes through the ordinary planner.
 export function literalInstruction(text: string): string | undefined {
-  const quotations = /“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』|"[^"]*"|(?<![\p{L}\d])'[^'\n]+'(?![\p{L}\d])/gu;
-  for (const passage of text.matchAll(quotations)) {
+  for (const passage of text.matchAll(quotedPassages)) {
     const before = text.slice(0, passage.index);
     const after = text.slice(passage.index + passage[0].length);
     const instruction = (before.trimEnd() + " […] " + after.trimStart()).trim();
@@ -392,7 +428,7 @@ export function literalInstruction(text: string): string | undefined {
   // An unquoted passage needs an explicit copying cue. A task description
   // following a heading such as "write the report:" can contain actual work.
   if (!body || !copyText.test(clause) || !requestsCopy(clause) || outsideControl.test(instruction)) return;
-  const quotation = body.match(quotations)?.[0];
+  const quotation = body.match(quotedPassages)?.[0];
   if ((quotation && body.startsWith(quotation) && /[\p{L}\p{N}]/u.test(body.slice(quotation.length))) ||
       /\n\s*\n\s*(?:另外|同时|另请|separately\b|also\b)/iu.test(body)) return;
   return instruction;
@@ -624,6 +660,20 @@ export const interpret: Interpret = async (input, meter) => {
     }, meter, true);
   }
   if (reading) return [statusAction(reading)];
+  const continuation = !input.attachedImages && !input.targetQuestion &&
+    namedContinuationCandidate(input.text, input.goals ?? []);
+  if (continuation) {
+    const requested = await structured(
+      `Does the user's entire message explicitly ask to resume existing interrupted work now on this particular assignment? It is identified ${continuation.linked ? "by the user's explicit reference to the selected reply" : "by its name in the user's own instruction, even though they replied to a different assignment"}. Leaving other work alone is compatible. The candidate clause must specify the intended operation and target. Return false for a hypothetical, a question about progress or consequences, quoted instructions, a new deliverable, changes to requirements outside the clause, another requested action, or uncertainty. User message: ${JSON.stringify(input.text)}. Candidate clause and assignment title: ${JSON.stringify([continuation.clause, continuation.title])}`,
+      object({ resumeNow: { type: "boolean" } }), meter,
+      value => z.object({ resumeNow: z.boolean() }).parse(value).resumeNow,
+    );
+    if (requested) return [{
+      type: "continue", target: continuation.target,
+      ...(continuation.linked ? {} : { targetMention: continuation.title, clause: continuation.clause }),
+      text: "", at: "", cadence: "once", notify: "always",
+    }];
+  }
   const { followup, ...ordinary } = input;
   const otherGoals = (input.goals ?? []).filter((g) => g.id !== followup?.goal);
   const rawParts = heading
