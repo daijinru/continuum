@@ -1,5 +1,7 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "Remember this project": "记住这个项目",
+  "Don't ask about this choice again": "这项选择不再提醒",
   "All assignments in this profile": "此工作台的所有委托",
   "Apply memory change": "确认更改记忆",
   "Cancel memory change": "取消更改记忆",

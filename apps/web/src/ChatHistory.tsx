@@ -240,6 +240,7 @@ function Message({
   resolved,
 }: Actions & { m: Data; newDay: boolean; jump: (id: string) => void }) {
   const fileMessageId = m.role === "assistant" && /^(run|event):/.test(m.origin) ? m.id : undefined;
+  const projectSuggestion = m.origin?.startsWith("project-memory-suggestion:");
   return (
     <>
       {newDay && (
@@ -290,7 +291,9 @@ function Message({
           {m.kind === "memory" && !m.resolvedBy && <div className="actions">
             {[true,false].map(apply=><Action key={String(apply)} run={async ()=>{
               await api("/conversation/memory/"+m.id,{apply}); await resolved(m.id);
-            }}>{msg(apply?"Apply memory change":"Cancel memory change")}</Action>)}
+            }}>{projectSuggestion
+              ? msg(apply ? "Remember this project" : "Don't ask about this choice again")
+              : msg(apply ? "Apply memory change" : "Cancel memory change")}</Action>)}
           </div>}
           {m.kind === "project" && !m.resolvedBy && settings && (
             <ProjectQuestion

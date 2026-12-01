@@ -1,12 +1,35 @@
 import { redact } from "../../../packages/agent-core/src/index.ts";
 import type { MemoryEdit } from "../../../packages/contracts/src/chat-memory.ts";
-import { now, Problem, type Store } from "./db.ts";
+import { now, Problem, type Store, uid } from "./db.ts";
+import { post } from "./main-messages.ts";
 import { say } from "./language.ts";
 
 export const memories = (db: Store) =>
   db.all(
     "SELECT * FROM chat_memory WHERE kind IS NOT NULL ORDER BY updated DESC,id",
   );
+
+export function postMemoryProposal(
+  db: Store,
+  source: string,
+  body: string,
+  edit: MemoryEdit,
+  operation: "save" | "forget",
+  memoryId: string = uid(),
+  origin = "memory-proposal:",
+) {
+  const id = post(db, "assistant", "memory", body, [], origin + source, source);
+  db.run(
+    "INSERT INTO chat_memory_requests(message_id,source_message,memory_id,version,operation,edit) VALUES(?,?,?,?,?,?)",
+    id,
+    source,
+    memoryId,
+    edit.version,
+    operation,
+    JSON.stringify(edit),
+  );
+  return id;
+}
 
 export function saveMemory(
   db: Store,

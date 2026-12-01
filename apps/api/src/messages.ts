@@ -1,4 +1,6 @@
 export const chinese = {
+  "You chose “{0}” for three assignments about “{1}”. Remember this project for similar work?": "你已连续三次为「{1}」选择「{0}」。要为这类委托记住这个项目吗？",
+  "This project suggestion no longer applies.": "这条项目建议已失效。",
   "Edit the existing personal reporting default.": "请编辑已有的个人汇报默认设置。",
   "All assignments in this profile": "此工作台的所有委托",
   "Specify the subject, activity and memory to change, or edit it in Settings.": "请说明要修改哪一项记忆、适用对象和内容，也可以在设置中编辑。",
