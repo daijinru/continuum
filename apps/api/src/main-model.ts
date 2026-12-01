@@ -1,4 +1,4 @@
-import { namedHeading, quotedBlocks, quotedPassages } from "./assignment-source.ts";
+import { namedHeading, quotedBlocks, quotedPassages, separateHeading } from "./assignment-source.ts";
 import { couldAskForStatus, type StatusReading } from "./progress-request.ts";
 import { lifecycleOperations } from "./assignment-controls.ts";
 import { mentions } from "./chat-memory.ts";
@@ -562,7 +562,7 @@ async function revisesMethod(
   const prose = input.text.replace(quotedPassages, " ");
   const same = /(?:原(?:来|先)?的?|同一|还是这|仍是这|这次|这份|这批|本批|本次)(?:一?[个项份张次])?[^。！？；]{0,16}(?:委托|任务|推荐|工作|结果|报告|清单|交付|核查|速览)|\b(?:same|original|pending|this|current) (?:assignment|task|job|selection|shortlist|delivery|result|report|list|inventory)\b/iu;
   const changesMethod = /改(?:成|为|用|按|一下)|缩到|略掉|删去|省去|跳过|不(?:用|必|需要|需)|无须|无需|够了|就行|只(?:按|用|据|凭|看|从|读|需要)|(?:先别|先不|暂不|暂缓|暂时不)|\b(?:hold off|defer|skip|avoid|leave out|no (?:longer )?need|(?:do not|don['’]t) (?:use|wait|look)|instead|unnecessary|suffic(?:e|es|ient)|is enough|can wait|using only|use only|from (?:just |the )?available)\b/iu;
-  const another = /另外|另(?:起|开|建|行)|独立(?:任务|委托)|\b(?:separately|(?:another|new|independent|separate) (?:assignment|task|job))\b/iu;
+  const another = /另外|另(?:起|开)(?!一?[行段页栏列节])|另(?:建|行)|独立(?:任务|委托)|\b(?:separately|(?:another|new|independent|separate) (?:assignment|task|job))\b/iu;
   const lifecycle = /(?:暂停|撤回|恢复|取消|停止|重跑)(?:这[项个份]|原|当前|整个)?(?:委托|任务)|\b(?:pause|cancel|withdraw|resume|stop|abort|close|rerun) (?:the |this |that |my |original |whole |current )*(?:job|task|assignment)\b/iu;
   if ((!same.test(prose) && (followup.addressedBy === "previous_message" || !changesMethod.test(prose))) ||
       another.test(prose) || lifecycle.test(prose) || otherGoals.some(g => mentions(input.text, g.title))) return false;
@@ -580,20 +580,24 @@ async function revisesMethod(
       object({outcome:str}), meter, value => z.object({outcome:z.string()}).parse(value).outcome);
     return authoredPhrase(subject[2], outcome);
   }
+  return confirmsRevisedDelivery(input.text, followup, meter);
+}
+
+async function confirmsRevisedDelivery(text: string, followup: PendingQuestion, meter: Meter) {
   const relation = z.enum(["one_revised_delivery", "separate_or_mixed", "other"]);
   const decision = await structured(
     'Compare the user’s WHOLE reply with the original assignment and its outstanding question. ' +
     'Choose one_revised_delivery only if the user authorizes changing what evidence, method, or result is sufficient for that original work now. ' +
     'A ranking, a count, a footer or a note in that same result can all be part of one instruction. An explicit request to add something to the original list identifies its destination even if the user describes a previous input in different words. ' +
-    'Copy exact words that relax or replace the old requirement into change, and exact words requesting or accepting the resulting delivery into outcome. ' +
+    'Copy exact words that relax or replace the old requirement into change, and exact words requesting or accepting the resulting delivery into outcome. A statement that only the new material is needed for the original delivery can supply both. ' +
     'A different subject or separately requested output is separate_or_mixed. Discussion, conditional future consent, merely missing materials, a lifecycle operation, a quoted example or uncertainty is other. ' +
     'Assignment, pending question and latest user message: ' +
-    JSON.stringify([followup.assignment, followup.question.slice(-1200), input.text]),
+    JSON.stringify([followup.assignment, followup.question.slice(-1200), text]),
     object({relation:{type:"string",enum:relation.options}, change:str, outcome:str}), meter,
     value => z.object({relation, change:z.string(), outcome:z.string()}).parse(value),
   );
   return decision.relation === "one_revised_delivery" &&
-    authoredPhrase(input.text, decision.change) && authoredPhrase(input.text, decision.outcome);
+    authoredPhrase(text, decision.change) && authoredPhrase(text, decision.outcome);
 }
 
 function statusAction(reading: StatusReading): Intent {
@@ -668,6 +672,11 @@ const waivedConsent = /(?:不用|无需|不必|不要|别)(?:再)?等(?:待)?(?:
 // stage to the full planner, which can retain its own scope and permission.
 export function discussionHold(text: string): "discuss" | "wait" | undefined {
   const prose = text.replace(/^\s*>.*$/gmu, " ").replace(/```[\s\S]*?(?:```|$)/gu, " ").replace(quotedPassages, " ");
+  // A final unqualified hold applies to the entire message, including a
+  // preceding hypothetical framed as a separate job. "Anything else" leaves
+  // room for an explicitly commissioned first step.
+  const allWork = /(?:^|[。.!?！？；;\n])\s*(?:(?:please\s+)?(?:for now,?\s*)?(?:do not|don['’]t) (?:do anything|do any work|start any work|take any action)(?: at all)?(?: yet| for now)?|(?:(?:请|现在|暂时|先)\s*)*(?:不要|别)(?:做任何事(?:情)?|(?:开始|执行|进行)任何(?:任务|工作|委托|操作)|采取任何行动))[。.!！]?\s*$/iu;
+  if (allWork.test(prose)) return discussingMethod.test(prose) || /[?？]|讨论|聊聊|\bdiscuss\b/iu.test(prose) ? "discuss" : "wait";
   if (separateAssignment.test(prose)) return;
   const discussing = discussingMethod.test(prose);
   const hypothetical = discussing && /如果|假设|假如|倘若|要是|\b(?:if|suppose|assuming)\b/iu.test(prose) && /[？?]/u.test(prose);
@@ -691,7 +700,8 @@ function chatWhileWaiting(input: RoutingInput, text: string, keepPlan = false): 
 const awaitApproval = () => say("I’ll wait for your approval before starting the work.");
 
 const commissionOpenings = [
-  /(?:另外[，,]?\s*)?(?:请|先)?(?:不要|别)?(?:另[请做建开起]|新建|独立做)/u,
+  separateHeading,
+  /(?:另外[，,]?\s*)?(?:请|先)?(?:不要|别)?(?:另[请做建]|另[开起](?!一?[行段页栏列节])|新建|独立做)/u,
   /我(?:还要|另(?:外)?有|有|需要)(?:[一件项个份]|另外?|的)*(?:事|独立|单独)/u,
   /(?:also\s+|please\s+)?(?:(?:do not|don['’]t)\s+)?(?:create|start|open)\s+(?:(?:a|an)\s+(?:new|separate|independent)|another)\b/u,
   /for (?:the|a|an) (?:new|separate|independent|other) (?:assignment|task|job)\b/u,
@@ -714,24 +724,42 @@ export function independentReplySections(text: string) {
   return { original:text.slice(0, at).trim(), separate:text.slice(at).trim() };
 }
 
+function leavesQuestionWaiting(text: string) {
+  const line = text.trim().replace(/[。.!！；;]+$/u, "");
+  if (/如果|假如|不要|不用|不必|别|[，,。.!?！？；;\n]|\b(?:if|unless|not|never)\b|n['’]t\b/iu.test(line)) return false;
+  return /^(?:(?:把|让)?(?:这|原|旧|上)[\p{L}\p{N}]{0,24}?(?:先|暂且|暂时)?(?:放一放|放着|留着|保持原样)|(?:请)?(?:暂且|暂时|先)?(?:放着|留着|搁着)(?:原来|原先|之前|以前|现有|那个|这个|这项)?的?(?:访谈|资料|材料|清单|原问题|问题|委托|任务|工作))[吧呀]?$/u.test(line) ||
+    /^(?:please )?(?:keep|leave) (?:the |this |that )?(?:earlier|previous|original|existing|old|quoted|current) (?:assignment|task|job|question|request|work|audit) (?:on hold|open|unchanged|as it is|alone|waiting)$/iu.test(line);
+}
+
 async function interpretPairedReply(input: RoutingInput, sections: {original: string; separate: string}, meter: Meter):
   Promise<{order: boolean; original?: Intent} | undefined> {
   const waiting = input.followup!;
   const disposition = z.enum(["unchanged", "revise", "answer", "other"]);
-  const separate = z.enum(["order", "declined", "other"]);
+  const separate = z.enum(["order", "declined", "same_delivery", "other"]);
   const result = await structured(
     "用户在一条消息里先后写了甲、乙两段。分别理解这两段的意图，不需要执行任务，也不需要核实文件或补齐材料。\n" +
-    "先判断甲对原委托做什么。unchanged 表示原追问保持等待，比如等作者补材料；revise 表示现在按新要求完成原工作，包括改变筛选依据、数量或页脚；answer 表示提供了追问所需的资料；其他填 other。暂停整项委托或只讨论可行性属于 other。originalEvidence 从甲里逐字摘录依据。\n" +
-    "再判断乙是否另行交办一项新工作。用户说另做一件事并给出了目标，就选 order，从乙里逐字摘录这项要求到 newEvidence。标题、目录、数量、页脚可以同属一项工作。即使还要选目录，也可以已经交办。乙明确要求不做新工作且没有其他诉求时选 declined，摘录否定原话。假设、征求建议、将来可能做、引述、多个新委托或乙还在说原工作，选 other。\n" +
+    "先判断甲对原委托做什么。unchanged 表示原追问保持等待，包括暂且把这件事放一放、保持原样，或只陈述它之前用过什么目录。revise 表示现在按新要求完成原工作，包括只用某类现有材料、改变筛选依据、数量或页脚；answer 表示真正提供了追问所需的资料内容。只给出替代方法不能算补交了原材料。明确操作整项委托的暂停或只讨论可行性属于 other。originalEvidence 从甲里逐字摘录依据，历史陈述本身也可作为 unchanged 的依据。\n" +
+    "再判断乙是否另行交办一项新工作。用户说另做一件事并给出了目标，就选 order，从乙里逐字摘录这项要求到 newEvidence。标题、目录、数量、页脚可以同属一项工作。即使还要选目录，也可以已经交办。乙明确要求不做新工作且没有其他诉求时选 declined。乙明确要求修改同一份原交付的另一栏、脚注或小节时选 same_delivery。分别摘录乙的原话。假设、征求建议、将来可能做、引述或多个新委托选 other。\n" +
     "此前原委托及追问仅供理解指代：" + JSON.stringify([waiting.assignment, waiting.question.slice(-1200)]) +
     "\n甲（用户自己的前半段）：" + JSON.stringify(sections.original) + "\n乙（用户自己的后半段）：" + JSON.stringify(sections.separate),
     object({disposition:{type:"string", enum:disposition.options}, originalEvidence:str, separate:{type:"string",enum:separate.options}, newEvidence:str}), meter,
     value => z.object({disposition, originalEvidence:z.string(), separate, newEvidence:z.string()}).parse(value),
   );
-  if (result.separate === "other" || result.disposition === "other" || !authoredPhrase(sections.original, result.originalEvidence) ||
+  if (result.separate === "other" || !authoredPhrase(sections.original, result.originalEvidence) ||
       !authoredPhrase(sections.separate, result.newEvidence)) return;
+  if (result.separate === "same_delivery") {
+    if (result.disposition !== "revise" || waiting.clarification?.plan || waiting.unmarkedResult) return;
+    return {order:false, original:{type:"revise", target:waiting.goal, clause:input.text, text:"", at:"", cadence:"once", notify:"always"}};
+  }
   const order = result.separate === "order";
+  if (leavesQuestionWaiting(sections.original)) return {order};
+  const sufficient = /只(?:需|用|看|列|按)|(?:就能|就可以|即可)(?:交付|完成)|\bonly\b[^.!?]{0,100}\b(?:needed|required|enough)\b|\b(?:suffices?|is sufficient)\b/iu;
+  if (result.disposition !== "revise" && !waiting.clarification && !waiting.unmarkedResult &&
+      sufficient.test(sections.original.replace(quotedPassages, "")) &&
+      await confirmsRevisedDelivery(sections.original, waiting, meter))
+    return {order, original:{type:"revise", target:waiting.goal, clause:sections.original, text:"", at:"", cadence:"once", notify:"always"}};
   if (result.disposition === "unchanged") return {order};
+  if (result.disposition === "other") return;
   if (waiting.clarification?.plan || waiting.unmarkedResult) return;
   if (result.disposition === "revise")
     return {order, original:{type:"revise", target:waiting.goal, clause:sections.original, text:"", at:"", cadence:"once", notify:"always"}};

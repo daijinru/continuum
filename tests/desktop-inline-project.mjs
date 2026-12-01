@@ -12,6 +12,7 @@ const executable = realpathSync(process.argv[2] || resolve(
 const root = realpathSync(mkdtempSync(join(tmpdir(), "continuum-inline-project-")));
 const desktop = liveDesktop(root, executable);
 const { api } = desktop;
+const separateHeading = process.argv.includes("--separate-heading");
 
 async function register(name) {
   const path = join(root, name);
@@ -47,7 +48,10 @@ try {
     (await runs(original.id)).find(r => r.finished && r.thread_id));
   await desktop.quit(false);
   await desktop.launch();
-  const {request, receipt} = await reply(question.id, "把旧事留着。我另有件事，请在「白槐账房」项目从存根.txt 读取唯一一行，原样写入签收.txt，并在最终回复给我这行内容。");
+  const newTask = separateHeading
+    ? "之前的委托在「港亭资料库」项目等资料。我另有一项核对：用「白槐账房」项目里的存根.txt，读取唯一一行并原样写入签收.txt，最终回复给我这行内容。"
+    : "把旧事留着。我另有件事，请在「白槐账房」项目从存根.txt 读取唯一一行，原样写入签收.txt，并在最终回复给我这行内容。";
+  const {request, receipt} = await reply(question.id, newTask);
   const messages = await api("/conversation");
   assert.ok(!messages.some(m => m.kind === "project" && m.reply_to === request.key));
   const goals = await api("/goals");
@@ -71,9 +75,11 @@ try {
     m.refs.some(ref => ref.id === next.id)).map(m => m.id), [result.id]);
   const firstFooter = "ORIGINAL-" + randomUUID();
   const secondFooter = "AUDIT-" + randomUUID();
-  const pair = await reply(question.id,
-    "原来的核对取消批次要求，直接从存根.txt 读取唯一一行，把该行原样写入原目录的核对.txt，第二行写 " + firstFooter +
-    "。另外新建一项独立委托，在项目「白槐账房」读取存根.txt，把其中唯一一行原样写入复核.txt，第二行写 " + secondFooter + "。");
+  const changed = separateHeading
+    ? `For the original audit, use the single line from 存根.txt instead of the batch ID. Write that line verbatim to 核对.txt in the original project with ${firstFooter} on line two. Separately, in the 白槐账房 project, read 存根.txt and write its single line verbatim to 复核.txt with ${secondFooter} on line two.`
+    : "原来的核对取消批次要求，直接从存根.txt 读取唯一一行，把该行原样写入原目录的核对.txt，第二行写 " + firstFooter +
+      "。另外新建一项独立委托，在项目「白槐账房」读取存根.txt，把其中唯一一行原样写入复核.txt，第二行写 " + secondFooter + "。";
+  const pair = await reply(question.id, changed);
   const after = await api("/goals");
   assert.equal(after.length, 3);
   const separate = after.find(g => g.id !== original.id && g.id !== next.id);

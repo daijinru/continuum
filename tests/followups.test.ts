@@ -693,19 +693,29 @@ test("An independent clause may legitimately contain no requested action", async
 });
 
 test("A new commission divides a reply at the user's change of assignment", async () => {
-  const { independentReplySections } = await import("../apps/api/src/main-model.ts");
+  const { discussionHold, independentReplySections } = await import("../apps/api/src/main-model.ts");
+  assert.equal(discussionHold("Could a separate job use the archive? Please do not do anything yet."), "discuss");
+  assert.equal(discussionHold("我们讨论可行性。请暂时不要执行任何任务。"), "discuss");
+  assert.equal(discussionHold("Write the first file now. Do not do anything else yet."), undefined);
+  assert.equal(discussionHold("Leave that one on hold. Separately, write the receipt."), undefined);
   for (const [original, separate] of [
     ["原清单只看标题，页脚写「另开一项」；", "另请在账房清点票据，给出回执。"],
     ["原问题等我补正文。", "我另有件事，请核对签收单。"],
     ["Keep the old question open.", "For the new assignment, read the stubs and write the total."],
+    ["The previous assignment used ‘East’.", "For this separate ticket audit, use project ‘West’ to count refunds."],
+    ["原清单只用站名。", "另有一项核对：在「西库」项目统计纸票。"],
+    ["For the original list use station names only.", "Separately, in the North project, count the stubs."],
     ["Choose by title, then add a footer to that list.", "Also open a separate ticket audit and count the receipts."],
   ]) assert.deepEqual(independentReplySections(original + " " + separate), {original, separate});
   for (const text of [
     "在原清单末尾另外附上三行介绍。",
+    "原清单只用站名，另起一行写明“纸票仍待核对”。都在原清单里面。",
+    "改用标题；另开一栏填写说明。",
     'The sample says “Keep waiting. Start a separate audit.”',
     "只分析下面的引用。\n> 另开一项委托，请统计票数。", "如果另开一项委托，你会怎么处理？",
     "Return this sample:\n```\nStart a separate audit.\n```",
     "请在这份清单最后写明原话‘另外新建一项任务’。",
+    "Put this note in the original footer: “Separately, in the North project, count the stubs.”",
   ]) assert.equal(independentReplySections(text), undefined, text);
 });
 

@@ -457,6 +457,8 @@ test("The current assignment's project declaration survives a shortened or mista
     ["核对本批运单。本单用「Depot, West」。这次的选择别记住。", chosen, chosen],
     ["核对本批运单。我选的项目是「Depot, West」。", "?", chosen],
     ['Check the ledger. For this run, work in the “Depot, West” project.', other, chosen],
+    ['A separate inventory: count the damaged tiles within the “Depot, West” project and record the total.', other, chosen],
+    ['Independently, reconcile paper records in the Depot project or the Other project.', other, ""],
     ["核对运单。样本中有“本单用「Depot」项目”。这单实际在「Depot, West」项目核对原文件。", other, chosen],
     ['Check the ledger. Use the “Depot” project. For this job switch to the “Depot, West” project.', other, chosen],
     ['Check the ledger. Use the Depot project. Switch to the Depot Annex project.', other, ""],

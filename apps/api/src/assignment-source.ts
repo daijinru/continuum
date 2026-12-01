@@ -35,11 +35,16 @@ export function projectSourceForAction(text: string, summary: string, siblings: 
 export const namedHeading =
   /^\s*(?:(?:请)?(?:新建|创建|另开|另起|新开)(?:另)?(?:一[份个项]?)?(?:新的?)?(?:独立)?(?:委托|任务)(?:(?:命名|取名|名)为|叫)?|(?:please\s+)?(?:create|start|open)\s+(?:a|one|another)\s+(?:(?:new|separate|independent)\s+)*(?:assignment|task)(?:\s+(?:called|named))?)\s*[‘“「『"'][^’”」』"']{1,80}[’”」』"']\s*[,，。.;；:：]+\s*(?=\S)/iu;
 
+// These headings introduce a possible second request. The interpreter still
+// decides whether the user actually commissioned it or described one report.
+export const separateHeading = /(?:(?:我|我们)?(?:另(?:外)?有|还有)(?:另?一[件项个份]|件|个)(?:新的?|独立的?|单独的?)?[\p{Script=Han}]{1,12}|(?:这是|同时另做|另做)一[份项个](?:独立|单独|新的?)[\p{Script=Han}]{1,12}|(?:(?:for (?:this|the|a|an)|a|an) (?:separate|independent|new) (?:[\p{L}-]+ ){0,3}[\p{L}-]+)|separately|independently)(?=\s*[,，:：])/iu;
+const leadingSeparateHeading = new RegExp("^(?:" + separateHeading.source + ")\\s*[,，:：]\\s*", "iu");
+
 // Quoted prose is already masked. Only a location in an instruction can
 // select a folder. A project being audited or mentioned in a sample cannot.
 const conditionOrExample = /如果|假如|假设|例句|示例|转述|写着|原话|样本文案|样本(?:中|说)|\b(?:if|unless|suppose|for example|the sample|the example)\b/iu;
 const previousProject = /上一单|上一个(?:任务|项目)|以前在|\b(?:the (?:previous|earlier) assignment|(?:in|during) a prior)\b/iu;
-function inlineWorkingLocations(sentence: string) {
+function inlineWorkingLocations(sentence: string, hint: string) {
   const locations: string[] = [];
   let previous = false;
   for (const part of sentence.split(/[，,]|\band\s+(?=(?:in|within|use)\b)|并且?(?=在项目)/iu)) {
@@ -60,7 +65,7 @@ function inlineWorkingLocations(sentence: string) {
       .replace(/^(?:(?:这次|本次|本单|实际|明确|另外|同时|另|请)\s*)+/u, "")
       .replace(/^(?:also|separately)\s+/iu, "")
       .replace(/^(?:please\s+)?(?:create|start|open|I (?:also )?(?:need|want))\s+(?:(?:a|an|one|another|new|separate|independent)\s+)*(?:task|assignment|job|(?:[\p{L}-]+\s+){0,2}(?:audit|review|report|inventory|reconciliation|count|delivery))(?:\s+(?:called|named)\s+\u0000\d+\u0000)?\s+(?=(?:in|within|from)\b)/iu, "")
-      .replace(/^(?:(?:first|second|separately|please)\s+)*(?:check|inspect|read|review|count|audit|search|find)\s+(?:the\s+)?(?:[\p{L}-]+\s+){0,3}(?:files?|records?|logs?|ledgers?|stubs?|receipts?|invoices?)\s+(?=(?:in|within|from)\b)/iu, "");
+      .replace(/^(?:(?:first|second|separately|independently|please)\s+)*(?:check|inspect|read|review|count|audit|search|find|reconcile|summari[sz]e)\s+(?:(?!(?:if|unless|not|without|instead|except|outside|in|within|from)\b)[\p{L}\p{N}'’-]+\s+){1,8}(?=(?:in|within|from)\b)/iu, "");
     const location = /^(?:在|到|去|放到|使用|用|选择|(?:执行|工作)地点(?:选在|是|为))\s*(?:(?:项目|目录|工作区|文件夹)\s*(\u0000\d+\u0000)|(\u0000\d+\u0000)\s*(?:这[个项])?(?:项目|目录|工作区|文件夹))/u.exec(clause)
       ?? /^(?:把|将)\s*(\u0000\d+\u0000)\s*(?:项目|目录|工作区)(?=(?:里|中|内)?的[^。；，,]{1,32}(?:合计|清点|核对|汇总|统计)\s*(?:$|[一出为成到]))/u.exec(clause)
       ?? /^(?:please\s+)?(?:in|within|from|(?:work|run) in|use|choose|select)\s+(?:the\s+)?(?:(?:project|workspace|folder)\s+(\u0000\d+\u0000)|(\u0000\d+\u0000)\s+(?:project|workspace|folder)\b)/iu.exec(clause);
@@ -70,6 +75,12 @@ function inlineWorkingLocations(sentence: string) {
       const alternative = /^\s*(?:或(?:者)?|还是|or\b)\s*(?:(?:在|in|the)\s*)?(?:(?:项目|目录|工作区|project|workspace|folder)\s*)?(\u0000\d+\u0000)/iu.exec(tail);
       if (alternative) locations.push(alternative[1]);
       else if (/^\s*(?:或(?:者)?|还是|or\b).{0,80}(?:项目|目录|工作区|\b(?:project|workspace|folder)\b)/iu.test(tail)) locations.push("?");
+    } else if (hint && hint !== "?") {
+      const named = /^(?:in|within|from)\s+(?:the\s+)?([^，,。.!?]{1,160}?)\s+(?:project|workspace|folder)\b/iu.exec(clause);
+      if (named && named[1].trim().toLowerCase() === hint.toLowerCase()) {
+        locations.push(hint);
+        if (/^\s*(?:or\b|或|还是)/iu.test(clause.slice(named[0].length))) locations.push("?");
+      }
     }
   }
   return locations;
@@ -85,7 +96,7 @@ export function declaredAssignmentProject(text: string, hint = "", evidence = ""
     /^(?:(?:(?:原来(?:的)?|原先(?:的)?|旧的?)(?:事|问题|委托|任务)(?:先)?(?:放着|留着|搁置|保持原样)|我另有件事|另外|separately)[。.!；;，,]\s*)+/iu, "",
   );
   const heading = namedHeading.exec(opening);
-  const source = opening.slice(heading?.[0].length ?? 0).trim();
+  const source = opening.slice(heading?.[0].length ?? 0).trim().replace(leadingSeparateHeading, "");
   const body = source.replace(quotedBlocks, "\n");
   const { quotes, prose, original } = maskQuotes(body);
   const nameOf = (s: string) => {
@@ -102,7 +113,7 @@ export function declaredAssignmentProject(text: string, hint = "", evidence = ""
     quotes[Number(n)].slice(1, -1).trim().toLowerCase() === hint.toLowerCase() ? hint : "…");
   let excluded = !!hint && mentions(source, hint) && !mentions(body, hint);
   for (const sentence of prose.split(sentenceBreak).map(s => s.trim()).filter(Boolean)) {
-    const locations = inlineWorkingLocations(sentence);
+    const locations = inlineWorkingLocations(sentence, hint);
     const words = authored(sentence);
     const at = hint ? words.toLowerCase().indexOf(hint.toLowerCase()) : -1;
     // A condition or a sample introducing the name governs it. “In this
