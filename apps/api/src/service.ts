@@ -349,6 +349,17 @@ export class Service {
   event(id: string, e: Observation) {
     const db = this.db;
     const result = db.tx(() => {
+      // Older clients persisted a placeholder for this exact provider item. A
+      // thread replay can correct it without guessing from user-visible text or
+      // rewriting the append-only log. Fresh empty items have nothing to retract.
+      if (e.type === "agent.empty_message") {
+        const prior = db.one(
+          "SELECT id FROM raw_events WHERE run_id=? AND fingerprint=? AND type='agent.message'",
+          id, createHash("sha256").update(e.key).digest("hex"),
+        );
+        if (!prior) return;
+        e = { ...e, key: "empty:" + e.key, data: { original: prior.id } };
+      }
       const r = this.run(id),
         fingerprint = createHash("sha256").update(e.key).digest("hex");
       if (

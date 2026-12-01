@@ -165,7 +165,7 @@ export class CodexAdapter implements AgentAdapter {
               text: [
                 ...instruction,
                 structuredDelivery
-                  ? "将用户可见的完整回复原样写入 message，保留所需的 Markdown、代码、链接和格式。若本轮工作因缺少用户资料或业务选择而停止，把必须让用户回答的具体问题写入 requiredInput。已经完成、有可选的下一步或只是受外部条件限制时，requiredInput 填空字符串。"
+                  ? "将用户可见的完整回复原样写入 message，保留所需的 Markdown、代码、链接和格式。如果没有生成交付物，说明实际完成了什么、还有什么未完成。message 和 requiredInput 至少一项要有可阅读内容。若本轮工作因缺少用户资料或业务选择而停止，把必须让用户回答的具体问题写入 requiredInput。已经完成、有可选的下一步或只是受外部条件限制时，requiredInput 填空字符串。"
                   : "若本轮因缺少用户资料而停止，在最终回复末尾另起一行写「待补充：」和要用户回答的一个具体问题。可选建议不使用这一行。",
               ].join("\n\n"),
               text_elements: [],
@@ -511,7 +511,7 @@ export class CodexAdapter implements AgentAdapter {
     if (item.type === "agentMessage") {
       const delivery =
         item.phase !== "commentary" ? readDelivery(item.text, c.id) : undefined;
-      const question =
+      const question = (
         item.questions
           ?.map((q) =>
             q.options?.length
@@ -522,13 +522,18 @@ export class CodexAdapter implements AgentAdapter {
         (delivery
           ? delivery.requiredInput
           : item.phase !== "commentary" &&
-            /(?:^|\n)待补充[：:]\s*([^\n]+)$/.exec(item.text.trim())?.[1]);
+            /(?:^|\n)待补充[：:]\s*([^\n]+)$/.exec(item.text.trim())?.[1]) || ""
+      ).trim();
+      const message = delivery?.message ?? item.text;
+      const title = message.trim() ? message : question;
+      if (!title) {
+        c.emit({ key, type: "agent.empty_message", title: "执行器未返回消息正文", method });
+        return;
+      }
       c.emit({
         key,
         type: "agent.message",
-        title: redact(
-          (delivery?.message ?? item.text) || question || "Codex 消息",
-        ),
+        title: redact(title),
         data: {
           ...(item.phase ? { phase: item.phase } : {}),
           ...(item.delivery === "async" ? { delivery: "async" } : {}),

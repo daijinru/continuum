@@ -126,7 +126,13 @@ export function reportRun(db: Store, r: Row, type: string, title: string) {
   if (!currentRunScope(db, r, type === "succeeded")) return;
   if (type === "succeeded" || type === "failed" || type === "interrupted") {
     const last = db.one(
-      "SELECT id,title,json_extract(payload,'$.followup') question,json_extract(payload,'$.delivery') delivery FROM raw_events WHERE run_id=? AND type='agent.message' ORDER BY seq DESC LIMIT 1",
+      `SELECT id,title,json_extract(payload,'$.followup') question,json_extract(payload,'$.delivery') delivery
+       FROM raw_events message WHERE run_id=? AND type='agent.message'
+       AND NOT EXISTS (SELECT 1 FROM raw_events invalid WHERE invalid.run_id=message.run_id
+         AND invalid.type='agent.empty_message' AND json_extract(invalid.payload,'$.original')=message.id)
+       AND trim(title,char(9,10,11,12,13,32))<>''
+       AND (coalesce(json_extract(payload,'$.phase'),'') <> 'commentary' OR json_extract(payload,'$.followup') IS NOT NULL)
+       ORDER BY seq DESC LIMIT 1`,
       r.id,
     );
     const question = type === "succeeded" && last?.question;
@@ -145,7 +151,7 @@ export function reportRun(db: Store, r: Row, type: string, title: string) {
     const id = post(
       db,
       "assistant",
-      question ? "question" : type === "succeeded" ? "result" : "problem",
+      question ? "question" : type === "succeeded" && last ? "result" : "problem",
       question && !body.includes(question) ? body + "\n\n" + question : body,
       [r.goal_id],
       "run:" + r.id,
@@ -253,9 +259,10 @@ export function progress(db: Store, g: Row) {
       return g.title + say(": ") + (r.finished ? "" : (labels[r.status] || r.status) + say(".")) + (waiting.last_answer ? say("Received “") + String(waiting.last_answer).slice(0, 140) + say("”. ") : "") +
         say("Waiting for more information: ") + waiting.question;
     facts.push(labels[r.status] || r.status);
-    const e = r.status === "waiting_approval"
+    const receipt = r.status === "succeeded" && db.one("SELECT body title FROM main_messages WHERE origin=?", "run:" + r.id);
+    const e = receipt || (r.status === "waiting_approval"
       ? db.one("SELECT title,masked_command FROM inbox_items WHERE run_id=? AND blocking=1 AND status IN ('pending','deferred') ORDER BY created,rowid LIMIT 1", r.id)
-      : db.one("SELECT title FROM raw_events WHERE run_id=? AND type IN ('agent.message','run.failed','run.interrupted','system.disconnected','system.reconciled','approval.resolved') ORDER BY seq DESC LIMIT 1", r.id);
+      : db.one("SELECT title FROM raw_events WHERE run_id=? AND type IN ('agent.message','run.failed','run.interrupted','system.disconnected','system.reconciled','approval.resolved') ORDER BY seq DESC LIMIT 1", r.id));
     if (e) facts.push(String(e.title).replace(/\s+/g, " ").slice(0, 140));
     if (e?.masked_command)
       facts.push(say("Open Decisions to inspect the full command locally, then allow it once or deny it"));
