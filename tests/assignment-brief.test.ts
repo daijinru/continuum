@@ -933,3 +933,49 @@ test("An ambiguous batch repeat asks and an explicit repeat retains its original
   assert.deepEqual((await f.run()).map(c=>c.workspace),[folder.path]);
   assert.equal(f.app.db.must("SELECT count(*) n FROM goals").n,1);
 });
+
+test("An empty interpretation retries once before dispatch, with the original request and project", async t => {
+  const f = await fixture(t);
+  const folder = f.app.db.workspace(mkdtempSync(join(f.app.db.home,"parcel-")),"Parcel room");
+  const request = "Read the parcel receipts in the Parcel room project and return the total.";
+  let calls = 0;
+  f.app.conversation.route = async input => {
+    calls++;
+    assert.equal(input.text,request);
+    if (calls === 1) return [work("  \n",{type:"talk"})];
+    assert.equal(input.requireVisibleReply,true);
+    return [work(request,{project:"Parcel room"})];
+  };
+  const key = uid();
+  const response = await f.send(request,key);
+  assert.equal(response.kind,"ack");
+  assert.ok(response.body.trim());
+  assert.equal(calls,2);
+  assert.deepEqual((await f.run()).map(c=>c.workspace),[folder.path]);
+  await f.restart();
+  await f.send(request,key);
+  assert.deepEqual(await f.run(),[]);
+  assert.equal(f.app.db.must("SELECT count(*) n FROM goals").n,1);
+});
+
+test("Repeated empty chat, an empty clarification and useful mixed replies stay visible", async t => {
+  const f = await fixture(t);
+  let calls = 0;
+  f.app.conversation.route = async () => {
+    calls++;
+    return [work(calls === 1 ? "" : "\n ",{type:calls === 1 ? "talk" : "clarify"})];
+  };
+  const why = await f.send("Could you explain how this works?");
+  assert.equal(why.kind,"question");
+  assert.match(why.body,/重新发送|send.*again|retry/iu);
+  assert.equal(calls,2);
+  assert.equal(f.app.db.must("SELECT count(*) n FROM goals").n,0);
+  f.app.conversation.route = async () => [work(" ",{type:"talk"}),work("",{type:"status"})];
+  const status = await f.send("I have another question about the current situation.");
+  assert.equal(status.kind,"status");
+  assert.ok(status.body.trim());
+  assert.equal(status.body,status.body.trim());
+  const old = post(f.app.db,"assistant","ack"," ",[],"ack:"+uid());
+  await f.restart();
+  assert.match(timeline(f.app.db).find(row=>row.id===old)!.body,/重新发送|send.*again|retry/iu);
+});
