@@ -7,6 +7,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "../apps/api/src/server.ts";
+import { post, timeline } from "../apps/api/src/main-conversation.ts";
 
 const cases = [
   ["cancel via quote", "这份撤回，另一份照常。", "archived", "reply"],
@@ -92,5 +93,37 @@ for (const [label, text, state, binding] of cases) {
       "paused",
       result,
     );
+  });
+}
+
+for (const message of [
+  "请先告诉我「河谷校样」进展如何，再把「夜班索引」暂停。",
+  "Give me the progress of “河谷校样” and then put “夜班索引” on pause.",
+  "Pause “夜班索引”. Then tell me where “河谷校样” stands.",
+]) {
+  test("A read and a pause address their own assignments: " + message, async t => {
+    const home = mkdtempSync(join(tmpdir(), "ct-paired-control-"));
+    const open = () => createServer({home, seed:false, worker:false});
+    let server = await open();
+    t.after(async () => {
+      await server.app.close();
+      rmSync(home, {recursive:true, force:true});
+    });
+    const [read, paused, quoted] = ["河谷校样", "夜班索引", "旧港盘点"].map(
+      title => server.s.createCommission(title, randomUUID(), undefined, false),
+    );
+    const earlier = post(server.db, "assistant", "status", "旧港盘点的状态。", [quoted.id], "fixture:" + randomUUID());
+    const input = {text:message, key:randomUUID(), replyTo:earlier};
+    await server.conversation.send(input);
+    const receipt = timeline(server.db).at(-1);
+    assert.ok(receipt.body.includes(read.title + "：尚无执行记录。"), receipt.body);
+    assert.ok(receipt.body.includes(paused.title + "：已暂停新的执行。"), receipt.body);
+    assert.ok(!receipt.body.includes(quoted.title), receipt.body);
+    await server.app.close();
+    server = await open();
+    await server.conversation.send(input);
+    assert.equal(timeline(server.db).at(-1).id, receipt.id);
+    assert.deepEqual([read, paused, quoted].map(g => server.s.goal(g.id).state), ["active", "paused", "active"]);
+    assert.equal(server.db.must("SELECT count(*) n FROM agent_runs").n, 0);
   });
 }

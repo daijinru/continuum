@@ -401,8 +401,10 @@ function controlVerb(part: string, goalTitle: string) {
   if (at < 0 || !title) return;
   const words = (text.slice(0, at) + "@" + text.slice(at + title.length))
     .replace(/“@”|‘@’|「@」|『@』|"@"|'@'/u, "@")
-    .replace(/[。.!！,，;；]+$/u, "").trim();
-  const match = /^(?:(?:另外|另外请|同时|另请|请|先|把|将|also|and|please)\s*)*(?:(暂停|撤回|恢复|取消|停止|重跑|pause|resume|withdraw|cancel|stop|rerun)\s*(?:the assignment\s+)?@(?:这[份项个](?:独立)?(?:任务|委托))?|@\s*(?:这[份项个](?:独立)?(?:任务|委托))?\s*(?:先|也|暂时)?(暂停|撤回|恢复|取消|停止|重跑))$/iu.exec(words);
+    .replace(/[。.!！,，;；]+$/u, "").trim()
+    .replace(/^(?:(?:另外|同时|另请|然后|接着|再|请|先|把|将|also\b|and\b|then\b|next\b|please\b)[，,]?\s*)+/iu, "");
+  if (/^put\s+@\s+on\s+pause$/iu.test(words)) return "pause";
+  const match = /^(?:(暂停|撤回|恢复|取消|停止|重跑|pause|resume|withdraw|cancel|stop|rerun)\s*(?:the assignment\s+)?@(?:这[份项个](?:独立)?(?:任务|委托))?|@\s*(?:这[份项个](?:独立)?(?:任务|委托))?\s*(?:先|也|暂时)?(暂停|撤回|恢复|取消|停止|重跑))$/iu.exec(words);
   return match?.[1] ?? match?.[2];
 }
 
@@ -419,7 +421,8 @@ export function separateNamedControl(parts: string[], goals: NonNullable<Routing
     // A condition or an introduction to quoted instructions can govern more
     // than the immediately adjacent clause. A requested list of hypotheses or
     // examples, on its own, does not introduce a hypothetical command.
-    const context = parts.filter((_, i) => i !== index).join("");
+    const context = parts.filter((_, i) => i !== index).join("").replace(quotedPassages, quote =>
+      goals.some(g => g.title.toLowerCase() === quote.slice(1,-1).toLowerCase()) ? "@" : quote);
     const conditional = /如果|假如|要是|(?:^|[，,。；;]\s*)(?:我们|请|先|暂且|姑且|现在)*假设|(?:作|做)(?:个|一个)假设|\b(?:if|unless|suppose|assuming|imagine)\b/iu;
     const example = /例如|比如|举例(?:来说|说明)|(?:原话|示例|例句|引用|指令)(?:是|为|如下|[：:])|(?:只|仅)(?:是)?(?:解释|讨论|举例)|\b(?:for example|for instance|just explain|example (?:is|reads)|quote(?:d)? (?:command|instruction))\b/iu;
     if (conditional.test(context.trim()) || example.test(context)) return;
@@ -474,22 +477,20 @@ export function literalInstruction(text: string): string | undefined {
 // The two operations have different targets. Keep the user's actual command
 // separate so its explicit name can be checked even when the reply links elsewhere.
 export function splitStatusControl(parts: string[], goals: NonNullable<RoutingInput["goals"]>) {
-  if (parts.length < 2) return;
-  const connector = /^(?:(?:同时|另外|然后|also|and|then)\s*)?[,，;；\s]*$/iu;
-  for (const first of [false, true]) {
-    const control = (first ? parts[0] : parts.at(-1)!).trim();
-    if (!namedControl(control, goals)) continue;
-    const other = first ? parts.slice(1) : parts.slice(0, -1);
-    while (other.length && connector.test(first ? other[0] : other.at(-1)!)) {
-      if (first) other.shift();
-      else other.pop();
-    }
-    const question = other.join("").trim();
-    // A trailing example marker describes the following command as well.
-    const introducesExample = /(?:^|[，,。.;；?？!！]\s*)(?:例如|比如|原话|示例|for (?:example|instance)|e\.g\.|quote)\s*[,，;；:：]?$/iu.test(question);
-    if (question && !introducesExample && !/^(?:如果|假如|若是?|假设|要是|例如|比如|原话|示例|if\b|unless\b|suppose\b|for example\b|quote\b)/iu.test(question)
-        && couldAskForStatus(question)) return { question, control, first };
+  const operation = separateNamedControl(parts, goals);
+  if (!operation) return;
+  const first = operation.index === 0;
+  const control = parts[operation.index].trim();
+  const other = first ? parts.slice(1) : parts.slice(0, -1);
+  const connector = /^(?:(?:同时|另外|然后|接着|also|and|then|next)\s*)?[,，;；\s]*$/iu;
+  while (other.length && connector.test((first ? other[0] : other.at(-1)!).trim())) {
+    if (first) other.shift();
+    else other.pop();
   }
+  const question = other.join("").trim();
+  const introducesExample = /(?:^|[，,。.;；?？!！]\s*)(?:例如|比如|原话|示例|for (?:example|instance)|e\.g\.|quote)\s*[,，;；:：]?$/iu.test(question);
+  if (question && !introducesExample && !/^(?:如果|假如|若是?|假设|要是|例如|比如|原话|示例|if\b|unless\b|suppose\b|for example\b|quote\b)/iu.test(question)
+      && couldAskForStatus(question)) return { question, control, first };
 }
 
 // A clause containing only a prohibition can be acknowledged without changing state.
@@ -796,7 +797,13 @@ export const interpret: Interpret = async (input, meter) => {
       !input.goals?.some(g => g.id !== input.followup!.goal && input.text.includes(g.title)))
     return replyToPlan(input, meter);
   const heading = namedHeading.exec(input.text);
-  const reading = heading ? undefined : await readStatus(input, meter);
+  const { followup, ...ordinary } = input;
+  const otherGoals = (input.goals ?? []).filter((g) => g.id !== followup?.goal);
+  const rawParts = heading
+    ? [heading[0], ...replyParts(input.text.slice(heading[0].length), otherGoals)]
+    : replyParts(input.text, otherGoals);
+  const mixed = !heading && splitStatusControl(rawParts, input.goals ?? []);
+  const reading = heading || mixed ? undefined : await readStatus(input, meter);
   if (reading === "new_work") {
     return interpretActions({
       ...input,
@@ -819,14 +826,6 @@ export const interpret: Interpret = async (input, meter) => {
       text: "", at: "", cadence: "once", notify: "always",
     }];
   }
-  const { followup, ...ordinary } = input;
-  const otherGoals = (input.goals ?? []).filter((g) => g.id !== followup?.goal);
-  const rawParts = heading
-    ? [
-        heading[0],
-        ...replyParts(input.text.slice(heading[0].length), otherGoals),
-      ]
-    : replyParts(input.text, otherGoals);
   const waitingTitle =
     input.goals?.find((g) => g.id === followup?.goal)?.title ??
     followup?.assignment ??
@@ -864,7 +863,6 @@ export const interpret: Interpret = async (input, meter) => {
     );
     return evidence && text.includes(evidence) ? interpretActions(side, meter, true, true) : planned;
   };
-  const mixed = !heading && splitStatusControl(rawParts, input.goals ?? []);
   if (mixed) {
     const reading = await readStatus({ ...input, text: mixed.question }, meter);
     if (reading && reading !== "new_work" &&
