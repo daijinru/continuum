@@ -29,6 +29,12 @@ import {
 import { redact } from "../../../packages/agent-core/src/index.ts";
 export { post } from "./main-messages.ts";
 
+const acceptedBrief = z.object({
+  request: z.string().max(4000),
+  clarification: z.string().max(4000).optional(),
+});
+type AcceptedBrief = z.infer<typeof acceptedBrief>;
+
 export const sendInput = z
   .object({
     key: z.string().uuid(),
@@ -320,12 +326,18 @@ export class MainConversation {
   async drain() {
     await this.tail;
   }
-  private accept(a: Intent, instant: Date, project?: Row, imageMessage?: string) {
+  private accept(a: Intent, instant: Date, project?: Row, imageMessage?: string, brief?: AcceptedBrief) {
     const { db } = this.s;
     const { next, clock } = when(a, instant),
       immediate = a.type === "work" && !a.at;
     const key = uid();
-    const g = this.s.createCommission(a.text, key, project?.id, immediate, a.assignmentName);
+    const summary = a.text.trimStart().split("\n", 1)[0].slice(0, 80);
+    const title = brief && !brief.request.includes(summary) && !brief.clarification?.includes(summary)
+      ? (brief.request || brief.clarification || a.text).trimStart().split("\n", 1)[0].slice(0, 80)
+      : summary;
+    const g = this.s.createCommission(
+      brief?.request ?? a.text, key, project?.id, immediate, a.assignmentName ?? title, brief?.clarification,
+    );
     if (immediate && imageMessage) db.run("UPDATE user_messages SET image_message=? WHERE id=?", imageMessage, key);
     if (immediate && a.workload) db.run("UPDATE user_messages SET workload=? WHERE id=?", a.workload, key);
     db.run(
@@ -361,7 +373,9 @@ export class MainConversation {
           throw new Problem(say("The project was already selected. Check the latest reply."), 409);
         return { id: q.resolved_by as string };
       }
-      const a = action.parse(JSON.parse(q.intent));
+      const { brief, ...a } = action.extend({
+        brief: acceptedBrief.optional(),
+      }).parse(JSON.parse(q.intent));
       let project: Row | undefined;
       if (decision.kind === "authorize") {
         project = db.workspace(decision.path, decision.name);
@@ -376,7 +390,7 @@ export class MainConversation {
       const created =
         decision.kind !== "cancel"
           ? this.accept(a, new Date(q.asked_at), project,
-              db.one("SELECT message_id FROM main_input_images WHERE message_id=? LIMIT 1", q.request_id)?.message_id)
+              db.one("SELECT message_id FROM main_input_images WHERE message_id=? LIMIT 1", q.request_id)?.message_id, brief)
           : null;
       const refs = created ? [created.goal] : [];
       const user = post(
@@ -804,6 +818,19 @@ export class MainConversation {
       if (jobs.length > 1) throw new Problem(say("Select the assignment that should receive the images."));
       if (actions.length === 1 && jobs.length) actions = [{ ...jobs[0], text }];
     }
+    // Capture worker input before clarifying or dropping any actions. Project
+    // selection and memory matching still use the action's own interpretation.
+    const briefs = new Map<Intent, AcceptedBrief>();
+    for (const a of actions) {
+      if (a.type !== "work") continue;
+      if (actions.length === 1) {
+        if (followup?.clarification && a.target === followup.goal) {
+          briefs.set(a, { request: followup.clarification.request, clarification: text });
+        } else if (followup || b.images?.length || (!reply && !b.focus && latest?.kind !== "question")) {
+          briefs.set(a, { request: text });
+        }
+      }
+    }
     const supplements = actions.filter(a => a.type === "supply" || a.type === "supply_partial" || a.type === "revise");
     if (supplements.length && (!followup || actions.length !== 1 || supplements[0].target !== followup.goal ||
         (supplements[0].type === "supply_partial" && !supplements[0].text.trim())))
@@ -858,7 +885,9 @@ export class MainConversation {
         (a.type === "clarify_followup" && a.target === followup.goal))) {
         resolveFollowupClarification(db, followup, user);
       }
-      for (const a of actions) {
+      for (const planned of actions) {
+        const brief = briefs.get(planned);
+        const a = brief && !planned.text.trim() ? { ...planned, text: brief.request } : planned;
         if (a.type === "supply" || a.type === "supply_partial" || a.type === "revise") {
           const target = followup!;
           links.push(target.goal);
@@ -936,7 +965,7 @@ export class MainConversation {
                 "INSERT INTO main_project_questions(message_id,request_id,intent,asked_at) VALUES(?,?,?,?)",
                 id,
                 user,
-                JSON.stringify({...a, project: remembered?.folder.name ?? a.project,
+                JSON.stringify({...a, brief, project: remembered?.folder.name ?? a.project,
                   activity: observeChoices && actions.length === 1 && !remembered ? a.activity : undefined}),
                 instant.toISOString(),
               );
@@ -945,7 +974,7 @@ export class MainConversation {
           }
           const imageMessage = a.type === "work" && (b.images?.length || (followup?.clarification && a.target === followup.goal))
             ? db.one("SELECT message_id FROM main_input_images WHERE message_id=? LIMIT 1", user)?.message_id : undefined;
-          const created = this.accept(a, instant, project, imageMessage);
+          const created = this.accept(a, instant, project, imageMessage, brief);
           links.push(created.goal);
           if (a.type === "work" && mode === "automatic") rememberAssignmentNotes(db,created.goal,records);
           answers.push(created.answer + (remembered && project?.id === remembered.folder.id ? say(" Used your saved project for “{0}”.",remembered.subject) : ""));

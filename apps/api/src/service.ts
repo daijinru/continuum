@@ -17,6 +17,7 @@ import {
   type RunStatus,
   canMove,
   redact,
+  maskSecrets,
 } from "../../../packages/agent-core/src/index.ts";
 import {
   DemoAdapter,
@@ -106,6 +107,7 @@ export class Service {
     workspaceId?: string,
     queue = true,
     assignmentName?: string,
+    clarification?: string,
   ) {
     const prior = this.db.one(
       "SELECT goal_id,content FROM user_messages WHERE id=?",
@@ -126,11 +128,15 @@ export class Service {
     // The queue retains work for an enabled project even if its folder moved
     // before intake. Dispatch checks the actual location before starting.
     this.db.enabledWorkspace(workspaceId!);
+    // Each user message already fits the input limit. If two cannot fit in
+    // one description, keep the second as an explicit assignment requirement.
+    const combined = clarification ? request + "\n" + clarification : request;
+    const extra = combined.length > 4000 ? clarification : undefined;
     const g = this.insertGoal({
       title: assignmentName ?? request.split(/\n/)[0].slice(0, 80),
-      description: request,
+      description: extra ? request : combined,
       criteria: ["按原始要求交付可直接使用的结果"],
-      constraints: [],
+      constraints: extra ? [extra] : [],
       provider: "codex",
       priority: 3,
       workspaceId: workspaceId!,
@@ -218,12 +224,8 @@ export class Service {
   }
   reserve(goal: Row, key: string, instruction: string, thread: string | null) {
     const db = this.db;
-    if (
-      db.one(
-        "SELECT 1 FROM main_tasks WHERE goal_id=? AND mode!='work'",
-        goal.id,
-      )
-    )
+    const mainTask = db.one("SELECT mode FROM main_tasks WHERE goal_id=?", goal.id);
+    if (mainTask && mainTask.mode !== "work")
       throw new Problem(say("The workspace handles this assignment directly without starting Codex."));
     if (goal.state !== "active") throw new Problem(say("Set the goal to active first."));
     if (
@@ -245,7 +247,9 @@ export class Service {
       goal.provider,
       thread,
       null,
-      redact(instruction),
+      mainTask
+        ? "主会话已经创建并分派了这项委托，当前工作目录已经分配给你。原文开头让主会话“新建委托”或“另开任务”的登记步骤已完成。请直接完成其余要求，并在最终回复中交付结果。若要求读取或写入文件，请在当前项目使用工具实际操作。如果用户明确要求在另一个系统实际创建记录，那仍然属于需要完成的工作。\n\n" + maskSecrets(instruction)
+        : redact(instruction),
       key,
       stamp,
       stamp,
@@ -299,13 +303,13 @@ export class Service {
         : null;
     if (continuation && !previous) throw new Problem(say("No thread available to resume"));
     const prompt = [
-      goal.title,
+      ...(goal.description.startsWith(goal.title) ? [] : [goal.title]),
       goal.description,
       "验收条件",
-      ...JSON.parse(goal.criteria),
+      redact(JSON.parse(goal.criteria).join("\n")),
       "约束",
-      ...JSON.parse(goal.constraints_json),
-      request,
+      redact(JSON.parse(goal.constraints_json).filter((value: string) => value !== request).join("\n")),
+      ...(request === goal.description ? [] : [request]),
     ].join("\n");
     let run: Row, context: Context;
     try {
