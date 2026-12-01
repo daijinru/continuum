@@ -354,24 +354,41 @@ export function separateNamedControl(parts: string[], goals: NonNullable<Routing
   }
 }
 
-// The introduction determines what to do with a supplied example. Commands
-// inside its text can be copied or discussed without changing another assignment.
+const copyText = /抄录|照抄|抄写|(?:原样|逐字)(?:地)?(?:引用|输出|返回|回复|展示|转述|写入|记录|复制|附上|保留)|(?:作为|当作|用作)(?:一个|一条)?(?:格式|排版|版式)?(?:示例|样例|例句|例子)|\b(?:as (?:an? )?(?:(?:formatting|layout) )?(?:example|sample|quotation)|copy the following (?:words|text|sentence)|(?:copy|repeat|quote|return|print|include|write|transcribe)\b[^.!?:]{0,80}\b(?:verbatim|exactly|word for word))\b/iu;
+const placeText = /放(?:在|进|到|入)|附上|附加|加上|加一行|填入|写入|写进|保留|\b(?:put|place|insert|append|add|enter|include|write|keep)\b/iu;
+const outputPart = /交付|报告|回执|清单|原表|表格|字段|栏|页脚|页眉|脚注|备注|\b(?:delivery|deliverable|report|document|shortlist|table|field|footer|header|footnote|caption)\b/iu;
+const outsideControl = /暂停|撤回|重跑|恢复|取消|实际执行|照做|另(?:开|建|起)|(?:新建|创建)[^。，；\n]{0,36}(?:委托|任务)|\b(?:pause|withdraw|rerun|resume|cancel|actually execute|(?:start|create|open) (?:a |an )?(?:new |separate |independent )?(?:task|assignment))\b/iu;
+const beforeValue = /(?:[:：]|填入|写入|写进|保留|附上|备注|例句|示例|样例|样例行|原话|\b(?:put|insert|append|add|enter|include|write|keep|copy|words|line|sample|example))$/iu;
+function requestsCopy(words: string) {
+  const cue = copyText.exec(words) ?? (outputPart.test(words) ? placeText.exec(words) : null);
+  return !!cue && !/不要|不用|不必|别|不是|而非|\b(?:not|never|don['’]t)\b/iu.test(words.slice(0, cue.index));
+}
+
+// Use the words outside the sample to determine its destination. A separate
+// command after a closed quotation still goes through the ordinary planner.
 export function literalInstruction(text: string): string | undefined {
-  const copy = /抄录|照抄|抄写|(?:原样|逐字)(?:地)?(?:引用|输出|返回|回复|展示|转述|写入|记录|复制)|(?:作为|当作|用作)(?:一个|一条)?(?:示例|例句|例子)|\b(?:as (?:an? )?(?:example|sample|quotation)|copy the following (?:words|text|sentence)|(?:copy|repeat|quote|return|print|include|write|transcribe)\b[^.!?:]{0,80}\b(?:verbatim|word for word))\b/iu;
+  const quotations = /“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』|"[^"]*"|(?<![\p{L}\d])'[^'\n]+'(?![\p{L}\d])/gu;
+  for (const passage of text.matchAll(quotations)) {
+    const before = text.slice(0, passage.index);
+    const after = text.slice(passage.index + passage[0].length);
+    const instruction = (before.trimEnd() + " […] " + after.trimStart()).trim();
+    const prefix = before.split(/[。.!?！？;；,\n，]/u).at(-1) ?? "";
+    const suffix = after.split(/[。.!?！？;；,\n，]/u, 1)[0];
+    // A quoted folder or assignment name is an operand, even if the same
+    // clause describes a report. The quotation itself must occupy the value slot.
+    if (beforeValue.test(prefix.trimEnd()) && requestsCopy(prefix + " " + suffix) &&
+        !outsideControl.test(instruction) && !/[。.!?！？;；,\n，]\s*[\p{L}\p{N}]/u.test(after)) return instruction;
+  }
   const separator = /[:：](?!\/\/)/u.exec(text);
   if (!separator) return;
   const instruction = text.slice(0, separator.index).trim();
   const body = text.slice(separator.index + 1).trim();
-  const cue = copy.exec(instruction);
-  if (!body || !cue) return;
-  const before = instruction.slice(0, cue.index).split(/[，,；;。！？!?]/u).at(-1)!;
-  if (/不要|不用|不必|别|不是|而非|\b(?:not|never|don['’]t)\b/iu.test(before) ||
-      /暂停|撤回|重跑|恢复|取消|实际执行|照做|\b(?:pause|withdraw|rerun|resume|cancel|actually execute)\b/iu.test(instruction)) return;
-  const closing: Record<string, string> = {'“':'”','‘':'’','「':'」','『':'』','"':'"',"'":"'"};
-  const end = closing[body[0]] ? body.indexOf(closing[body[0]], 1) : -1;
-  // Instructions after a closed quote, or in a new paragraph, can have
-  // their own destination and must still go through the ordinary planner.
-  if ((end >= 0 && /[\p{L}\p{N}]/u.test(body.slice(end + 1))) ||
+  const clause = instruction.split(/[。.!?！？;；,\n，]/u).at(-1) ?? "";
+  // An unquoted passage needs an explicit copying cue. A task description
+  // following a heading such as "write the report:" can contain actual work.
+  if (!body || !copyText.test(clause) || !requestsCopy(clause) || outsideControl.test(instruction)) return;
+  const quotation = body.match(quotations)?.[0];
+  if ((quotation && body.startsWith(quotation) && /[\p{L}\p{N}]/u.test(body.slice(quotation.length))) ||
       /\n\s*\n\s*(?:另外|同时|另请|separately\b|also\b)/iu.test(body)) return;
   return instruction;
 }
@@ -765,20 +782,20 @@ export const interpret: Interpret = async (input, meter) => {
   const others = named && extra === parts[0].trim() ? await planNamed(extra)
     : control?.action && extra === parts[control.index].trim() ? [control.action]
     : await planSide(extra);
-  // The proposed second action can turn out to describe the method the user
-  // no longer wants for this very assignment. Keep both halves of a revision.
+  // A proposed second action can specify the method or the contents of this
+  // same delivery. Keep the whole revision for the original worker.
   const addressesAnotherGoal = others.some(a => otherGoals.some(g => g.id === a.target ||
     (a.targetMention && extra.includes(a.targetMention) && g.title.toLowerCase().includes(a.targetMention.toLowerCase()))));
   const independentClause = /^(?:另外|另行|另把|另起|另开|separately\b)|(?:另[一项份个]|那[个项份]|另一项|独立委托|other assignment|another (?:task|job|assignment))/iu.test(extra);
   if (!directed && reply.type === "revise" && !addressesAnotherGoal && !independentClause) {
-    const replacesMethod = await structured(
-      `The worker's revision is established. Classify ONLY the other clause. Does that other clause qualify how to execute the SAME revised assignment (e.g. a restriction on its method)? Answer false when the other clause instructs, pauses, or asks about another assignment, names a separate target even if it cannot be found, or when uncertain. The presence of a revision elsewhere in the message is not evidence about the other clause. Assignment: ${JSON.stringify(followup.assignment)}. Worker revision: ${JSON.stringify(clause)}. Other clause to classify: ${JSON.stringify(extra)}`,
-      object({ replacesMethod: { type: "boolean" } }),
+    const sameDelivery = await structured(
+      `Does the other clause specify a method, restriction, format, or content for the SAME worker's deliverable? A footer, example sentence, field value or note to include belongs to the delivery receiving it. Read names inside that supplied content as data. Return false for a separately requested outcome, an actual operation on another assignment, or uncertainty. Use the destination the user expressed in the other clause. Assignment: ${JSON.stringify(followup.assignment)}. Worker revision: ${JSON.stringify(clause)}. Other clause: ${JSON.stringify(extra)}`,
+      object({ sameDelivery: { type: "boolean" } }),
       meter,
       (value) =>
-        z.object({ replacesMethod: z.boolean() }).parse(value).replacesMethod,
+        z.object({ sameDelivery: z.boolean() }).parse(value).sameDelivery,
     );
-    if (replacesMethod) return [reply];
+    if (sameDelivery) return [reply];
   }
   return [
     { ...reply, clause },
