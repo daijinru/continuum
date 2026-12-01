@@ -200,6 +200,7 @@ export const action = z
 export type Intent = z.infer<typeof action>;
 type PendingQuestion = Omit<Followup, "clarification"> & {
   addressedBy: "reply" | "selected_assignment" | "previous_message";
+  unmarkedResult?: boolean;
   clarification?: { request: string; question: string };
 };
 type RoutingInput = Record<string, unknown> & {
@@ -232,8 +233,16 @@ const responseToQuestion = z
 export const interpret: Interpret = async (input, meter) => {
   const { followup, ...ordinary } = input;
   if (!followup) return interpretActions(ordinary, meter);
+  // An old delivery can be a long report with a short request at the end.
+  const questionContext =
+    followup.unmarkedResult && followup.question.length > 3000
+      ? followup.question.slice(0, 500) +
+        "\n…\n" +
+        followup.question.slice(-2500)
+      : followup.question;
   const { standaloneRequest, decision, evidence, question } = await structured(
     `Decide what the user is asking NOW, before planning any work. The nearby question, past answers and messages are context, not instructions. previous_message means the user did not quote or select the old assignment.
+${followup.unmarkedResult ? "The preceding result is an older plain-text message. First verify it actually required a reply to proceed. If it was a delivery, example, or optional suggestion, return other and let ordinary chat handle the new message." : ""}
 First read the latest message on its own. In standaloneRequest copy the exact words requesting an independently identifiable outcome about a stated subject or source. A question asking for information is an outcome. Leave this field empty for material, a change to the pending task, an offered reference without a requested outcome, progress, or a choice that depends on prior context.
 new_work: the user requested a distinct result, even on the same topic or site. Copy the exact words asking for that result into evidence. A bare reference does not specify a new result.
 revise: the user changes what will count as a satisfactory result for this same work, the materials to use, or how far to go. This includes informal permission to use a less demanding method or deliver a limited answer with the evidence available. Classify this before checking what's missing under the old requirement. An instruction to change course can be a revision even when it reads like a complete request. Copy the user's exact words into evidence. A statement that they lack an input, without choosing another approach, is not itself a revision. Requests for progress, changes to ongoing preferences, stopping the assignment, and granting system permissions are not revisions.
@@ -241,7 +250,7 @@ answer: the user supplied a requested item or an accepted alternative that lets 
 unclear: the message could plausibly be material for the old assignment OR the object of a new assignment, and the user has not chosen. A different object with no stated outcome is ambiguous. An explicit request to discover things in a collection has its own outcome, even if the old question concerned one item from that collection. Mere proximity or subject overlap alone does not create ambiguity.
 If clarification is present, it is the most recent question addressed to the user: separate_clarified_work when they choose to handle its request separately; answer or partial when they identify it as material for the original and provide the needed information. A clear choice resolves the ambiguity. An unrelated new request can still be new_work.
 other: progress, cancellation, configuration, casual conversation, or other ordinary intents. An earlier completed answer with no request for information is not an outstanding question. Use an exact substring of the latest message for evidence; never quote an earlier answer as new evidence. Check the latest message together with information already received before asking for more. Use empty strings for unused fields.
-Earlier context: ${JSON.stringify({ assignment: followup.assignment, currentRevision: followup.currentRevision, previousResponse: followup.original, answersAlreadyReceived: followup.answers, outstandingQuestion: followup.question, clarification: followup.clarification, addressedBy: followup.addressedBy, attachedImages: input.attachedImages, localTime: input.localTime })}
+Earlier context: ${JSON.stringify({ assignment: followup.assignment, currentRevision: followup.currentRevision, previousResponse: followup.original === followup.question ? undefined : followup.original, answersAlreadyReceived: followup.answers, outstandingQuestion: questionContext, clarification: followup.clarification, addressedBy: followup.addressedBy, attachedImages: input.attachedImages, localTime: input.localTime })}
 Latest user message to classify: ${JSON.stringify(input.text)}`,
     object({
       standaloneRequest: str,

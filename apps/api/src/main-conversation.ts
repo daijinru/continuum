@@ -575,7 +575,10 @@ export class MainConversation {
     // Read the actual last message: the abbreviated routing history omits results.
     const latest = reply ?? db.one("SELECT * FROM main_messages ORDER BY seq DESC LIMIT 1");
     const bound = b.replyTo ? refs(b.replyTo) : b.focus ? [b.focus] : [];
-    let questionMessage = reply ?? (latest?.kind === "question" ? latest : undefined);
+    const adjacentResult = !reply && !b.focus && latest?.kind === "result";
+    let questionMessage =
+      reply ??
+      (latest?.kind === "question" || adjacentResult ? latest : undefined);
     const statusGoals = latest?.kind === "status" ? refs(latest.id) : [];
     const questionGoal = !b.replyTo && b.focus ? b.focus : statusGoals.length === 1 ? statusGoals[0] : undefined;
     if (questionGoal && (!reply || reply.kind === "status"))
@@ -583,11 +586,12 @@ export class MainConversation {
         WHERE f.answer_id IS NULL AND f.run_id=(SELECT id FROM agent_runs WHERE goal_id=? ORDER BY created DESC,rowid DESC LIMIT 1)`, questionGoal);
     const candidate = questionMessage && followupFor(db, questionMessage);
     const followup = b.focus && b.focus !== candidate?.goal ? undefined : candidate;
+    const possibleLegacyQuestion = adjacentResult && !!followup;
     const fresh = last && Date.now() - Date.parse(last.created) < 10 * 60_000;
     const focus =
       bound.length === 1
         ? bound[0]
-        : followup ? followup.goal : !b.replyTo &&
+        : followup && !possibleLegacyQuestion ? followup.goal : !b.replyTo &&
             fresh &&
             (last.kind === "ack" || last.kind === "directory") &&
             refs(last.id).length === 1
@@ -650,7 +654,7 @@ export class MainConversation {
           (/^(?:GitHub\s*)?热榜$/i.test(statusTitle) &&
             /GitHub.*Trending|热榜/i.test(g.title)),
       );
-    const observeChoices = !reply && !b.focus && !followup && this.s.config().memoryMode !== "off" &&
+    const observeChoices = !reply && !b.focus && (!followup || possibleLegacyQuestion) && this.s.config().memoryMode !== "off" &&
       !!db.one("SELECT 1 FROM authorized_projects LIMIT 1");
     let actions: Intent[];
     if (directoryChoices.length > 1)
@@ -733,6 +737,7 @@ export class MainConversation {
             ...followup,
             clarification: followup.clarification && { request: followup.clarification.request, question: followup.clarification.question },
             addressedBy: reply ? "reply" : b.focus ? "selected_assignment" : "previous_message",
+            ...(possibleLegacyQuestion ? {unmarkedResult:true} : {}),
           },
           recent: recent.map((m) => ({
             role: m.role,

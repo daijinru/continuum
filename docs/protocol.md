@@ -20,6 +20,7 @@ The backend starts `codex app-server --stdio` using an argument array. The clien
 | --- | --- |
 | Verify account | `account/read`. Inspect the returned account object. |
 | Start or resume a thread | `thread/start` or `thread/resume`, followed by `turn/start`. |
+| Deliver a reply or ask for material | For the OpenAI provider, `turn/start.outputSchema` carries the complete user-facing message and the question that must be answered before work can proceed. Live events and `thread/read` use the same run ID to decode the reply. Other providers use native questions or the existing final-line marker. |
 | Status and evidence | `turn/started`, `thread/status/changed`, `turn/plan/updated`, `item/started`, `item/completed`, `turn/completed`. |
 | One-time approval | `item/commandExecution/requestApproval` and `item/fileChange/requestApproval`. Return `accept` or `decline`. |
 | User input | `item/tool/requestUserInput`. Return answers keyed by the original question ID. Decline secret input or requests that cannot be fully displayed. |

@@ -82,8 +82,7 @@ test("Live worker delivers from local headings after the user revises the waitin
   };
   const [first] = await complete(1);
   const asked = await last();
-  // Older workers can ask in plain prose without the follow-up marker.
-  assert.ok(["question","result"].includes(asked.kind),asked.body);
+  assert.equal(asked.kind, "question", asked.body);
   assert.match(asked.body, /正文/);
   assert.ok(first.thread_id);
   await server.app.close();
@@ -91,10 +90,10 @@ test("Live worker delivers from local headings after the user revises the waitin
   const revision =
     "你看标题也行呀。只用目录里两个标题给我推荐，每个标题完整照录，再说一句从标题看哪里有趣。";
   const key = randomUUID();
-  await chat(revision, asked.id, key);
+  await chat(revision, undefined, key);
   const ack = await last();
   assert.equal(ack.kind, "ack", ack.body);
-  await chat(revision, asked.id, key);
+  await chat(revision, undefined, key);
   const finished = await complete(2);
   const next = finished.find((r) => r.id !== first.id);
   assert.equal(next.thread_id, first.thread_id);
