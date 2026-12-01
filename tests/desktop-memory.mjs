@@ -20,6 +20,7 @@ mkdirSync(profile);
 writeFileSync(join(profile, "language"), "zh-CN");
 let desktop, page, origin;
 const binary = process.argv[2] ? realpathSync(process.argv[2]) : undefined;
+const splitRequest = process.argv.includes("--split-request");
 async function launch() {
   desktop = await _electron.launch({
     executablePath: binary,
@@ -81,7 +82,17 @@ try {
   }
   await api("/settings", { memoryMode: "automatic" }, "PATCH");
   await page.reload();
-  await send("请记住：水仙的日志在蓝库查。");
+  if (splitRequest) {
+    await send("以后我说查看水仙的日志时，请记得我选过哪个项目。我下一条告诉你项目名。");
+    await expect.poll(async () => (await api("/conversation")).at(-1)?.kind, {timeout:90000}).toBe("question");
+    assert.equal((await api("/memory")).length, 0);
+    assert.equal((await api("/goals")).length, 0);
+    await quit();
+    await launch();
+    await send("项目名称是「蓝库」。");
+  } else {
+    await send("请记住：水仙的日志在蓝库查。");
+  }
   await confirm();
   await expect.poll(async () => (await api("/memory")).length).toBe(1);
   assert.equal((await api("/goals")).length, 0);
@@ -134,6 +145,16 @@ try {
   console.log(
     "The captioned investigation used the remembered project; one real run delivered evidence present only in its log.",
   );
+  if (splitRequest) {
+    await send("另开一项委托，调查木棉的日志，在项目目录内读取 usage.log 并整理摘要。");
+    const picker = page.getByRole("combobox", {name:"这项委托使用的项目"});
+    await picker.waitFor({timeout:90000});
+    assert.equal((await api("/goals")).length, 1);
+    await picker.selectOption("cancel");
+    await page.getByRole("button", {name:"确认取消", exact:true}).click();
+    await expect(picker).toBeHidden();
+    console.log("An unrelated investigation asked for its own project.");
+  }
   const receipt = page
     .locator("article.assistant")
     .filter({ hasText: /已保存「.*」的记忆 · 蓝库/ });

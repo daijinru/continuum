@@ -216,7 +216,7 @@ export async function createServer(
     return db.must("SELECT id,seq,created,body FROM main_messages WHERE id=?", id);
   });
   post("/conversation/projects/:id", ({ id, body }) =>
-    conversation.resolveProject(id, projectDecision.parse(body)),
+    conversation.decideProjectCard(id, projectDecision.parse(body)),
   );
   post("/conversation/directories/:id", ({ id, body }) => {
     const { path } = z

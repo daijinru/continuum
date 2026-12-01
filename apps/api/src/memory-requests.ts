@@ -1,12 +1,18 @@
 import { memoryEdit } from "../../../packages/contracts/src/chat-memory.ts";
 import {
   forgetMemory,
+  labelPattern,
   memories,
   mentions,
   postMemoryProposal,
   saveMemory,
 } from "./chat-memory.ts";
-import { hasProjectMemory } from "./project-choices.ts";
+import { hasProjectMemory, projectReplyChoice } from "./project-choices.ts";
+import {
+  memoryEvidence,
+  quotedBlocks,
+  quotedPassages,
+} from "./assignment-text.ts";
 import { post } from "./main-messages.ts";
 import { say } from "./language.ts";
 import { Problem, type Store, type Row } from "./db.ts";
@@ -20,16 +26,258 @@ export function linkedMemoryRequest(db: Store, id: string) {
   );
 }
 export function memoryCommand(text: string) {
+  const authored = text
+    .replace(quotedBlocks, "…")
+    .replace(quotedPassages, "…")
+    .trim();
   return (
-    /^(?:请(?:帮我)?)?(?:记住|记下|忘掉|忘记)|^(?:please\s+)?(?:remember|forget)\b/i.test(
-      text,
+    /^(?:请(?:帮我)?)?(?:记住|记得|记下|忘掉|忘记)|^(?:please\s+)?(?:remember|forget)\b/i.test(
+      authored,
     ) ||
-    /^(?:今后|以后|从今以后).*(?:都用|改用|迁到|一律|优先|先给我结论)/.test(
-      text,
+    /^(?:今后|以后|从今以后).*(?:都用|改用|迁到|一律|优先|先给我结论|请记得|请记住)/.test(
+      authored,
     )
   );
 }
 type ProjectChange = MemoryPlan | { op: "clarify"; question: string };
+
+type RememberedScope = { subject: string; cue: string };
+function missingProject(
+  source: string,
+  plan: ProjectChange,
+): RememberedScope | undefined {
+  if (plan.op !== "save" || plan.kind !== "project" || plan.value.trim())
+    return;
+  const subject = plan.subject.trim();
+  const evidence = memoryEvidence(source);
+  if (!subject || !mentions(evidence, subject)) return;
+  // The activity in “查看 X 的 Y 时” is Y. Saving the bare verb would apply
+  // the preference to other work and miss the next request that names Y.
+  const named = labelPattern(subject).exec(evidence);
+  const after = named ? evidence.slice(named.index + named[0].length) : "";
+  const possessive =
+    /^的\s*([\p{L}\p{N} _-]{1,80}?)(?=(?:(?:以后|今后|通常|一般|应该|默认)(?:应?该)?(?:在|去|用|选)|在(?:哪|什么)|(?:时|的时候)\s*[,，。.!?！？]))/u.exec(
+      after,
+    );
+  const cue = (possessive?.[1] ?? plan.cue).trim();
+  if (!cue || mentions(evidence, cue)) return { subject, cue };
+}
+
+function projectRule(db: Store, scope: RememberedScope) {
+  return db.one(
+    "SELECT id,version,updated FROM chat_memory WHERE kind='project' AND scope='subject' AND subject=? COLLATE NOCASE AND cue=? COLLATE NOCASE",
+    scope.subject,
+    scope.cue,
+  );
+}
+
+function keepProjectQuestion(
+  db: Store,
+  id: string,
+  scope: RememberedScope,
+  issued?: string,
+) {
+  const prior = projectRule(db, scope);
+  const version =
+    issued && prior && prior.updated > issued ? -1 : (prior?.version ?? 0);
+  db.run(
+    `INSERT INTO memory_project_questions(message_id,subject,cue,previous_memory,previous_version)
+    VALUES(?,?,?,?,?) ON CONFLICT(message_id) DO NOTHING`,
+    id,
+    scope.subject,
+    scope.cue,
+    prior?.id ?? null,
+    version,
+  );
+}
+
+export async function pendingMemoryProject(
+  db: Store,
+  card: Row | undefined,
+  parse: (text: string) => Promise<MemoryPlan>,
+) {
+  if (!card || card.role !== "assistant") return;
+  const id = card.origin?.startsWith("memory-project-wait:")
+    ? card.origin.split(":")[1]
+    : card.id;
+  const load = () =>
+    db.one("SELECT * FROM memory_project_questions WHERE message_id=?", id);
+  const saved = load();
+  if (saved) return saved;
+  // Older versions sometimes used an ordinary acknowledgement or a working-project picker.
+  if (!["ack", "question", "project"].includes(card.kind) || !card.reply_to)
+    return;
+  const source = db.one(
+    `SELECT * FROM main_messages u WHERE id=? AND role='user' AND reply_goal IS NULL
+    AND NOT EXISTS(SELECT 1 FROM main_refs WHERE message_id IN (u.id,?,u.reply_to))`,
+    card.reply_to,
+    id,
+  );
+  const authored =
+    source?.body.replace(quotedBlocks, "…").replace(quotedPassages, "…") ?? "";
+  if (
+    !source ||
+    !memoryCommand(authored) ||
+    !/记住|记下|记得|\bremember\b/iu.test(authored) ||
+    !/项目|工作区|目录|文件夹|\b(?:projects?|workspaces?|folders?|director(?:y|ies))\b/iu.test(
+      authored,
+    ) ||
+    db.one(
+      "SELECT 1 FROM main_project_questions WHERE message_id=? AND resolved_by IS NOT NULL",
+      id,
+    )
+  )
+    return;
+  const scope = missingProject(source.body, await parse(source.body));
+  if (!scope) return;
+  keepProjectQuestion(db, id, scope, card.created);
+  return load();
+}
+
+type MemoryProjectAnswer =
+  | { kind: "select"; project: Row }
+  | { kind: "cancel" | "wait" };
+export async function memoryProjectAnswer(
+  text: string,
+  projects: Row[],
+  interpret: (
+    text: string,
+  ) => Promise<
+    | { decision: "choose" | "wait" | "cancel" | "other"; name: string }
+    | undefined
+  >,
+): Promise<MemoryProjectAnswer | undefined> {
+  const value = text.trim().replace(/[。.!！]$/u, "");
+  const name = value.replace(
+    /^(?:(?:项目|工作区|文件夹)(?:名(?:称)?)?(?:叫作?|是|为)|我(?:选择|选)(?:的是)?|(?:the (?:project|workspace)(?: name)? is|I (?:choose|select))\s+)\s*/iu,
+    "",
+  );
+  const choice = projectReplyChoice(name, projects);
+  if (choice)
+    return choice.once
+      ? { kind: "cancel" }
+      : { kind: "select", project: choice.project };
+  const prose = value.replace(quotedPassages, "…");
+  if (
+    /^(?:(?:算了|这次|暂时|先|还是|好的?)[，,\s]*)*(?:不要|不用|不必|别)(?:再)?(?:记住?|保存|记录)(?:这(?:个|项|条)(?:记忆|项目|选择)?)?[了吧]?$/u.test(
+      prose,
+    ) ||
+    /^(?:cancel(?: this (?:memory|request))?|never mind|no thanks|(?:please )?(?:do not|don['’]t) (?:remember|save)(?: (?:it|that|this(?: preference)?))?)$/iu.test(
+      prose,
+    )
+  )
+    return { kind: "cancel" };
+  const result = await interpret(text);
+  if (!result || result.decision === "other") return;
+  if (result.decision !== "choose") return { kind: result.decision };
+  const exact = result.name.trim().toLowerCase();
+  const matches = projects.filter((p) => p.name.toLowerCase() === exact);
+  return matches.length === 1 &&
+    matches[0].enabled &&
+    mentions(text, result.name)
+    ? { kind: "select", project: matches[0] }
+    : { kind: "wait" };
+}
+
+export function finishMemoryProject(
+  db: Store,
+  q: Row,
+  key: string,
+  text: string,
+  answer: MemoryProjectAnswer,
+  reply?: Row,
+) {
+  const id = q.message_id;
+  if (
+    db.must(
+      "SELECT resolved_by FROM memory_project_questions WHERE message_id=?",
+      id,
+    ).resolved_by
+  )
+    throw new Problem(
+      say(
+        "This memory question was already answered. Check the latest memory message.",
+      ),
+      409,
+    );
+  const scope = { subject: String(q.subject), cue: String(q.cue) };
+  if (answer.kind === "wait") {
+    const user = post(
+      db,
+      "user",
+      "message",
+      text,
+      [],
+      "in:" + key,
+      reply?.id ?? null,
+      key,
+    );
+    post(
+      db,
+      "assistant",
+      "question",
+      projectQuestionText(scope),
+      [],
+      "memory-project-wait:" + id + ":" + key,
+      user,
+    );
+    return { id: user };
+  }
+  if (answer.kind === "select") {
+    const current = projectRule(db, scope);
+    if (
+      q.previous_memory !== (current?.id ?? null) ||
+      q.previous_version !== (current?.version ?? 0)
+    )
+      throw new Problem(
+        say("This memory changed. Read its current version and try again."),
+        409,
+      );
+    proposeMemory(
+      db,
+      key,
+      text,
+      { op: "save", kind: "project", ...scope, value: answer.project.name },
+      reply,
+      scope,
+    );
+  } else {
+    post(db, "user", "message", text, [], "in:" + key, reply?.id ?? null, key);
+    post(
+      db,
+      "assistant",
+      "ack",
+      say("Memory change cancelled."),
+      [],
+      "memory-project-cancel:" + key,
+      key,
+    );
+  }
+  db.run(
+    "UPDATE memory_project_questions SET resolved_by=? WHERE message_id=?",
+    key,
+    id,
+  );
+  // Retire a working-project card issued for a memory request by an older release.
+  const decision =
+    answer.kind === "select"
+      ? { kind: "select", workspaceId: answer.project.id }
+      : { kind: "cancel" };
+  db.run(
+    "UPDATE main_project_questions SET resolved_by=?,decision=? WHERE message_id=? AND resolved_by IS NULL",
+    key,
+    JSON.stringify(decision),
+    id,
+  );
+  return { id: key };
+}
+
+function projectQuestionText(scope: RememberedScope) {
+  return say(
+    "Which enabled project should I remember for “{0}”? Reply with its name.",
+    [scope.subject, scope.cue].filter(Boolean).join(" · "),
+  );
+}
 
 export function scopedProjectChange(
   db: Store,
@@ -144,6 +392,7 @@ export function proposeMemory(
   text: string,
   plan: ProjectChange,
   reply?: Row,
+  confirmedScope?: RememberedScope,
 ) {
   const previous = reply && linkedMemoryRequest(db, reply.id);
   const user = post(
@@ -161,7 +410,17 @@ export function proposeMemory(
       "Specify the subject, activity and memory to change, or edit it in Settings.",
     ),
   ) => {
-    post(db, "assistant", "question", body, [], "memory-question:" + key, user);
+    const scope = missingProject(text, plan);
+    const id = post(
+      db,
+      "assistant",
+      "question",
+      scope ? projectQuestionText(scope) : body,
+      [],
+      "memory-question:" + key,
+      user,
+    );
+    if (scope) keepProjectQuestion(db, id, scope);
     return { id: user };
   };
   if (plan.op === "clarify") return question(plan.question);
@@ -189,8 +448,13 @@ export function proposeMemory(
   if (
     (!profile &&
       (!subject ||
-        (!mentions(text, subject) && subject !== linked?.subject))) ||
-    (cue && !mentions(text, cue) && cue !== linked?.cue)
+        (!mentions(text, subject) &&
+          subject !== linked?.subject &&
+          subject !== confirmedScope?.subject))) ||
+    (cue &&
+      !mentions(text, cue) &&
+      cue !== linked?.cue &&
+      cue !== confirmedScope?.cue)
   )
     return question();
   const matches = linked

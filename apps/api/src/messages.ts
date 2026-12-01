@@ -10,6 +10,8 @@ export const chinese = {
   "This clarification was already answered. Check the latest message.": "这个澄清问题已经有答复了，请查看最新消息。",
   "You chose “{0}” for three assignments about “{1}”. Remember this project for similar work?": "你已连续三次为「{1}」选择「{0}」。要为这类委托记住这个项目吗？",
   "This project suggestion no longer applies.": "这条项目建议已失效。",
+  "Which enabled project should I remember for “{0}”? Reply with its name.": "你想为「{0}」记住哪个已启用的项目？请告诉我项目名称。",
+  "This memory question was already answered. Check the latest memory message.": "这条记忆问题已经有答复了，请查看后续的记忆消息。",
   "Edit the existing personal reporting default.": "请编辑已有的个人汇报默认设置。",
   "All assignments in this profile": "此工作台的所有委托",
   "Which saved project association should change? Specify its subject and activity.": "要修改哪条已保存的项目关联？请提供这条记忆的适用对象和活动。",
