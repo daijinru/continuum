@@ -39,6 +39,17 @@ const acceptedBrief = z.object({
 });
 type AcceptedBrief = z.infer<typeof acceptedBrief>;
 
+// Store execution inputs only. Earlier project cards also contain transient
+// routing hints, which must be ignored when the user eventually answers.
+const pendingProjectAssignment = action.pick({
+  target: true, text: true, at: true, cadence: true, notify: true,
+  project: true, assignmentName: true, workload: true, subject: true, activity: true,
+}).extend({
+  type: z.enum(["work", "reminder", "trending"]),
+  clause: z.string().optional(),
+  brief: acceptedBrief.optional(),
+}).strip();
+
 export const sendInput = z
   .object({
     key: z.string().uuid(),
@@ -373,14 +384,17 @@ export class MainConversation {
         id,
       );
       if (q.resolved_by) {
-        if (q.decision !== JSON.stringify(decision))
+        const previous: ProjectDecision | null = JSON.parse(q.decision ?? "null");
+        // The button supplies enable=false for an active project. A typed
+        // answer may omit it. Both confirm the same recorded destination.
+        const same = previous?.kind === "select" && decision.kind === "select"
+          ? previous.workspaceId === decision.workspaceId
+          : q.decision === JSON.stringify(decision);
+        if (!same)
           throw new Problem(say("The project was already selected. Check the latest reply."), 409);
         return { id: q.resolved_by as string };
       }
-      const { brief, ...a } = action.extend({
-        clause: z.string().optional(),
-        brief: acceptedBrief.optional(),
-      }).parse(JSON.parse(q.intent));
+      const { brief, ...a } = pendingProjectAssignment.parse(JSON.parse(q.intent));
       let project: Row | undefined;
       if (decision.kind === "authorize") {
         project = db.workspace(decision.path, decision.name);
@@ -1142,8 +1156,10 @@ export class MainConversation {
                 "INSERT INTO main_project_questions(message_id,request_id,intent,asked_at) VALUES(?,?,?,?)",
                 id,
                 user,
-                JSON.stringify({...a, brief, targetMention: undefined, project: remembered?.folder.name ?? hint,
-                  activity: observeChoices && actions.length === 1 && !remembered ? a.activity : undefined}),
+                JSON.stringify(pendingProjectAssignment.parse({
+                  ...a, brief, project: remembered?.folder.name ?? hint,
+                  activity: observeChoices && actions.length === 1 && !remembered ? a.activity : undefined,
+                })),
                 instant.toISOString(),
               );
               continue;
