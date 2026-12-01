@@ -86,7 +86,9 @@ try {
     { timeout: 120000 },
   );
   await desktop.send(
-    "新一份交班清单到了。调查产品「羽梭」第9批，从本地工程文件核对差异。只需读取 lot-9.txt，把文件里唯一一行原样给我。",
+    process.argv.includes("--next-batch")
+      ? "核对羽梭的交班清单，在项目目录内读取下一个批次的记录。读取 lot-9.txt，把文件里唯一一行原样给我。"
+      : "新一份交班清单到了。调查产品「羽梭」第9批，从本地工程文件核对差异。只需读取 lot-9.txt，把文件里唯一一行原样给我。",
   );
   const response = await posted;
   assert.equal(response.status(), 200);

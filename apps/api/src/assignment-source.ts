@@ -196,6 +196,7 @@ export function readsLocalRecords(text: string) {
   if (/如果|假如|(?:不必|不需(?:要)?|不用|不要|别).{0,16}(?:读|查看|检查|查阅|本地)|\b(?:unless|if|don't|do not|no need to)\b/iu.test(prose)) return false;
   const searchFiles = /(?:^|[。；;.!?])\s*(?:请)?(?:在|从)(?:现有|已有|本地|这个|当前)?(?:代码|软件)?(?:项目|工作区|工程|仓库)(?:目录)?(?:[中里内]的?|的)?(?:测试|源码|源代码)?文件(?:[里中内])?(?:定位|查找|搜索|检索|匹配)|^\s*(?:please )?(?:search|inspect|read) (?:the |our )?(?:existing |local )?(?:project|workspace|repository) (?:test )?(?:files|fixtures)\b/iu;
   if (searchFiles.test(prose)) return true;
+  if (/(?:从|在)(?:本地|当前|已有|现有)?(?:项目|工程|工作区|仓库)(?:目录)?[内中里](?:实际)?(?:读取|查阅|核对|检查)(?:上|下|新|这)(?:一?[个份])?批(?:次)?(?:的)?(?:记录|清单|文件|日志)/u.test(prose)) return true;
   if (/示例|例句|\bfor example\b/iu.test(prose)) return false;
   if (/(?:从|读取|核查|查阅|查看|打开|检查)(?:原有的?|已有的?|现有的?)?本地(?:的)?(?:清单|日志|记录|文件|台账|账本|表格)|\b(?:check|inspect|read|open|consult|verify)\s+(?:the |an? )?(?:original |existing |actual )?local\s+(?:[\p{L}-]+\s+){0,3}(?:files?|logs?|ledger|records?|manifest|inventory)\b/iu.test(prose)) return true;
   // A remaining folder selection matters when existing project files are
@@ -204,4 +205,13 @@ export function readsLocalRecords(text: string) {
   return pieces.some(clause =>
     /(?:从|拿|根据|依据|读取?|查看|检查|查阅)(?:本地|现有|已有|这个|该)?(?:项目|工作区|工程|仓库)(?:目录)?(?:[里内中]的?|的)?(?:原始|原有)?(?:文件|资料|日志|记录|清单)|(?:去|到|在)(?:本地|现有|已有)?(?:项目|工作区|工程|仓库)(?:[里内中])?(?:读取?|查看?|检查|查阅|找)(?:原始|原有)?(?:文件|资料|日志|记录|清单)|在(?:本地|现有|已有)?(?:项目|工作区|工程|仓库)(?:[里内中]的?|的)?(?:文件|资料|日志|记录|清单)[里内中].{0,12}(?:核实|核对|查验|找|查看|检索|统计|检查|核查)/u.test(clause) ||
     /\b(?:inspect|check|read|review|consult|search|verify|reconcile|audit)\b(?:(?!\b(?:save|write|export|store|output)\b).){0,160}\b(?:in|from|against|using|within) (?:the |its |our )?(?:local |existing )?(?:project|workspace|repository) (?:files|records|logs)\b/iu.test(clause));
+}
+
+
+export function requestsNextRecordBatch(text: string) {
+  const prose = text.replace(quotedBlocks," ").replace(quotedPassages," ");
+  if (/[?？]|如果|假如|先别|不要|仅讨论|只讨论|怎么|如何|进度|举例|示例|复述|\b(?:if|unless|whether|would|could|might|example|discuss|explain|status|do not|don't|hold|wait)\b/iu.test(prose)) return false;
+  const batch = /(?:下(?:一[个份]?)?|新一?)批(?:次)?|\b(?:next|new|following) (?:batch|lot)\b/iu;
+  const directive = /(?:^|[。；;.!！]\s*)(?:(?:请|麻烦)(?:帮我)?)?(?:从[^。；;!?！？]{0,35})?(?:核对|核查|查验|检查|清点|统计|读取)|^\s*(?:please\s+)?(?:inspect|verify|audit|check|read|reconcile|review)\b/iu;
+  return batch.test(prose) && directive.test(prose) && readsLocalRecords(text);
 }

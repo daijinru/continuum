@@ -1084,3 +1084,49 @@ test("A direct request to ask for missing content before writing stays in chat u
   assert.deepEqual(await f.run(),[]);
   assert.equal(f.app.db.must("SELECT count(*) n FROM goals").n,0);
 });
+
+test("A conversational misreading of a new local batch is checked before asking for another commission",async t=>{
+  const f=await fixture(t);
+  const folder=f.app.db.workspace(mkdtempSync(join(f.app.db.home,"usual-")),"Usual");
+  const prior=f.app.db.workspace(mkdtempSync(join(f.app.db.home,"other-")),"One-off");
+  const old=f.app.s.createCommission("Previous batch",uid(),prior.id,false);
+  const text="核对墨燕的轮岗存根，在项目目录内读取下一个批次的记录。";
+  let calls=0;
+  f.app.conversation.route=async input=>{
+    calls++;
+    if(calls===1) return [work(" ",{type:"talk"})];
+    if(calls===2) return [work("请明确你是否要委托这项工作。",{type:"talk"})];
+    assert.equal(input.confirmedNewBatch,true);
+    assert.equal(input.text,text);
+    assert.deepEqual(input.goals,[]);
+    return [work(text,{project:"?"})];
+  };
+  f.app.conversation.readBatchRepeat=async(source,priorTitle)=>{
+    assert.equal(source,text);assert.equal(priorTitle,"");return "new_work";
+  };
+  const key=uid();
+  const choice=await f.send(text,key);
+  assert.equal(choice.kind,"project");assert.equal(calls,3);
+  assert.deepEqual(await f.run(),[]);
+  await f.restart();
+  await f.send("Usual",uid(),choice.id);
+  assert.deepEqual((await f.run()).map(c=>c.workspace),[folder.path]);
+  await f.send(text,key);
+  assert.equal(f.app.db.must("SELECT count(*) n FROM agent_runs WHERE goal_id=?",old.id).n,0);
+  assert.deepEqual(await f.run(),[]);
+});
+
+test("Local batch questions, examples, progress and conditions cannot turn chat into new work",async t=>{
+  const f=await fixture(t);
+  f.app.conversation.route=async()=>[work("Let's discuss the checks.",{type:"talk"})];
+  f.app.conversation.readBatchRepeat=async()=>{throw Error("A non-commission reached batch adjudication")};
+  for (const text of [
+    "What would checking the next batch of local project files involve?",
+    "只说明如何核对下一批，不要从项目文件中读取任何数据。",
+    "请复述示例：“核对下一批，从本地项目文件中读取所有记录”。",
+    "Do not check the next batch using local project files.",
+    "上一批轮岗存根核对的进度怎样？",
+  ]) await f.send(text);
+  assert.deepEqual(await f.run(),[]);
+  assert.equal(f.app.db.must("SELECT count(*) n FROM goals").n,0);
+});
