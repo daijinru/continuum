@@ -422,17 +422,11 @@ export const interpret: Interpret = async (input, meter) => {
   );
   // The proposed second action can turn out to describe the method the user
   // no longer wants for this very assignment. Keep both halves of a revision.
-  const [other] = others;
-  if (
-    !directed &&
-    reply.type === "revise" &&
-    others.length === 1 &&
-    (other.target === followup.goal ||
-      other.type === "clarify" ||
-      (!otherGoals.length && other.type === "work"))
-  ) {
+  const addressesAnotherGoal = others.some(action => otherGoals.some(goal => goal.id === action.target));
+  const independentClause = /^(?:另外|另行|另把|另起|另开|separately\b)|(?:另[一项份个]|那[个项份]|另一项|独立委托|other assignment|another (?:task|job|assignment))/iu.test(extra);
+  if (!directed && reply.type === "revise" && !addressesAnotherGoal && !independentClause) {
     const replacesMethod = await structured(
-      `Read the entire reply to the waiting worker. Does the user set aside one method or requirement of this assignment and request a replacement deliverable for the same assignment? Answer false for an actual pause or withdrawal of an assignment, an instruction for another assignment, quotations, or uncertainty. Assignment and question: ${JSON.stringify([followup.assignment, followup.question.slice(-1500)])}. Reply: ${JSON.stringify(input.text)}`,
+      `The worker's revision is established. Classify ONLY the other clause. Does that other clause qualify how to execute the SAME revised assignment (e.g. a restriction on its method)? Answer false when the other clause instructs, pauses, or asks about another assignment, names a separate target even if it cannot be found, or when uncertain. The presence of a revision elsewhere in the message is not evidence about the other clause. Assignment: ${JSON.stringify(followup.assignment)}. Worker revision: ${JSON.stringify(clause)}. Other clause to classify: ${JSON.stringify(extra)}`,
       object({ replacesMethod: { type: "boolean" } }),
       meter,
       (value) =>
