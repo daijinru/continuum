@@ -91,6 +91,8 @@ pnpm lint
 
 日常 PR 以 GitHub Actions 的 `lint` 为必需检查；按改动补跑 `pnpm typecheck`、`pnpm test`、`pnpm build` 或构建后的 `pnpm test:e2e`。浏览器测试使用临时数据库和 4389 端口，可设置 `CHROME_PATH`。`pnpm test:codex` 是独立的真实模型验收，需要有效登录并消耗模型配额。 在 macOS 上，构建后运行 `node tests/desktop-resume.mjs` 可用独立桌面实例和真实 Codex 验证批准、退出、重启及原线程续跑。
 
+在 macOS 上，先运行 `pnpm desktop:package` 打包，再运行 `pnpm desktop:test:approvals`。测试使用已登录的 Codex 和独立的临时项目，分别在等待审批、仅查看完整命令、刚允许一次、刚拒绝时退出。每种情况都会在重启后从原进度消息继续，并在再次打开时核对只交付了一次。
+
 运行 `node --test tests/followup-evaluation.mjs`，可使用已登录的 Codex 模型回放主会话追问。测试使用临时数据和可控的执行器，核对每条消息进入了哪个委托，也覆盖重启后继续对话的情况。
 
 运行 `node --test tests/followup-worker.mjs` 可连同真实执行器一起验收。测试在重启后将要求放宽为只看标题，并核对交付包含临时项目里两条带随机标识的标题。

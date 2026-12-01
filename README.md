@@ -89,6 +89,8 @@ pnpm lint
 
 GitHub Actions requires `lint` for PRs. Run `pnpm typecheck`, `pnpm test`, `pnpm build`, or `pnpm test:e2e` after building, as appropriate to the change. Browser tests use a temporary database on port 4389 and accept `CHROME_PATH`. `pnpm test:codex` uses a real signed-in model and consumes quota. On macOS, build first and run `node tests/desktop-resume.mjs` for a live approval, quit, restart, and original-thread continuation test.
 
+On macOS, run `pnpm desktop:package` and then `pnpm desktop:test:approvals` to test the packaged app with the signed-in Codex executor. It uses a fresh profile for each of four quit points on a redacted command card. It checks what happens before a decision, after preview, immediately after allowing once, and immediately after denial. Each case resumes from the old progress message and verifies one delivery after reopening.
+
 Run `node --test tests/followup-evaluation.mjs` to replay main chat follow-ups with the signed-in Codex interpreter. It uses temporary profiles and a controlled worker to check which assignment receives each message, including after a restart.
 
 `node --test tests/followup-worker.mjs` also runs a real worker. It checks that a user can relax a request after restarting and receive a result based on two randomly tagged local headlines.
