@@ -469,7 +469,7 @@ export class MainConversation {
         JSON.stringify(decision),
         id,
       );
-      if (created && a.activity && !reply?.oneTimeChoice && this.s.config().memoryMode !== "off") {
+      if (created && a.activity !== undefined && !reply?.oneTimeChoice && this.s.config().memoryMode !== "off") {
         const source = db.must("SELECT body FROM main_messages WHERE id=?", q.request_id).body;
         observeProjectChoice(db, a, source, user, project);
       }
@@ -1208,7 +1208,7 @@ export class MainConversation {
                 user,
               );
               saveProjectQuestion(db, id, user, {...a, project: remembered?.folder.name ?? hint,
-                activity: observeChoices && actions.length === 1 && !remembered ? a.activity : undefined}, brief, instant.toISOString());
+                activity: observeChoices && actions.length === 1 && !remembered ? a.activity ?? "" : undefined}, brief, instant.toISOString());
               continue;
             }
           }
