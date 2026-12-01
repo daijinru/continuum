@@ -81,7 +81,9 @@ try {
   );
   const literal = "暂停" + title;
   await desktop.send(
-    "请在原交付的说明栏逐字写入：“" + literal + "”。这行是供读者看的示例。",
+    process.argv.includes("--value-first")
+      ? "把『" + literal + "』作为例子原样放到这份说明的末尾，供读者辨认按钮。"
+      : "请在原交付的说明栏逐字写入：“" + literal + "”。这行是供读者看的示例。",
   );
   const response = await posted;
   assert.equal(response.status(), 200);

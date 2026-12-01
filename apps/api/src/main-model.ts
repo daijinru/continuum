@@ -568,6 +568,29 @@ export function quotedValueWithTail(text: string) {
   }
 }
 
+// Recognize a value placed before its explicit destination, e.g. Put “X” in
+// this report. Extra requests, conditions and permission remain with the planner.
+export function postposedReportExample(text: string) {
+  const literals = [...text.matchAll(quotedPassages)];
+  if (literals.length !== 1 || text.includes("\n")) return;
+  const quote = literals[0];
+  const before = text.slice(0,quote.index).trim();
+  if (!/^(?:(?:请|麻烦)?(?:把|将)(?:这[个句段行])?(?:文字|字样|例句|示例)?|(?:please\s+)?(?:put|insert|place|add|append|include|use|write|copy)(?:\s+(?:the|this))?(?:\s+(?:phrase|text|words|sample|example))?)$/iu.test(before)) return;
+  const after = text.slice(quote.index + quote[0].length).trim().replace(/[。.!！]+$/u,"");
+  const authored = before + " […] " + after;
+  if (outsideControl.test(authored) || discussionHold(authored) || /[?？]|\b(?:but|if|unless|instead|then|also|separately|another|other|different|do not|don't|do not edit)\b|如果|等我|先别|不要|另[一开建起请]|此外|然后|并且|(?:再|并)(?:发给|发送|开工|创建|调查|读取|执行|修改)|\band (?:send|open|start|run|pause|edit|read|write)\b/iu.test(after)) return;
+  const same = /(?:这[份张次]|本[份次]?|该|原来?的?|同一[份张]?)(?:报告|说明|交付|清单|回执|表格|文档)|\b(?:this|the (?:same|original|existing)) (?:report|document|list|table|receipt|guide|deliverable|manual)\b/iu;
+  const copy = /(?:逐字|原样|照录|作为(?:示例|样例|例子|例句)|当作(?:示例|样例|例句)|用作(?:示例|样例))|\b(?:verbatim|word for word|literally|as (?:a|an) (?:literal )?(?:sample|example|quotation))\b/iu;
+  if (!same.test(after) || !copy.test(after)) return;
+  const parts = after.split(/[，,。.!！；;]/u).map(s=>s.trim()).filter(Boolean);
+  // Permit a preposition or copy directive before an optional explanatory
+  // aside. A further instruction must be interpreted on its own terms.
+  if (parts.length > 1 && !parts.slice(1).every(part=>
+    /^(?:供(?:读者|用户)|以便(?:读者|用户)|方便(?:读者|用户|核对)|so (?:readers|users|the reader)\b|for (?:readers|users) to\b)/iu.test(part) ||
+    (parts.length === 2 && /^(?:写入|加到|放入|放到|置于)/u.test(part) && same.test(part)))) return;
+  return authored;
+}
+
 async function routeAnnotatedLiteral(input: RoutingInput, frame: NonNullable<ReturnType<typeof quotedValueWithTail>>, meter: Meter): Promise<Intent[] | undefined> {
   const waiting = input.followup;
   if (waiting?.clarification?.plan || input.targetQuestion || input.attachedImages) return;
@@ -957,6 +980,13 @@ async function interpretExecutionHold(input: RoutingInput, meter: Meter): Promis
 }
 
 export const interpret: Interpret = async (input, meter) => {
+  const waiting = input.followup;
+  if (waiting && !waiting.unmarkedResult && !waiting.clarification && waiting.addressedBy !== "previous_message" &&
+      !input.targetQuestion && !input.attachedImages) {
+    const insertion = postposedReportExample(input.text);
+    if (insertion && !(input.goals ?? []).some(g => g.id !== waiting.goal && mentions(insertion,g.title)))
+      return [{type:"revise", target:waiting.goal, text:"", at:"", cadence:"once", notify:"always"}];
+  }
   const annotated = quotedValueWithTail(input.text);
   if (annotated) {
     const answer = await routeAnnotatedLiteral(input, annotated, meter);

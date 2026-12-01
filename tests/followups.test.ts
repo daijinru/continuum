@@ -809,3 +809,27 @@ test("A copy or explanation can have a trailing note or a separately authored co
     "请在原报告逐字写入：“暂停南湾”。",
   ]) assert.equal(quotedValueWithTail(text), undefined,text);
 });
+
+test("A literal followed by its destination stays with the selected worker", async () => {
+  const {postposedReportExample,interpret} = await import("../apps/api/src/main-model.ts");
+  const cases = [
+    "把『恢复南湾』作为例子原样放到这份报告的页脚，供读者辨认按钮。",
+    "请把“暂停南湾”当作例句，写入这份报告的末尾。",
+    "Put “Resume North” verbatim in the footer of this report, so readers recognize the button.",
+    "Append “Pause South” to the same report as a literal example for its readers.",
+  ];
+  for (const text of cases) {
+    assert.ok(postposedReportExample(text),text);
+    const actions=await interpret({text,followup:{goal:"target",assignment:"Original",run:"r",currentRevision:undefined,message:"question",original:"What goes here?",answers:[],question:"What goes here?",addressedBy:"reply"}},()=>assert.fail("The explicitly selected destination is already known"));
+    assert.deepEqual(actions.map(a=>[a.type,a.target]),[["revise","target"]]);
+  }
+  for (const text of [
+    "请把“暂停南湾”作为示例写到另一份报告。",
+    "如果把“暂停南湾”写到这份报告会怎样？",
+    "把“暂停南湾”作为例子写入这份报告的页脚。另外请暂停北湾。",
+    "Put “Pause” in this report as an example, but wait for my approval before editing.",
+    "Put “Pause” in the other report as a literal example.",
+    "Echo “Pause the report” in chat.",
+    "请把“暂缓”写到这份报告的页脚，供读者参考；另开一项新任务。",
+  ]) assert.equal(postposedReportExample(text),undefined,text);
+});
