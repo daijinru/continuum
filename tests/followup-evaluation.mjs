@@ -168,3 +168,55 @@ test("A different deliverable in the same project goes through normal project se
   await f.send("进度怎么样", f.original.id);
   assert.match((await f.latest()).body, /test fixture/);
 });
+
+for (const [label, assignment, question, revision] of [
+  [
+    "article reading",
+    "给我摘要这篇合成文章。",
+    "请提供正文或在委托目录放一份完整副本。",
+    "你看标题也行呀。",
+  ],
+  [
+    "diagnostics",
+    "Investigate the intermittent delivery delay.",
+    "Can you upload the complete event logs so I can establish the root cause?",
+    "Work from the timing notes we already have and list plausible causes with uncertainty.",
+  ],
+  [
+    "code review",
+    "Fix the issue in the Birch checkout flow.",
+    "Which failing test case should I use to implement the fix?",
+    "Hold off on edits. For this issue, review the existing diff and list the concerns.",
+  ],
+  [
+    "provisional reporting",
+    "整理这个季度的开支结算表。",
+    "请发已签字的最终对账单，以便核对每笔结算。",
+    "先按手上的草稿出一版估算，每个数都标成暂估。",
+  ],
+]) {
+  test(
+    "Revised requirements reach the same worker once: " + label,
+    async (t) => {
+      const f = await waitingChat(t, assignment, question);
+      const [first] = await f.api("/goals/" + f.goal.id + "/runs");
+      const key = randomUUID();
+      await f.send(revision, f.original.id, key);
+      const ack = await f.latest();
+      assert.equal(ack.kind, "ack", ack.body);
+      assert.match(ack.body, /新要求|revised requirements/i);
+      await f.restart();
+      await f.send(revision, f.original.id, key);
+      await f.tick();
+      await f.tick();
+      assert.equal(f.starts.length, 2);
+      assert.equal(f.starts[1].thread, first.thread_id);
+      assert.ok(
+        f.starts[1].instruction.includes(revision),
+        f.starts[1].instruction,
+      );
+      assert.equal((await f.api("/goals")).length, 1);
+      assert.equal((await f.api("/goals/" + f.goal.id + "/runs")).length, 2);
+    },
+  );
+}

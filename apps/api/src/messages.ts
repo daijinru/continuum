@@ -1,4 +1,6 @@
 export const chinese = {
+  "The assignment is queued to continue with your revised requirements.": "已将这项委托排队，接下来会按你的新要求继续。",
+  "The assignment will continue with your revised requirements after the active run.": "已收到你的新要求，当前这一轮结束后，原委托会按新要求继续。",
   "Is this for “{0}”, or should I handle it as a separate assignment?": "这是给「{0}」补充材料，还是要单独处理？",
   "This clarification was already answered. Check the latest message.": "这个澄清问题已经有答复了，请查看最新消息。",
   "You chose “{0}” for three assignments about “{1}”. Remember this project for similar work?": "你已连续三次为「{1}」选择「{0}」。要为这类委托记住这个项目吗？",

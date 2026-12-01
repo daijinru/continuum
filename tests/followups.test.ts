@@ -15,7 +15,7 @@ const intent = (type: Intent["type"], target: string, text = ""): Intent[] => [
   { type, target, text, notify: "always", cadence: "once", at: "" },
 ];
 
-async function fixture(marked: boolean) {
+async function fixture(marked: boolean, finish = true) {
   const home = mkdtempSync(join(tmpdir(), "continuum-followup-"));
   const api = await createServer({ home, seed: false, worker: false });
   const goal = api.s.commission("排查合成样例", uid());
@@ -27,9 +27,11 @@ async function fixture(marked: boolean) {
       key: "ask",
       type: "agent.message",
       title: body,
-      data: marked ? { followup: question } : {},
+      data: marked
+        ? { followup: question, ...(finish ? {} : { delivery: "async" }) }
+        : {},
     });
-    ctx.emit({ key: "end", type: "run.completed", title: "结束" });
+    if (finish) ctx.emit({ key: "end", type: "run.completed", title: "结束" });
   };
   await api.worker.tick();
   return { api, home, goal, original: timeline(api.db).at(-1)! };
@@ -225,4 +227,108 @@ test("Resolving an ambiguous source after restart sends its original text once t
   assert.deepEqual(starts[0].imageUrls, [
     "data:image/png;base64," + bytes.toString("base64"),
   ]);
+});
+
+test("Changing a live request survives restart, applies to later answers on that thread, and leaves a fresh run independent", async (t) => {
+  const { api, home, goal, original } = await fixture(true, false);
+  let current = api;
+  t.after(() => current.app.close());
+  const send = async (
+    text: string,
+    replyTo: string,
+    key = uid(),
+    images?: string[],
+  ) => {
+    const res = await current.app.inject({
+      method: "POST",
+      url: "/api/v1/conversation/messages",
+      headers: { "x-continuum-token": current.token },
+      payload: { key, text, replyTo, images },
+    });
+    assert.equal(res.statusCode, 200, res.body);
+    return timeline(current.db).at(-1)!;
+  };
+  const initial = api.db.must(
+    "SELECT id FROM agent_runs WHERE goal_id=?",
+    goal.id,
+  );
+  api.conversation.route = async () =>
+    intent("supply_partial", goal.id, "哪个时段？");
+  const partial = await send("记录代号 BLUE-17", original.id);
+  const revision = "先根据记录代号和截图列出可能的原因，时段不用核实了。";
+  api.conversation.route = async (input) => {
+    assert.equal(input.attachedImages, 1);
+    return intent("revise", goal.id);
+  };
+  const bytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 2]);
+  const image = await api.app.inject({
+    method: "POST",
+    url: "/api/v1/conversation/images",
+    headers: { "x-continuum-token": api.token, "content-type": "image/png" },
+    payload: bytes,
+  });
+  const key = uid(),
+    images = [image.json().data.id];
+  const ack = await send(revision, partial.id, key, images);
+  assert.match(ack.body, /当前这一轮结束后.*新要求/);
+  await api.worker.tick();
+  assert.equal(
+    api.db.all("SELECT id FROM agent_runs WHERE goal_id=?", goal.id).length,
+    1,
+  );
+  api.s.event(initial.id, {
+    key: "finish",
+    type: "run.completed",
+    title: "完成",
+  });
+  await api.app.close();
+  current = await createServer({ home, seed: false, worker: false });
+  await send(revision, partial.id, key, images);
+  const starts: Context[] = [];
+  current.s.adapters.codex.start = async (ctx) => {
+    starts.push(ctx);
+    ctx.reference(ctx.thread || uid(), uid());
+    ctx.emit({ key: "start", type: "run.started", title: "Started" });
+    const next = "交付用什么语言？";
+    ctx.emit({
+      key: "msg",
+      type: "agent.message",
+      title: starts.length === 1 ? next : "Done",
+      data: starts.length === 1 ? { followup: next } : {},
+    });
+    ctx.emit({ key: "end", type: "run.completed", title: "Done" });
+  };
+  await current.worker.tick();
+  assert.equal(starts.length, 1);
+  assert.equal(starts[0].thread, "test-thread");
+  assert.deepEqual(starts[0].imageUrls, [
+    "data:image/png;base64," + bytes.toString("base64"),
+  ]);
+  assert.ok(starts[0].instruction.includes("BLUE-17"));
+  assert.ok(
+    starts[0].instruction.includes("与旧描述或追问冲突的要求以这条为准"),
+  );
+  assert.ok(starts[0].instruction.endsWith(revision));
+  const next = timeline(current.db).at(-1)!;
+  current.conversation.route = async (input) => {
+    assert.equal(input.followup?.currentRevision, revision);
+    return intent("supply", goal.id);
+  };
+  await send("中文", next.id);
+  await current.worker.tick();
+  assert.equal(starts.length, 2);
+  assert.equal(starts[1].thread, starts[0].thread);
+  assert.ok(starts[1].instruction.includes("中文"));
+  assert.ok(starts[1].instruction.endsWith(revision));
+  current.conversation.route = async () => intent("revise", goal.id);
+  await send("只检查第一份记录。", partial.id);
+  await current.worker.tick();
+  assert.equal(starts.length, 2);
+  await current.s.start(goal.id, uid(), "独立的新一轮");
+  assert.equal(starts.length, 3);
+  assert.ok(!starts[2].thread);
+  assert.ok(!starts[2].instruction.includes(revision));
+  const after = current.s.goal(goal.id);
+  assert.equal(after.constraints_json, goal.constraints_json);
+  assert.equal(after.workspace_id, goal.workspace_id);
 });

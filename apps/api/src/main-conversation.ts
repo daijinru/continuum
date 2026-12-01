@@ -489,7 +489,10 @@ export class MainConversation {
     }
     const linkedImage = reply && db.one("SELECT 1 FROM main_refs WHERE message_id=?", reply.id);
     const simpleImage = !text || /^(?:读图|分析图片|看图|analy[sz]e (?:the )?image)[。.!！]?$/i.test(text);
-    if (b.images?.length && !reply?.origin.startsWith("followup-clarify:") && (b.focus || linkedImage || (simpleImage && !reply))) {
+    const captionOnQuestion = b.images?.length && !simpleImage && (reply?.kind === "question" ||
+      (!reply && b.focus && db.one(`SELECT 1 FROM followup_questions WHERE answer_id IS NULL AND
+        run_id=(SELECT id FROM agent_runs WHERE goal_id=? ORDER BY created DESC,rowid DESC LIMIT 1)`,b.focus)));
+    if (b.images?.length && !captionOnQuestion && !reply?.origin.startsWith("followup-clarify:") && (b.focus || linkedImage || (simpleImage && !reply))) {
       const images = b.images;
       const instruction = text || say("Analyze the attached images.");
       return db.tx(() => {
@@ -746,7 +749,7 @@ export class MainConversation {
       if (jobs.length > 1) throw new Problem(say("Select the assignment that should receive the images."));
       if (actions.length === 1 && jobs.length) actions = [{ ...jobs[0], text }];
     }
-    const supplements = actions.filter(a => a.type === "supply" || a.type === "supply_partial");
+    const supplements = actions.filter(a => a.type === "supply" || a.type === "supply_partial" || a.type === "revise");
     if (supplements.length && (!followup || actions.length !== 1 || supplements[0].target !== followup.goal ||
         (supplements[0].type === "supply_partial" && !supplements[0].text.trim())))
       throw new Problem(say("Reply to the original question to link this information."));
@@ -795,18 +798,21 @@ export class MainConversation {
       );
       if (b.images?.length) attachImages(db, user, b.images);
       if (followup?.clarification && actions.some(a =>
-        a.type === "supply" || a.type === "supply_partial" ||
+        a.type === "supply" || a.type === "supply_partial" || a.type === "revise" ||
         (a.type === "work" && a.target === followup.goal) ||
         (a.type === "clarify_followup" && a.target === followup.goal))) {
         resolveFollowupClarification(db, followup, user);
       }
       for (const a of actions) {
-        if (a.type === "supply" || a.type === "supply_partial") {
+        if (a.type === "supply" || a.type === "supply_partial" || a.type === "revise") {
           const target = followup!;
           links.push(target.goal);
           const missing = a.type === "supply_partial" ? redact(a.text.trim()) : undefined;
-          if (!answerFollowup(db, target, user, text, missing))
+          const revised = a.type === "revise";
+          if (!answerFollowup(db, target, user, text, {missing,revised}))
             answers.push(say("The original question can no longer accept information. ") + progress(db, this.s.goal(target.goal)));
+          else if (revised)
+            answers.push(this.s.run(target.run).finished ? say("The assignment is queued to continue with your revised requirements.") : say("The assignment will continue with your revised requirements after the active run."));
           else if (!missing)
             answers.push(this.s.run(target.run).finished ? say("Information received. The assignment is queued to resume.") : say("Information received. The assignment will resume after the active run."));
           continue;
