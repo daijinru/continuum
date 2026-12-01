@@ -653,3 +653,174 @@ test("Chat confirms the reach of a personal default and keeps a named subject sc
     ["水仙"],
   );
 });
+
+type ChatFixture = Awaited<ReturnType<typeof fixture>>;
+async function chooseFor(
+  f: ChatFixture,
+  destination: string | null,
+  text = "Inspect Orchid logs",
+  subject = "Orchid",
+  activity = "logs",
+) {
+  f.api.conversation.route = async (input) => [
+    {
+      ...work(text, "?"),
+      subject,
+      ...(input.observeProjectChoice ? { activity } : {}),
+    },
+  ];
+  await f.send(text);
+  const question = (await f.request("/conversation")).at(-1);
+  assert.equal(question.kind, "project");
+  const url = "/conversation/projects/" + question.id;
+  const choice = destination
+    ? { kind: "select", workspaceId: destination }
+    : { kind: "independent" };
+  const result = await f.request(url, choice);
+  assert.deepEqual(await f.request(url, choice), result);
+  return result.id;
+}
+const offers = async (f: ChatFixture) =>
+  (await f.request("/conversation")).filter((m: { origin: string }) =>
+    m.origin.startsWith("project-memory-suggestion:"),
+  );
+
+test("Three distinct manual project answers offer a memory without blocking work; only confirmation enables reuse", async (t) => {
+  const f = await fixture(t),
+    blue = await f.project("Blue");
+  await chooseFor(f, blue.id);
+  await chooseFor(f, blue.id, "Read the latest Orchid logs");
+  assert.deepEqual(await offers(f), []);
+  await f.restart();
+  const source = await chooseFor(f, blue.id, "Review yesterday's Orchid logs");
+  const [offer] = await offers(f);
+  assert.equal(offer.reply_to, source);
+  assert.match(offer.body, /Orchid · logs/);
+  assert.ok(offer.body.includes(blue.path));
+  assert.deepEqual(await f.request("/memory"), []);
+  const starts: string[] = [];
+  f.api.s.adapters.codex.start = async (c) => {
+    starts.push(c.workspace);
+    c.emit({ key: "done", type: "run.completed", title: "Done" });
+  };
+  for (let i = 0; i < 3; i++) await f.api.worker.tick();
+  assert.deepEqual(starts, [blue.path, blue.path, blue.path]);
+  await f.restart();
+  const decision = () =>
+    f.request("/conversation/memory/" + offer.id, { apply: true });
+  assert.deepEqual(await decision(), await decision());
+  const records = await f.request("/memory");
+  assert.equal(records.length, 1);
+  assert.equal(records[0].source_message, source);
+  assert.equal(records[0].value, blue.id);
+  await f.request("/settings", { memoryMode: "automatic" }, "PATCH");
+  const text = "Check Orchid logs";
+  f.api.conversation.route = async () => [
+    { ...work(text, "?"), subject: "Orchid", activity: "logs" },
+  ];
+  await f.send(text);
+  assert.equal((await f.request("/goals")).length, 4);
+  assert.equal((await offers(f)).length, 1);
+  const [last] = await f.request("/goals");
+  assert.equal(last.workspace_id, blue.id);
+  await f.request("/memory/" + records[0].id + "/forget", {
+    version: records[0].version,
+  });
+  for (let i = 0; i < 3; i++) await chooseFor(f, blue.id);
+  assert.equal((await offers(f)).length, 1);
+  assert.deepEqual(await f.request("/memory"), []);
+});
+
+test("Project patterns separate activities, reset on other destinations, and remember a dismissal", async (t) => {
+  const f = await fixture(t),
+    blue = await f.project("Blue"),
+    green = await f.project("Green");
+  await chooseFor(f, blue.id);
+  await chooseFor(f, blue.id);
+  await chooseFor(f, blue.id, "Inspect Orchid tests", "Orchid", "tests");
+  await chooseFor(f, blue.id, "Inspect Iris logs", "Iris", "logs");
+  await chooseFor(f, green.id);
+  await chooseFor(f, blue.id);
+  await chooseFor(f, blue.id);
+  await chooseFor(f, null);
+  await chooseFor(f, blue.id);
+  await chooseFor(f, blue.id);
+  assert.deepEqual(await offers(f), []);
+  await chooseFor(f, blue.id);
+  const [offer] = await offers(f);
+  await f.send("不用", { replyTo: offer.id });
+  await f.restart();
+  for (let i = 0; i < 3; i++) await chooseFor(f, blue.id);
+  assert.equal((await offers(f)).length, 1);
+  assert.deepEqual(await f.request("/memory"), []);
+});
+
+test("An activity alone can prompt; stale observations expire and a short yes confirms the latest offer", async (t) => {
+  t.mock.timers.enable({
+    apis: ["Date"],
+    now: new Date("2031-01-01T10:00:00Z"),
+  });
+  const f = await fixture(t),
+    blue = await f.project("Blue");
+  const choose = () => chooseFor(f, blue.id, "Review the logs", "logs", "logs");
+  await choose();
+  await choose();
+  t.mock.timers.setTime(Date.parse("2031-02-11T10:00:00Z"));
+  await choose();
+  await choose();
+  assert.deepEqual(await offers(f), []);
+  await choose();
+  const answer = { key: key(), text: "好" };
+  await f.request("/conversation/messages", answer);
+  await f.request("/conversation/messages", answer);
+  const [record] = await f.request("/memory");
+  assert.equal(record.subject, "logs");
+  assert.equal(record.cue, "");
+  assert.equal(record.value, blue.id);
+  assert.equal((await f.request("/goals")).length, 5);
+});
+
+test("Off, temporary instructions and ungrounded activity cannot create a project suggestion", async (t) => {
+  const f = await fixture(t),
+    blue = await f.project("Blue");
+  await f.request("/settings", { memoryMode: "off" }, "PATCH");
+  for (let i = 0; i < 3; i++) await chooseFor(f, blue.id);
+  await f.request("/settings", { memoryMode: "suggest" }, "PATCH");
+  await chooseFor(f, blue.id);
+  await chooseFor(f, blue.id);
+  await chooseFor(f, blue.id, "Inspect Orchid logs just this time");
+  await chooseFor(f, blue.id, "Review Orchid release notes", "Orchid", "logs");
+  await chooseFor(f, blue.id, "Compare Orchid logs and Iris logs", "", "");
+  assert.deepEqual(await offers(f), []);
+  await chooseFor(f, blue.id);
+  const [offer] = await offers(f);
+  await f.request("/settings", { memoryMode: "off" }, "PATCH");
+  await f.request("/conversation/memory/" + offer.id, { apply: true });
+  assert.deepEqual(await f.request("/memory"), []);
+  assert.ok((await offers(f))[0].resolvedBy);
+});
+
+test("A pending suggestion cannot overwrite a later choice or a manually saved association", async (t) => {
+  for (const change of ["other folder", "explicit memory", "revoked"]) {
+    const f = await fixture(t),
+      blue = await f.project("Blue"),
+      green = await f.project("Green");
+    for (let i = 0; i < 3; i++) await chooseFor(f, blue.id);
+    const [offer] = await offers(f);
+    if (change === "other folder") await chooseFor(f, green.id);
+    if (change === "explicit memory")
+      await f.request("/memory/" + key(), {
+        kind: "project",
+        subject: "Orchid",
+        cue: "",
+        value: green.id,
+        version: 0,
+      });
+    if (change === "revoked")
+      await f.request("/workspaces/" + blue.id, { enabled: false }, "PATCH");
+    await f.request("/conversation/memory/" + offer.id, { apply: true });
+    const records = await f.request("/memory");
+    assert.equal(records.length, change === "explicit memory" ? 1 : 0);
+    assert.ok(records.every((r: { value: string }) => r.value === green.id));
+  }
+});

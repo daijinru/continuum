@@ -1,8 +1,15 @@
 import { memoryEdit } from "../../../packages/contracts/src/chat-memory.ts";
-import { forgetMemory, memories, mentions, saveMemory } from "./chat-memory.ts";
+import {
+  forgetMemory,
+  memories,
+  mentions,
+  postMemoryProposal,
+  saveMemory,
+} from "./chat-memory.ts";
+import { hasProjectMemory } from "./project-choices.ts";
 import { post } from "./main-messages.ts";
 import { say } from "./language.ts";
-import { Problem, type Store, uid, type Row } from "./db.ts";
+import { Problem, type Store, type Row } from "./db.ts";
 import type { MemoryPlan } from "./main-model.ts";
 
 export function linkedMemoryRequest(db: Store, id: string) {
@@ -177,76 +184,77 @@ export function proposeMemory(
     label +
     " · " +
     display;
-  const id = post(
-    db,
-    "assistant",
-    "memory",
-    body,
-    [],
-    "memory-proposal:" + key,
-    user,
-  );
-  db.run(
-    "INSERT INTO chat_memory_requests(message_id,source_message,memory_id,version,operation,edit) VALUES(?,?,?,?,?,?)",
-    id,
-    user,
-    existing?.id ?? uid(),
-    edit.version,
-    plan.op,
-    JSON.stringify(edit),
-  );
+  postMemoryProposal(db, user, body, edit, plan.op, existing?.id);
   return { id: user };
 }
-export function decideMemory(db: Store, id: string, apply: boolean) {
-  return db.tx(() => {
-    const q = db.must(
-      "SELECT * FROM chat_memory_requests WHERE message_id=?",
-      id,
-    );
-    if (q.receipt) {
-      if (!!q.applied !== apply)
-        throw new Problem(
-          say("This memory changed. Read its current version and try again."),
-          409,
-        );
-      return { id: q.receipt };
+export function decideMemory(
+  db: Store,
+  id: string,
+  apply: boolean,
+  mode: string,
+) {
+  const q = db.must(
+    "SELECT * FROM chat_memory_requests WHERE message_id=?",
+    id,
+  );
+  const pattern = db.one(
+    "SELECT * FROM project_choice_patterns WHERE proposal=?",
+    id,
+  );
+  if (q.receipt) {
+    if (!pattern && !!q.applied !== apply)
+      throw new Problem(
+        say("This memory changed. Read its current version and try again."),
+        409,
+      );
+    return { id: q.receipt };
+  }
+  const edit = memoryEdit.parse(JSON.parse(q.edit));
+  let body = say("Memory change cancelled.");
+  if (
+    apply &&
+    pattern &&
+    (mode === "off" ||
+      pattern.selections < 3 ||
+      !db.projects().some((p) => p.id === edit.value && p.enabled) ||
+      hasProjectMemory(db, edit.subject, edit.cue))
+  ) {
+    apply = false;
+    body = say("This project suggestion no longer applies.");
+  }
+  if (apply) {
+    if (q.operation === "forget") {
+      forgetMemory(db, q.memory_id, q.version);
+      body = say("Memory forgotten.");
+    } else {
+      saveMemory(db, q.memory_id, edit, q.source_message);
+      const value =
+        edit.kind === "project"
+          ? db.must("SELECT name FROM workspaces WHERE id=?", edit.value).name
+          : edit.value;
+      body = say(
+        "Saved memory for “{0}” · {1}",
+        edit.scope === "profile"
+          ? say("All assignments in this profile")
+          : [edit.subject, edit.cue].filter(Boolean).join(" · "),
+        value,
+      );
     }
-    const edit = memoryEdit.parse(JSON.parse(q.edit));
-    let body = say("Memory change cancelled.");
-    if (apply) {
-      if (q.operation === "forget") {
-        forgetMemory(db, q.memory_id, q.version);
-        body = say("Memory forgotten.");
-      } else {
-        saveMemory(db, q.memory_id, edit, q.source_message);
-        const value =
-          edit.kind === "project"
-            ? db.must("SELECT name FROM workspaces WHERE id=?", edit.value).name
-            : edit.value;
-        body = say(
-          "Saved memory for “{0}” · {1}",
-          edit.scope === "profile"
-            ? say("All assignments in this profile")
-            : [edit.subject, edit.cue].filter(Boolean).join(" · "),
-          value,
-        );
-      }
-    }
-    const receipt = post(
-      db,
-      "assistant",
-      "memory-receipt",
-      body,
-      [],
-      "memory-decision:" + id,
-      id,
-    );
-    db.run(
-      "UPDATE chat_memory_requests SET applied=?,receipt=?,edit='{}' WHERE message_id=?",
-      Number(apply),
-      receipt,
-      id,
-    );
-    return { id: receipt };
-  });
+  }
+  const receipt = post(
+    db,
+    "assistant",
+    "memory-receipt",
+    body,
+    [],
+    "memory-decision:" + id,
+    id,
+  );
+  db.run(
+    "UPDATE chat_memory_requests SET applied=?,receipt=?,edit='{}' WHERE message_id=?",
+    Number(apply),
+    receipt,
+    id,
+  );
+  return { id: receipt };
 }

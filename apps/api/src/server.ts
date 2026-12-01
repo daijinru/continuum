@@ -267,7 +267,7 @@ export async function createServer(
       recent: recentCalls(db),
     };
   });
-  post("/conversation/memory/:id", ({id,body}) => decideMemory(db,id,z.object({apply:z.boolean()}).strict().parse(body).apply));
+  post("/conversation/memory/:id", ({id,body}) => db.tx(() => decideMemory(db,id,z.object({apply:z.boolean()}).strict().parse(body).apply,s.config().memoryMode)));
   get("/memory", () => memories(db));
   post("/memory/:id", ({id,body}) => db.tx(() => saveMemory(db,z.string().uuid().parse(id),memoryEdit.parse(body))));
   post("/memory/:id/forget", ({id,body}) => db.tx(() => forgetMemory(db,z.string().uuid().parse(id),editVersion.parse(body).version)));

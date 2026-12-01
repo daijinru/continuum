@@ -36,6 +36,8 @@ Before dispatch, the service checks that the folder exists and still resolves to
 
 ### Main chat memory
 
+After three consecutive manual choices of the same project for similar work, chat offers to remember the association while the assignment proceeds. Click “Remember this project” or reply “yes” to accept. Dismissing the suggestion suppresses that particular association. Choices are grouped by subject and activity, or a clear activity alone. A different destination resets the streak. Unprompted observations start over after 30 days of inactivity. Off mode pauses observation.
+
 A reporting preference can apply to a subject or to all assignments in the local profile. For example, say “Remember to lead with the conclusion for all my reports” and confirm the scope shown in chat. In automatic mode, a matching subject-specific preference takes precedence over the profile default. Project selection uses its own subject rules.
 
 In Settings, add a subject and optionally an activity keyword to a project association, fact or reporting preference. You can also write “Remember that Orchid logs are in Blue” in main chat. Check the proposed subject, activity and project, then confirm. Reply to the saved receipt to correct or forget that entry. Settings shows the source and last change. The original conversation remains available as history.

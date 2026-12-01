@@ -1,5 +1,6 @@
-import { directMemoryChange, linkedMemoryRequest, memoryCommand, proposeMemory } from "./memory-requests.ts";
+import { decideMemory, directMemoryChange, linkedMemoryRequest, memoryCommand, proposeMemory } from "./memory-requests.ts";
 import { memorySubject, matchingMemories, rememberedFolder, rememberAssignmentNotes } from "./chat-memory.ts";
+import { observeProjectChoice } from "./project-choices.ts";
 import { language, say } from "./language.ts";
 import { attachImages } from "./chat-images.ts";
 import { maxImages } from "../../../packages/contracts/src/chat-images.ts";
@@ -393,6 +394,10 @@ export class MainConversation {
         JSON.stringify(decision),
         id,
       );
+      if (created && a.activity && this.s.config().memoryMode !== "off") {
+        const source = db.must("SELECT body FROM main_messages WHERE id=?", q.request_id).body;
+        observeProjectChoice(db, a, source, user, project);
+      }
       return { id: user };
     });
   }
@@ -457,6 +462,18 @@ export class MainConversation {
       ? db.must("SELECT * FROM main_messages WHERE id=?", b.replyTo)
       : undefined;
     if (!b.images?.length && !b.focus) {
+      const answer = text.trim().replace(/[。.!！]$/, "");
+      const accept = /^(好|好的|可以|是|记住吧|记住这个项目|yes|sure|remember it)$/i.test(answer);
+      if (accept || /^(不用|不用了|不用记住?|不要|不了|不记|先不用|不再提醒|no|no thanks|don't remember it)$/i.test(answer)) {
+        const message = reply ?? db.one("SELECT id,origin FROM main_messages ORDER BY seq DESC LIMIT 1");
+        if (message?.origin.startsWith("project-memory-suggestion:")) {
+          return db.tx(() => {
+            const id = post(db, "user", "message", text, [], "in:" + b.key, reply?.id ?? null, b.key);
+            decideMemory(db, message.id, accept, this.s.config().memoryMode);
+            return { id };
+          });
+        }
+      }
       const linked = reply && ["memory", "memory-receipt"].includes(reply.kind)
         ? linkedMemoryRequest(db, reply.id) : undefined;
       if (linked || (!reply && memoryCommand(text))) {
@@ -630,6 +647,8 @@ export class MainConversation {
           (/^(?:GitHub\s*)?热榜$/i.test(statusTitle) &&
             /GitHub.*Trending|热榜/i.test(g.title)),
       );
+    const observeChoices = !reply && !b.focus && !followup && this.s.config().memoryMode !== "off" &&
+      !!db.one("SELECT 1 FROM authorized_projects LIMIT 1");
     let actions: Intent[];
     if (directoryChoices.length > 1)
       actions = [
@@ -702,6 +721,7 @@ export class MainConversation {
             .projects()
             .map(({ name, enabled }) => ({ name, enabled: !!enabled })),
           ...(!bound.length && memorySubject(db,text,this.s.config().memoryMode) ? {identifySubject:true} : {}),
+          ...(observeChoices ? {observeProjectChoice:true} : {}),
           ...(b.images?.length ? { attachedImages: b.images.length } : {}),
           replyTargets: bound,
           recentFocus: focus,
@@ -841,7 +861,8 @@ export class MainConversation {
                 "INSERT INTO main_project_questions(message_id,request_id,intent,asked_at) VALUES(?,?,?,?)",
                 id,
                 user,
-                JSON.stringify(remembered ? {...a,project:remembered.folder.name} : a),
+                JSON.stringify({...a, project: remembered?.folder.name ?? a.project,
+                  activity: observeChoices && actions.length === 1 && !remembered ? a.activity : undefined}),
                 instant.toISOString(),
               );
               continue;
