@@ -64,6 +64,8 @@ export const chinese = {
   "No successful checks yet.": "尚无成功检查。",
   "The run ended without a readable reply.": "本轮已结束，没有可阅读的回复。",
   "I couldn't recover a reply. Please send your last message again.": "这次没有收到完整答复。请重新发送上一条消息。",
+  "I have your material. Work is waiting for your separate approval to start.": "材料已收到。等你明确同意开工后再开始。",
+  "Cancelled the pending assignment.": "已取消这项尚未开始的委托。",
   "Run interrupted: {0}. Reply “continue task” to resume the original thread.": "本轮已中断：{0}。回复「继续任务」可从原线程接着做。",
   "Run {0}: {1}": "本轮{0}：{1}",
   "interrupted": "已中断",

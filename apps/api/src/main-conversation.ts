@@ -7,6 +7,7 @@ import { genericProjectLabel, mentions, memorySubject, matchingMemories, remembe
 import { couldAskForWorkingProject, declinesProjectLearning, observeProjectChoice, projectReplyChoice, requiresApprovalToStart, startsSeparateAssignment } from "./project-choices.ts";
 import { language, say } from "./language.ts";
 import { attachImages } from "./chat-images.ts";
+import { linkMaterialAssignment, pendingMaterial } from "./prestart-material.ts";
 import { maxImages } from "../../../packages/contracts/src/chat-images.ts";
 import { z } from "zod";
 import { post } from "./main-messages.ts";
@@ -30,6 +31,10 @@ import {
   interpretMemory,
   interpretProjectMemoryReply,
   interpretProjectIntake,
+  interpretIntakeMaterial,
+  explicitlyAsksForMaterial,
+  interpretMissingMaterial,
+  type IntakeMaterialReading,
   type Intent,
   type Interpret,
 } from "./main-model.ts";
@@ -123,13 +128,14 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
         'text',substr(original.body,1,240),'origin',original.origin)
         WHEN selected.id IS NOT NULL THEN json_object('type','goal','id',selected.id,'text',selected.title)
       END quote,
-      substr(p.origin,7) nextApproval, json_extract(q.intent,'$.project') project, coalesce(q.resolved_by,h.resolved_by,mr.receipt) resolvedBy,
+      substr(p.origin,7) nextApproval, json_extract(q.intent,'$.project') project, coalesce(q.resolved_by,h.resolved_by,mr.receipt,ia.answer_id) resolvedBy,
       (SELECT json_group_array(id ORDER BY position) FROM conversation_images WHERE message_id=m.id) images,
       h.resolved_at directoryResolvedAt,
       w.path directoryPath, (g.state='active' AND w.enabled=1) canRecover,
       coalesce((SELECT json_group_array(json_object('id',g.id,'title',g.title)) FROM goals g JOIN main_refs r ON r.goal_id=g.id WHERE r.message_id=m.id),'[]') refs
     FROM main_messages m LEFT JOIN main_project_questions q ON q.message_id=m.id
     LEFT JOIN chat_memory_requests mr ON mr.message_id=m.id
+    LEFT JOIN main_intake_answers ia ON ia.question_id=m.id
     LEFT JOIN main_messages original ON m.role='user' AND original.id=m.reply_to
     LEFT JOIN goals selected ON selected.id=m.reply_goal
     LEFT JOIN directory_holds h ON h.notice_id=m.id LEFT JOIN workspaces w ON w.id=h.workspace_id
@@ -346,6 +352,8 @@ export class MainConversation {
   parseMemory = interpretMemory;
   parseMemoryReply = interpretProjectMemoryReply;
   parseProjectIntake = interpretProjectIntake;
+  parseIntakeMaterial = interpretIntakeMaterial;
+  readMissingMaterial = interpretMissingMaterial;
   readBatchRepeat = interpretBatchRepeat;
   private tail: Promise<unknown> = Promise.resolve();
   constructor(s: Service, route: Interpret = interpret) {
@@ -500,11 +508,13 @@ export class MainConversation {
         reply?.focus ?? null,
       );
       if (created && this.s.config().memoryMode === "automatic") {
-        const source = a.clause ?? db.must("SELECT body FROM main_messages WHERE id=?",q.request_id).body;
+        const source = a.clause ?? brief?.request ?? db.must("SELECT body FROM main_messages WHERE id=?",q.request_id).body;
         rememberAssignmentNotes(db,created.goal,matchingMemories(db,source,a.text,"automatic",a.subject,!!brief));
       }
-      if (created)
+      if (created) {
         db.run("INSERT INTO main_refs VALUES(?,?)", q.request_id, created.goal);
+        linkMaterialAssignment(db,q.request_id,created.goal);
+      }
       post(
         db,
         "assistant",
@@ -683,9 +693,6 @@ export class MainConversation {
       }
     }
     const simpleImage = !text || /^(?:读图|分析图片|看图|analy[sz]e (?:the )?image)[。.!！]?$/i.test(text);
-    if (b.images?.length && simpleImage && !reply?.origin.startsWith("followup-clarify:") &&
-      (b.focus || !reply || db.one("SELECT 1 FROM main_refs WHERE message_id=?", reply.id)))
-      return this.receiveImages(b, text, reply);
     if (b.focus) this.s.goal(b.focus);
     // A bare project name can answer the last request only when it has a
     // single open question. Explicit replies also work after other messages.
@@ -729,6 +736,34 @@ export class MainConversation {
         .map((r) => r.goal_id as string);
     // Read the actual last message: the abbreviated routing history omits results.
     const latest = reply ?? db.one("SELECT * FROM main_messages ORDER BY seq DESC LIMIT 1");
+    const directoryAnswer = latest?.kind === "question" && couldAskForWorkingProject("",latest.body) &&
+      writtenProjectDecision(text,db.projects());
+    const intake = !b.focus && !directoryAnswer ? pendingMaterial(db,latest) : undefined;
+    let material: IntakeMaterialReading | undefined;
+    if (intake) {
+      const repeated = intake.answered !== undefined && intake.answered === text;
+      if (!repeated) material = await this.parseIntakeMaterial({request:intake.request, question:intake.questionText,
+        previous:intake.previous, answer:text, attachedImages:b.images?.length ?? 0, needsApproval:intake.needsApproval},execMeter(db,null));
+      if (repeated || (material && material.kind !== "unrelated" && (material.kind !== "complete" || intake.answered !== undefined))) {
+        const reading = material;
+        return db.tx(() => {
+          const user = post(db,"user","message",text,[],"in:"+b.key,b.replyTo ?? null,b.key);
+          if (b.images?.length) attachImages(db,user,b.images);
+          if (db.one("SELECT 1 FROM main_intake_answers WHERE question_id=?",intake.question)) {
+            post(db,"assistant","ack",say("This clarification was already answered. Check the latest message."),[],"ack:"+user,user);
+          } else if (reading && (reading.kind === "partial" || reading.kind === "held" || reading.kind === "declined")) {
+            const body = reading.kind === "partial" ? redact(reading.question) : reading.kind === "held"
+              ? say("I have your material. Work is waiting for your separate approval to start.") : say("Cancelled the pending assignment.");
+            const next = post(db,"assistant",reading.kind === "declined" ? "ack":"question",body,[],"intake:"+user,user);
+            db.run("INSERT INTO main_intake_answers VALUES(?,?,?,?,?)",intake.question,intake.original,user,reading.kind === "declined" ? null:next,reading.kind);
+          }
+          return {id:user};
+        });
+      }
+    }
+    if (material?.kind !== "complete" && b.images?.length && simpleImage && !reply?.origin.startsWith("followup-clarify:") &&
+      (b.focus || !reply || db.one("SELECT 1 FROM main_refs WHERE message_id=?", reply.id)))
+      return this.receiveImages(b, text, reply);
     const bound = b.replyTo ? refs(b.replyTo) : b.focus ? [b.focus] : [];
     const adjacentResult = !reply && !b.focus && latest?.kind === "result";
     // A separate action can still be waiting for its target after the worker
@@ -861,7 +896,9 @@ export class MainConversation {
     const statusScope = b.images?.length ? undefined : directStatus(text);
     let actions: Intent[];
     let pendingControl: { type: string; workload?: Intent["workload"]; choices: string[] } | undefined;
-    if (alreadySelected && (choice || goals.some(g => sameName(g.title, text))))
+    if (material?.kind === "complete" && intake)
+      actions = [{type:"work",target:"",text:intake.request,project:material.project,workload:material.workload,at:"",cadence:"once",notify:"always"}];
+    else if (alreadySelected && (choice || goals.some(g => sameName(g.title, text))))
       actions = [{type:"talk",target:"",text:say("This clarification was already answered. Check the latest message."),at:"",cadence:"once",notify:"always"}];
     else if (selection && controlQuestion && originalType && choice && answerName && !b.images?.length)
       actions = [{ type: originalType, target: choice.id, targetMention: answerName, text: controlQuestion.request,
@@ -1050,6 +1087,10 @@ export class MainConversation {
         }
       }
     }
+    if (freshRequest && !intake && actions.length === 1 && actions[0].type === "work" && explicitlyAsksForMaterial(text)) {
+      const question = await this.readMissingMaterial(text,b.images?.length ?? 0,execMeter(db,null));
+      if (question) actions = [{type:"clarify",target:"",text:question,at:"",cadence:"once",notify:"always"}];
+    }
     if (actions.some(a => a.type === "supply_image")) {
       const selected = actions[0];
       if (actions.length !== 1 || !b.images?.length || bound.length !== 1 || selected.target !== bound[0] ||
@@ -1094,14 +1135,16 @@ export class MainConversation {
     if (b.images?.length) {
       const jobs = actions.filter(a => a.type === "work");
       if (jobs.length > 1 || (jobs.length && actions.some(a => a.clause && a.type !== "work"))) throw new Problem(say("Select the assignment that should receive the images."));
-      if (actions.length === 1 && jobs.length) actions = [{ ...jobs[0], text }];
+      if (actions.length === 1 && jobs.length && material?.kind !== "complete") actions = [{ ...jobs[0], text }];
     }
     // Capture worker input before clarifying or dropping any actions. Project
     // selection and memory matching still use the action's own interpretation.
     const briefs = new Map<Intent, AcceptedBrief>();
     for (const a of actions) {
       if (a.type !== "work") continue;
-      if (a.clause) {
+      if (material?.kind === "complete" && intake) {
+        briefs.set(a,{request:intake.request, clarification:text});
+      } else if (a.clause) {
         const sameClause = actions.filter(other => other.clause === a.clause);
         if (sameClause.length === 1 && text.includes(a.clause))
           briefs.set(a, { request: a.clause });
@@ -1205,6 +1248,11 @@ export class MainConversation {
         b.focus ?? null,
       );
       if (b.images?.length) attachImages(db, user, b.images);
+      if (material?.kind === "complete" && intake) {
+        if (db.one("SELECT 1 FROM main_intake_answers WHERE question_id=?",intake.question))
+          throw new Problem(say("This clarification was already answered. Check the latest message."),409);
+        db.run("INSERT INTO main_intake_answers VALUES(?,?,?,NULL,'complete')",intake.question,intake.original,user);
+      }
       if (followup?.clarification && actions.some(a =>
         a.type === "supply" || a.type === "supply_partial" || a.type === "revise" ||
         (a.type === "work" && a.target === followup.goal) ||
@@ -1303,7 +1351,7 @@ export class MainConversation {
               continue;
             }
           }
-          const imageMessage = a.type === "work" && (b.images?.length || (followup?.clarification && a.target === followup.goal))
+          const imageMessage = a.type === "work" && (material?.kind === "complete" || b.images?.length || (followup?.clarification && a.target === followup.goal))
             ? db.one("SELECT message_id FROM main_input_images WHERE message_id=? LIMIT 1", user)?.message_id : undefined;
           const created = this.accept(a, instant, project, imageMessage, brief);
           links.push(created.goal);
@@ -1471,6 +1519,7 @@ export class MainConversation {
       }
       for (const goal of new Set(links))
         db.run("INSERT INTO main_refs VALUES(?,?)", user, goal);
+      if (material?.kind === "complete" && links.length === 1) linkMaterialAssignment(db,user,links[0]);
       const repeatSelection = selection && actions.length === 1 && actions[0].type === "clarify";
       if (answers.length)
         post(
