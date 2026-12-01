@@ -344,15 +344,22 @@ export function completeSeparatePlan(text: string, planned: Intent[], goals: Non
 const namedHeading =
   /^\s*(?:(?:请)?(?:新建|创建|另开|另起|新开)(?:另)?(?:一[份个项]?)?(?:新的?)?(?:独立)?(?:委托|任务)(?:(?:命名|取名|名)为|叫)?|(?:please\s+)?(?:create|start|open)\s+(?:a|one|another)\s+(?:(?:new|separate|independent)\s+)*(?:assignment|task)(?:\s+(?:called|named))?)\s*[‘“「『"'][^’”」』"']{1,80}[’”」』"']\s*[,，。.;；:：]+\s*(?=\S)/iu;
 
-// A named assignment can declare its execution project before describing the
-// work. The model's shorter summary may contain only that latter description.
+// A user can name the execution project before describing or naming the work.
+// The interpreter's shorter description does not always repeat that name.
 export function declaredAssignmentProject(text: string): string | undefined {
-  const heading = namedHeading.exec(text);
-  if (!heading) return;
-  const body = text.slice(heading[0].length).trim();
-  const match = /^(?:请)?(?:在|使用)\s*([^，。；,.!?：:]{1,100}?)\s*项目(?:里|内|中|[，,])/u.exec(body)
-    ?? /^(?:in|within|use|using)\s+(?:the\s+)?([^,.;!?：:]{1,100}?)\s+project(?:\s*[,.;]|\s+(?:to|for)\b)/iu.exec(body);
-  return match?.[1]?.trim();
+  // Skip only a complete hand-off or an explicit transition to new work.
+  // Quoted instructions, examples and conditional openings keep their context.
+  const opening = text.trim().replace(
+    /^(?:(?:(?:原来(?:的)?|原先(?:的)?|旧的?)(?:事|问题|委托|任务)(?:先)?(?:放着|留着|搁置|保持原样)|我另有件事|另外|separately)[。.!；;，,]\s*)+/iu, "",
+  );
+  const heading = namedHeading.exec(opening);
+  const body = opening.slice(heading?.[0].length ?? 0).trim();
+  if (/(?:改用|切换到|换用|instead use|switch to)/iu.test(body)) return;
+  const match = /^(?:请)?(?:在|使用)\s*([^，。；,.!?：:]{1,160}?)\s*项目(?=里|内|中|[，,]|(?:另建|新建|创建|另开|另起))/u.exec(body)
+    ?? /^(?:please\s+)?(?:in|within|use|using)\s+(?:the\s+)?([^,.;!?：:]{1,160}?)\s+project(?:\s*[,.;]|\s+(?:to|for)\b)/iu.exec(body)
+    ?? /^(?:这次|这一次|本次)?(?:请)?(?:使用|用)\s*([^，。；,.!?：:]{1,160}?)[，,](?=\s*\S)/u.exec(body);
+  const name = match?.[1]?.trim();
+  return name?.replace(/^(?:「(.+)」|“(.+)”|"(.+)")$/u, (_, a, b, c) => a ?? b ?? c);
 }
 
 function namedAssignmentParts(parts: string[], waitingTitle: string) {
