@@ -147,6 +147,40 @@ test("An inferred project or memory cannot use another action or an example as e
   );
 });
 
+test("A verified independent clause keeps its steps while a private answer stays on its original thread", async (t) => {
+  const f = await fixture(t);
+  const g = f.app.s.commission("Investigate private account details", uid());
+  f.app.s.adapters.codex.start = async (c) => {
+    c.reference("old-thread", "turn");
+    c.emit({ key: "start", type: "run.started", title: "Started" });
+    c.emit({
+      key: "q",
+      type: "agent.message",
+      title: "Which account?",
+      data: { followup: "Which account?" },
+    });
+    c.emit({ key: "end", type: "run.completed", title: "Ended" });
+  };
+  await f.app.worker.tick();
+  const q = timeline(f.app.db).at(-1)!;
+  const answer = "Use the private account PRIVATE-712.";
+  const separate =
+    "Separately review items A and B. Write a file listing both, then check its contents.";
+  f.app.conversation.route = async () => [
+    work("", { type: "supply", clause: answer, target: g.id }),
+    work("Review items", { clause: separate }),
+  ];
+  await f.send(answer + " " + separate, uid(), q.id);
+  const n = f.app.db.must("SELECT * FROM goals WHERE id<>?", g.id);
+  assert.equal(n.description, separate);
+  assert.doesNotMatch(n.description + n.title, /PRIVATE-712/);
+  const queued = f.app.db.all(
+    "SELECT goal_id,content FROM user_messages WHERE status='queued'",
+  );
+  assert.equal(queued.find((v) => v.goal_id === g.id)?.content, answer);
+  assert.equal(queued.find((v) => v.goal_id === n.id)?.content, separate);
+});
+
 test("Choosing a separate assignment after a clarification and restart carries only its original material and the choice", async (t) => {
   const f = await fixture(t);
   const g = f.app.s.commission(

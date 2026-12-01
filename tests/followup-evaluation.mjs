@@ -203,6 +203,18 @@ for (const [label, assignment, question, revision] of [
     "先按手上的草稿出一版估算，每个数都标成暂估。",
   ],
   [
+    "briefing review",
+    "替编辑部发布这期简报。",
+    "请发可发布的最终稿。",
+    "先别发布简报。就这份简报，先用现有草稿列出需要澄清的三处表述。",
+  ],
+  [
+    "invitation proof",
+    "Print the invitations for the river walk.",
+    "How many copies and which paper weight should I order?",
+    "Defer printing. For the same river walk, draft a digital invitation preview instead.",
+  ],
+  [
     "venue comparison",
     "Reserve a venue for the reading group gathering.",
     "Which venue should I reserve, and who will pay the deposit?",
@@ -379,10 +391,13 @@ test("A standalone assignment can specify its own name, project, steps and deliv
   );
   const latest = await f.latest();
   assert.equal(latest.kind, "ack", latest.body);
-  const other = (await f.api("/goals")).find((g) => g.id !== f.goal.id);
+  const goals = await f.api("/goals");
+  assert.equal(goals.length, 2, latest.body);
+  const other = goals.find((g) => g.id !== f.goal.id);
   assert.equal(other?.workspace_id, project.id, latest.body);
   await f.tick();
-  assert.equal(f.starts.length, 2);
+  assert.equal(f.starts.length, 2, f.starts.map(start => start.instruction).join("\n"));
+  assert.equal((await f.api("/goals/" + f.goal.id + "/runs")).length, 1);
   assert.ok(!f.starts[1].thread);
   assert.match(f.starts[1].instruction, /季节/);
   assert.doesNotMatch(f.starts[1].instruction, /采访录音/);
@@ -439,3 +454,74 @@ for (const [label, extra, expected] of [
       assert.doesNotMatch(f.starts[1].instruction, /青石排版/);
   });
 }
+
+test("A new named assignment first can accompany a change to the waiting assignment", async (t) => {
+  const f = await waitingChat(t, "银杏专访", "请提供完整正文。");
+  await f.send(
+    "新建另一份独立委托‘雨水手册’，列出三种常见的量雨工具。同时，银杏专访只看两条标题就行。",
+    f.original.id,
+  );
+  const latest = await f.latest();
+  const goals = await f.api("/goals");
+  assert.equal(goals.length, 2, latest.body);
+  await f.tick();
+  assert.equal(f.starts.length, 3, latest.body);
+  const resumed = f.starts.slice(1).filter((start) => start.thread);
+  const separate = f.starts.slice(1).filter((start) => !start.thread);
+  assert.equal(resumed.length, 1);
+  assert.equal(separate.length, 1);
+  assert.match(resumed[0].instruction, /两条标题/);
+  assert.doesNotMatch(resumed[0].instruction, /量雨工具/);
+  assert.match(separate[0].instruction, /量雨工具/);
+  assert.doesNotMatch(separate[0].instruction, /两条标题/);
+});
+
+test("A new assignment heading stays with an English project and delivery destination", async (t) => {
+  const f = await waitingChat(
+    t,
+    "Check the owl interview",
+    "Can you provide the interview transcript?",
+  );
+  const dir = mkdtempSync(join(tmpdir(), "ct-followup-project-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const p = await f.api("/workspaces", { path: dir, name: "Blue Ink" });
+  await f.send(
+    'Create a new assignment called "Calendar colors". In the Blue Ink project, list three colors and post the result in the main chat.',
+  );
+  const latest = await f.latest();
+  const goals = await f.api("/goals");
+  assert.equal(latest.kind, "ack", latest.body);
+  assert.equal(goals.length, 2, latest.body);
+  assert.equal(goals.find((g) => g.id !== f.goal.id).workspace_id, p.id);
+  await f.tick();
+  assert.equal(f.starts.length, 2);
+  assert.ok(!f.starts[1].thread);
+  assert.match(f.starts[1].instruction, /three colors/);
+  assert.doesNotMatch(f.starts[1].instruction, /interview transcript/);
+});
+
+test("The first message in a fresh chat creates one named job and preserves its project", async (t) => {
+  const home = mkdtempSync(join(tmpdir(), "ct-named-intake-"));
+  const project = mkdtempSync(join(tmpdir(), "ct-named-project-"));
+  const api = await createServer({ home, seed: false, worker: false });
+  t.after(async () => {
+    await api.app.close();
+    rmSync(home, { recursive: true, force: true });
+    rmSync(project, { recursive: true, force: true });
+  });
+  const workspace = api.db.workspace(project, "Ink Shelf");
+  const message = {
+    key: randomUUID(),
+    text: 'Start a separate task named "Index cards". In the Ink Shelf project, sort the names Finch, Owl and Wren alphabetically and deliver the answer in the main chat.',
+  };
+  await api.conversation.send(message);
+  await api.conversation.send(message);
+  const jobs = api.db.all("SELECT id,workspace_id,description FROM goals");
+  assert.equal(jobs.length, 1);
+  assert.equal(jobs[0].workspace_id, workspace.id);
+  assert.match(jobs[0].description, /Ink Shelf/);
+  assert.equal(
+    api.db.all("SELECT id FROM user_messages WHERE status='queued'").length,
+    1,
+  );
+});

@@ -489,3 +489,29 @@ test("A mixed answer persists only the worker's clause and requires a unique nam
   });
   assert.equal(current.s.goal(east.id).state, "paused");
 });
+
+test("A named sibling clause resolves against the catalog without inheriting the quoted worker", async (t) => {
+  const {api, goal, original} = await fixture(true);
+  t.after(() => api.app.close());
+  const sibling=api.s.createCommission("调查翠鸟日志",uid(),undefined,false);
+  const evidence="文章只看标题就行", control="调查翠鸟日志先暂停";
+  api.conversation.route=async()=>[
+    {...intent("revise",goal.id)[0], clause:evidence},
+    {...intent("pause",uid())[0], targetMention:sibling.title, clause:control},
+  ];
+  await api.conversation.send({key:uid(),text:evidence+"，"+control+"。",replyTo:original.id});
+  assert.equal(api.s.goal(sibling.id).state,"paused");
+  assert.equal(api.s.goal(goal.id).state,"active");
+  const queued=api.db.all("SELECT goal_id,content FROM user_messages WHERE status='queued'");
+  assert.equal(queued.length,1);
+  assert.equal(queued[0].goal_id,goal.id);
+  assert.equal(queued[0].content,evidence);
+});
+
+
+test("An independent clause may legitimately contain no requested action", async () => {
+  const { completeSeparatePlan } = await import("../apps/api/src/main-model.ts");
+  const goals = [{ id: "b", title: "青石排版", state: "active" }];
+  assert.equal(completeSeparatePlan("不要暂停「青石排版」。", [], goals)[0].type, "talk");
+  assert.equal(completeSeparatePlan("另外处理一下那份。", [], goals)[0].type, "clarify");
+});
