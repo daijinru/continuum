@@ -13,6 +13,24 @@ const operations = new Map<string, Operation>([
   ["continue", "continue"], ["重跑", "rerun"], ["rerun", "rerun"], ["re-run", "rerun"],
 ]);
 
+// These complete commands refer to the selected assignment. Its descriptive
+// words ("the original job") must not be interpreted as a literal assignment title.
+export function directRestore(text: string) {
+  return /^(?:请|现在|就|那就)?恢复(?:这一?[项个份])?(?:原来?的?|中断的)?(?:任务|委托|工作)[。！!\s]*$/u.test(text) ||
+    /^(?:please\s+)?(?:resume|restore)\s+(?:(?:this|the|my)\s+)?(?:(?:original|interrupted)\s+)?(?:assignment|job|task|work)(?:\s+now|,?\s+please)?[.!]?$/iu.test(text);
+}
+
+export function explicitResumeScope(instruction: string): "run" | "schedule" | undefined {
+  const schedule = /恢复(?:以后|今后|后续|未来|原来)?的?(?:排程|排期|日程|计划)|\b(?:resume|restore|reactivate|re-enable) (?:only )?(?:(?:the|my|future|regular|usual|original) )*(?:schedule|scheduling)\b/iu;
+  // Re-enabling a schedule may be accompanied by a separate, affirmative
+  // request to finish its interrupted occurrence.
+  const run = /(?:中断的?(?:这|那|上)?一?(?:轮|次|工作|委托|任务)|从上次中断|(?:继续|恢复|接着)(?:上|这)一?轮)|\b(?:interrupted (?:run|occurrence|job|task|assignment)|where (?:it|the .*? run) (?:stopped|left off))\b/iu;
+  if (instruction.split(/[，,。.!！；;\n]|\band\b|并且|然后|并(?=继续|恢复)/iu).some(clause =>
+    run.test(clause) && !schedule.test(clause) &&
+    !/不要|别|不用|不必|如果|假如|\b(?:not|never|unless|if)\b|n['’]t\b/iu.test(clause))) return "run";
+  if (schedule.test(instruction)) return "schedule";
+}
+
 function nameIn(value: string) {
   const text = value.trim();
   const quoted = /^(?:“([^”]+)”|‘([^’]+)’|「([^」]+)」|『([^』]+)』|"([^"]+)"|'([^']+)')$/u.exec(text);
