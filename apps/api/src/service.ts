@@ -47,6 +47,7 @@ export class Service {
   bus = new EventEmitter();
   closed = false;
   deciding = new Set<string>();
+  private withdrawing = new Set<string>();
   // A live run may reuse one explicit grant. A restarted or disconnected
   // execution must obtain a new one. The decision history stays in SQLite.
   private runGrants = new Map<string, string>();
@@ -159,6 +160,14 @@ export class Service {
     return {
       id: run.id,
       workspace,
+      withdrawalRequested: () => !this.closed && !!this.db.one("SELECT 1 FROM run_withdrawals WHERE run_id=?",run.id),
+      // This write precedes every provider turn/start, including a fallback.
+      // A crash after it cannot prove whether the request reached the provider.
+      beforeTurnStart: () => !this.closed && !!this.db.run(
+        `UPDATE codex_turn_dispatch SET attempted=1 WHERE run_id=?
+          AND NOT EXISTS (SELECT 1 FROM run_withdrawals WHERE run_id=?)`,
+        run.id, run.id,
+      ).changes,
       imageUrls: this.db.all(`SELECT i.mime,i.bytes FROM user_messages u
         JOIN main_input_images m ON m.message_id=coalesce(u.image_message,u.id)
         JOIN conversation_images i ON i.id=m.image_id WHERE u.id=? AND u.goal_id=?
@@ -182,13 +191,14 @@ export class Service {
         });
       },
       reference: (thread, turn) => {
-        if (!this.closed)
-          this.db.run(
+        if (this.closed) return;
+        this.db.run(
             "UPDATE agent_runs SET thread_id=?,turn_id=coalesce(?,turn_id) WHERE id=?",
             thread,
             turn || null,
             run.id,
           );
+        if (turn) queueMicrotask(() => void this.interruptWithdrawn(run.id));
       },
       emit: (e) => {
         if (!this.closed) this.event(run.id, e);
@@ -239,6 +249,8 @@ export class Service {
       stamp,
       stamp,
     );
+    if (goal.provider === "codex")
+      db.run("INSERT INTO codex_turn_dispatch(run_id) VALUES(?)", id);
     this.move(this.run(id), "starting");
     db.run("INSERT INTO main_run_scope VALUES(?,?)", id, goal.constraints_json);
     return this.run(id);
@@ -411,7 +423,8 @@ export class Service {
         redact(e.title),
       );
       const event = db.must("SELECT * FROM raw_events WHERE id=?", eventId);
-      if (e.approval && !r.finished && r.status !== "unknown") {
+      const withdrawnRequest = e.approval && db.one("SELECT 1 FROM run_withdrawals WHERE run_id=?", id);
+      if (e.approval && !withdrawnRequest && !r.finished && r.status !== "unknown") {
         const a = e.approval;
         db.run(
           "INSERT OR IGNORE INTO inbox_items(id,goal_id,run_id,request_id,status,title,action,reason,scope,risk,created,expires,kind,blocking,allow_for_run,masked_command,single_use) VALUES(?,?,?,?,'pending',?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -468,7 +481,7 @@ export class Service {
         "system.reconciled": e.data?.status as RunStatus,
       };
       const target = targets[e.type];
-      if (target) this.move(r, target);
+      if (target && !withdrawnRequest) this.move(r, target);
       if (
         !r.finished &&
         ["succeeded", "failed", "interrupted", "unknown"].includes(target)
@@ -498,11 +511,15 @@ export class Service {
       db.run("UPDATE agent_runs SET heartbeat=? WHERE id=?", stamp, id);
       projectStory(db, r, event, e);
       if (e.type === "agent.message" && e.data?.delivery === "async") deliverUpdate(db, r, event);
-      if (!r.finished && target && this.run(id).finished)
+      if (!r.finished && target && this.run(id).finished) {
+        db.run("DELETE FROM run_withdrawals WHERE run_id=?", id);
+        db.run("DELETE FROM codex_turn_dispatch WHERE run_id=?", id);
+        this.withdrawing.delete(id);
         requestLanguage.run(
           db.one("SELECT language FROM main_tasks WHERE goal_id=?", r.goal_id)?.language ?? "zh-CN",
           () => reportRun(db, r, target, e.title),
         );
+      }
       if (e.approval && !r.finished && r.status !== "unknown") {
         const item = db.one(
           "SELECT * FROM inbox_items WHERE run_id=? AND request_id=?",
@@ -867,9 +884,29 @@ export class Service {
     this.verifyRunAfterDecision(item, "审批已过期，正在核对原运行是否已中断");
     await this.adapters[run.provider].interrupt(run.id).catch(() => {});
   }
+  // Wait for the provider's turn ID. Only its terminal event confirms the stop.
+  async interruptWithdrawn(id: string) {
+    if (this.closed || this.withdrawing.has(id)) return;
+    const run = this.db.one(`SELECT r.* FROM agent_runs r JOIN run_withdrawals w ON w.run_id=r.id
+      WHERE r.id=? AND r.finished IS NULL AND r.status!='unknown' AND r.turn_id IS NOT NULL`,id);
+    if (!run) return;
+    this.withdrawing.add(id);
+    try {
+      await this.adapters[run.provider].interrupt(id);
+    } catch {
+      this.withdrawing.delete(id);
+    }
+  }
   async reconcile(id: string) {
     const r = this.run(id);
     if (r.status !== "unknown") return r;
+    if (!r.turn_id && this.db.one(
+      `SELECT 1 FROM codex_turn_dispatch d JOIN run_withdrawals w USING(run_id)
+        WHERE d.run_id=? AND d.attempted=0`, r.id,
+    )) {
+      this.event(id, {key:"withdrawn-before-turn",type:"run.interrupted",title:"委托已撤回，本轮未启动"});
+      return this.run(id);
+    }
     const status = await this.adapters[r.provider].reconcile(this.context(r));
     if (status !== "unknown")
       this.event(id, {
@@ -915,6 +952,7 @@ export class Service {
           continue;
         }
         await this.demo.reconcile(context);
+        await this.interruptWithdrawn(r.id);
         continue;
       }
       if (r.provider === "demo") {

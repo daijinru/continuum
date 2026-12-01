@@ -1024,10 +1024,14 @@ export class MainConversation {
           );
           if (a.type === "stop") {
             const live = db.one(
-              "SELECT id,provider FROM agent_runs WHERE goal_id=? AND status IN ('running','waiting_approval')",
+              "SELECT id,goal_id FROM agent_runs WHERE goal_id=? AND finished IS NULL",
               g.id,
             );
-            if (live) interrupts.push(live);
+            if (live) {
+              db.run("INSERT OR IGNORE INTO run_withdrawals(run_id) VALUES(?)", live.id);
+              db.run("UPDATE inbox_items SET status='expired',version=version+1 WHERE run_id=? AND kind!='decision' AND status IN ('pending','deferred')", live.id);
+              interrupts.push(live);
+            }
             db.run(
               "UPDATE schedule_jobs SET state='disabled' WHERE goal_id=?",
               g.id,
@@ -1035,7 +1039,8 @@ export class MainConversation {
             db.run("UPDATE main_tasks SET next_at=NULL WHERE goal_id=?", g.id);
           }
           answers.push(
-            say("{0}: {1} ", g.title, a.type === "pause" ? say("New runs paused.") : a.type === "stop" ? say("Future work and delivery stopped.") : say("Resumed.")),
+            say("{0}: {1} ", g.title, a.type === "pause" ? say("New runs paused.") : a.type === "stop" ? say("Future work and delivery stopped.") : say("Resumed.")) + (a.type === "stop" && interrupts.some(r => r.goal_id === g.id)
+              ? say("Waiting for the worker to confirm that the current run has stopped.") : ""),
           );
         } else if (a.type === "preference") {
           const prefs: string[] = JSON.parse(g.constraints_json);
@@ -1115,10 +1120,7 @@ export class MainConversation {
           user,
         );
     });
-    // Cancellation is best-effort and comes after the committed withdrawal.
-    // A provider may already have performed an external action.
-    for (const r of interrupts)
-      void this.s.adapters[r.provider].interrupt(r.id).catch(() => {});
+    for (const r of interrupts) void this.s.interruptWithdrawn(r.id);
     return { id: b.key };
   }
 }
