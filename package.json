@@ -20,7 +20,8 @@
     "test:codex": "node scripts/check-codex.ts",
     "desktop:dev": "node scripts/desktop-dev.mjs",
     "desktop:package": "pnpm build && node scripts/package-desktop.mjs",
-    "desktop:test": "node tests/desktop-lifecycle.mjs"
+    "desktop:test": "node tests/desktop-lifecycle.mjs",
+    "desktop:test:approvals": "node tests/desktop-approval-boundaries.mjs"
   },
   "dependencies": {
     "fastify": "5.6.2",
