@@ -325,6 +325,11 @@ function selectedControl(text: string): "stop" | "pause" | undefined {
   if (verb) return /^(?:暂停|pause)$/iu.test(verb) ? "pause" : "stop";
 }
 
+function currentWorkerQuestion(db: Store, goal: string) {
+  return db.one(`SELECT m.* FROM main_messages m JOIN followup_questions f ON f.message_id=m.id
+    WHERE f.answer_id IS NULL AND f.run_id=(SELECT id FROM agent_runs WHERE goal_id=? ORDER BY created DESC,rowid DESC LIMIT 1)`, goal);
+}
+
 export class MainConversation {
   s: Service;
   route: Interpret;
@@ -545,6 +550,39 @@ export class MainConversation {
       return { id: user };
     });
   }
+  private receiveImages(b: Send, text: string, reply?: Row) {
+    const { db } = this.s;
+    const images = b.images!;
+    const instruction = text || say("Analyze the attached images.");
+    return db.tx(() => {
+      const related = reply ? db.all("SELECT goal_id FROM main_refs WHERE message_id=?", reply.id) : [];
+      if (!b.focus && related.length > 1) throw new Problem(say("Select the assignment that should receive the images."));
+      const selected = b.focus ?? related[0]?.goal_id;
+      const open = selected && (!reply || reply.kind === "status") ? currentWorkerQuestion(db, selected) : undefined;
+      const question = open ?? reply ?? db.one("SELECT * FROM main_messages ORDER BY seq DESC LIMIT 1");
+      const followup = question && (reply || question.kind === "question") ? followupFor(db, question) : undefined;
+      const target = selected ?? followup?.goal;
+      if (followup?.goal === target && followup?.clarification?.plan)
+        throw new Problem(say("The approach is waiting for your approval. Add a caption to confirm it or explain what to do with these images."));
+      const goal = target ? this.s.goal(target) : this.s.createCommission(instruction, b.key);
+      const user = post(db, "user", "message", text, [goal.id], "in:" + b.key, b.replyTo ?? null, b.key, b.focus ?? null);
+      attachImages(db, user, images);
+      if (target) {
+        const mode = db.one("SELECT mode FROM main_tasks WHERE goal_id=?", target)?.mode;
+        if (goal.state !== "active" || goal.provider !== "codex" || (mode && mode !== "work"))
+          throw new Problem(say("Choose a resumable Codex assignment or remove the link to send images."));
+        if (followup && followup.goal === target) {
+          if (!answerFollowup(db, followup, user, instruction))
+            throw new Problem(say("This question can no longer receive information. Remove the link to send images."));
+        } else {
+          const prior = db.one("SELECT id FROM agent_runs WHERE goal_id=? AND thread_id IS NOT NULL ORDER BY created DESC,rowid DESC LIMIT 1", target);
+          db.run("INSERT INTO user_messages(id,goal_id,scope,ref,content,created,status,source_run) VALUES(?,?,'goal',?,?,?,'queued',?)", user,target,target,instruction,now(),prior?.id ?? null);
+        }
+      }
+      post(db, "assistant", "ack", say("Images received and queued for analysis."), [goal.id], "ack:" + user, user);
+      return { id: user };
+    });
+  }
   async handle(b: Send) {
     const { db } = this.s,
       text = redact(b.text);
@@ -590,39 +628,10 @@ export class MainConversation {
           return db.tx(() => proposeMemory(db, b.key, text, plan, reply));
       }
     }
-    const linkedImage = reply && db.one("SELECT 1 FROM main_refs WHERE message_id=?", reply.id);
     const simpleImage = !text || /^(?:读图|分析图片|看图|analy[sz]e (?:the )?image)[。.!！]?$/i.test(text);
-    const captionOnQuestion = b.images?.length && !simpleImage && (reply?.kind === "question" ||
-      (!reply && b.focus && db.one(`SELECT 1 FROM followup_questions WHERE answer_id IS NULL AND
-        run_id=(SELECT id FROM agent_runs WHERE goal_id=? ORDER BY created DESC,rowid DESC LIMIT 1)`,b.focus)));
-    if (b.images?.length && !captionOnQuestion && !reply?.origin.startsWith("followup-clarify:") && (b.focus || linkedImage || (simpleImage && !reply))) {
-      const images = b.images;
-      const instruction = text || say("Analyze the attached images.");
-      return db.tx(() => {
-        const related = reply ? db.all("SELECT goal_id FROM main_refs WHERE message_id=?", reply.id) : [];
-        if (!b.focus && related.length > 1) throw new Problem(say("Select the assignment that should receive the images."));
-        const question = reply ?? db.one("SELECT * FROM main_messages ORDER BY seq DESC LIMIT 1");
-        const followup = question && (reply || question.kind === "question") ? followupFor(db, question) : undefined;
-        const target = b.focus ?? related[0]?.goal_id ?? followup?.goal;
-        const goal = target ? this.s.goal(target) : this.s.createCommission(instruction, b.key);
-        const user = post(db, "user", "message", text, [goal.id], "in:" + b.key, b.replyTo ?? null, b.key, b.focus ?? null);
-        attachImages(db, user, images);
-        if (target) {
-          const mode = db.one("SELECT mode FROM main_tasks WHERE goal_id=?", target)?.mode;
-          if (goal.state !== "active" || goal.provider !== "codex" || (mode && mode !== "work"))
-            throw new Problem(say("Choose a resumable Codex assignment or remove the link to send images."));
-          if (followup && followup.goal === target) {
-            if (!answerFollowup(db, followup, user, instruction))
-              throw new Problem(say("This question can no longer receive information. Remove the link to send images."));
-          } else {
-            const prior = db.one("SELECT id FROM agent_runs WHERE goal_id=? AND thread_id IS NOT NULL ORDER BY created DESC,rowid DESC LIMIT 1", target);
-            db.run("INSERT INTO user_messages(id,goal_id,scope,ref,content,created,status,source_run) VALUES(?,?,'goal',?,?,?,'queued',?)", user,target,target,instruction,now(),prior?.id ?? null);
-          }
-        }
-        post(db, "assistant", "ack", say("Images received and queued for analysis."), [goal.id], "ack:" + user, user);
-        return { id: user };
-      });
-    }
+    if (b.images?.length && simpleImage && !reply?.origin.startsWith("followup-clarify:") &&
+      (b.focus || !reply || db.one("SELECT 1 FROM main_refs WHERE message_id=?", reply.id)))
+      return this.receiveImages(b, text, reply);
     if (b.focus) this.s.goal(b.focus);
     // A bare project name can answer the last request only when it has a
     // single open question. Explicit replies also work after other messages.
@@ -717,8 +726,7 @@ export class MainConversation {
     const statusGoals = latest?.kind === "status" ? refs(latest.id) : [];
     const questionGoal = !b.replyTo && b.focus ? b.focus : statusGoals.length === 1 ? statusGoals[0] : undefined;
     if (questionGoal && (!reply || reply.kind === "status"))
-      questionMessage = db.one(`SELECT m.* FROM main_messages m JOIN followup_questions f ON f.message_id=m.id
-        WHERE f.answer_id IS NULL AND f.run_id=(SELECT id FROM agent_runs WHERE goal_id=? ORDER BY created DESC,rowid DESC LIMIT 1)`, questionGoal);
+      questionMessage = currentWorkerQuestion(db, questionGoal);
     const candidate = questionMessage && followupFor(db, questionMessage);
     const followup = selectionQuestion || (b.focus && b.focus !== candidate?.goal) ? undefined : candidate;
     const possibleLegacyQuestion = adjacentResult && questionMessage?.id === latest?.id && !!followup;
@@ -975,6 +983,13 @@ export class MainConversation {
           }
         }
       }
+    }
+    if (actions.some(a => a.type === "supply_image")) {
+      const selected = actions[0];
+      if (actions.length !== 1 || !b.images?.length || bound.length !== 1 || selected.target !== bound[0] ||
+        (b.focus && b.focus !== selected.target))
+        throw new Problem(say("Select the assignment that should receive the images."));
+      return this.receiveImages(b, text, reply);
     }
     const readings = new Map<Intent, string[]>();
     for (const a of actions) {

@@ -124,6 +124,7 @@ export const chinese = {
   "Message ID conflict": "消息编号冲突",
   "Analyze the attached images.": "请分析随消息发送的图片。",
   "Select the assignment that should receive the images.": "请先选择要接收图片的委托",
+  "The approach is waiting for your approval. Add a caption to confirm it or explain what to do with these images.": "这项委托在等你确认方案。请随图写明是否确认，或说明图片的用途。",
   "Choose a resumable Codex assignment or remove the link to send images.": "请选择可继续执行的 Codex 委托，或取消关联后发送图片",
   "This question can no longer receive information. Remove the link to send images.": "原问题当前不能接收资料，请取消关联后发送图片",
   "Images received and queued for analysis.": "已收到图片，已排队分析。",
