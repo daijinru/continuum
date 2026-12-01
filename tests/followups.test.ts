@@ -163,6 +163,28 @@ test("An adjacent worker question does not appear as a quote or selected goal on
   assert.doesNotMatch(starts[0].instruction, /工号|排查合成样例/);
 });
 
+test("An unquoted reply can revise a plain-text question recorded by an older worker", async (t) => {
+  const { api, goal, original } = await fixture(false);
+  t.after(() => api.app.close());
+  assert.equal(original.kind, "result");
+  api.conversation.route = async (input) => {
+    assert.equal(input.replyText, null);
+    assert.equal(input.followup?.addressedBy, "previous_message");
+    assert.ok(input.followup.question.includes(question));
+    return intent("revise", goal.id);
+  };
+  await api.conversation.send({
+    key: uid(),
+    text: "先跳过时间，按已有线索做一版。",
+  });
+  assert.match(timeline(api.db).at(-1)!.body, /新要求/);
+  assert.equal(
+    api.db.must("SELECT goal_id FROM user_messages WHERE status='queued'")
+      .goal_id,
+    goal.id,
+  );
+});
+
 test("Resolving an ambiguous source after restart sends its original text once to the waiting thread", async (t) => {
   const { api, home, goal } = await fixture(true);
   let current = api;
@@ -331,4 +353,36 @@ test("Changing a live request survives restart, applies to later answers on that
   const after = current.s.goal(goal.id);
   assert.equal(after.constraints_json, goal.constraints_json);
   assert.equal(after.workspace_id, goal.workspace_id);
+});
+
+test("A completed structured delivery with an optional question stays on the ordinary chat path", async (t) => {
+  const { api, goal } = await fixture(true);
+  t.after(() => api.app.close());
+  api.s.adapters.codex.start = async (ctx) => {
+    ctx.emit({ key: "start", type: "run.started", title: "Started" });
+    ctx.emit({
+      key: "message",
+      type: "agent.message",
+      title: "Here is the finished report. Would you like a checklist?",
+      data: { structuredDelivery: true },
+    });
+    ctx.emit({ key: "end", type: "run.completed", title: "Done" });
+  };
+  await api.s.start(goal.id, uid(), "Complete the report");
+  const delivered = timeline(api.db).at(-1)!;
+  assert.equal(delivered.kind, "result");
+  api.conversation.route = async (input) => {
+    assert.equal(input.followup, undefined);
+    return intent("talk", "", "You're welcome.");
+  };
+  await api.conversation.send({ key: uid(), text: "Thanks!" });
+  await api.conversation.send({
+    key: uid(),
+    text: "Thanks again.",
+    replyTo: delivered.id,
+  });
+  assert.equal(
+    api.db.all("SELECT * FROM user_messages WHERE status='queued'").length,
+    0,
+  );
 });

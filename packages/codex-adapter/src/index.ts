@@ -7,6 +7,7 @@ import { expireCatalog, modelCatalog, modelRejected, selectModel } from "./model
 import type { ModelSelection } from "../../agent-core/src/index.ts";
 import { Rpc, RpcRejection, type Packet } from "./rpc.ts";
 import { codexEnvironment } from "./cli.ts";
+import { deliverySchema, readDelivery } from "./delivery.ts";
 import {
   redact,
   maskSecrets,
@@ -145,29 +146,67 @@ export class CodexAdapter implements AgentAdapter {
       const instruction = [c.instruction];
       if (c.managedCommission)
         instruction.push("在委托目录内自行完成日常步骤，不请求提权，不绕过沙箱。若资料不可得，直接说明未完成的部分和需要用户提供的资料，不要让用户确认命令。仅当用户需要决定业务取舍时提出具体问题。");
-      instruction.push("若本轮因缺少用户资料而停止，在最终回复末尾另起一行写「待补充：」和要用户回答的一个具体问题。可选建议不使用这一行。");
+      let structuredDelivery = result.modelProvider === "openai";
       const tier = c.workload ?? "standard";
       const catalog = await modelCatalog(result.modelProvider, c.workspace, rpc);
       const models = c.imageUrls?.length ? catalog.filter(model => model.inputModalities.includes("image")) : catalog;
       if (catalog.length && !models.length) throw new RpcRejection("当前模型不支持图片分析");
       const choice = selectModel(models, tier);
       const defaults: ModelSelection = { model: result.model, effort: result.reasoningEffort ?? undefined, fallback: true };
-      const startTurn = (override: ModelSelection) => rpc.call("turn/start", {
-        model: override.model,
-        effort: override.effort,
-        threadId: result.thread.id,
-        input: [{ type: "text", text: instruction.join("\n\n"), text_elements: [] },
-          ...(c.imageUrls ?? []).map(url => ({ type: "image" as const, url }))],
-        approvalPolicy: policy.approvalPolicy,
-        approvalsReviewer: "user",
-        sandboxPolicy: {
-          type: "workspaceWrite",
-          writableRoots: [c.workspace],
-          networkAccess: false,
-          excludeTmpdirEnvVar: true,
-          excludeSlashTmp: true,
-        },
-      });
+      const sendTurn = (override: ModelSelection) =>
+        rpc.call("turn/start", {
+          model: override.model,
+          effort: override.effort,
+          threadId: result.thread.id,
+          ...(structuredDelivery ? { outputSchema: deliverySchema(c.id) } : {}),
+          input: [
+            {
+              type: "text",
+              text: [
+                ...instruction,
+                structuredDelivery
+                  ? "将用户可见的完整回复原样写入 message，保留所需的 Markdown、代码、链接和格式。若本轮工作因缺少用户资料或业务选择而停止，把必须让用户回答的具体问题写入 requiredInput。已经完成、有可选的下一步或只是受外部条件限制时，requiredInput 填空字符串。"
+                  : "若本轮因缺少用户资料而停止，在最终回复末尾另起一行写「待补充：」和要用户回答的一个具体问题。可选建议不使用这一行。",
+              ].join("\n\n"),
+              text_elements: [],
+            },
+            ...(c.imageUrls ?? []).map((url) => ({
+              type: "image" as const,
+              url,
+            })),
+          ],
+          approvalPolicy: policy.approvalPolicy,
+          approvalsReviewer: "user",
+          sandboxPolicy: {
+            type: "workspaceWrite",
+            writableRoots: [c.workspace],
+            networkAccess: false,
+            excludeTmpdirEnvVar: true,
+            excludeSlashTmp: true,
+          },
+        });
+      const startTurn = async (override: ModelSelection) => {
+        try {
+          return await sendTurn(override);
+        } catch (e) {
+          // Only an explicit pre-start format rejection is safe to retry.
+          if (
+            !structuredDelivery ||
+            s.turn ||
+            s.ended ||
+            !(e instanceof RpcRejection) ||
+            !/output[_ -]?schema|response[_ -]?format|json[_ -]?schema|structured output/i.test(
+              e.message,
+            ) ||
+            !/unsupported|not support|unknown (?:field|parameter)|unrecognized|unexpected (?:field|parameter)/i.test(
+              e.message,
+            )
+          )
+            throw e;
+          structuredDelivery = false;
+          return sendTurn(override);
+        }
+      };
       c.selection?.(choice.model ? choice : defaults);
       let started;
       try {
@@ -470,16 +509,30 @@ export class CodexAdapter implements AgentAdapter {
       return;
     }
     if (item.type === "agentMessage") {
-      const question = item.questions?.map(q =>
-        q.options?.length ? q.title + "（" + q.options.join(" / ") + "）" : q.title
-      ).join("\n") || (item.phase !== "commentary" && /(?:^|\n)待补充[：:]\s*([^\n]+)$/.exec(item.text.trim())?.[1]);
+      const delivery =
+        item.phase !== "commentary" ? readDelivery(item.text, c.id) : undefined;
+      const question =
+        item.questions
+          ?.map((q) =>
+            q.options?.length
+              ? q.title + "（" + q.options.join(" / ") + "）"
+              : q.title,
+          )
+          .join("\n") ||
+        (delivery
+          ? delivery.requiredInput
+          : item.phase !== "commentary" &&
+            /(?:^|\n)待补充[：:]\s*([^\n]+)$/.exec(item.text.trim())?.[1]);
       c.emit({
         key,
         type: "agent.message",
-        title: redact(item.text) || question || "Codex 消息",
+        title: redact(
+          (delivery?.message ?? item.text) || question || "Codex 消息",
+        ),
         data: {
           ...(item.phase ? { phase: item.phase } : {}),
           ...(item.delivery === "async" ? { delivery: "async" } : {}),
+          ...(delivery ? { structuredDelivery: true } : {}),
           ...(question ? { followup: redact(question) } : {}),
         },
         method,

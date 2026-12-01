@@ -35,13 +35,21 @@ export function followupFor(db: Store, message: Row) {
           message.id,
         )
       : undefined;
-  if (
-    !saved &&
-    !live &&
-    (!["result", "history"].includes(message.kind) ||
-      !message.origin?.startsWith("run:"))
-  )
-    return;
+  if (!saved && !live) {
+    if (
+      !["result", "history"].includes(message.kind) ||
+      !message.origin?.startsWith("run:")
+    )
+      return;
+    // A current final delivery explicitly reported that no answer is required.
+    // Older prose-only results may still be asking for information.
+    const last = db.one(
+      `SELECT json_extract(payload,'$.structuredDelivery') structured FROM raw_events
+      WHERE run_id=? AND type='agent.message' ORDER BY seq DESC LIMIT 1`,
+      message.origin.slice(4),
+    );
+    if (last?.structured) return;
+  }
   const run = db.one(
     "SELECT r.id,r.goal_id,r.thread_id,r.status,g.description assignment FROM agent_runs r JOIN goals g ON g.id=r.goal_id WHERE r.id=?",
     saved?.run_id ?? live?.run_id ?? message.origin.slice(4),

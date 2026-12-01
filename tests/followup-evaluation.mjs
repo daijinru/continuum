@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "../apps/api/src/server.ts";
 
-async function waitingChat(t, assignment, question) {
+async function waitingChat(t, assignment, question, marked = true) {
   const home = mkdtempSync(join(tmpdir(), "ct-followup-eval-"));
   const open = () => createServer({ home, seed: false, worker: false });
   let server = await open();
@@ -40,7 +40,7 @@ async function waitingChat(t, assignment, question) {
       key: "answer",
       type: "agent.message",
       title: first ? question : "Synthetic work complete.",
-      data: first ? { followup: question } : {},
+      data: first && marked ? { followup: question } : {},
     });
     ctx.emit({ key: "done", type: "run.completed", title: "Done" });
   };
@@ -61,7 +61,7 @@ async function waitingChat(t, assignment, question) {
   server.conversation.route = route;
   await server.worker.tick();
   const original = await latest();
-  assert.equal(original.kind, "question");
+  assert.equal(original.kind, marked ? "question" : "result");
   const [goal] = await api("/goals");
   return {
     api,
@@ -220,3 +220,37 @@ for (const [label, assignment, question, revision] of [
     },
   );
 }
+
+test("A plain-text request from an older worker accepts an unquoted change after restarting", async (t) => {
+  const f = await waitingChat(
+    t,
+    "核对本期公报的每条引用。",
+    "请提供原始资料，我需要和条目逐项核对。",
+    false,
+  );
+  const [first] = await f.api("/goals/" + f.goal.id + "/runs");
+  await f.restart();
+  const revision = "那就用已有目录先列出可能相关的条目。";
+  await f.send(revision);
+  const ack = await f.latest();
+  assert.match(ack.body, /新要求|revised requirements/i);
+  await f.tick();
+  assert.equal(f.starts.length, 2);
+  assert.equal(f.starts[1].thread, first.thread_id);
+  assert.ok(f.starts[1].instruction.includes(revision));
+});
+
+test("An optional suggestion at the end of an older delivery leaves a thank-you as conversation", async (t) => {
+  const f = await waitingChat(
+    t,
+    "Summarize the internal bulletin.",
+    "I delivered the requested summary. Would you also like a separate calendar?",
+    false,
+  );
+  await f.send("Thanks for the summary, that's all I needed.");
+  const latest = await f.latest();
+  assert.ok(["answer", "ack"].includes(latest.kind), latest.body);
+  await f.tick();
+  assert.equal(f.starts.length, 1, latest.body);
+  assert.equal((await f.api("/goals")).length, 1);
+});

@@ -20,6 +20,7 @@ pnpm test:codex
 | --- | --- |
 | 确认账号 | account/read，检查返回的账号对象 |
 | 新目标 / 继续原线程 | thread/start 或 thread/resume，随后 turn/start |
+| 交付或索要材料 | OpenAI 提供方通过 `turn/start.outputSchema` 分别返回完整回复和继续工作所需的问题。实时接收和 `thread/read` 补读均按本轮 ID 还原。其他提供方继续使用原生问题或末行标记。 |
 | 状态和证据 | turn/started、thread/status/changed、turn/plan/updated、item/started、item/completed、turn/completed |
 | 本次审批 | item/commandExecution/requestApproval、item/fileChange/requestApproval，返回 accept 或 decline |
 | 人工输入 | item/tool/requestUserInput，按每个问题的原 id 返回 answers。秘密输入及不可完整展示的请求拒绝接收 |
