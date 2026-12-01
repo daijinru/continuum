@@ -1,3 +1,4 @@
+import { routingCatalog, resolveCatalogTarget, directedActions } from "./goal-catalog.ts";
 import { decideMemory, directMemoryChange, linkedMemoryRequest, memoryCommand, proposeMemory } from "./memory-requests.ts";
 import { memorySubject, matchingMemories, rememberedFolder, rememberAssignmentNotes } from "./chat-memory.ts";
 import { observeProjectChoice } from "./project-choices.ts";
@@ -744,22 +745,26 @@ export class MainConversation {
           notify: "always",
         },
       ];
-    else
+    else {
+      const modelFocus = followup && !bound.length ? "" : focus;
+      const catalog = routingCatalog(goals, text, bound, modelFocus);
+      const visible = new Set(catalog.goals.map(g => g.id));
       actions = await this.route(
         {
           text,
-          goals: goals.map(({ id, title, state }) => ({
+          goals: catalog.goals.map(({ id, title, state }) => ({
             id, title, state,
             ...(bound.length === 1 && bound[0] === id ? { addressedByUser: true } : {}),
           })),
+          ...(catalog.shortened ? { limitedGoalCatalog: true } : {}),
           projects: db
             .projects()
             .map(({ name, enabled }) => ({ name, enabled: !!enabled })),
           ...(!bound.length && memorySubject(db,text,this.s.config().memoryMode) ? {identifySubject:true} : {}),
           ...(observeChoices ? {observeProjectChoice:true} : {}),
           ...(b.images?.length ? { attachedImages: b.images.length } : {}),
-          replyTargets: bound,
-          recentFocus: followup && !bound.length ? "" : focus,
+          replyTargets: bound.filter(id => visible.has(id)),
+          recentFocus: modelFocus,
           replyText: reply ? (followup?.clarification?.question ?? followup?.question ?? reply.body.slice(0, 400)) : null,
           followup: followup && {
             ...followup,
@@ -770,13 +775,30 @@ export class MainConversation {
           recent: recent.map((m) => ({
             role: m.role,
             text: m.body,
-            goals: refs(m.id),
+            goals: refs(m.id).filter(id => visible.has(id)),
             time: m.created,
           })),
           localTime: instant.toString(),
         },
         execMeter(db, null),
       );
+      if (actions.some(a => directedActions.has(a.type) && a.target)) {
+        const current = db.all("SELECT id,title,state FROM goals");
+        for (const a of actions) {
+          if (!directedActions.has(a.type) || !a.target) continue;
+          // Recheck against all assignments in case a namesake appeared while the model ran.
+          const args = [visible, catalog.shortened, a.target, text, bound, modelFocus] as const;
+          const prior = resolveCatalogTarget(goals, ...args);
+          const next = resolveCatalogTarget(current, ...args);
+          if (prior && prior === next) a.target = next;
+          else {
+            a.type = "clarify";
+            a.target = "";
+            a.text = say("Which assignment do you mean? Give its name or reply to its message.");
+          }
+        }
+      }
+    }
     if (b.images?.length) {
       const jobs = actions.filter(a => a.type === "work");
       if (jobs.length > 1) throw new Problem(say("Select the assignment that should receive the images."));
