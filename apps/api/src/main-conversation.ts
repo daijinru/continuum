@@ -826,7 +826,11 @@ export class MainConversation {
           replyText: !alreadySelected && reply ? (followup?.clarification?.question ?? followup?.question ?? reply.body.slice(0, 400)) : null,
           followup: followup && {
             ...followup,
-            clarification: followup.clarification && { request: followup.clarification.request, question: followup.clarification.question },
+            clarification: followup.clarification && {
+              request: followup.clarification.request,
+              question: followup.clarification.question,
+              ...(followup.clarification.plan ? { plan: true } : {}),
+            },
             addressedBy: reply ? "reply" : b.focus ? "selected_assignment" : "previous_message",
             ...(possibleLegacyQuestion ? {unmarkedResult:true} : {}),
           },
@@ -1012,7 +1016,10 @@ export class MainConversation {
           links.push(target.goal);
           const missing = a.type === "supply_partial" ? redact(a.text.trim()) : undefined;
           const revised = a.type === "revise";
-          if (!answerFollowup(db, target, user, a.clause ?? text, {missing,revised,clause:a.clause}))
+          const acceptedPlan = a.discussionPlan === "accepted" && target.clarification?.plan
+            ? say("Agreed approach: {0}\nUser confirmation: {1}", target.clarification.question, a.clause ?? text)
+            : a.clause;
+          if (!answerFollowup(db, target, user, a.clause ?? text, { missing, revised, clause: acceptedPlan }))
             answers.push(say("The original question can no longer accept information. ") + progress(db, this.s.goal(target.goal)));
           else if (missing) remaining = missing;
           else if (revised)
@@ -1022,7 +1029,7 @@ export class MainConversation {
           continue;
         }
         if (a.type === "clarify_followup" && followup && a.target === followup.goal) {
-          askFollowupClarification(db, followup, user, redact(a.text));
+          askFollowupClarification(db, followup, user, redact(a.text), a.discussionPlan === "proposed");
           continue;
         }
         if (a.type === "talk" || a.type === "clarify") {

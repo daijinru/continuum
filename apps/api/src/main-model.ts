@@ -203,11 +203,12 @@ export type Intent = z.infer<typeof action> & {
   statusReading?: StatusReading;
   clause?: string;
   targetMention?: string;
+  discussionPlan?: "proposed" | "accepted";
 };
 type PendingQuestion = Omit<Followup, "clarification"> & {
   addressedBy: "reply" | "selected_assignment" | "previous_message";
   unmarkedResult?: boolean;
-  clarification?: { request: string; question: string };
+  clarification?: { request: string; question: string; plan?: true };
 };
 type RoutingInput = Record<string, unknown> & {
   text: string;
@@ -231,7 +232,7 @@ const followupDecisions = [
 const responseToQuestion = z
   .object({
     standaloneRequest: z.string(),
-    decision: z.enum(followupDecisions),
+    decision: z.enum([...followupDecisions, "confirm_plan"]),
     evidence: z.string(),
     question: z.string(),
     replacedRequirement: z.string().optional(),
@@ -459,6 +460,46 @@ function statusAction(reading: StatusReading): Intent {
   return {type:"status", target:"", text:"", at:"", cadence:"once", notify:"always", statusReading:reading};
 }
 
+function literalExcerpt(text: string, quote: string) {
+  const value = quote.trim();
+  if (text.includes(value)) return value;
+  const closing: Record<string, string> = { "“": "”", '"': '"', "「": "」", "‘": "’" };
+  if (closing[value[0]] !== value.at(-1)) return "";
+  const inner = value.slice(1, -1).trim();
+  return text.includes(inner) ? inner : "";
+}
+
+// Check the scope of a hold before splitting the reply. A hypothetical method
+// and the instruction to wait can otherwise land on opposite sides of a cut.
+async function interpretExecutionHold(input: RoutingInput, meter: Meter): Promise<Intent | undefined> {
+  const approval = /(?:等|待)(?:到)?(?:我|我们)|(?:我|我们)(?:确认|同意|批准|点头|通知)(?:之?[前后]|才|再)|\b(?:wait for (?:my|our)|until (?:I|we)|let you know when|before (?:you|we) (?:start|run|proceed))\b/iu;
+  const discussion = /(?:不要|不用|不必|别|不)(?:实际)?(?:开始|动手|行动|执行|运行|继续)|(?:先|只)(?:谈|解释|讨论|聊聊|讲讲|说说)|\b(?:(?:just|only) (?:explain|discuss)|(?:don['’]t|do not|not yet) (?:start|run|execute|proceed|take action))\b/iu;
+  if (!approval.test(input.text) && !discussion.test(input.text)) return;
+  const now = z.enum(["explain_or_wait", "do_current_stage", "perform_work", "other"]);
+  const result = await structured(
+    `What does the user authorize NOW? Choose do_current_stage ONLY when the user explicitly asks the waiting worker to deliver a concrete result now on the same assignment and defers a different step until approval. Copy the exact words ordering the immediate result into evidence and those deferring the later step into later. Use perform_work for other concrete work, including a separate assignment. Choose other for actual status, lifecycle commands, quoted instructions or uncertainty. Only choose explain_or_wait when the WHOLE current request can be satisfied by discussing a possible approach in chat or waiting. For explain_or_wait, reply in ${language()} with practical criteria or steps and acknowledge the hold. Discussion needs no missing materials from the worker. Do not claim any work has started. Leave unused fields empty. Assignment and pending question: ${JSON.stringify(input.followup && [input.followup.assignment, input.followup.question.slice(-800)])}. Current user: ${JSON.stringify(input.text)}`,
+    object({ now: { type: "string", enum: now.options }, evidence: str, later: str, reply: str }),
+    meter,
+    value => z.object({ now, evidence: z.string().trim(), later: z.string().trim(), reply: z.string().trim().max(4000) }).parse(value),
+  );
+  const waiting = input.followup;
+  if (result.now === "do_current_stage" && waiting && !waiting.unmarkedResult &&
+      !waiting.clarification && waiting.addressedBy !== "previous_message") {
+    const immediate = literalExcerpt(input.text, result.evidence);
+    const later = literalExcerpt(input.text, result.later);
+    if (immediate && later && immediate !== later)
+      return { type: "revise", target: waiting.goal, text: "", at: "", cadence: "once", notify: "always" };
+  }
+  // This decision can only post a conversational answer. Quotation marks
+  // added around the evidence must never turn a hold into execution.
+  if (result.now !== "explain_or_wait" || !result.reply) return;
+  return {
+    type: input.followup ? "clarify_followup" : "talk",
+    target: input.followup?.goal ?? "", text: result.reply, at: "", cadence: "once", notify: "always",
+    ...(input.followup ? { discussionPlan: "proposed" } : {}),
+  };
+}
+
 export const interpret: Interpret = async (input, meter) => {
   const heading = namedHeading.exec(input.text);
   const reading = heading ? undefined : await readStatus(input, meter);
@@ -471,8 +512,10 @@ export const interpret: Interpret = async (input, meter) => {
   }
   if (reading) return [statusAction(reading)];
   const { followup, ...ordinary } = input;
-  if (!followup && !heading)
-    return interpretActions(ordinary, meter, false, !!input.targetQuestion);
+  if (!followup && !heading) {
+    const discussion = await interpretExecutionHold(input, meter);
+    return discussion ? [discussion] : interpretActions(ordinary, meter, false, !!input.targetQuestion);
+  }
   const otherGoals = (input.goals ?? []).filter((g) => g.id !== followup?.goal);
   const rawParts = heading
     ? [
@@ -520,10 +563,6 @@ export const interpret: Interpret = async (input, meter) => {
   if (named && parts.length === 1) return planNamed(input.text);
   if (!followup)
     return interpretActions(ordinary, meter, false, !!input.targetQuestion);
-  if (await revisesMethod(input, followup, parts, otherGoals, meter)) {
-    // A single revision preserves the complete user message, including the hold.
-    return [{type:"revise",target:followup.goal,text:"",at:"",cadence:"once",notify:"always"}];
-  }
   // “Keep the original job open. Separately, …” preserves the outstanding
   // question. Route only the explicitly independent request.
   if (parts.length > 1) {
@@ -531,13 +570,21 @@ export const interpret: Interpret = async (input, meter) => {
     const additional = parts.slice(1).join("").trim();
     const unchanged =
       /^keep (?:the |this |that |my |our )?[^.!?;]*\b(?:task|assignment|request|job) (?:open|unchanged|as (?:it )?is)$|^(?:原(?:来|先)?(?:的)?|这[项个份])?(?:委托|任务)(?:照常|保持原样|先留着)$/iu;
+    const waitForConsent =
+      /^(?:(?:原(?:来|先)?(?:的)?|这[项个份]|当前)?(?:委托|任务)(?:先)?(?:等|待)(?:我|我们)(?:确认|同意|批准|通知|点头)(?:之?后)?再(?:继续|开始|执行|开工)|(?:hold|leave) (?:the |this )?(?:original |current )?(?:task|assignment) (?:until I (?:confirm|approve)|pending my (?:approval|confirmation)))$/iu;
     if (
-      unchanged.test(first) &&
+      (unchanged.test(first) || waitForConsent.test(first)) &&
       /^(?:separately\b|(?:另外|另行|另起|另开))/iu.test(additional)
     ) {
       const actions = await planSide(additional);
       return actions.map((a) => ({ ...a, clause: additional }));
     }
+  }
+  const discussion = await interpretExecutionHold(input, meter);
+  if (discussion) return [discussion];
+  if (await revisesMethod(input, followup, parts, otherGoals, meter)) {
+    // A single revision preserves the complete user message, including the hold.
+    return [{type:"revise",target:followup.goal,text:"",at:"",cadence:"once",notify:"always"}];
   }
   const naturalText = (part: string) =>
     /\p{L}/u.test(part.replace(/https?:\/\/[^\s，。；！？]+/giu, ""));
@@ -665,13 +712,13 @@ ${directed ? "The user explicitly selected this worker's question. If their repl
 revise: the user changes what will count as a satisfactory result for this same work, the materials to use, or how far to go. This includes informal permission to use a less demanding method or deliver a limited answer with the evidence available. Classify this before checking what's missing under the old requirement. An instruction to change course can be a revision even when it reads like a complete request. Copy the user's exact words into evidence. A statement that they lack an input, without choosing another approach, is not itself a revision. Requests for progress, changes to ongoing preferences, stopping the assignment, and granting system permissions are not revisions.
 answer: all essential parts of the outstanding question have now been supplied, considering answersAlreadyReceived as well. partial: the user actually supplied some information, but a specific essential part is still missing. Check each field in a multi-part question; one field alone does not answer the others. Copy the actual answer into evidence. For partial only, put one question about the remaining part in question, in ${language()}.
 unclear: the message could plausibly be material for the old assignment OR the object of a new assignment, and the user has not chosen. A different object with no stated outcome is ambiguous. An explicit request to discover things in a collection has its own outcome, even if the old question concerned one item from that collection. Mere proximity or subject overlap alone does not create ambiguity.
-If clarification is present, it is the most recent question addressed to the user: separate_clarified_work when they choose to handle its request separately; answer or partial when they identify it as material for the original and provide the needed information. A clear choice resolves the ambiguity. An unrelated new request can still be new_work.
+If clarification is present, it is the most recent question addressed to the user: separate_clarified_work when they choose to handle its request separately; answer or partial when they identify it as material for the original and provide the needed information. A clear choice resolves the ambiguity. An unrelated new request can still be new_work.${followup.clarification?.plan ? "\nThe clarification contains the method previously discussed in chat while execution was on hold. Choose confirm_plan only when the user now authorizes proceeding with that proposal. Copy the exact authorization from the latest message into evidence. Continuing discussion, a mere compliment, a negative, or approval subject to a later check does not authorize execution." : ""}
 other: progress, cancellation, configuration, casual conversation, or other ordinary intents. An earlier completed answer with no request for information is not an outstanding question. Use an exact substring of the latest message for evidence; never quote an earlier answer as new evidence. Check the latest message together with information already received before asking for more. Use empty strings for unused fields.
 Earlier context: ${JSON.stringify({ assignment: followup.assignment, currentRevision: followup.currentRevision, previousResponse: followup.original === followup.question ? undefined : followup.original, answersAlreadyReceived: followup.answers, outstandingQuestion: questionContext, clarification: followup.clarification, addressedBy: followup.addressedBy, attachedImages: input.attachedImages, localTime: input.localTime })}
 Latest user message to classify: ${JSON.stringify(input.text)}`,
     object({
       standaloneRequest: str,
-      decision: { type: "string", enum: followupDecisions },
+      decision: { type: "string", enum: followup.clarification?.plan ? [...followupDecisions, "confirm_plan"] : followupDecisions },
       evidence: str,
       question: str,
       ...(directed ? { replacedRequirement: str } : {}),
@@ -690,6 +737,9 @@ Latest user message to classify: ${JSON.stringify(input.text)}`,
   const separates = decision === "separate_clarified_work" && !!source;
   const quoted = evidence.trim();
   const grounded = !!quoted && input.text.includes(quoted);
+  if (decision === "confirm_plan" && followup.clarification?.plan && literalExcerpt(input.text, quoted)) {
+    return [{ type: "revise", discussionPlan: "accepted", target: followup.goal, text: "", at: "", cadence: "once", notify: "always" }];
+  }
   const standalone = standaloneRequest.trim();
   const independent = standalone && input.text.includes(standalone) &&
     /[\p{L}]/u.test(standalone.replace(/https?:\/\/\S+/gi, ""));

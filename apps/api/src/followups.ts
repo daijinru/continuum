@@ -16,6 +16,7 @@ export function followupFor(db: Store, message: Row) {
     questionId: String(choice.question_id),
     request: String(choice.request),
     question: String(message.body),
+    ...(message.origin.startsWith("followup-clarify:plan:") ? { plan: true as const } : {}),
   };
   if (choice)
     message = db.must(
@@ -171,6 +172,7 @@ export function askFollowupClarification(
   target: Followup,
   user: string,
   question: string,
+  proposedPlan = false,
 ) {
   const id = post(
     db,
@@ -178,14 +180,14 @@ export function askFollowupClarification(
     "question",
     question,
     [target.goal],
-    "followup-clarify:" + user,
+    (proposedPlan ? "followup-clarify:plan:" : "followup-clarify:") + user,
     user,
   );
   db.run(
     "INSERT INTO followup_clarifications(message_id,question_id,request_id) VALUES(?,?,?)",
     id,
     target.message,
-    target.clarification?.requestId ?? user,
+    proposedPlan ? user : target.clarification?.requestId ?? user,
   );
 }
 
