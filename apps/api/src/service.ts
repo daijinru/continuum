@@ -249,7 +249,12 @@ export class Service {
     const mainTask = db.one(`SELECT t.mode, EXISTS (
       SELECT 1 FROM main_refs r JOIN main_messages m ON m.id=r.message_id
       WHERE r.goal_id=t.goal_id AND m.origin LIKE 'project-answer:%'
-    ) AS chose_project FROM main_tasks t WHERE t.goal_id=?`, goal.id);
+    ) AS chose_project, (
+      SELECT a.request_id FROM main_intake_answers a JOIN main_refs r ON r.message_id=a.answer_id
+      JOIN main_messages original ON original.id=a.request_id
+      JOIN user_messages u ON u.id=? AND u.content=original.body
+      WHERE r.goal_id=t.goal_id AND a.kind='complete'
+    ) AS material_request FROM main_tasks t WHERE t.goal_id=?`, key,goal.id);
     if (mainTask && mainTask.mode !== "work")
       throw new Problem(say("The workspace handles this assignment directly without starting Codex."));
     if (goal.state !== "active") throw new Problem(say("Set the goal to active first."));
@@ -268,6 +273,12 @@ export class Service {
     const projectReceipt = mainTask?.chose_project
       ? "\n\n用户已在主会话选定了这项委托的执行目录。当前工作目录就是选择结果。原始请求中等待选择项目的步骤已经完成，请在此目录继续。这个选择只适用于原始委托的执行目录。"
       : "";
+    let materialReceipt = "";
+    if (!thread && mainTask?.material_request) {
+      const answers = db.all(`SELECT u.body FROM main_intake_answers a JOIN main_messages u ON u.id=a.answer_id
+        WHERE a.request_id=? ORDER BY u.seq`,mainTask.material_request).map(row=>row.body);
+      materialReceipt = "\n\n主会话已向用户询问原文中等待的材料，材料已收到。以下是用户依次给出的实际答复，图片也已随附。先询问用户的步骤已经完成，请按已补充的材料完成原交付。\n" + JSON.stringify(answers);
+    }
     db.run(
       "INSERT INTO agent_runs VALUES(?,?,?,?,?,'queued',?,?,?,NULL,?)",
       id,
@@ -276,7 +287,7 @@ export class Service {
       thread,
       null,
       mainTask
-        ? "主会话已经创建并分派了这项委托，当前工作目录已经分配给你。原文开头让主会话“新建委托”或“另开任务”的登记步骤已完成。请直接完成其余要求，并在最终回复中交付结果。若要求读取或写入文件，请在当前项目使用工具实际操作。如果用户明确要求在另一个系统实际创建记录，那仍然属于需要完成的工作。\n\n" + maskSecrets(instruction) + projectReceipt
+        ? "主会话已经创建并分派了这项委托，当前工作目录已经分配给你。原文开头让主会话“新建委托”或“另开任务”的登记步骤已完成。请直接完成其余要求，并在最终回复中交付结果。若要求读取或写入文件，请在当前项目使用工具实际操作。如果用户明确要求在另一个系统实际创建记录，那仍然属于需要完成的工作。\n\n" + maskSecrets(instruction) + projectReceipt + materialReceipt
         : redact(instruction),
       key,
       stamp,

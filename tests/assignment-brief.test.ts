@@ -979,3 +979,108 @@ test("Repeated empty chat, an empty clarification and useful mixed replies stay 
   await f.restart();
   assert.match(timeline(f.app.db).find(row=>row.id===old)!.body,/重新发送|send.*again|retry/iu);
 });
+
+test("A pre-start material reply recovers the authored brief, both images and the project after a restart", async t => {
+  const f = await fixture(t);
+  const project = f.app.db.workspace(mkdtempSync(join(f.app.db.home,"cedar-")),"Cedar");
+  const image = async (n: number) => {
+    const bytes = Buffer.from([137,80,78,71,13,10,26,10,n]);
+    const response = await f.app.app.inject({method:"POST",url:"/api/v1/conversation/images",headers:{"x-continuum-token":f.app.token,"content-type":"image/png"},payload:bytes});
+    return {id: response.json().data.id, url:"data:image/png;base64,"+bytes.toString("base64")};
+  };
+  const a = await image(1), b = await image(2);
+  const request = "Write the printed badge in the Cedar project, using my two drawings. Ask for the caption before writing.";
+  f.app.conversation.route = async () => [work("What caption should appear?",{type:"clarify"})];
+  const card = await f.send(request,uid(),undefined,[a.id]);
+  assert.equal(card.kind,"question");
+  assert.equal(f.app.db.must("SELECT count(*) n FROM goals").n,0);
+  await f.restart();
+  const answer="Use the caption ‘SEA-029’.";
+  f.app.conversation.parseIntakeMaterial = async input => {
+    assert.equal(input.request,request);
+    assert.equal(input.question,card.body);
+    assert.equal(input.answer,answer);
+    return {kind:"complete",project:"Cedar",workload:"standard"};
+  };
+  const key=uid();
+  const response=await f.send(answer,key,card.id,[b.id]);
+  assert.equal(response.kind,"ack",response.body);
+  const [worker]=await f.run();
+  assert.equal(worker.workspace,project.path);
+  assert.deepEqual(worker.imageUrls,[a.url,b.url]);
+  assert.match(worker.instruction,/材料已收到/);
+  const past = timeline(f.app.db).find(m=>m.id===card.id)!;
+  assert.equal(past.resolvedBy,key);
+  assert.equal(past.refs.length,1);
+  assert.ok(worker.instruction.includes(request) && worker.instruction.includes(answer));
+  await f.restart();
+  await f.send(answer,key,card.id,[b.id]);
+  await f.send(answer,uid(),card.id);
+  assert.deepEqual(await f.run(),[]);
+  assert.equal(f.app.db.must("SELECT count(*) n FROM goals").n,1);
+});
+
+test("Partial intake survives a project chooser, while an unrelated turn cannot consume the draft", async t => {
+  const f=await fixture(t);
+  const project=f.app.db.workspace(mkdtempSync(join(f.app.db.home,"box-")),"徽章室");
+  const request="核对我稍后选择的项目下的材料，生成登记单。开始前先问我场次和编号。";
+  f.app.conversation.route=async()=>[work("请给出场次和编号。",{type:"clarify"})];
+  const q=await f.send(request);
+  f.app.conversation.parseIntakeMaterial=async()=>({kind:"unrelated"});
+  f.app.conversation.route=async()=>[work("可以。",{type:"talk"})];
+  const small=await f.send("你能解释登记单的格式吗？",uid(),q.id);
+  assert.equal(small.kind,"ack");
+  f.app.conversation.parseIntakeMaterial=async()=>({kind:"partial",question:"编号是多少？"});
+  const next=await f.send("场次是晚场。",uid(),q.id);
+  assert.equal(next.kind,"question");
+  await f.restart();
+  f.app.conversation.parseIntakeMaterial=async input=>{
+    assert.deepEqual(input.previous,["场次是晚场。"]);
+    return {kind:"complete",project:"?",workload:"standard"};
+  };
+  const picker=await f.send("编号是 CX-399。",uid(),next.id);
+  assert.equal(picker.kind,"project");
+  assert.deepEqual(await f.run(),[]);
+  await f.restart();
+  await f.send("徽章室",uid(),picker.id);
+  const [worker]=await f.run();
+  assert.equal(worker.workspace,project.path);
+  for(const line of [request,"场次是晚场。","编号是 CX-399。"]) assert.ok(worker.instruction.includes(line));
+  for (const id of [q.id,next.id]) assert.equal(timeline(f.app.db).find(m=>m.id===id)?.refs.length,1);
+  assert.equal(f.app.db.must("SELECT count(*) n FROM goals").n,1);
+});
+
+test("A photo sent without a caption supplies the pending draft after restart", async t => {
+  const f=await fixture(t);
+  const request="In the Cedar project write a note about the photo I will send. Ask me for that photo first.";
+  const project=f.app.db.workspace(mkdtempSync(join(f.app.db.home,"studio-")),"Cedar");
+  f.app.conversation.route=async()=>[work("Please attach the photo.",{type:"clarify"})];
+  await f.send(request);
+  await f.restart();
+  const bytes=Buffer.from([137,80,78,71,13,10,26,10,3]);
+  const photo=await f.app.app.inject({method:"POST",url:"/api/v1/conversation/images",headers:{"x-continuum-token":f.app.token,"content-type":"image/png"},payload:bytes});
+  f.app.conversation.parseIntakeMaterial=async input=>{
+    assert.equal(input.attachedImages,1);
+    assert.equal(input.answer,"");
+    return {kind:"complete",project:"Cedar",workload:"standard"};
+  };
+  const ack=await f.send("",uid(),undefined,[photo.json().data.id]);
+  assert.equal(ack.kind,"ack");
+  const [worker]=await f.run();
+  assert.equal(worker.workspace,project.path);
+  assert.deepEqual(worker.imageUrls,["data:image/png;base64,"+bytes.toString("base64")]);
+  assert.ok(worker.instruction.includes(request));
+});
+
+test("A direct request to ask for missing content before writing stays in chat until the user answers",async t=>{
+  const f=await fixture(t);
+  const request="In the Cedar project, write a badge. Ask me for its caption before starting.";
+  f.app.conversation.route=async()=>[work(request,{project:"Cedar"})];
+  f.app.conversation.readMissingMaterial=async(source,images)=>{
+    assert.equal(source,request);assert.equal(images,0);
+    return "Which caption should I use?";
+  };
+  assert.equal((await f.send(request)).kind,"question");
+  assert.deepEqual(await f.run(),[]);
+  assert.equal(f.app.db.must("SELECT count(*) n FROM goals").n,0);
+});
