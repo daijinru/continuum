@@ -187,3 +187,43 @@ test("委托列表取最近一轮的选模记录，同一时间按运行写入�
   });
   assert.deepEqual(await selection(), ["starting", "sample-deep", "high", null]);
 });
+
+test("Queued file evidence uses a tool-capable tier and supplied text retains its assessment", async (t) => {
+  const home = mkdtempSync(join(tmpdir(), "continuum-file-workload-"));
+  const api = await createServer({ home, seed: false, worker: false });
+  t.after(async () => {
+    await api.app.close();
+    rmSync(home, { recursive: true, force: true });
+  });
+  const project = api.db.workspace(home, "Review");
+  const observed: Array<string | undefined> = [];
+  api.s.adapters.codex.start = async (context) => {
+    observed.push(context.workload);
+    context.emit({ key: "started", type: "run.started", title: "Started" });
+    context.emit({ key: "done", type: "run.completed", title: "Done" });
+  };
+  const cases = [
+    ["请在 Review 项目核对表格，读取《盘点.tsv》，给出实际行数。", "light", "standard"],
+    ["Inspect the project logs for the first failing check.", "light", "standard"],
+    ["Extract the total from inventory.csv in the project folder.", "light", "standard"],
+    ["请按顺序完成两步：\n1）读取盘点.tsv\n2）告诉我行数。", "light", "standard"],
+    ["For this assignment:\n- Open inventory.csv in the workspace.\n- Count its records.", "light", "standard"],
+    ["Read ledger.csv to diagnose a discrepancy.", "deep", "deep"],
+    ["整理下方给出的记录，不用读取原文件 ledger.csv。", "light", "light"],
+    ["Translate the following text:\nRead ledger.csv and check the total.", "light", "light"],
+    ["请润色以下段落：\n读取盘点.tsv 并报告行数。", "light", "light"],
+    ["Read the pasted contents of ledger.csv and summarize them.", "light", "light"],
+    ["Create a short introduction for the Review project.", "light", "light"],
+    ["Format the list and save it as ledger.csv.", "light", "light"],
+    ["Read https://docs.example.test/releases.csv and summarize.", "light", "light"],
+    ["Translate the quoted example, “Read ledger.csv and check the total.”", "light", "light"],
+  ] as const;
+  for (const [request, assessment, expected] of cases) {
+    const key = crypto.randomUUID();
+    api.s.createCommission(request, key, project.id);
+    api.db.run("UPDATE user_messages SET workload=? WHERE id=?", assessment, key);
+    await api.worker.tick();
+    assert.equal(observed.at(-1), expected, request);
+  }
+  assert.equal(observed.length, cases.length);
+});
