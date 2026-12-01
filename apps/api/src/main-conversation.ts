@@ -3,7 +3,7 @@ import { directStatus, statusTargets } from "./progress-request.ts";
 import { routingCatalog, routingProjects, resolveCatalogTarget, directedActions, matchingGoalNames } from "./routing-catalog.ts";
 import { directRestore, explicitResumeScope, isLifecycleOperation, namedLifecycleRequest, requestedControl, selectedAssignmentName } from "./assignment-controls.ts";
 import { decideMemory, directMemoryChange, linkedMemoryRequest, memoryCommand, proposeMemory, scopedProjectChange } from "./memory-requests.ts";
-import { mentions, memorySubject, matchingMemories, rememberedFolder, rememberAssignmentNotes } from "./chat-memory.ts";
+import { genericProjectLabel, mentions, memorySubject, matchingMemories, rememberedFolder, rememberAssignmentNotes } from "./chat-memory.ts";
 import { couldAskForWorkingProject, declinesProjectLearning, observeProjectChoice, projectReplyChoice, requiresApprovalToStart, startsSeparateAssignment } from "./project-choices.ts";
 import { language, say } from "./language.ts";
 import { attachImages } from "./chat-images.ts";
@@ -455,7 +455,7 @@ export class MainConversation {
       );
       if (created && this.s.config().memoryMode === "automatic") {
         const source = a.clause ?? db.must("SELECT body FROM main_messages WHERE id=?",q.request_id).body;
-        rememberAssignmentNotes(db,created.goal,matchingMemories(db,source,a.text,"automatic",a.subject));
+        rememberAssignmentNotes(db,created.goal,matchingMemories(db,source,a.text,"automatic",a.subject,!!brief));
       }
       if (created)
         db.run("INSERT INTO main_refs VALUES(?,?)", q.request_id, created.goal);
@@ -1194,14 +1194,16 @@ export class MainConversation {
             projectSourceForAction(text, a.text, actions.filter(other => other !== planned).map(other => other.text)) : "";
           const evidence = a.projectEvidence?.trim();
           const unplaced = a.type === "work" && !ownSource && !modelProject && evidence && text.includes(evidence);
-          const declared = declaredAssignmentProject(ownSource, modelProject, evidence) ??
-            (planned === awaitingProject || unplaced ? "?" : undefined);
-          const hint = declared ?? (modelProject || (readsLocalRecords(ownSource) ? "?" : ""));
+          const declared = declaredAssignmentProject(ownSource, modelProject, evidence);
+          const name = declared?.kind === "named" ? declared.name : "";
+          const needsChoice = declared?.kind === "choose" || (!declared && (planned === awaitingProject || unplaced));
+          const needsProject = needsChoice || declared?.kind === "current" || genericProjectLabel(modelProject ?? "");
+          const hint = name || (needsProject ? "?" : modelProject || (readsLocalRecords(ownSource) ? "?" : ""));
           const mode = this.s.config().memoryMode;
           const source = ownSource || a.clause || text;
-          const records = a.type === "work" && (!bound.length || a.clause) ? matchingMemories(db,source,a.text,mode,a.subject) : [];
+          const records = a.type === "work" && (!bound.length || a.clause) ? matchingMemories(db,source,a.text,mode,a.subject,!!brief) : [];
           const projects = hint ? db.projects() : [];
-          const remembered = hint && declared !== "?" && records.length ? rememberedFolder(records,projects,source,hint) : undefined;
+          const remembered = hint && !needsChoice && records.length ? rememberedFolder(records,projects,source,hint) : undefined;
           let project: Row | undefined;
           if (hint) {
             const matches = projects.filter((p) => sameName(p.name, hint));
@@ -1209,7 +1211,7 @@ export class MainConversation {
               matches.length === 1 &&
               matches[0].enabled &&
               mentions(source, hint) &&
-              (mentions(a.text, hint) || sameName(declared ?? "", hint))
+              (mentions(a.text, hint) || sameName(name, hint))
             )
               project = matches[0];
             else if (remembered && mode === "automatic") project = remembered.folder;

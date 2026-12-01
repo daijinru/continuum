@@ -1,3 +1,4 @@
+import { memoryEvidence, quotedPassages } from "./assignment-text.ts";
 import { redact } from "../../../packages/agent-core/src/index.ts";
 import type { MemoryEdit } from "../../../packages/contracts/src/chat-memory.ts";
 import { now, Problem, type Store, uid } from "./db.ts";
@@ -129,16 +130,17 @@ export function memorySubject(
   mode: string,
 ): string | undefined {
   if (mode === "off") return;
+  const relevant = memoryEvidence(source);
   const subjects = db
     .all(
       "SELECT DISTINCT subject FROM chat_memory WHERE kind IS NOT NULL AND scope='subject'",
     )
-    .filter((row) => mentions(source, row.subject));
+    .filter((row) => mentions(relevant, row.subject));
   if (subjects.length !== 1) return;
   const subject = String(subjects[0].subject);
   // Only one product in a comparison may have a saved entry. The local
   // catalog alone cannot establish that it owns the whole investigation.
-  const sourceText = source.normalize("NFKC");
+  const sourceText = relevant.normalize("NFKC");
   if (/分别|各自|两(?:个|款|套|家|者)|二者|两边|双方|互相|对比|比对|\b(?:both|compare|versus|side by side)\b/iu.test(sourceText)) {
     const name = subject.normalize("NFKC").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const connector = "(?:[和与跟及、&]|以及|\\b(?:and|versus|vs\\.?)\\b)";
@@ -152,24 +154,43 @@ export function matchingMemories(
   action: string,
   mode: string,
   primary?: string,
+  ownsRequest = false,
 ) {
   if (!primary) return [];
   const subject = memorySubject(db, source, mode);
   if (
     !subject ||
-    subject.normalize("NFKC").toLowerCase() !==
-      primary.normalize("NFKC").toLowerCase() ||
-    !mentions(action, subject)
+    subject.normalize("NFKC").toLowerCase() !== primary.normalize("NFKC").toLowerCase()
   )
     return [];
+  const relevant = memoryEvidence(source);
+  const scopes = [action];
+  // A short planner summary may describe only the file-reading step. An
+  // explicitly addressed subject in this worker's own brief also establishes scope.
+  if (ownsRequest) {
+    const first = relevant.trim().split(/[。.!?！？,，;；\n]/u)[0];
+    const marked = first.replace(labelPattern(subject, true), "@").replace(/[“”‘’「」『』"']/gu, "");
+    if (/^(?:请|麻烦)?(?:帮我)?(?:调查|核对|核查|检查|审阅|查看|统计)\s*(?:产品|服务|应用)?\s*@(?:的|\s|$)|^(?:please )?(?:investigate|audit|review|inspect|check) (?:the |our )?(?:(?:product|service|application) )?@(?:s\b|\s|$)/iu.test(marked))
+      scopes.push(first);
+  }
+  const own = scopes.filter(scope => mentions(scope, subject));
+  if (!own.length) return [];
   const records = db.all(
     "SELECT * FROM chat_memory WHERE subject=? AND kind IS NOT NULL ORDER BY updated DESC,id",
     subject,
   );
   return records.filter(
-    (r) => !r.cue || (mentions(source, r.cue) && mentions(action, r.cue)),
+    (r) => !r.cue || (mentions(relevant, r.cue) && own.some(scope => mentions(scope, r.cue))),
   );
 }
+// A common location label only names a workspace when the user uses it as a proper name.
+export function genericProjectLabel(label: string) {
+  const text = label.normalize("NFKC").trim();
+  return /^(?:(?:这个|那个|其|该|这|本|当前|本地|对应|现有|已有|选定|已选|默认|常用)(?:的)?)*(?:(?:项目|工程|工作区|目录|文件夹)(?:的)?)+(?:里|内|中)?$/u.test(text) ||
+    /^(?:这个|那个|当前|本地|对应|现有|已有|选定|已选|默认|常用|该|本)(?:的)?$/u.test(text) ||
+    /^(?:the|a|an|this|that|its|my|our|current|local|working|existing|selected|default|usual|corresponding|project|workspace|directory|folder)(?:\s+(?:current|local|working|existing|selected|default|usual|corresponding|project|workspace|directory|folder))*$/iu.test(text);
+}
+
 export function rememberedFolder(
   records: ReturnType<typeof memories>,
   projects: ReturnType<Store["projects"]>,
@@ -183,9 +204,13 @@ export function rememberedFolder(
     (hint !== "?" && hint.toLowerCase() !== rules[0].subject.toLowerCase())
   )
     return;
+  const quoted = new Set(Array.from(source.normalize("NFKC").toLowerCase().matchAll(quotedPassages),
+    match => match[0].slice(1, -1).trim()));
+  const namesProject = (name: string) => genericProjectLabel(name)
+    ? quoted.has(name.normalize("NFKC").toLowerCase()) : mentions(source, name);
   if (
     new Set(rules.map((r) => r.value)).size !== 1 ||
-    projects.some((p) => mentions(source, p.name))
+    projects.some((p) => namesProject(p.name))
   )
     return;
   if (

@@ -1,7 +1,7 @@
-import { mentions } from "./chat-memory.ts";
+import { genericProjectLabel, mentions } from "./chat-memory.ts";
 
-export const quotedPassages = /“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』|"[^"]*"|(?<![\p{L}\d])'[^'\n]+'(?![\p{L}\d])/gu;
-export const quotedBlocks = /(`{3,}|~{3,})[\s\S]*?(?:\1|$)|(?:^|(?<=\n))[ \t]*>[^\r\n]*/gu;
+import { quotedBlocks, quotedPassages } from "./assignment-text.ts";
+export { quotedBlocks, quotedPassages } from "./assignment-text.ts";
 const sentenceBreak = /[。；;！？!?\n]+|\.(?=\s|$)/u;
 const quoteMark = /\u0000(\d+)\u0000/gu;
 
@@ -44,7 +44,13 @@ function inlineWorkingLocations(sentence: string) {
   let previous = false;
   for (const part of sentence.split(/[，,]|\band\s+(?=(?:in|within|use)\b)|并且?(?=在项目)/iu)) {
     let clause = part.trim();
-    if (conditionOrExample.test(clause)) break;
+    const marker = clause.search(conditionOrExample);
+    if (marker >= 0) {
+      // A literal to find can follow the actual instruction and its workspace.
+      const prefix = clause.slice(0, marker);
+      if (!/(?:定位|查找|搜索|检索|匹配)\s*$|\b(?:search|find|locate)\b[^.;!?]*\bfor\s*$/iu.test(prefix)) break;
+      clause = prefix;
+    }
     if (/^(?:本次|本单|这次)(?:实际|明确)|^实际(?:请|在)|^for (?:this|the) (?:new|separate|current)\b/iu.test(clause)) previous = false;
     if (previousProject.test(clause)) previous = true;
     if (previous) continue;
@@ -54,7 +60,7 @@ function inlineWorkingLocations(sentence: string) {
       .replace(/^(?:(?:这次|本次|本单|实际|明确|另外|同时|另|请)\s*)+/u, "")
       .replace(/^(?:also|separately)\s+/iu, "")
       .replace(/^(?:please\s+)?(?:create|start|open|I (?:also )?(?:need|want))\s+(?:(?:a|an|one|another|new|separate|independent)\s+)*(?:task|assignment|job|(?:[\p{L}-]+\s+){0,2}(?:audit|review|report|inventory|reconciliation|count|delivery))(?:\s+(?:called|named)\s+\u0000\d+\u0000)?\s+(?=(?:in|within|from)\b)/iu, "")
-      .replace(/^(?:(?:first|second|separately|please)\s+)*(?:check|inspect|read|review|count|audit)\s+(?:the\s+)?(?:[\p{L}-]+\s+){0,3}(?:files?|records?|logs?|ledgers?|stubs?|receipts?|invoices?)\s+(?=(?:in|within|from)\b)/iu, "");
+      .replace(/^(?:(?:first|second|separately|please)\s+)*(?:check|inspect|read|review|count|audit|search|find)\s+(?:the\s+)?(?:[\p{L}-]+\s+){0,3}(?:files?|records?|logs?|ledgers?|stubs?|receipts?|invoices?)\s+(?=(?:in|within|from)\b)/iu, "");
     const location = /^(?:在|到|去|放到|使用|用|选择|(?:执行|工作)地点(?:选在|是|为))\s*(?:(?:项目|目录|工作区|文件夹)\s*(\u0000\d+\u0000)|(\u0000\d+\u0000)\s*(?:这[个项])?(?:项目|目录|工作区|文件夹))/u.exec(clause)
       ?? /^(?:把|将)\s*(\u0000\d+\u0000)\s*(?:项目|目录|工作区)(?=(?:里|中|内)?的[^。；，,]{1,32}(?:合计|清点|核对|汇总|统计)\s*(?:$|[一出为成到]))/u.exec(clause)
       ?? /^(?:please\s+)?(?:in|within|from|(?:work|run) in|use|choose|select)\s+(?:the\s+)?(?:(?:project|workspace|folder)\s+(\u0000\d+\u0000)|(\u0000\d+\u0000)\s+(?:project|workspace|folder)\b)/iu.exec(clause);
@@ -71,7 +77,9 @@ function inlineWorkingLocations(sentence: string) {
 
 // Read only the source of this assignment. A quoted project name can contain
 // punctuation, and a quote containing a whole example cannot choose a folder.
-export function declaredAssignmentProject(text: string, hint = "", evidence = ""): string | undefined {
+type ProjectDeclaration = {kind:"named"; name:string} | {kind:"current" | "choose"};
+
+export function declaredAssignmentProject(text: string, hint = "", evidence = ""): ProjectDeclaration | undefined {
   if (!text || text.includes("\u0000")) return;
   const opening = text.trim().replace(
     /^(?:(?:(?:原来(?:的)?|原先(?:的)?|旧的?)(?:事|问题|委托|任务)(?:先)?(?:放着|留着|搁置|保持原样)|我另有件事|另外|separately)[。.!；;，,]\s*)+/iu, "",
@@ -85,6 +93,10 @@ export function declaredAssignmentProject(text: string, hint = "", evidence = ""
     return mark ? quotes[Number(mark[1])].slice(1, -1).trim() : original(s.trim());
   };
   const names = new Map<string, string>();
+  let current = false;
+  // An inferred label such as "project" is not evidence that the user named it.
+  // Explicitly quoted names below are still recognized, including "Project".
+  if (genericProjectLabel(hint)) hint = "";
   const excerpt = evidence.trim().replace(/[。.!！?？；;，,]+$/u, "").trim();
   const authored = (s: string) => s.replace(/\u0000(\d+)\u0000/gu, (_, n) =>
     quotes[Number(n)].slice(1, -1).trim().toLowerCase() === hint.toLowerCase() ? hint : "…");
@@ -103,18 +115,18 @@ export function declaredAssignmentProject(text: string, hint = "", evidence = ""
     if (hint && hint !== "?" && at < 0 && mentions(original(sentence), hint)) excluded = true;
     const folder = /项目|目录|工作区|文件夹|\b(?:folder|workspace|project)\b/iu;
     const undecided = /(?:没(?:有)?|尚未|还未|并未)(?:决定|选|定下|指定)|待定|(?:稍后|待会儿?|之后)我?(?:再?选|告诉你)|(?:我要|我会|由我)自己选|\b(?:have not|haven't|haven’t|have yet to) (?:yet )?(?:choose|chosen|select(?:ed)?|decide(?:d)?|pick(?:ed)?)\b/iu;
-    if (folder.test(sentence) && undecided.test(sentence)) return "?";
+    if (folder.test(sentence) && undecided.test(sentence)) return {kind:"choose"};
     const clause = sentence.replace(/^(?:(?:这个新任务|这[项份](?:新)?(?:委托|工作|任务)|这一次|本单|这单|这次|本次|本轮|当前的?|今天这份)(?:实际|明确)?|for (?:this|the current) (?:run|assignment|task|job|batch)(?: only)?[，,]?\s*)/iu, "").trim()
       .replace(/^(?:也|同样(?:也|地)?|also\b|likewise\b)[，,\s]*/iu, "");
-    const change = /(?:^|[，,]\s*)(?:请|现在|这次|暂时|临时)?(?:改用|切换到|换用|instead use|switch to)\s*(?:the\s+)?(?:(?:项目|目录|工作区)\s*)?(.+)$/iu.exec(clause);
+    const change = /(?:^|[，,]\s*)(?:请|现在|本次|这次|暂时|临时)?(?:的?(?:工作|执行)?(?:项目|目录|工作区))?(?:改用|切换到|换用|instead use|switch to)\s*(?:the\s+)?(?:(?:项目|目录|工作区)\s*)?(.+)$/iu.exec(clause);
     if (change) {
       const destination = change[1].trim();
       const quoted = /^(\u0000\d+\u0000)(?=\s|[,，]|项目|目录|工作区|$)/u.exec(destination);
       const described = /^([^，,\u0000]+?)\s*(?:项目|目录|工作区|\s+(?:project|workspace|folder))(?=\s|[,，]|$)/iu.exec(destination);
       const name = quoted ? nameOf(quoted[1]) : described?.[1]?.trim() ??
         (destination.toLowerCase() === hint.toLowerCase() ? hint : "");
-      if (/还没|尚未|\b(?:unnamed|unselected)\b/iu.test(name)) return "?";
-      if (!name || name === "?" || name.length > 160) return "?";
+      if (/还没|尚未|\b(?:unnamed|unselected)\b/iu.test(name)) return {kind:"choose"};
+      if (!name || name === "?" || name.length > 160 || (!quoted && genericProjectLabel(name))) return {kind:"choose"};
       names.clear();
       names.set(name.toLowerCase(), name);
       continue;
@@ -136,10 +148,15 @@ export function declaredAssignmentProject(text: string, hint = "", evidence = ""
       ?? /^(?:我(?:选择?|指定)的(?:执行|工作)?(?:项目|目录|工作区)(?:是|为)|(?:执行|工作|实际)?(?:项目|目录|工作区)(?:我(?:选择?|指定)|(?:选定|指定|定)(?:为|是)|是|为)|(?:请)?(?:用|使用|选择|指定使用|放到)(?:项目|目录|工作区))\s*(.+?)(?:[，,]|$)/u.exec(clause)
       ?? /^(?:the|my)\s+(?:(?:chosen|selected|working|execution)\s+)?(?:project|workspace|folder)(?:\s+for this (?:assignment|task|run))?\s+is\s+(\u0000\d+\u0000)(?=\s|[,.:]|$)/iu.exec(clause)
       ?? /^(?:please\s+)?(?:in|within|(?:work|run) in|use|using|select)\s+(?:the\s+)?(.+?)\s+(?:project|workspace|folder)(?=\s|[,.:]|$)/iu.exec(clause);
-    const bare = !named && /^(?:请)?(?:使用|用)\s*(.+?)(?:[，,]|$)/u.exec(clause);
-    const name = named ? nameOf(named[1]) : bare ? nameOf(bare[1]) : "";
+    const bare = named ? null : /^(?:请)?(?:使用|用)\s*(.+?)(?:[，,]|$)/u.exec(clause);
+    const token = named?.[1] ?? bare?.[1] ?? "";
+    const name = nameOf(token);
+    if (genericProjectLabel(name) && !/^\u0000\d+\u0000$/u.test(token.trim())) {
+      current = true;
+      continue;
+    }
     // An unqualified “use X” can refer to a tool or to input material.
-    if (name && name.length <= 160 && !/^(?:the|a|this|my)$/iu.test(name) &&
+    if (name && name.length <= 160 &&
       (named || (hint && name.toLowerCase() === hint.toLowerCase()))) {
       names.set(name.toLowerCase(), name);
       continue;
@@ -155,15 +172,19 @@ export function declaredAssignmentProject(text: string, hint = "", evidence = ""
         names.set(hint.toLowerCase(), hint);
     }
   }
-  if (names.size === 1) return [...names.values()][0];
-  if (names.size > 1 || excluded || (excerpt && hint && hint !== "?")) return "?";
+  if (names.size === 1) return {kind:"named", name:[...names.values()][0]};
+  if (names.size > 1 || excluded || (excerpt && hint && hint !== "?")) return {kind:"choose"};
+  if (current) return {kind:"current"};
 }
 
 // A fresh commission that explicitly reads existing local records needs an
 // owner even if the model leaves the project field blank.
 export function readsLocalRecords(text: string) {
-  const prose = text.replace(quotedPassages, " ");
-  if (/示例|例句|如果|假如|(?:不必|不需(?:要)?|不用|不要|别).{0,16}(?:读取|查看|检查|查阅|本地)|\b(?:for example|unless|if|don't|do not|no need to)\b/iu.test(prose)) return false;
+  const prose = text.replace(quotedBlocks, " ").replace(quotedPassages, " ");
+  if (/如果|假如|(?:不必|不需(?:要)?|不用|不要|别).{0,16}(?:读取|查看|检查|查阅|本地)|\b(?:unless|if|don't|do not|no need to)\b/iu.test(prose)) return false;
+  const searchFiles = /(?:^|[。；;.!?])\s*(?:请)?(?:在|从)(?:现有|已有|本地|这个|当前)?(?:代码|软件)?(?:项目|工作区|工程|仓库)(?:目录)?(?:[中里内]的?|的)?(?:测试|源码|源代码)?文件(?:[里中内])?(?:定位|查找|搜索|检索|匹配)|^\s*(?:please )?(?:search|inspect|read) (?:the |our )?(?:existing |local )?(?:project|workspace|repository) (?:test )?(?:files|fixtures)\b/iu;
+  if (searchFiles.test(prose)) return true;
+  if (/示例|例句|\bfor example\b/iu.test(prose)) return false;
   if (/(?:从|读取|核查|查阅|查看|打开|检查)(?:原有的?|已有的?|现有的?)?本地(?:的)?(?:清单|日志|记录|文件|台账|账本|表格)|\b(?:check|inspect|read|open|consult|verify)\s+(?:the |an? )?(?:original |existing |actual )?local\s+(?:[\p{L}-]+\s+){0,3}(?:files?|logs?|ledger|records?|manifest|inventory)\b/iu.test(prose)) return true;
   // A remaining folder selection matters when existing project files are
   // the source, including when their name was omitted from the model summary.

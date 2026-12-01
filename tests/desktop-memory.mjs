@@ -19,9 +19,11 @@ const profile = join(root, "profile");
 mkdirSync(profile);
 writeFileSync(join(profile, "language"), "zh-CN");
 let desktop, page, origin;
+const binary = process.argv[2] ? realpathSync(process.argv[2]) : undefined;
 async function launch() {
   desktop = await _electron.launch({
-    args: [resolve("apps/desktop/main.mjs"), "--user-data-dir=" + profile],
+    executablePath: binary,
+    args: [...(binary ? [] : [resolve("apps/desktop/main.mjs")]), "--user-data-dir=" + profile],
     env: {
       ...process.env,
       npm_node_execpath: process.execPath,
@@ -30,6 +32,7 @@ async function launch() {
       PORT: "0",
     },
   });
+  if (binary) assert.equal(await desktop.evaluate(({app}) => app.isPackaged && process.execPath), binary);
   page = await desktop.firstWindow();
   await page.locator("textarea").first().waitFor();
   origin = new URL(page.url()).origin;

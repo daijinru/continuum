@@ -224,6 +224,32 @@ test("A remembered folder is suggested first, automatic only on opt-in; local ev
   assert.equal((await ask("Inspect Orchid logs again")).project, "?");
 });
 
+test("Generic workspace words can use a confirmed project, while a literally named workspace wins", async t => {
+  const f = await fixture(t);
+  const saved = await f.project("Archive"), literal = await f.project("项目");
+  await f.request("/settings", {memoryMode:"automatic"}, "PATCH");
+  await f.request("/memory/" + key(), {kind:"project", subject:"水仙", cue:"日志", value:saved.id, version:0});
+  for (const [request, hint, expected] of [
+    ["调查水仙的日志。请在项目目录内读取 usage.log，然后报告总数。", "项目", saved.id],
+    ["调查水仙的日志。在这个项目目录中读取本地文件。", "这个项目", saved.id],
+    ["Investigate 水仙 日志. In the project folder, read the local file.", "project", saved.id],
+    ["调查水仙的日志。在「项目」目录里读取日志。", "?", literal.id],
+    ["调查水仙的日志。在项目目录内读文件。这次改用「项目」目录。", "项目", literal.id],
+    ["调查水仙的日志。在项目目录内读取原件，这次的工作项目改用「项目」。", "项目", literal.id],
+  ]) {
+    f.api.conversation.route = async () => [{...work("Read the indicated file and report the total.", hint), subject:"水仙", projectEvidence:request}];
+    await f.send(request);
+    const last = (await f.request("/conversation")).at(-1);
+    assert.equal(last.kind, "ack", last.body);
+    assert.equal((await f.request("/goals/" + last.refs[0].id)).workspace_id, expected);
+  }
+  await f.request("/settings", {memoryMode:"off"}, "PATCH");
+  const request = "调查水仙的日志。请在项目目录内读取 usage.log。";
+  f.api.conversation.route = async () => [{...work(request, "项目"), subject:"水仙"}];
+  await f.send(request);
+  assert.equal((await f.request("/conversation")).at(-1).kind, "project");
+});
+
 test("Revocation, forgetting and unrelated memories are checked at actual dispatch", async (t) => {
   const f = await fixture(t);
   const blue = await f.project("Blue");
@@ -471,7 +497,12 @@ test("Held-out assignment wording across off, suggest and automatic modes", asyn
     },
     {
       text: "Find where the sample string 'Orchid logs' occurs",
-      subject: "",
+      subject: "Orchid",
+      match: false,
+    },
+    {
+      text: "请在现有代码项目的测试文件里定位示例字符串“Orchid logs”，给出文件名。",
+      subject: "Orchid",
       match: false,
     },
     {
