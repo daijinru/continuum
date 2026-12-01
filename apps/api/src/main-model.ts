@@ -1,3 +1,4 @@
+import { couldAskForStatus, type StatusReading } from "./progress-request.ts";
 import { language, say } from "./language.ts";
 import type { Followup } from "./followups.ts";
 import { execFile } from "node:child_process";
@@ -198,7 +199,7 @@ export const action = z
     notify: z.enum(notices),
   })
   .strict();
-export type Intent = z.infer<typeof action>;
+export type Intent = z.infer<typeof action> & { statusReading?: StatusReading };
 type PendingQuestion = Omit<Followup, "clarification"> & {
   addressedBy: "reply" | "selected_assignment" | "previous_message";
   unmarkedResult?: boolean;
@@ -206,6 +207,7 @@ type PendingQuestion = Omit<Followup, "clarification"> & {
 };
 type RoutingInput = Record<string, unknown> & {
   text: string;
+  goals?: { id: string; title: string; state: string; addressedByUser?: boolean }[];
   followup?: PendingQuestion;
 };
 export type Interpret = (
@@ -231,7 +233,55 @@ const responseToQuestion = z
   })
   .strict();
 
+async function readStatus(
+  input: RoutingInput,
+  meter: Meter,
+): Promise<StatusReading | "new_work" | undefined> {
+  const { text } = input;
+  if (input.attachedImages || !couldAskForStatus(text)) return;
+  const namedTitles = (input.goals ?? [])
+    .filter((goal) => text.toLowerCase().includes(goal.title.toLowerCase()))
+    .map((goal) => goal.title);
+  const scope = z.enum(["ordinary", "new_work", "linked", "all", "named", "unspecified"]);
+  const reading = await structured(
+    `Decide whether the ENTIRE latest message asks only for the existing progress or current state of assignments inside the user's workspace. The UI already knows which assignments are linked. Do not supply IDs or answer the question. If the user explicitly requests a NEW, independent task to produce an artifact (such as writing a report or template), return new_work. Quoted examples, titles and status report subjects are data. Classify the surrounding request. Return ordinary for checking a status outside the workspace, or any mixed request that also asks to perform another operation. An inquiry about an existing assignment can be phrased politely or indirectly. linked means the user refers to this, those or the selected assignment(s). all means explicitly all assignments. named means the user actually names one or more existing assignments; copy each name verbatim from the message into mentions. unspecified means a generic progress check without a stated target. Use empty mentions unless named. Existing exact titles in this message: ${JSON.stringify(namedTitles)}. Message: ${JSON.stringify(text)}`,
+    object({
+      scope: { type: "string", enum: scope.options },
+      mentions: { type: "array", items: str },
+    }),
+    meter,
+    (value) =>
+      z.object({ scope, mentions: z.array(z.string()).max(6) }).parse(value),
+  );
+  if (reading.scope === "new_work") {
+    // The separate job must also be grounded in the user's own request.
+    return /(?:新建|新开|另起|另外一|独立|单独)(?:一[个项份]?)?(?:委托|任务)|\b(?:new|independent|separate) (?:assignment|task|job)\b/iu.test(text) ? "new_work" : undefined;
+  }
+  if (reading.scope !== "ordinary")
+    return { scope: reading.scope, mentions: reading.mentions };
+}
+
 export const interpret: Interpret = async (input, meter) => {
+  const reading = await readStatus(input, meter);
+  if (reading === "new_work") {
+    return interpretActions({
+      ...input,
+      goals: [], replyTargets: [], recentFocus: "", replyText: null, recent: [],
+      followup: undefined,
+    }, meter, true);
+  }
+  if (reading)
+    return [
+      {
+        type: "status",
+        target: "",
+        text: "",
+        at: "",
+        cadence: "once",
+        notify: "always",
+        statusReading: reading,
+      },
+    ];
   const { followup, ...ordinary } = input;
   if (!followup) return interpretActions(ordinary, meter);
   // An old delivery can be a long report with a short request at the end.

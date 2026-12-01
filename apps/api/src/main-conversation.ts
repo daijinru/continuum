@@ -1,3 +1,4 @@
+import { directStatus, statusTargets } from "./progress-request.ts";
 import { routingCatalog, resolveCatalogTarget, directedActions } from "./goal-catalog.ts";
 import { decideMemory, directMemoryChange, linkedMemoryRequest, memoryCommand, proposeMemory } from "./memory-requests.ts";
 import { memorySubject, matchingMemories, rememberedFolder, rememberAssignmentNotes } from "./chat-memory.ts";
@@ -694,6 +695,7 @@ export class MainConversation {
     const observeChoices = !reply && !b.focus && (!followup || possibleLegacyQuestion) && this.s.config().memoryMode !== "off" &&
       !!db.one("SELECT 1 FROM authorized_projects LIMIT 1");
     const control = bound.length === 1 && !followup && !b.images?.length ? selectedControl(text) : undefined;
+    const statusScope = b.images?.length ? undefined : directStatus(text);
     let actions: Intent[];
     if (directoryChoices.length > 1)
       actions = [
@@ -719,6 +721,11 @@ export class MainConversation {
       }];
     } else if (control) {
       actions = [{ type: control, target: bound[0], text, at: "", cadence: "once", notify: "always" }];
+    } else if (statusScope) {
+      actions = [{
+        type: "status", target: "", text: "", at: "", cadence: "once", notify: "always",
+        statusReading: { scope: statusScope, mentions: [] },
+      }];
     } else if (named && named.length === 1)
       actions = [
         {
@@ -812,6 +819,30 @@ export class MainConversation {
           }
         }
       }
+    }
+    let readTargets: string[] | undefined;
+    if (
+      actions.length === 1 &&
+      actions[0].type === "status" &&
+      actions[0].statusReading
+    ) {
+      readTargets = statusTargets(
+        actions[0].statusReading,
+        text,
+        goals.map(({ id, title, state }) => ({ id, title, state })),
+        bound,
+        focus,
+      );
+      if (!readTargets)
+        actions = [
+          {
+            ...actions[0],
+            type: "clarify",
+            text: say(
+              "Which assignment do you mean? Give its name or reply to its message.",
+            ),
+          },
+        ];
     }
     if (b.images?.length) {
       const jobs = actions.filter(a => a.type === "work");
@@ -910,16 +941,12 @@ export class MainConversation {
           continue;
         }
         if (a.type === "status") {
-          const targets = a.target
-            ? [this.s.goal(a.target)]
-            : bound.length ? bound.map(id => this.s.goal(id))
-              : goals.filter((g) => !["completed", "archived"].includes(g.state));
-          const show = targets.length ? targets : goals.slice(0, 5);
-          answers.push(
-            show.map((g) => progress(db, this.s.goal(g.id))).join("\n\n") ||
-              say("No assignments yet."),
-          );
-          links.push(...show.map((g) => g.id));
+          const targets = readTargets ?? (a.target ? [a.target]
+            : bound.length ? bound
+            : goals.filter(g => !["completed", "archived"].includes(g.state)).map(g => g.id));
+          const ids = readTargets !== undefined || targets.length ? targets : goals.slice(0, 5).map(g => g.id);
+          answers.push(ids.map(id => progress(db, this.s.goal(id))).join("\n\n") || say("No assignments yet."));
+          links.push(...ids);
           continue;
         }
         if (["work", "reminder", "trending"].includes(a.type)) {
