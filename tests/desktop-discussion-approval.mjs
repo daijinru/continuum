@@ -54,7 +54,9 @@ try {
   await until("重启后再次表示等待，仍保留原方案", async () =>
     (await api("/conversation")).some(m => m.origin?.startsWith("followup-clarify:hold:")));
   await held();
-  await reply(proposal.id, "同意，按你刚才说的办法实际完成原委托。只从标题.txt 读取两个完整标题，写入原要求的推荐.txt 并照录到最终回复里。");
+  await reply(proposal.id, process.argv.includes("--explicit-consent")
+    ? "I approve that method for the existing selection. Do the ranking now using only 标题.txt and write both full titles to the original 推荐.txt, one per line. Also include both titles in the final reply."
+    : "同意，按你刚才说的办法实际完成原委托。只从标题.txt 读取两个完整标题，写入原要求的推荐.txt 并照录到最终回复里。");
   const second = await until("收到明确许可后在原线程产生交付", async () =>
     (await runs()).find(r => r.id !== first.id && r.status === "succeeded"), 180000);
   assert.equal(second.thread_id, first.thread_id);
