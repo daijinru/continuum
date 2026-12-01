@@ -1,6 +1,6 @@
 import { namedHeading, quotedBlocks, quotedPassages, separateHeading } from "./assignment-source.ts";
 import { couldAskForStatus, type StatusReading } from "./progress-request.ts";
-import { lifecycleOperations } from "./assignment-controls.ts";
+import { directNamedResume, lifecycleOperations } from "./assignment-controls.ts";
 import { mentions } from "./chat-memory.ts";
 import { language, say } from "./language.ts";
 import { routingAnswers, type Followup } from "./followups.ts";
@@ -943,16 +943,17 @@ export const interpret: Interpret = async (input, meter) => {
     }, meter, true);
   }
   if (reading) return [statusAction(reading)];
-  const continuation = !input.attachedImages && !input.targetQuestion &&
-    namedContinuationCandidate(input.text, input.goals ?? []);
+  const canResume = !input.attachedImages && !input.targetQuestion;
+  const direct = canResume && directNamedResume(input.text, input.goals ?? []);
+  const continuation = direct || (canResume && namedContinuationCandidate(input.text, input.goals ?? []));
   if (continuation) {
-    const requested = await structured(
+    const requested = direct || await structured(
       `Does the user's entire message explicitly ask to resume existing interrupted work now on this particular assignment? It is identified ${continuation.linked ? "by the user's explicit reference to the selected reply" : "by its name in the user's own instruction, even though they replied to a different assignment"}. Leaving other work alone is compatible. The candidate clause must specify the intended operation and target. Return false for a hypothetical, a question about progress or consequences, quoted instructions, a new deliverable, changes to requirements outside the clause, another requested action, or uncertainty. User message: ${JSON.stringify(input.text)}. Candidate clause and assignment title: ${JSON.stringify([continuation.clause, continuation.title])}`,
       object({ resumeNow: { type: "boolean" } }), meter,
       value => z.object({ resumeNow: z.boolean() }).parse(value).resumeNow,
     );
     if (requested) return [{
-      type: "continue", target: continuation.target,
+      type: direct ? direct.type : "continue", target: continuation.target,
       ...(continuation.linked ? {} : { targetMention: continuation.title, clause: continuation.clause }),
       text: "", at: "", cadence: "once", notify: "always",
     }];

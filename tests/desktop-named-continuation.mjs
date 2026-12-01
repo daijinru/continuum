@@ -57,7 +57,19 @@ try {
   await until("重启后南仓首轮已中断", async () => (await runs(b))[0]?.status === "interrupted");
   assert.equal((await runs(b)).length, 1);
   await desktop.page.goto(desktop.origin + "/#chat");
-  const originalRequest = await reply(oldStatus, "现在请继续「南仓票根复核」原来的工作。");
+  let anchor = oldStatus;
+  let instruction = "现在请继续「南仓票根复核」原来的工作。";
+  if (process.argv.includes("--selected-description")) {
+    await reply(await latest(b, "ack"), "这项委托的进度如何？只看进度。");
+    anchor = await until("已找回南仓自己的进度消息", () => latest(b, "status"));
+    assert.equal((await runs(b)).length, 1);
+    instruction = "现在继续这份票根的原委托。";
+  } else if (process.argv.includes("--trailing-now")) {
+    instruction = "Leave the quoted assignment alone. Resume 南仓票根复核 now.";
+  }
+  const originalRequest = await reply(anchor, instruction);
+  const response = (await api("/conversation")).findLast(m => m.role === "assistant");
+  assert.notEqual(response.kind, "question", response.body);
   const finished = await until("点名的南仓委托继续并完成", async () => {
     const next = (await runs(b)).find(r => r.id !== first.id);
     if (next?.finished) assert.equal(next.status, "succeeded");

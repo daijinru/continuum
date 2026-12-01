@@ -20,6 +20,15 @@ export function directRestore(text: string) {
     /^(?:please\s+)?(?:resume|restore)\s+(?:(?:this|the|my)\s+)?(?:(?:original|interrupted)\s+)?(?:assignment|job|task|work)(?:\s+now|,?\s+please)?[.!]?$/iu.test(text);
 }
 
+// This expression only applies when the user has selected a single message
+// or assignment. An actual registered name still goes through named routing.
+export function describesSelectedRun(text: string, goals: Row[]) {
+  const body = text.trim().replace(/[。.!！]+$/u, "").trim();
+  const name = /^(?:(?:请|现在|先|麻烦)\s*)*(?:继续|接着(?:办|做|跑)|恢复)\s*((?:刚才)?这一?[条份项张个][\p{Script=Han}]{0,12}的原(?:来|先)?的?(?:委托|任务|工作|线程))$/u.exec(body)?.[1]
+    ?? /^(?:please )?(?:continue|resume) (this (?:[\p{L}\p{N}-]+ ){0,3}[\p{L}\p{N}-]+['’]s original (?:assignment|job|task))(?: now)?$/iu.exec(body)?.[1];
+  return !!name && !/不要|假如|如果|不必|先别|\b(?:if|not|unless)\b/iu.test(name) && !matchingGoalNames(goals,name).length;
+}
+
 export function explicitResumeScope(instruction: string): "run" | "schedule" | undefined {
   const schedule = /恢复(?:以后|今后|后续|未来|原来)?的?(?:排程|排期|日程|计划)|\b(?:resume|restore|reactivate|re-enable) (?:only )?(?:(?:the|my|future|regular|usual|original) )*(?:schedule|scheduling)\b/iu;
   // Re-enabling a schedule may be accompanied by a separate, affirmative
@@ -45,7 +54,7 @@ function plainAssignmentName(raw: string) {
 
 // Recognize a whole lifecycle command. The extracted name still needs to
 // resolve against the database before the command can change an assignment.
-export function namedLifecycleRequest(text: string) {
+export function namedLifecycleRequest(text: string, goals: Row[] = []) {
   const body = text.trim().replace(/[。.!！]+$/u, "").trim();
   const chinese = body.replace(/^(?:(?:请|麻烦|帮我|现在|先|暂时)\s*)+/u, "");
   const trailing = /^(?:把|将)\s*(.+?)\s*(?:先|暂时)?(暂停|撤回|取消|恢复|继续|重跑)(?:一下|吧)?$/u.exec(chinese);
@@ -54,14 +63,36 @@ export function namedLifecycleRequest(text: string) {
   const verb = trailing?.[2] ?? leading?.[1] ?? english?.[1];
   const raw = trailing?.[1] ?? leading?.[2] ?? english?.[2];
   if (!verb || !raw) return;
-  const name = plainAssignmentName(raw);
+  let name = plainAssignmentName(raw);
+  if (english && /\s+now$/iu.test(raw) && !goals.some(g => name && sameTitle(g.title,name))) {
+    const withoutNow = plainAssignmentName(raw.replace(/\s+now$/iu, ""));
+    if (withoutNow && goals.some(g => sameTitle(g.title,withoutNow))) name = withoutNow;
+  }
   if (!name || /^(?:(?:这|那|原来?的?|当前的?)(?:一?[项份个])?(?:委托|任务)?|它|委托|任务|我(?:所|正在)?(?:引用|回复|选中)的.*|(?:this|that|the selected|original|interrupted)(?: (?:one|task|assignment))?|it|them|one|task|assignment|the one I .*)$/iu.test(name)) return;
   const type = operations.get(verb.toLowerCase());
   if (type) return { type, name };
 }
 
+const sameTitle = (left: string, right: string) => left.normalize("NFKC").toLowerCase() === right.normalize("NFKC").toLowerCase();
+
+export function directNamedResume(text: string, goals: Row[]): {type:"continue" | "resume"; target:string; title:string; clause:string; linked?:true} | undefined {
+  const selected = goals.find(g => g.addressedByUser);
+  if (!selected) return;
+  const whole = text.trim();
+  const clause = whole.replace(/^(?:leave|keep) (?:the )?(?:(?:quoted|selected|earlier|original) (?:assignment|task|job)|(?:assignment|task) I (?:quoted|selected|replied to)) (?:alone|unchanged|as it is)\s*[.;]\s*/iu, "");
+  const operation = namedLifecycleRequest(clause, goals);
+  if (!operation || (operation.type !== "continue" && operation.type !== "resume")) return;
+  const matches = goals.filter(g => sameTitle(g.title,operation.name));
+  if (matches.length !== 1 || ["completed","archived"].includes(matches[0].state)) return;
+  const [target] = matches;
+  if (target.id === selected.id) return;
+  return {type:operation.type,target:target.id,title:target.title,clause};
+}
+
 export function requestedControl(text: string, action: Intent, goals: Row[], bound: string[], focus: string) {
-  const literal = namedLifecycleRequest(text);
+  const literal = namedLifecycleRequest(text, goals);
+  if (literal && (action.type === "continue" || action.type === "resume") && (literal.type === "continue" || literal.type === "resume"))
+    return {...literal,type:action.type};
   if (literal && (action.type === literal.type || action.type === "clarify")) return literal;
   const type = action.type === "clarify" ? action.pendingOperation : action.type;
   if (!type || !isLifecycleOperation(type) || bound.length) return;
