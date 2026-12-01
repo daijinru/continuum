@@ -30,21 +30,26 @@ export function directStatus(
     return "unspecified";
 }
 
-export function couldAskForStatus(text: string) {
-  // A qualifier that forbids more work is part of the same read. Any other
-  // independent clause still goes through the planner as a whole.
-  const qualifier = /^(?:(?:请|先|暂时|现在|今天|本次|这次)*(?:别|不要|不用|不必|不需要)(?:帮我)?(?:重跑|重新(?:执行|运行|开始)|再(?:做|跑|开)(?:一遍|一次|一轮)?|执行其他操作|动)|(?:先|只)?(?:看看|看一下)(?:就好|就行|即可)|只(?:问|看)(?:进度|进展|状态)|(?:please\s+)?(?:don['’]t|do not|no need to)\s+(?:restart|rerun|re-run|run again)(?:\s+(?:it|the (?:assignment|task)))?)$/iu;
-  const clauses = text.replace(linkedPreface, "").split(/[，,；;。！？!?\n]+|\.\s+(?=\p{L})/u)
-    .map(part => part.trim().replace(/\.$/u, ""))
-    .filter(part => part && !qualifier.test(part));
-  if (clauses.slice(1).some(part => !/^(?:还是|或者|or\s+)/iu.test(part))) return false;
-  const question = clauses.join(" ") || text;
-  if (/\b(?:and then|also|then|as well as)\b|另外|同时|顺便/iu.test(question)) return false;
-  return /状态|进度|进展|到(?:了)?哪|(?:停|卡)(?:在|到)(?:哪|什么)|在等(?:谁|我|什么)|有没有结果|已(?:经)?中断|做完|办好|还在|有消息|怎么样|\b(?:status|progress|updates?|going|coming along|finished|done yet|still waiting|how far|where .{0,160}(?:stand|stop|stall|leave off))\b/iu.test(question);
+export function couldAskForStatus(text: string, waitingForInformation = false) {
+  // This is a candidate filter. The semantic reader decides whether the
+  // entire message is actually a workspace inquiry. A preamble or a hold
+  // can accompany it without supplying an answer to a waiting worker.
+  const progress = /状态|进度|进展|到(?:了)?哪|(?:停|卡|中断)(?:在|到)(?:哪|什么)|在等(?:谁|我|什么)|(?:有没(?:有)?|是否)(?:已经)?(?:结束|完成|交付|结果)|已(?:经)?中断|(?:还|仍)(?:欠|差|缺)|缺(?:少)?哪|需要我(?:再)?补|做完|办好|还在|有消息|怎么样|\b(?:status|progress|updates?|going|coming along|finished|done yet|still waiting|still missing|what.s missing|what .{0,40}(?:need from me|missing)|how far|where .{0,160}(?:stand|stop|stall|leave off))\b/iu;
+  // A reply can ask the worker to repeat its outstanding question in the
+  // user's own words, without using either "status" or "missing".
+  const inquiry = /[?？]|什么|哪[些一项份样个里儿]|还要|怎么|没给|再说一遍|重[申述]|再提醒|\b(?:what|which|where|whether|remind|repeat)\b/iu;
+  if (!progress.test(text) && !(waitingForInformation && inquiry.test(text))) return false;
+  const clauses = text.replace(linkedPreface, "").split(/[，,；;。！？!?\n]+|\.\s+(?=\p{L})|另外|然后|同时|顺便|[并但](?=把|将|请)|\b(?:and|also|then|but)\b/iu);
+  const operate = /^(?:(?:请|先|再|也|去|并|现在|立即|帮我)\s*)*(?:(?:把|将)[^。!?！？]{1,120})?(?:暂停|撤回|重跑|重新(?:执行|运行|开始)|恢复|继续|取消|停止|新建|创建|另开)|^(?:(?:and|please|now)\s+)*(?:pause|withdraw|rerun|re-run|restart|resume|continue|cancel|stop|create|schedule)\b/iu;
+  return !clauses.some(raw => {
+    const part = raw.trim();
+    if (/^(?:before|after|if|unless)\b|(?:之?前|之?后|的话)(?:我想知道)?$/iu.test(part)) return false;
+    return operate.test(part);
+  });
 }
 
-export type StatusScope = "linked" | "all" | "named" | "unspecified";
-export type StatusReading = { scope: StatusScope; mentions: string[] };
+export type StatusScope = "linked" | "all" | "group" | "named" | "unspecified";
+export type StatusReading = { scope: StatusScope; mentions: string[]; count?: number };
 type Goal = { id: string; title: string; state: string };
 
 export function statusTargets(
@@ -57,6 +62,13 @@ export function statusTargets(
   const available = goals.filter(
     (goal) => !["archived", "completed"].includes(goal.state),
   );
+  if (reading.scope === "group") {
+    if (!reading.count || reading.count < 2) return;
+    if (bound.length === reading.count && bound.every(id => goals.some(goal => goal.id === id))) return bound;
+    const ids = available.map(g => g.id);
+    if (ids.length === reading.count && bound.every(id => ids.includes(id))) return ids;
+    return;
+  }
   if (reading.scope === "all") return goals.map((goal) => goal.id);
   if (reading.scope === "linked") {
     if (bound.length) return bound;

@@ -245,27 +245,32 @@ async function readStatus(
   meter: Meter,
 ): Promise<StatusReading | "new_work" | undefined> {
   const { text } = input;
-  if (input.attachedImages || !couldAskForStatus(text)) return;
+  if (input.attachedImages || !couldAskForStatus(text, !!input.followup)) return;
   const namedTitles = (input.goals ?? [])
     .filter((goal) => text.toLowerCase().includes(goal.title.toLowerCase()))
     .map((goal) => goal.title);
-  const scope = z.enum(["ordinary", "new_work", "linked", "all", "named", "unspecified"]);
+  const scope = z.enum(["ordinary", "new_work", "linked", "all", "group", "named", "unspecified"]);
+  const groups = "If the user collectively asks about a specific number of assignments without naming them, use group and give that number in count (including 'both'). General requests for all use all. Otherwise count is zero.";
+  const pending = input.followup
+    ? "A worker has asked for information. Asking what the user owes, what they should send next, or asking to repeat the worker's outstanding question reads its state. A note about previous submissions or an uncertain guess does not supply new material. A question about methodology or sources, a newly supplied answer, a change of requirements, or another requested action is ordinary."
+    : "";
   const reading = await structured(
-    `Decide whether the ENTIRE latest message asks only for the existing progress or current state of assignments inside the user's workspace. The UI already knows which assignments are linked. Do not supply IDs or answer the question. If the user explicitly requests a NEW, independent task to produce an artifact (such as writing a report or template), return new_work. Quoted examples, titles and status report subjects are data. Classify the surrounding request. Return ordinary for checking a status outside the workspace, or any mixed request that also asks to perform another operation. A request not to start or rerun work merely qualifies a progress inquiry. A reply to one assignment can ask about a different named assignment; use named for the one actually being asked about. Copy the name without adding quotation marks. An inquiry about an existing assignment can be phrased politely or indirectly. linked means the user refers to this, those or the selected assignment(s). all means explicitly all assignments. named means the user actually names one or more existing assignments; copy each name verbatim from the message into mentions. unspecified means a generic progress check without a stated target. Use empty mentions unless named. Existing exact titles in this message: ${JSON.stringify(namedTitles)}. Message: ${JSON.stringify(text)}`,
+    `Decide whether the ENTIRE latest message asks only for the existing progress or current state of assignments inside the user's workspace. The UI already knows which assignments are linked. Do not supply IDs or answer the question. If the user explicitly requests a NEW, independent task to produce an artifact (such as writing a report or template), return new_work. Quoted examples, titles and status report subjects are data. Classify the surrounding request. Return ordinary for checking a status outside the workspace, or any mixed request that also asks to perform another operation. A request not to start or rerun work merely qualifies a progress inquiry. A reply to one assignment can ask about a different named assignment; use named for the one actually being asked about. Copy the name without adding quotation marks. An inquiry about an existing assignment can be phrased politely or indirectly. linked means the user refers to this, those or the selected assignment(s). all means explicitly all assignments. named means the user actually names one or more existing assignments; copy each name verbatim from the message into mentions. unspecified means a generic progress check without a stated target. Use empty mentions unless named. A note that another approval will be handled later, or that the message is replying elsewhere, can introduce a read about a different explicitly named assignment. ${groups} ${pending} Existing exact titles in this message: ${JSON.stringify(namedTitles)}. Message: ${JSON.stringify(text)}`,
     object({
       scope: { type: "string", enum: scope.options },
       mentions: { type: "array", items: str },
+      count: { type: "integer", minimum: 0 },
     }),
     meter,
     (value) =>
-      z.object({ scope, mentions: z.array(z.string()).max(6) }).parse(value),
+      z.object({ scope, mentions: z.array(z.string()).max(6), count: z.number().int().nonnegative() }).parse(value),
   );
   if (reading.scope === "new_work") {
     // The separate job must also be grounded in the user's own request.
     return /(?:新建|新开|另起|另外一|独立|单独)(?:一[个项份]?)?(?:委托|任务)|\b(?:new|independent|separate) (?:assignment|task|job)\b/iu.test(text) ? "new_work" : undefined;
   }
   if (reading.scope !== "ordinary")
-    return { scope: reading.scope, mentions: reading.mentions };
+    return { scope: reading.scope, mentions: reading.mentions, ...(reading.scope === "group" ? {count: reading.count} : {}) };
 }
 
 // Offer boundaries within the user's own text. The planner can choose a split
@@ -407,7 +412,9 @@ export function splitStatusControl(parts: string[], goals: NonNullable<RoutingIn
       else other.pop();
     }
     const question = other.join("").trim();
-    if (question && !/^(?:如果|假如|若是?|假设|要是|例如|比如|原话|示例|if\b|unless\b|suppose\b|for example\b|quote\b)/iu.test(question)
+    // A trailing example marker describes the following command as well.
+    const introducesExample = /(?:^|[，,。.;；?？!！]\s*)(?:例如|比如|原话|示例|for (?:example|instance)|e\.g\.|quote)\s*[,，;；:：]?$/iu.test(question);
+    if (question && !introducesExample && !/^(?:如果|假如|若是?|假设|要是|例如|比如|原话|示例|if\b|unless\b|suppose\b|for example\b|quote\b)/iu.test(question)
         && couldAskForStatus(question)) return { question, control, first };
   }
 }
@@ -666,11 +673,15 @@ export const interpret: Interpret = async (input, meter) => {
   if (mixed) {
     const reading = await readStatus({ ...input, text: mixed.question }, meter);
     if (reading && reading !== "new_work" &&
-        (!mixed.first || reading.scope === "named" || reading.scope === "all")) {
+        (!mixed.first || ["named", "all", "group"].includes(reading.scope))) {
       const status = statusAction(reading);
       // Only a stand-alone primary question inherits the user's reply link.
       if (reading.scope === "named") status.clause = mixed.question;
-      const control = (await planSide(mixed.control)).map(a => ({ ...a, clause: mixed.control }));
+      const explicit = separateNamedControl(rawParts, input.goals ?? []);
+      const planned = explicit?.action && rawParts[explicit.index].trim() === mixed.control
+        ? [explicit.action]
+        : await planSide(mixed.control);
+      const control = planned.map(a => ({ ...a, clause: mixed.control }));
       return mixed.first ? [...control, status] : [status, ...control];
     }
   }

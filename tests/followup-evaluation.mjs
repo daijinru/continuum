@@ -105,6 +105,26 @@ test("Wording for the revised delivery reaches only the selected worker", async 
   assert.ok(f.starts[1].instruction.includes(message));
 });
 
+test("Asking which detail is missing after a partial answer keeps the worker waiting", async (t) => {
+  const f = await waitingChat(t, "用受理号和日期核对这次盘点。", "请告诉我受理号和复核日期。");
+  await f.send("受理号是 STAMP-47，日期稍后给。", f.original.id);
+  const pending = await f.latest();
+  assert.equal(pending.kind, "question", pending.body);
+  await f.restart();
+  await f.send("我目前还缺哪份资料？先只告诉我进度，不要继续执行。", pending.id);
+  const status = await f.latest();
+  assert.equal(status.kind, "status", status.body);
+  assert.match(status.body, /日期/);
+  assert.deepEqual(status.refs.map(r => r.id), [f.goal.id]);
+  await f.send("Could you remind me what you are waiting for me to send?", status.id);
+  const reminder = await f.latest();
+  assert.equal(reminder.kind, "status", reminder.body);
+  assert.match(reminder.body, /日期/);
+  assert.deepEqual(reminder.refs.map(r => r.id), [f.goal.id]);
+  await f.tick();
+  assert.equal(f.starts.length, 1);
+});
+
 test("A discussion can wait for consent across restart and then resume the agreed approach once", async (t) => {
   const f = await waitingChat(t, "为社区通讯挑两篇文章。", "请粘贴文章全文。");
   await f.send("如果只看标题，你会怎么筛？先解释方法，等我确认后再继续。", f.original.id);
