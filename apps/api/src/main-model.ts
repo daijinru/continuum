@@ -922,6 +922,15 @@ async function interpretPairedReply(input: RoutingInput, sections: {original: st
     return {order, original:{...answer, clause:sections.original}};
 }
 
+// A direct expression of present consent justifies checking a contradictory
+// model result. It never grants permission on its own.
+export function explicitPlanApproval(text: string) {
+  const prose = text.replace(quotedBlocks, " ").replace(quotedPassages, " ").trim();
+  const limited = /如果|假如|要是|仅.{0,5}讨论|只.{0,3}讨论|先不|不要|暂缓|等我|\b(?:if|unless|but|until|wait|only|do not|don['’]t|not yet)\b/iu;
+  return !limited.test(prose) &&
+    /^(?:(?:I|we)\s+(?:(?:now|hereby|explicitly)\s+)?(?:approve|authorize|accept)\s+(?:this|that|the|your)\s+(?:(?:proposed|discussed)\s+)?(?:method|approach|plan)\b|(?:我|我们)(?:现在|明确|正式)?(?:同意|批准|确认)(?:这|那|你提的|刚才的)(?:个|种|套)?(?:方案|做法|方法))/iu.test(prose);
+}
+
 // Reopen the saved proposal itself, including after restart. The unrelated
 // branch keeps normal status and control handling but cannot implicitly accept
 // a proposal by treating an acknowledgement as worker input.
@@ -936,7 +945,17 @@ async function replyToPlan(input: RoutingInput, meter: Meter): Promise<Intent[]>
     value => z.object({decision:choice, evidence:z.string().trim(), reply:z.string().trim().max(4000)}).parse(value));
   const target = followup!.goal;
   const authored = (input.literalInstruction ?? input.text).replace(quotedPassages, " ");
-  if (response.decision === "approve" && literalExcerpt(authored, response.evidence))
+  let approved = response.decision === "approve" && !!literalExcerpt(authored, response.evidence);
+  if (!approved && explicitPlanApproval(input.literalInstruction ?? input.text)) {
+    const check = await structured(
+      "Check the latest message against the pending method. Does the user explicitly authorize carrying out this existing assignment now? " +
+      "Discussion only, a quotation, a future or conditional authorization, and permission for a different job must return false. " +
+      "Judge permission only. A previous wait, missing materials, or doubts about the quality of a method do not override the user granting permission now. A current order to perform the existing assignment confirms an approval in the preceding sentence. Read all current restrictions. Pending method and current user message: " +
+      JSON.stringify([followup?.clarification?.question, input.literalInstruction ?? input.text]),
+      object({authorizedNow:{type:"boolean"}}), meter, value => z.object({authorizedNow:z.boolean()}).parse(value));
+    approved = check.authorizedNow;
+  }
+  if (approved)
     return [{type:"revise", discussionPlan:"accepted", target, text:"", at:"", cadence:"once", notify:"always"}];
   if (response.decision === "discuss" && response.reply) return [chatWhileWaiting(input, response.reply)];
   if (response.decision === "unrelated") {

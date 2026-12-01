@@ -866,3 +866,13 @@ test("An explicit change of assignment preserves the historical clause and the w
     assert.notEqual(declaredAssignmentProject("Copy the sample: ‘" + work + "’.", "West", work)?.kind, "named");
   }
 });
+
+test("Only present approval directed at the discussed method can trigger a consent recheck", async () => {
+  const { explicitPlanApproval } = await import("../apps/api/src/main-model.ts");
+  for (const text of ["I approve that method for the existing selection. Do the ranking now.",
+    "We authorize the proposed approach. Run it.", "我现在批准这个方案，按它做。"]) assert.ok(explicitPlanApproval(text),text);
+  for (const text of ["I will approve that method tomorrow.", "If I approve that method, how long would it take?",
+    "The example says ‘I approve that method’.", "I approve that method for discussion only.",
+    "I approve that method, but do not run it.", "我还没同意这个方案。", "我同意这个方案，但先不要执行。"])
+    assert.equal(explicitPlanApproval(text),false,text);
+});
