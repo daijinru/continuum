@@ -815,11 +815,11 @@ export function addsToOriginalDelivery(text: string) {
   return parts.some(part => note.test(part)) && parts.every(part => note.test(part) || waive.test(part));
 }
 
-const waitingForConsent = /(?:等|待)(?:到)?(?:我|我们)[^。！？；\n]{0,32}(?:确认|同意|批准|点头|通知)|(?:我|我们)(?:确认|同意|批准|点头)(?:之?[前后]|才|再)|(?:我|我们)(?:之后|稍后|过后)才(?:会)?(?:确认|批准)|\b(?:wait for (?:my|our) (?:explicit )?(?:approval|confirmation|go-ahead)|(?:until|once|after) (?:I|we) (?:approve|confirm)|(?:I|we) will (?:give|send) (?:the |my |our )?(?:go-ahead|approval))\b/iu;
+const waitingForConsent = /(?:等|待)(?:到)?(?:我|我们)[^。！？；\n]{0,32}(?:确认|同意|批准|点头|通知)|(?:我|我们)(?:确认|同意|批准|点头)(?:之?[前后]|才|再)|(?:我|我们)(?:之后|稍后|过后)才(?:会)?(?:确认|批准)|\b(?:wait for (?:my|our) (?:explicit )?(?:approval|confirmation|go-ahead)|wait for (?:me|us) to (?:explicitly )?(?:approve|confirm)|(?:until|once|after) (?:I|we) (?:approve|confirm)|(?:I|we) will (?:give|send) (?:the |my |our )?(?:go-ahead|approval))\b/iu;
 const consentWithheld = /(?:还|仍|尚|并)?[没未](?:有)?(?:同意|授权|批准)|先问我(?:是否|同不)?(?:同意|批准)|\b(?:not|haven['’]t|have not) (?:yet )?(?:approved|authorized|given (?:my |the )?(?:approval|go-ahead))\b/iu;
-const discussingMethod = /(?:解释|讨论|聊聊?|谈谈?|分析|比较|说说|讲讲|告诉我)[^。！？；\n]{0,38}(?:办法|方法|方案|标准|利弊|可行|如何|怎么|怎样)|(?:你会|准备|打算)(?:如何|怎样|怎么)|\b(?:explain|discuss|outline|describe) (?:\w+ ){0,4}(?:method|approach|plan|criteria)|\b(?:how would you|(?:what|which) (?:criteria|method|approach|steps)|walk me through)\b/iu;
+const discussingMethod = /(?:解释|说明|讨论|聊聊?|谈谈?|分析|比较|说说|讲讲|告诉我)[^。！？；\n]{0,38}(?:办法|方法|方案|标准|利弊|区别|差异|不同|可行|如何|怎么|怎样)|(?:你会|准备|打算)(?:如何|怎样|怎么)|\b(?:explain|discuss|outline|describe) (?:\w+ ){0,4}(?:method|approach|plan|criteria)|\b(?:how would you|talk (?:me |us )?through|(?:what|which) (?:criteria|method|approach|steps)|walk me through)\b/iu;
 const separateAssignment = /(?:另[一开起建]|独立|新建|另行(?:创建|处理)).{0,12}(?:委托|任务)|\b(?:separate(?:ly)?[, ]+(?:create|start|open|please)|(?:another|new|independent|separate) (?:task|job|assignment))\b/iu;
-const waivedConsent = /(?:不用|无需|不必|不要|别)(?:再)?等(?:待)?(?:我|我们)(?:的)?(?:确认|同意|批准)|\b(?:no need to|do not|don['’]t|need(?:n['’]t| not)) wait for (?:my|our) (?:approval|confirmation)\b/giu;
+const waivedConsent = /(?:不用|无需|不必|不要|别)(?:再)?等(?:待)?(?:我|我们)(?:的)?(?:确认|同意|批准)|\b(?:no need to|do not|don['’]t|need(?:n['’]t| not)) wait for (?:(?:my|our) (?:approval|confirmation)|(?:me|us) to (?:approve|confirm))\b/giu;
 
 // A chat request plus an explicit reservation of consent cannot authorize
 // the worker. Leave an independently requested action or concrete first
@@ -829,7 +829,7 @@ export function discussionHold(text: string): "discuss" | "wait" | undefined {
   // A final unqualified hold applies to the entire message, including a
   // preceding hypothetical framed as a separate job. "Anything else" leaves
   // room for an explicitly commissioned first step.
-  const allWork = /(?:^|[。.!?！？；;\n])\s*(?:(?:please\s+)?(?:for now,?\s*)?(?:do not|don['’]t) (?:do anything|do any work|start any work|take any action)(?: at all)?(?: yet| for now)?|(?:(?:请|现在|暂时|先)\s*)*(?:不要|别)(?:做任何事(?:情)?|(?:开始|执行|进行)任何(?:任务|工作|委托|操作)|采取任何行动))[。.!！]?\s*$/iu;
+  const allWork = /(?:^|[。.!?！？；;\n])\s*(?:(?:please\s+)?(?:for now,?\s*)?(?:do not|don['’]t) (?:do anything|do any work|start any work|take any action)(?: at all)?(?: yet| for now)?|(?:(?:请|现在|暂时|先)\s*)*(?:(?:不要|别)(?:做任何事(?:情)?|(?:开始|执行|进行)任何(?:任务|工作|委托|操作)|采取任何行动)|不安排(?:执行|工作|任务|开工)))[。.!！]?\s*$/iu;
   if (allWork.test(prose)) return discussingMethod.test(prose) || /[?？]|讨论|聊聊|\bdiscuss\b/iu.test(prose) ? "discuss" : "wait";
   if (separateAssignment.test(prose)) return;
   const discussing = discussingMethod.test(prose);

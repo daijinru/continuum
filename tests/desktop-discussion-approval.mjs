@@ -41,7 +41,9 @@ try {
     assert.equal(existsSync(output), false);
     assert.equal((await api("/inbox?status=pending")).length, 0);
   };
-  await reply(question.id, "如果只有标题，你会怎么挑？先在这里解释一下方法，我确认之后你再做。");
+  await reply(question.id, process.argv.includes("--talk-through")
+    ? "Can we talk through how you would choose using titles alone? Wait for me to approve the method before you run it."
+    : "如果只有标题，你会怎么挑？先在这里解释一下方法，我确认之后你再做。");
   const proposal = await until("主会话给出了只凭标题的办法", async () =>
     (await api("/conversation")).find(m => m.origin?.startsWith("followup-clarify:plan:")));
   assert.ok(proposal.body.includes("标题") && proposal.body.length > 24, proposal.body);

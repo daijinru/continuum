@@ -833,3 +833,17 @@ test("A literal followed by its destination stays with the selected worker", asy
     "请把“暂缓”写到这份报告的页脚，供读者参考；另开一项新任务。",
   ]) assert.equal(postposedReportExample(text),undefined,text);
 });
+
+test("An explicit comparison in chat and a wait for the user to approve keep execution paused",async()=>{
+  const {discussionHold}=await import("../apps/api/src/main-model.ts");
+  for(const source of [
+    "我想先听你解释站名推荐和票根核查这两种工作有什么区别。先不安排执行。",
+    "Can we talk through how you would choose using names alone? Wait for me to approve the method before you run it.",
+    "先说明两种整理办法有何不同。暂时不安排工作。",
+  ]) assert.equal(discussionHold(source),"discuss",source);
+  for(const source of [
+    "Do not wait for me to approve the method. Write the report now.",
+    "Append the literal “Wait for me to approve the method” to this report.",
+    "第一项先不安排执行。另外请马上写第二项的票据。",
+  ]) assert.equal(discussionHold(source),undefined,source);
+});
