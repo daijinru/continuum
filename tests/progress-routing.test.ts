@@ -12,7 +12,7 @@ import {
   statusTargets,
   type StatusReading,
 } from "../apps/api/src/progress-request.ts";
-import type { Intent } from "../apps/api/src/main-model.ts";
+import { splitStatusControl, type Intent } from "../apps/api/src/main-model.ts";
 
 test("Read existing progress using the binding or grounded titles; opening a status view cannot run or answer an assignment", async (t) => {
   const home = mkdtempSync(join(tmpdir(), "continuum-progress-"));
@@ -118,6 +118,19 @@ test("Read existing progress using the binding or grounded titles; opening a sta
   reply = await submit("What's its latest status?");
   assert.equal(reply.kind, "question");
   assert.deepEqual(before, initial());
+  const query = "青石排版现在到哪一步了？", pause = "请暂停河谷采访。";
+  server.conversation.route = async () => [
+    {...action({scope: "named", mentions: ["青石排版"]}), clause: query},
+    {type: "pause", target: a.id, targetMention: "河谷采访", clause: pause,
+      text: "", at: "", cadence: "once", notify: "always"},
+  ];
+  const mixed = await submit(query + pause, {replyTo: question.id});
+  assert.deepEqual(ids(mixed), [a.id, b.id].sort());
+  assert.match(mixed.body, /青石排版/);
+  assert.equal(server.s.goal(a.id).state, "paused");
+  assert.deepEqual(before.answers, initial().answers);
+  assert.deepEqual(before.runs, initial().runs);
+  server.db.run("UPDATE goals SET state='active' WHERE id=?", a.id);
   assert.equal(
     couldAskForStatus("这份委托有什么进展？另外暂停青石排版。"),
     false,
@@ -184,6 +197,9 @@ test("Short scope questions stay read-only; quoted language and explicit work ke
   assert.equal(directStatus("What’s its current status?"), "linked");
   assert.equal(directStatus("Any updates on this assignment?"), "linked");
   assert.equal(directStatus("进展呢？"), "unspecified");
+  assert.equal(directStatus("只看我引用的这项，现在还有什么在等我？"), "linked");
+  assert.equal(directStatus("Only checking the one I selected: what else does it need from me?"), "linked");
+  assert.equal(directStatus("只看这项，现在还有什么在等我？然后再开一轮。"), undefined);
   for (const request of [
     "Write a story called ‘Progress?’",
     "“Progress?”",
@@ -192,4 +208,40 @@ test("Short scope questions stay read-only; quoted language and explicit work ke
     "帮我写一份标题为“进度怎样了”的周报。",
   ])
     assert.equal(directStatus(request), undefined);
+});
+
+test("A read-only qualification does not hide the name in a progress question", () => {
+  for (const text of [
+    "我只想知道「轮班复核」停在哪一步，别重新执行。",
+    "不要重新开始，只报一下「轮班复核」现在到哪一步了。",
+    "「轮班复核」现在是什么状态？先看看就好。",
+    "「轮班复核」在等我提供东西，还是上一次已经中断？只问进展。",
+    "我想了解「轮班复核」现在有没有结果，不用执行其他操作。",
+    "先不要动，我想知道「轮班复核」目前在等什么。",
+    "Where did “Shift Review” stop? Please don’t restart it.",
+    "Just checking the status of Shift Review; no need to rerun it.",
+  ]) assert.equal(couldAskForStatus(text), true, text);
+  for (const text of [
+    "先看看进度，再暂停「轮班复核」。",
+    "「轮班复核」现在是什么状态？也请重跑一次。",
+    "What's the status of Shift Review? Then create a follow-up.",
+    "不要重跑日志，但把「轮班复核」暂停。再告诉我进展。",
+  ]) assert.equal(couldAskForStatus(text), false, text);
+});
+
+test("A separate, expressly named operation keeps the progress question's own scope", () => {
+  const goals = [{id: "other", title: "轮班复核", state: "active"}];
+  const question = "这项委托现在到哪一步了？";
+  const command = "请暂停「轮班复核」。";
+  assert.deepEqual(splitStatusControl([question, "同时，", command], goals),
+    {question, control: command, first: false});
+  assert.deepEqual(splitStatusControl([command, "另外，", question], goals),
+    {question, control: command, first: true});
+  for (const parts of [
+    [question, "别暂停「轮班复核」。"],
+    [question, "“轮班复核暂停”。"],
+    ["如果有新的进展，", command],
+    [question, "比如，", command],
+    ["请生成进度周报。", "其中写上“暂停轮班复核”。"],
+  ]) assert.equal(splitStatusControl(parts, goals), undefined);
 });

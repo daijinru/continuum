@@ -946,6 +946,9 @@ export class MainConversation {
       } else actions = [question];
     };
     if (clarify) requestClarification(clarify);
+    // A read-only inquiry and an explicitly named control can concern either
+    // assignment. A worker revision still cannot control its own goal as a side effect.
+    const pairedWithProgress = actions.length === 2 && actions.some(a => readings.has(a));
     const targetsGoal = (a: Intent) =>
       [
         "pause",
@@ -967,7 +970,7 @@ export class MainConversation {
       if (
         targetsGoal(a) &&
         (!a.target ||
-          (a.clause && a.target === followup?.goal) ||
+          (a.clause && a.target === followup?.goal && !pairedWithProgress) ||
           !goals.some((g) => g.id === a.target) ||
           (a.clause || selection
             ? namedTargets.length !== 1 || namedTargets[0].id !== a.target
