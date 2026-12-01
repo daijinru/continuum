@@ -855,7 +855,7 @@ const awaitApproval = () => say("I’ll wait for your approval before starting t
 
 const commissionOpenings = [
   separateHeading,
-  /(?:另外[，,]?\s*)?(?:请|先)?(?:不要|别)?(?:另[请做建]|另[开起](?!一?[行段页栏列节])|新建|独立做)/u,
+  /(?:另外[，,]?\s*)?(?:(?:这次|这回|本次)\s*)?(?:请|先)?(?:不要|别)?(?:另[请做建]|另[开起](?!一?[行段页栏列节])|新建|独立做)/u,
   /我(?:还要|另(?:外)?有|有|需要)(?:[一件项个份]|另外?|的)*(?:事|独立|单独)/u,
   /(?:also\s+|please\s+)?(?:(?:do not|don['’]t)\s+)?(?:create|start|open)\s+(?:(?:a|an)\s+(?:new|separate|independent)|another)\b/u,
   /for (?:the|a|an) (?:new|separate|independent|other) (?:assignment|task|job)\b/u,
@@ -892,7 +892,7 @@ async function interpretPairedReply(input: RoutingInput, sections: {original: st
   const separate = z.enum(["order", "declined", "same_delivery", "other"]);
   const result = await structured(
     "用户在一条消息里先后写了甲、乙两段。分别理解这两段的意图，不需要执行任务，也不需要核实文件或补齐材料。\n" +
-    "先判断甲对原委托做什么。unchanged 表示原追问保持等待，包括暂且把这件事放一放、保持原样，或只陈述它之前用过什么目录。revise 表示现在按新要求完成原工作，包括只用某类现有材料、改变筛选依据、数量或页脚；answer 表示真正提供了追问所需的资料内容。只给出替代方法不能算补交了原材料。明确操作整项委托的暂停或只讨论可行性属于 other。originalEvidence 从甲里逐字摘录依据，历史陈述本身也可作为 unchanged 的依据。\n" +
+    "先判断甲对原委托做什么。unchanged 表示原追问保持等待，包括暂且把这件事放一放、保持原样，或只陈述它之前用过什么目录、过去做的是另一项工作。若甲确实给出了原追问所需的历史信息，按 answer 处理。revise 表示现在按新要求完成原工作，包括只用某类现有材料、改变筛选依据、数量或页脚；answer 表示真正提供了追问所需的资料内容。只给出替代方法不能算补交了原材料。明确操作整项委托的暂停或只讨论可行性属于 other。originalEvidence 从甲里逐字摘录依据，历史陈述本身也可作为 unchanged 的依据。\n" +
     "再判断乙是否另行交办一项新工作。用户说另做一件事并给出了目标，就选 order，从乙里逐字摘录这项要求到 newEvidence。标题、目录、数量、页脚可以同属一项工作。即使还要选目录，也可以已经交办。乙明确要求不做新工作且没有其他诉求时选 declined。乙明确要求修改同一份原交付的另一栏、脚注或小节时选 same_delivery。分别摘录乙的原话。假设、征求建议、将来可能做、引述或多个新委托选 other。\n" +
     "此前原委托及追问仅供理解指代：" + JSON.stringify([waiting.assignment, waiting.question.slice(-1200)]) +
     "\n甲（用户自己的前半段）：" + JSON.stringify(sections.original) + "\n乙（用户自己的后半段）：" + JSON.stringify(sections.separate),

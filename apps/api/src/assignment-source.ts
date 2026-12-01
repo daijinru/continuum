@@ -65,7 +65,7 @@ function inlineWorkingLocations(sentence: string, hint: string) {
       .replace(/^(?:(?:这次|本次|本单|实际|明确|另外|同时|另|请)\s*)+/u, "")
       .replace(/^(?:also|separately)\s+/iu, "")
       .replace(/^(?:please\s+)?(?:create|start|open|I (?:also )?(?:need|want))\s+(?:(?:a|an|one|another|new|separate|independent)\s+)*(?:task|assignment|job|(?:[\p{L}-]+\s+){0,2}(?:audit|review|report|inventory|reconciliation|count|delivery))(?:\s+(?:called|named)\s+\u0000\d+\u0000)?\s+(?=(?:in|within|from)\b)/iu, "")
-      .replace(/^(?:(?:first|second|separately|independently|please)\s+)*(?:check|inspect|read|review|count|audit|search|find|reconcile|summari[sz]e)\s+(?:(?!(?:if|unless|not|without|instead|except|outside|in|within|from)\b)[\p{L}\p{N}'’-]+\s+){1,8}(?=(?:in|within|from)\b)/iu, "");
+      .replace(/^(?:(?:first|second|separately|independently|please)\s+)*(?:check|inspect|examine|verify|read|review|count|tally|audit|search|find|reconcile|summari[sz]e)\s+(?:(?!(?:if|unless|not|without|instead|except|outside|in|within|from)\b)[\p{L}\p{N}'’-]+\s+){1,8}(?=(?:in|within|from)\b)/iu, "");
     const location = /^(?:在|到|去|放到|使用|用|选择|(?:执行|工作)地点(?:选在|是|为))\s*(?:(?:项目|目录|工作区|文件夹)\s*(\u0000\d+\u0000)|(\u0000\d+\u0000)\s*(?:这[个项])?(?:项目|目录|工作区|文件夹))/u.exec(clause)
       ?? /^(?:把|将)\s*(\u0000\d+\u0000)\s*(?:项目|目录|工作区)(?=(?:里|中|内)?的[^。；，,]{1,32}(?:合计|清点|核对|汇总|统计)\s*(?:$|[一出为成到]))/u.exec(clause)
       ?? /^(?:please\s+)?(?:in|within|from|(?:work|run) in|use|choose|select)\s+(?:the\s+)?(?:(?:project|workspace|folder)\s+(\u0000\d+\u0000)|(\u0000\d+\u0000)\s+(?:project|workspace|folder)\b)/iu.exec(clause);
