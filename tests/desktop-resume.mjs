@@ -20,7 +20,7 @@ mkdirSync(project);
 const marker = join(root, "approved");
 const output = join(project, "result.txt");
 const touch = "/usr/bin/touch " + marker;
-const desktop = liveDesktop(root);
+const desktop = liveDesktop(root, process.argv[2]);
 const { launch, quit, api, send, commission } = desktop;
 try {
   await launch();
@@ -78,7 +78,14 @@ try {
     .locator("article.assistant")
     .filter({ hasText: status.body });
   await old.getByRole("button", { name: "回复这条" }).click();
-  await send("继续任务");
+  await send("进度怎么样了");
+  const afterRestart = await until("查询重启后的状态，原委托仍在等人工继续", async () =>
+    (await api("/conversation")).findLast(m => m.kind === "status" && m.id !== status.id && m.refs.some(ref => ref.id === goal.id)));
+  assert.match(afterRestart.body, /中断/);
+  assert.equal((await runs()).length, 1);
+  await desktop.page.locator("article.assistant").filter({ hasText: afterRestart.body })
+    .getByRole("button", { name: "回复这条" }).click();
+  await send("就恢复这项原来的工作。");
   const next = await until("5. 人工回复旧进度消息后启动了下一轮", async () =>
     (await runs()).find((r) => r.id !== first.id && r.turn_id),
   );

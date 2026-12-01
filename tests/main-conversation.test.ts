@@ -446,6 +446,78 @@ test("回复旧进度继续任务只续跑已核实中断的原线程，重复�
   );
 });
 
+test("Restoring interrupted work queues the original thread once across a main chat restart", async (t) => {
+  const home = fixture();
+  const first = await createServer({ home, seed: false, worker: false });
+  const goal = first.s.createCommission("核对索引", key(), undefined, false);
+  first.s.createCommission("校样归档", key(), undefined, false);
+  const run = first.s.reserve(goal, key(), "核对索引", "index-thread");
+  first.s.event(run.id, { type: "run.started", key: "start", title: "开始" });
+  first.s.event(run.id, { type: "run.interrupted", key: "quit", title: "软件已退出" });
+  await first.conversation.send({ key: key(), text: "进度怎样", focus: goal.id });
+  const status = timeline(first.db).at(-1)!;
+  assert.equal(status.kind, "status");
+  assert.match(status.body, /中断/);
+  await first.app.close();
+
+  const { app, conversation, s, db, worker } = await createServer({ home, seed: false, worker: false });
+  t.after(() => app.close());
+  const queued = () => db.all("SELECT goal_id,source_run FROM user_messages WHERE status='queued'");
+  assert.deepEqual(queued(), []);
+  const message = { key: key(), text: "就恢复这项原来的工作。", replyTo: status.id };
+  conversation.route = async () => [intent("clarify", "哪个委托？")];
+  await conversation.send(message);
+  assert.deepEqual(queued().map(m => [m.goal_id, m.source_run]), [[goal.id, run.id]]);
+  assert.match(timeline(db).at(-1)!.body, /已排队/);
+  await conversation.send(message);
+  conversation.route = async () => [intent("resume", "", { target: goal.id })];
+  await conversation.send({ key: key(), text: "软件已开好，从我刚才停下的位置接着跑完。", replyTo: status.id });
+  assert.equal(queued().length, 1);
+  assert.match(timeline(db).at(-1)!.body, /排队/);
+  s.adapters.codex.start = async ctx => {
+    assert.equal(ctx.thread, "index-thread");
+    ctx.emit({ type: "run.started", key: "resumed", title: "正在继续" });
+    ctx.emit({ type: "agent.message", key: "result", title: "索引已交付" });
+    ctx.emit({ type: "run.completed", key: "done", title: "完成" });
+  };
+  await worker.tick();
+  await conversation.send({ key: key(), text: "恢复原委托。", replyTo: status.id });
+  assert.deepEqual(queued(), []);
+  assert.equal(db.all("SELECT id FROM agent_runs WHERE goal_id=?", goal.id).length, 2);
+  assert.equal(timeline(db).filter(m => m.kind === "result" && m.body === "索引已交付").length, 1);
+});
+
+test("Restoring an interrupted one-off job and re-enabling a future schedule have distinct effects", async (t) => {
+  const { app, s, db, conversation } = await createServer({ home: fixture(), seed: false, worker: false });
+  t.after(() => app.close());
+  for (const [cadence, thread, instruction, shouldQueue, interpretation = "resume"] of [
+    ["once", "original", "Resume the original job, please.", true],
+    ["once", null, "恢复这个原任务。", false],
+    ["daily", "recurring", "只恢复以后的排程，不要继续中断的这一轮。", false],
+    ["daily", "weekly", "Please pick up where the interrupted run left off.", true],
+    ["daily", "both", "Restore the future schedule and resume the interrupted run.", true],
+    ["daily", "only", "Restore the usual schedule for the interrupted job.", false],
+    ["daily", "future-only", "只恢复后续排程，别继续这一轮。", false, "continue"],
+    ["interval", "old-schedule", "Resume the original job, please.", false],
+    ["interval", "old-run", "Resume the interrupted run, and keep the usual schedule.", true],
+  ] as const) {
+    const goal = s.createCommission("核对每日记录 " + instruction, key(), undefined, false);
+    if (cadence === "interval")
+      db.run("INSERT INTO schedule_jobs(id,goal_id,kind,instruction,minutes,next_at,state) VALUES(?,?,'interval','工作',60,'2099-01-01','enabled')", key(), goal.id);
+    else
+      db.run("INSERT INTO main_tasks(goal_id,mode,cadence,clock,next_at,notify) VALUES(?,'work',?,'10:00','2099-01-01','always')", goal.id, cadence);
+    const run = s.reserve(goal, key(), "工作", thread);
+    s.event(run.id, { type: "run.interrupted", key: "quit", title: "中断" });
+    db.run("UPDATE goals SET state='paused' WHERE id=?", goal.id);
+    conversation.route = async () => [intent(interpretation, "", { target: goal.id })];
+    await conversation.send({ key: key(), text: instruction, focus: goal.id });
+    assert.equal(s.goal(goal.id).state, "active");
+    assert.deepEqual(db.all("SELECT source_run FROM user_messages WHERE goal_id=? AND status='queued'", goal.id).map(m => m.source_run),
+      shouldQueue ? [run.id] : [], instruction);
+    if (!thread) assert.match(timeline(db).at(-1)!.body, /没有留下线程/);
+  }
+});
+
 test("Group replies keep progress and continuation scoped to the quoted assignments", async (t) => {
   const { app, db, s } = await createServer({
     home: fixture(),

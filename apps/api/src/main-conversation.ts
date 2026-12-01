@@ -1,7 +1,7 @@
 import { declaredAssignmentProject, projectSourceForAction, readsLocalRecords } from "./assignment-source.ts";
 import { directStatus, statusTargets } from "./progress-request.ts";
 import { routingCatalog, routingProjects, resolveCatalogTarget, directedActions, matchingGoalNames } from "./routing-catalog.ts";
-import { isLifecycleOperation, namedLifecycleRequest, requestedControl, selectedAssignmentName } from "./assignment-controls.ts";
+import { directRestore, explicitResumeScope, isLifecycleOperation, namedLifecycleRequest, requestedControl, selectedAssignmentName } from "./assignment-controls.ts";
 import { decideMemory, directMemoryChange, linkedMemoryRequest, memoryCommand, proposeMemory, scopedProjectChange } from "./memory-requests.ts";
 import { mentions, memorySubject, matchingMemories, rememberedFolder, rememberAssignmentNotes } from "./chat-memory.ts";
 import { couldAskForWorkingProject, declinesProjectLearning, observeProjectChoice, projectReplyChoice, requiresApprovalToStart, startsSeparateAssignment } from "./project-choices.ts";
@@ -744,7 +744,8 @@ export class MainConversation {
       return this.resolveDirectory(reply.id, newLocation[1].trim(), b);
     let directoryChoices: Row[] = [];
     const continueRequest = /^continue task[.!]?$/i.test(text) || /^(?:请|那就|现在)?(?:(?:原)?目录(?:已恢复|恢复了)[，, ]*)?(?:继续(?:(?:原|这个|这项)?(?:任务|委托)|执行|工作|吧)?|接着做)[。！!\s]*$/.test(text);
-    if (continueRequest && bound.length < 2) {
+    const restoreRequest = !b.images?.length && directRestore(text);
+    if ((continueRequest || restoreRequest) && bound.length < 2) {
       if (reply?.kind === "directory")
         return this.resolveDirectory(reply.id, undefined, b);
       // A directed reply or a recent exchange about one goal has a known
@@ -816,11 +817,11 @@ export class MainConversation {
           text: say("These assignments are waiting for their folders: {0}. Reply to the notice for the assignment you want to resume.", directoryChoices.map((h) => say("“{0}”", h.title)).join(say(", "))),
         },
       ];
-    else if (continueRequest && !followup && !selection) {
+    else if ((continueRequest || restoreRequest) && !followup && !selection) {
       const available = goals.filter(g => g.state === "active" || g.state === "paused");
       const target = focus || (!b.replyTo && available.length === 1 ? available[0].id : "");
       actions = [{
-        type: target ? "continue" : "clarify",
+        type: !target ? "clarify" : restoreRequest ? "resume" : "continue",
         target,
         text: target ? text : say("Which assignment should resume? Reply to its message."),
         at: "",
@@ -1223,9 +1224,12 @@ export class MainConversation {
         const g = this.s.goal(a.target);
         links.push(g.id);
         const t = db.one("SELECT * FROM main_tasks WHERE goal_id=?", g.id);
+        const restoring = a.type === "continue" || a.type === "resume";
+        const controlText = a.clause ?? (controlQuestion && choice?.id === g.id ? controlQuestion.request : text);
+        const scope = restoring ? explicitResumeScope(controlText) : undefined;
+        if (scope === "schedule") a.type = "resume";
         if (
-          g.state === "active" &&
-          (a.type === "resume" || a.type === "continue" || a.type === "rerun")
+          g.state === "active" && scope !== "schedule" && (restoring || a.type === "rerun")
         ) {
           const atRequest = goals.find(
             (goal) => goal.id === g.id,
@@ -1250,13 +1254,16 @@ export class MainConversation {
             continue;
           }
         }
-        if (a.type === "continue") {
+        const run = restoring ? db.one(
+          "SELECT id,status,thread_id FROM agent_runs WHERE goal_id=? ORDER BY created DESC,rowid DESC LIMIT 1", g.id,
+        ) : undefined;
+        const restoreInterrupted = a.type === "resume" && scope !== "schedule" && run?.status === "interrupted" &&
+          (g.state === "active" || g.state === "paused") && (!t || t.mode === "work") &&
+          (scope === "run" || (t ? t.cadence === "once" :
+            !db.one("SELECT 1 FROM schedule_jobs WHERE goal_id=? AND kind='interval' AND state='enabled' LIMIT 1", g.id)));
+        if (a.type === "continue" || restoreInterrupted) {
           if (g.state === "paused")
             db.run("UPDATE goals SET state='active',updated=? WHERE id=?", now(), g.id);
-          const run = db.one(
-            "SELECT id,status,thread_id FROM agent_runs WHERE goal_id=? ORDER BY created DESC,rowid DESC LIMIT 1",
-            g.id,
-          );
           const canContinue = (!t || t.mode === "work") && run?.status === "interrupted" &&
             db.one("SELECT 1 FROM dispatchable_goals WHERE id=?", g.id);
           if (canContinue && !run.thread_id) {
@@ -1266,7 +1273,7 @@ export class MainConversation {
           )) {
             db.run(
               "INSERT INTO user_messages(id,goal_id,scope,ref,content,created,status,source_run) VALUES(?,?,'goal',?,?,?,'queued',?)",
-              uid(), g.id, g.id, a.clause ?? (controlQuestion && choice?.id === g.id ? controlQuestion.request : text), now(), run.id,
+              uid(), g.id, g.id, controlText, now(), run.id,
             );
             answers.push(say("“{0}” is queued to resume its original thread.", g.title));
           } else {
