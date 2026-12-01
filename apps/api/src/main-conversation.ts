@@ -1,7 +1,7 @@
 import { directStatus, statusTargets } from "./progress-request.ts";
-import { routingCatalog, resolveCatalogTarget, directedActions } from "./goal-catalog.ts";
+import { routingCatalog, routingProjects, resolveCatalogTarget, directedActions } from "./routing-catalog.ts";
 import { decideMemory, directMemoryChange, linkedMemoryRequest, memoryCommand, proposeMemory, scopedProjectChange } from "./memory-requests.ts";
-import { memorySubject, matchingMemories, rememberedFolder, rememberAssignmentNotes } from "./chat-memory.ts";
+import { mentions, memorySubject, matchingMemories, rememberedFolder, rememberAssignmentNotes } from "./chat-memory.ts";
 import { observeProjectChoice } from "./project-choices.ts";
 import { language, say } from "./language.ts";
 import { attachImages } from "./chat-images.ts";
@@ -805,6 +805,7 @@ export class MainConversation {
     else {
       const modelFocus = selectionQuestion || (followup && !bound.length) ? "" : focus;
       const catalog = routingCatalog(goals, text, bound, modelFocus);
+      const directory = routingProjects(db, text);
       const visible = new Set(catalog.goals.map(g => g.id));
       const subject = !bound.length ? memorySubject(db, text, this.s.config().memoryMode) : undefined;
       actions = await this.route(
@@ -815,9 +816,8 @@ export class MainConversation {
             ...(bound.length === 1 && bound[0] === id ? { addressedByUser: true } : {}),
           })),
           ...(catalog.shortened ? { limitedGoalCatalog: true } : {}),
-          projects: db
-            .projects()
-            .map(({ name, enabled }) => ({ name, enabled: !!enabled })),
+          projects: directory.projects,
+          ...(directory.shortened ? {limitedProjectCatalog: true} : {}),
           ...(subject ? { identifySubject: subject } : {}),
           ...(observeChoices ? {observeProjectChoice:true} : {}),
           ...(b.images?.length ? { attachedImages: b.images.length } : {}),
@@ -1056,7 +1056,11 @@ export class MainConversation {
             throw new Problem(
               say("Change-only reports are supported for GitHub Trending. Other assignments can deliver on a schedule."),
             );
-          const hint = a.type === "work" ? a.project?.trim() : "";
+          const modelProject = a.type === "work" ? a.project?.trim() : "";
+          const declared = modelProject ? declaredAssignmentProject(a.clause ?? brief?.request ?? "") : undefined;
+          // An abbreviated hint cannot claim a different, shorter registered project.
+          const hint = modelProject && modelProject !== "?" && declared?.toLowerCase().includes(modelProject.toLowerCase())
+            ? declared : modelProject;
           const mode = this.s.config().memoryMode;
           const source = a.clause ?? text;
           const records = a.type === "work" && (!bound.length || a.clause) ? matchingMemories(db,source,a.text,mode,a.subject) : [];
@@ -1068,9 +1072,8 @@ export class MainConversation {
             if (
               matches.length === 1 &&
               matches[0].enabled &&
-              source.toLowerCase().includes(hint.toLowerCase()) &&
-              (a.text.toLowerCase().includes(hint.toLowerCase()) ||
-                sameName(declaredAssignmentProject(a.clause ?? brief?.request ?? "") ?? "", hint))
+              mentions(source, hint) &&
+              (mentions(a.text, hint) || sameName(declared ?? "", hint))
             )
               project = matches[0];
             else if (remembered && mode === "automatic") project = remembered.folder;
@@ -1095,7 +1098,7 @@ export class MainConversation {
                 "INSERT INTO main_project_questions(message_id,request_id,intent,asked_at) VALUES(?,?,?,?)",
                 id,
                 user,
-                JSON.stringify({...a, brief, targetMention: undefined, project: remembered?.folder.name ?? a.project,
+                JSON.stringify({...a, brief, targetMention: undefined, project: remembered?.folder.name ?? hint,
                   activity: observeChoices && actions.length === 1 && !remembered ? a.activity : undefined}),
                 instant.toISOString(),
               );
