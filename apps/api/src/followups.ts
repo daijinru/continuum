@@ -1,3 +1,4 @@
+import { toUSVString } from "node:util";
 import { now, Problem, type Row, type Store } from "./db.ts";
 import { say } from "./language.ts";
 import { post } from "./main-messages.ts";
@@ -115,6 +116,58 @@ function answersFor(db: Store, run: string) {
       revised: row.answer_kind === "revision",
       answer: [row.clarified_request, row.answer].filter(Boolean).join("\n"),
     }));
+}
+
+const words = new Intl.Segmenter("zh", { granularity: "word" });
+
+// Routing only needs enough context to decide who should receive the new message.
+// The original worker still receives every answer through followupInstruction.
+export function routingAnswers(answers: Followup["answers"], request: string) {
+  const terms = new Set<string>();
+  for (const part of words.segment(request.normalize("NFC").toLowerCase())) {
+    if (part.isWordLike && part.segment.length >= 2) terms.add(part.segment);
+    if (terms.size === 32) break;
+  }
+  const matches = answers.map(({ question, answer }) => {
+    const searchable = (question + "\n" + answer).normalize("NFC").toLowerCase();
+    return [...terms].filter(term => searchable.includes(term));
+  });
+  const counts = new Map<string, number>();
+  for (const row of matches) {
+    for (const term of row) counts.set(term, (counts.get(term) ?? 0) + 1);
+  }
+  const ranked = matches.map((row, index) => {
+    const term = row.sort((a, b) => counts.get(a)! - counts.get(b)! || b.length - a.length)[0];
+    return { index, term, frequency: term ? counts.get(term)! : Infinity };
+  });
+  const selected = new Set<number>();
+  if (answers.length) {
+    selected.add(0);
+    selected.add(answers.length - 1);
+  }
+  const relevant = ranked.toSorted((a, b) =>
+    a.frequency - b.frequency || (b.term?.length ?? 0) - (a.term?.length ?? 0) || b.index - a.index);
+  for (const { index } of relevant) {
+    if (selected.size >= 4) break;
+    selected.add(index);
+  }
+  const excerpts = [...selected].sort((a, b) => a - b).map(index => {
+    const { question, revised, answer } = answers[index];
+    return { number: index + 1, question: excerpt(question, 100), revised, answer: excerpt(answer, 300, ranked[index].term) };
+  });
+  return { total: answers.length, excerpts };
+}
+
+function excerpt(value: string, limit: number, term?: string) {
+  if (value.length <= limit) return value;
+  value = value.normalize("NFC");
+  const at = term ? value.toLowerCase().indexOf(term) : -1;
+  // Keep the matching passage, or the beginning and end of undirected material.
+  const start = Math.max(0, Math.min(at - Math.floor(limit / 3), value.length - limit + 2));
+  const clipped = start > 0
+    ? "…" + value.slice(start, start + limit - 2) + "…"
+    : value.slice(0, limit - 61) + "…" + value.slice(-60);
+  return toUSVString(clipped);
 }
 
 // Use the user's actual answers in the resumed execution, including partial

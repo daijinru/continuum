@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createServer } from "../apps/api/src/server.ts";
 import { post, timeline } from "../apps/api/src/main-conversation.ts";
+import { routingAnswers } from "../apps/api/src/followups.ts";
 import { uid } from "../apps/api/src/db.ts";
 import type { Context } from "../packages/agent-core/src/index.ts";
 import type { Intent } from "../apps/api/src/main-model.ts";
@@ -14,6 +15,33 @@ const question = "请提供截图，或提供工号和大致发生时间。";
 const intent = (type: Intent["type"], target: string, text = ""): Intent[] => [
   { type, target, text, notify: "always", cadence: "once", at: "" },
 ];
+
+test("Routing sees bounded excerpts and can locate a middle answer without modifying any worker material", () => {
+  assert.deepEqual(routingAnswers([], "status"), { total: 0, excerpts: [] });
+  const short = { question: "日期？", answer: "三月", revised: true };
+  assert.deepEqual(routingAnswers([short], "何时交付"), {
+    total: 1, excerpts: [{ number: 1, ...short }],
+  });
+  for (const size of [8, 24, 512]) {
+    const middle = Math.floor(size / 2);
+    const batch = "🌿".repeat(200);
+    const material = Array.from({ length: size }, (_, i) => ({
+      question: "发来资料。".repeat(50),
+      answer: batch + (i === middle ? "MARKER_003" : String(i)) + batch,
+      revised: i === middle,
+    }));
+    const history = routingAnswers(material, "请更正之前 marker_003 的记录。");
+    assert.equal(history.total, size);
+    assert.equal(history.excerpts.length, 4);
+    assert.equal(history.excerpts[0].number, 1);
+    assert.equal(history.excerpts.at(-1)?.number, size);
+    const matched = history.excerpts.find(row => row.number === middle + 1);
+    assert.equal(matched?.revised, true);
+    assert.match(matched!.answer, /MARKER_003/);
+    assert.ok(JSON.stringify(history).length < 1900);
+    assert.equal(material[middle].answer, batch + "MARKER_003" + batch);
+  }
+});
 
 test("Changing the evidence for a delivery must be grounded in the user's own instruction", async () => {
   const { authoredPhrase } = await import("../apps/api/src/main-model.ts");
