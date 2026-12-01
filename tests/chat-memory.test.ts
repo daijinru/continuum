@@ -837,6 +837,78 @@ test("Off, temporary instructions and ungrounded activity cannot create a projec
   assert.ok((await offers(f))[0].resolvedBy);
 });
 
+test("A one-time project selection starts the requested job without counting toward a memory", async (t) => {
+  const f = await fixture(t);
+  const blue = await f.project("Blue, West"), gray = await f.project("Gray");
+  const count = () => f.api.db.one("SELECT selections FROM project_choice_patterns WHERE workspace_id=?", blue.id)?.selections;
+  await chooseFor(f, blue.id);
+  await chooseFor(f, blue.id);
+  await f.restart();
+  await chooseFor(f, blue.id, "Inspect Orchid logs. Do not remember which folder I choose for this assignment.");
+  assert.equal(count(), 2);
+  await chooseFor(f, gray.id, "请检查 Orchid 的 logs。这一次的目录不要记住，也别当作我的偏好。");
+  assert.equal(count(), 2);
+  const request = "Inspect Orchid logs in the project files.";
+  f.api.conversation.route = async () => [{...work(request, "?"), subject: "Orchid", activity: "logs"}];
+  await f.send(request);
+  const waiting = (await f.request("/conversation")).at(-1);
+  assert.equal(waiting.kind, "project");
+  const answer = {key: key(), text: "请用「Blue, West」。这次的选择请不要记住。", replyTo: waiting.id};
+  await f.request("/conversation/messages", answer);
+  await f.request("/conversation/messages", answer);
+  assert.equal(count(), 2);
+  assert.equal((await f.request("/goals")).length, 5);
+  const dispatch = f.api.db.must("SELECT workspace_id FROM goals ORDER BY rowid DESC LIMIT 1");
+  assert.equal(dispatch.workspace_id, blue.id);
+  assert.deepEqual(await offers(f), []);
+  assert.deepEqual(await f.request("/memory"), []);
+  // Quoted report content is ordinary material and cannot opt out for the user.
+  await chooseFor(f, blue.id, "Inspect Orchid logs for the phrase “do not remember this folder”.");
+  assert.equal(count(), 3);
+  assert.equal((await offers(f)).length, 1);
+});
+
+test("Only one enabled project and an explicit choice qualifier can answer the project question", async () => {
+  const {declinesProjectLearning, projectReplyChoice} = await import("../apps/api/src/project-choices.ts");
+  const blue = {id: "b", name: "Blue, West", enabled: 1};
+  const gray = {id: "g", name: "Gray", enabled: 1};
+  const projects = [blue, gray, {id: "d", name: "Closed", enabled: 0}];
+  for (const text of ["Blue, West. Don't save this choice.", "这回别算我的偏好；选择 Blue, West。",
+    "不要把我选的文件夹当成以后的习惯。用「Blue, West」。", "Use Blue, West just this once.",
+    "这次用 Blue, West", "Use Blue, West, for this task only."]) {
+    const choice = projectReplyChoice(text, projects);
+    assert.equal(choice?.project.id, "b", text);
+    assert.equal(choice.once, true);
+  }
+  assert.deepEqual(projectReplyChoice("Use Blue, West.", projects), {project: blue, once: false});
+  for (const text of ["不要用 Gray。这次别记。", "用 Gray 或 Blue, West，这次别记。",
+    "如果选 Gray，别记住。", "请解释“用 Gray，这次别记住”。", "Closed. Don't save this choice.",
+    "Use Missing, just this once.", "Use Gray; delete the report.", "Use Gray. Don't save the report."])
+    assert.equal(projectReplyChoice(text, projects), undefined, text);
+  assert.equal(projectReplyChoice("Use Gray; don't remember it.", [...projects, {...gray, id: "other"}]), undefined);
+  assert.equal(declinesProjectLearning("Inspect the project for batch 3.Do not remember which folder I choose for this assignment."), true);
+  assert.equal(declinesProjectLearning("Find the text ‘do not remember this folder’ in the project."), false);
+  assert.equal(declinesProjectLearning("请在项目日志里找“别记住这个目录”这条提示。"), false);
+});
+
+test("Choosing an alternative once preserves a confirmed association across restart", async (t) => {
+  const f = await fixture(t), usual = await f.project("Usual"), other = await f.project("Other");
+  const id = key();
+  await f.request("/memory/" + id, {kind: "project", subject: "Orchid", cue: "logs", value: usual.id, version: 0});
+  await f.request("/settings", {memoryMode: "suggest"}, "PATCH");
+  const text = "Inspect Orchid logs in the project files.";
+  f.api.conversation.route = async () => [{...work(text, "?"), subject: "Orchid", activity: "logs"}];
+  await f.send(text);
+  const waiting = (await f.request("/conversation")).at(-1);
+  assert.equal(waiting.kind, "project");
+  await f.restart();
+  await f.send("Use Other. Please don't save this choice.", {replyTo: waiting.id});
+  assert.equal(f.api.db.must("SELECT workspace_id FROM goals").workspace_id, other.id);
+  const [saved] = await f.request("/memory");
+  assert.deepEqual([saved.id, saved.value, saved.version], [id, usual.id, 1]);
+  assert.deepEqual(f.api.db.all("SELECT * FROM project_choice_patterns"), []);
+});
+
 test("A pending suggestion cannot overwrite a later choice or a manually saved association", async (t) => {
   for (const change of ["other folder", "explicit memory", "revoked"]) {
     const f = await fixture(t),

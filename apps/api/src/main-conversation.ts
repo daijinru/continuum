@@ -2,7 +2,7 @@ import { directStatus, statusTargets } from "./progress-request.ts";
 import { routingCatalog, routingProjects, resolveCatalogTarget, directedActions } from "./routing-catalog.ts";
 import { decideMemory, directMemoryChange, linkedMemoryRequest, memoryCommand, proposeMemory, scopedProjectChange } from "./memory-requests.ts";
 import { mentions, memorySubject, matchingMemories, rememberedFolder, rememberAssignmentNotes } from "./chat-memory.ts";
-import { observeProjectChoice } from "./project-choices.ts";
+import { declinesProjectLearning, observeProjectChoice, projectReplyChoice } from "./project-choices.ts";
 import { language, say } from "./language.ts";
 import { attachImages } from "./chat-images.ts";
 import { maxImages } from "../../../packages/contracts/src/chat-images.ts";
@@ -364,7 +364,7 @@ export class MainConversation {
     const answer = say("Accepted “{0}”.{1}{2}{3}", g.title, destination, delivery, schedule);
     return { goal: g.id as string, answer };
   }
-  resolveProject(id: string, decision: ProjectDecision, reply?: Send) {
+  resolveProject(id: string, decision: ProjectDecision, reply?: Send & {oneTimeChoice?: boolean}) {
     const { db } = this.s;
     return db.tx(() => {
       const q = db.must(
@@ -435,7 +435,7 @@ export class MainConversation {
         JSON.stringify(decision),
         id,
       );
-      if (created && a.activity && this.s.config().memoryMode !== "off") {
+      if (created && a.activity && !reply?.oneTimeChoice && this.s.config().memoryMode !== "off") {
         const source = db.must("SELECT body FROM main_messages WHERE id=?", q.request_id).body;
         observeProjectChoice(db, a, source, user, project);
       }
@@ -578,16 +578,12 @@ export class MainConversation {
       const question = pending[0];
       if (question.resolved_by)
         throw new Problem(say("Project already selected. Reply to the acceptance message."), 409);
-      const name = text
-        .replace(/^(?:使用|选择|用)\s*/, "")
-        .replace(/[。！!]$/, "")
-        .trim();
-      const matches = db.projects().filter((p) => sameName(p.name, name));
-      if (matches.length === 1 && matches[0].enabled)
+      const choice = projectReplyChoice(text, db.projects());
+      if (choice)
         return this.resolveProject(
           question.message_id,
-          { kind: "select", workspaceId: matches[0].id },
-          b,
+          { kind: "select", workspaceId: choice.project.id },
+          { ...b, oneTimeChoice: choice.once },
         );
       if (/^(独立执行|作为独立委托处理)$/.test(text))
         return this.resolveProject(
@@ -726,7 +722,9 @@ export class MainConversation {
           (/^(?:GitHub\s*)?热榜$/i.test(statusTitle) &&
             /GitHub.*Trending|热榜/i.test(g.title)),
       );
-    const observeChoices = !reply && !b.focus && (!followup || possibleLegacyQuestion) && this.s.config().memoryMode !== "off" &&
+    const freshRequest = !reply && !b.focus && (!followup || possibleLegacyQuestion);
+    const oneTimeChoice = freshRequest && declinesProjectLearning(text);
+    const observeChoices = freshRequest && !oneTimeChoice && this.s.config().memoryMode !== "off" &&
       !!db.one("SELECT 1 FROM authorized_projects LIMIT 1");
     const control = bound.length === 1 && !followup && !b.images?.length ? selectedControl(text) : undefined;
     const statusScope = b.images?.length ? undefined : directStatus(text);
@@ -820,6 +818,7 @@ export class MainConversation {
           ...(directory.shortened ? {limitedProjectCatalog: true} : {}),
           ...(subject ? { identifySubject: subject } : {}),
           ...(observeChoices ? {observeProjectChoice:true} : {}),
+          ...(oneTimeChoice ? {oneTimeProjectChoice:true} : {}),
           ...(b.images?.length ? { attachedImages: b.images.length } : {}),
           replyTargets: bound.filter(id => visible.has(id)),
           recentFocus: modelFocus,
