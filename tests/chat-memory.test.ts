@@ -487,7 +487,11 @@ test("Held-out assignment wording across off, suggest and automatic modes", asyn
     }
     const assigned = await f.request("/goals");
     assert.equal(assigned.length, launches);
-    assert.ok(assigned.every((g: { workspace_id: string }) => g.workspace_id === blue.id));
+    assert.ok(
+      assigned.every(
+        (g: { workspace_id: string }) => g.workspace_id === blue.id,
+      ),
+    );
     assert.equal(launches, mode === "automatic" ? 3 : 0);
     assert.equal(suggestions, mode === "suggest" ? 3 : 0);
   }
@@ -823,4 +827,168 @@ test("A pending suggestion cannot overwrite a later choice or a manually saved a
     assert.equal(records.length, change === "explicit memory" ? 1 : 0);
     assert.ok(records.every((r: { value: string }) => r.value === green.id));
   }
+});
+
+test("An explicit unquoted project correction updates only the confirmed association and survives restart", async (t) => {
+  const f = await fixture(t);
+  const old = await f.project("桑葚档案");
+  const next = await f.project("松果档案");
+  const id = key();
+  const rule = {
+    kind: "project",
+    subject: "荧桥",
+    cue: "采样记录",
+    version: 0,
+    value: old.id,
+  };
+  await f.request("/memory/" + id, rule);
+  await f.request("/memory/" + key(), { ...rule, cue: "报表" });
+  await f.request("/settings", { memoryMode: "automatic" }, "PATCH");
+  const correction = "以后荧桥的采样记录改用松果档案项目。";
+  const requestKey = key();
+  const rows = () =>
+    f.request("/memory") as Promise<
+      { id: string; value: string; version: number }[]
+    >;
+  f.api.conversation.parseMemory = async () =>
+    assert.fail("A fully specified correction reached the model");
+  f.api.conversation.route = async () =>
+    assert.fail("A memory correction reached work routing");
+  await f.send(correction, { key: requestKey });
+  const proposal = (await f.request("/conversation")).at(-1);
+  assert.equal(proposal.kind, "memory");
+  assert.match(proposal.body, /松果档案/);
+  await f.send(correction, { key: requestKey });
+  assert.equal((await f.request("/conversation")).at(-1).id, proposal.id);
+  assert.ok((await rows()).every((r) => r.value === old.id && r.version === 1));
+  await f.request("/conversation/memory/" + proposal.id, { apply: false });
+  assert.ok((await rows()).every((r) => r.value === old.id && r.version === 1));
+  await f.send(correction);
+  const pending = (await f.request("/conversation")).at(-1);
+  await f.restart();
+  await f.request("/conversation/memory/" + pending.id, { apply: true });
+  await f.request("/conversation/memory/" + pending.id, { apply: true });
+  await f.restart();
+  const saved = await rows();
+  assert.equal(saved.length, 2);
+  assert.ok(
+    saved.every((r) =>
+      r.id === id
+        ? r.value === next.id && r.version === 2
+        : r.value === old.id && r.version === 1,
+    ),
+  );
+  assert.deepEqual(await f.request("/goals"), []);
+  const task = "查一下荧桥的采样记录，请到项目目录核对记录文件，列出两条异常。";
+  f.api.conversation.route = async () => [
+    { ...work(task, "?"), subject: "荧桥" },
+  ];
+  const starts: string[] = [];
+  f.api.s.adapters.codex.start = async (c) => {
+    starts.push(c.workspace);
+  };
+  await f.send(task);
+  await f.api.worker.tick();
+  assert.deepEqual(starts, [next.path]);
+  assert.equal((await f.request("/goals")).length, 1);
+});
+
+test("A project correction requires one complete saved scope and one enabled destination", async (t) => {
+  const f = await fixture(t);
+  const old = await f.project("Previous");
+  const next = await f.project("North");
+  const sameSuffix = await f.project("North项目");
+  const rule = {
+    kind: "project",
+    subject: "Orchid",
+    cue: "logs",
+    value: old.id,
+    version: 0,
+  };
+  await f.request("/memory/" + key(), rule);
+  await f.request("/memory/" + key(), { ...rule, cue: "weekly logs" });
+  f.api.conversation.parseMemory = async () =>
+    assert.fail("Uncertain project changes must not fabricate a memory");
+  f.api.conversation.route = async () =>
+    assert.fail("Uncertain project changes must not dispatch work");
+  const check = async (text: string, kind: string) => {
+    await f.send(text);
+    const message = (await f.request("/conversation")).at(-1);
+    assert.equal(message.kind, kind, text);
+    return message;
+  };
+  for (const text of [
+    "以后Orchid的logs改用North项目。", // The exact and suffix-stripped names are both enabled.
+    "以后Orchid改用North。", // Activity missing.
+    "以后Orchidium的logs改用North。", // Subject prefix.
+    "以后Orchid的log改用North。", // Activity prefix.
+    "以后Orchid的logs不要改用North。", // Explicit negation.
+    "以后Orchid的logs改用Lost项目。", // Unknown destination.
+    "以后Orchid和Iris的logs改用North。", // Mixed scope.
+  ])
+    await check(text, "question");
+  const exact = await check("以后Orchid的logs改用「North项目」。", "memory");
+  assert.ok(exact.body.includes(sameSuffix.path));
+  await f.request("/conversation/memory/" + exact.id, { apply: false });
+  const exactBase = await check(
+    "From now on, switch logs for Orchid to North.",
+    "memory",
+  );
+  assert.ok(exactBase.body.includes(next.path));
+  await f.request("/workspaces/" + next.id, { enabled: false }, "PATCH");
+  await assert.rejects(
+    f.request("/conversation/memory/" + exactBase.id, { apply: true }),
+  );
+  await check("以后Orchid的logs改用North。", "question");
+  await f.request("/memory/" + key(), rule);
+  await check("以后Orchid的logs改用「North项目」。", "question");
+  assert.deepEqual(await f.request("/goals"), []);
+  assert.ok(
+    (await f.request("/memory")).every(
+      (r: { value: string; version: number }) =>
+        r.value === old.id && r.version === 1,
+    ),
+  );
+});
+
+test("A one-time, mixed, or reporting instruction retains its ordinary interpretation", async (t) => {
+  const f = await fixture(t);
+  const p = await f.project("Blue");
+  await f.request("/memory/" + key(), {
+    kind: "project",
+    subject: "Orchid",
+    cue: "logs",
+    value: p.id,
+    version: 0,
+  });
+  const interpreted: string[] = [],
+    routed: string[] = [];
+  f.api.conversation.parseMemory = async (text) => {
+    interpreted.push(text);
+    return { op: "ordinary", kind: "fact", subject: "", cue: "", value: "" };
+  };
+  f.api.conversation.route = async ({ text }) => {
+    routed.push(text);
+    return [
+      {
+        type: "talk",
+        text: "OK",
+        project: "",
+        target: "",
+        at: "",
+        cadence: "once",
+        notify: "always",
+      },
+    ];
+  };
+  const texts = [
+    "这次Orchid的logs改用Blue项目。",
+    "以后Orchid的logs改用Blue项目，另外整理周报。",
+    "以后周报改用表格。",
+  ];
+  for (const text of texts) await f.send(text);
+  assert.deepEqual(interpreted, texts.slice(1));
+  assert.equal(routed.length, 3);
+  assert.deepEqual(await f.request("/goals"), []);
+  assert.equal((await f.request("/memory"))[0].version, 1);
 });

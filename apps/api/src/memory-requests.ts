@@ -29,6 +29,84 @@ export function memoryCommand(text: string) {
     )
   );
 }
+type ProjectChange = MemoryPlan | { op: "clarify"; question: string };
+
+export function scopedProjectChange(
+  db: Store,
+  text: string,
+): ProjectChange | undefined {
+  const command = text.trim().replace(/[。.!！]$/, "");
+  const parts =
+    /^(?:从今以后|今后|以后)[，,]?\s*(.+?)\s*(?:改用|改到|迁到|换用|切换到)\s*(.+)$/u.exec(
+      command,
+    ) ??
+    /^from now on[,]?\s+(?:switch|move)\s+(.+?)\s+to\s+(.+)$/i.exec(command);
+  if (!parts) return;
+
+  const normalize = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
+  const scope = normalize(parts[1]);
+  const destination = normalize(parts[2]);
+  // A second sentence or clause may request work as well. Preserve its usual routing.
+  if (/[，,；;。！？!?]/u.test(scope + destination)) return;
+  const quoted =
+    /^(?:项目\s*|project\s+)?(?:「([^」]+)」|“([^”]+)”|"([^"]+)")(?:\s*项目|\s+project)?$/iu.exec(
+      destination,
+    );
+  const label = /^(.*?)\s*项目$|^(.+?)\s+project$|^project\s+(.+)$/iu.exec(
+    destination,
+  );
+  const names = quoted
+    ? [(quoted[1] ?? quoted[2] ?? quoted[3]).trim()]
+    : [
+        destination,
+        ...(label ? [(label[1] ?? label[2] ?? label[3]).trim()] : []),
+      ];
+  const projects = db
+    .projects()
+    .filter((p) => names.includes(normalize(p.name)));
+  // Other durable changes (for example, a reporting format) keep their usual interpretation.
+  if (!label && !projects.length) return;
+
+  const rules = db
+    .all(
+      "SELECT subject,cue FROM chat_memory WHERE kind='project' AND scope='subject'",
+    )
+    .filter((rule) => {
+      const { subject, cue } = rule;
+      const labels = cue
+        ? [
+            subject + "的" + cue,
+            subject + cue,
+            subject + " " + cue,
+            cue + " for " + subject,
+          ]
+        : [subject];
+      return labels.some((label) => normalize(label) === scope);
+    });
+  if (rules.length !== 1)
+    return {
+      op: "clarify",
+      question: say(
+        "Which saved project association should change? Specify its subject and activity.",
+      ),
+    };
+  const enabled = projects.filter((p) => p.enabled);
+  if (enabled.length !== 1)
+    return {
+      op: "clarify",
+      question: say(
+        "Which enabled project should this memory use? Give its exact name.",
+      ),
+    };
+  return {
+    op: "save",
+    kind: "project",
+    subject: rules[0].subject,
+    cue: rules[0].cue,
+    value: enabled[0].name,
+  };
+}
+
 export function directMemoryChange(
   db: Store,
   text: string,
@@ -64,7 +142,7 @@ export function proposeMemory(
   db: Store,
   key: string,
   text: string,
-  plan: MemoryPlan,
+  plan: ProjectChange,
   reply?: Row,
 ) {
   const previous = reply && linkedMemoryRequest(db, reply.id);
@@ -78,20 +156,15 @@ export function proposeMemory(
     reply?.id ?? null,
     key,
   );
-  const question = () => {
-    post(
-      db,
-      "assistant",
-      "question",
-      say(
-        "Specify the subject, activity and memory to change, or edit it in Settings.",
-      ),
-      [],
-      "memory-question:" + key,
-      user,
-    );
+  const question = (
+    body = say(
+      "Specify the subject, activity and memory to change, or edit it in Settings.",
+    ),
+  ) => {
+    post(db, "assistant", "question", body, [], "memory-question:" + key, user);
     return { id: user };
   };
+  if (plan.op === "clarify") return question(plan.question);
   if (plan.op === "ordinary") return question();
   const linked =
     previous?.applied === 1
