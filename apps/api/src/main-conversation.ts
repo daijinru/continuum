@@ -992,16 +992,23 @@ export class MainConversation {
     }
     let awaitingProject: Intent | undefined;
     const only = actions.length === 1 ? actions[0] : undefined;
-    if (freshRequest && !reply && !followup && !selection && only && (only.type === "clarify" || only.type === "talk") &&
-      couldAskForWorkingProject(text, only.text)) {
+    const scopedQuestion = actions.find(a => a.type === "clarify" && a.clause && text.includes(a.clause));
+    const projectQuestion = scopedQuestion ?? (freshRequest && !reply && !followup && !selection &&
+      only && (only.type === "clarify" || only.type === "talk") ? only : undefined);
+    const projectSource = projectQuestion?.clause ?? text;
+    if (projectQuestion && couldAskForWorkingProject(projectSource, projectQuestion.text)) {
       try {
-        awaitingProject = await this.parseProjectIntake(text, only.text, instant, execMeter(db,null));
+        const recovered = await this.parseProjectIntake(projectSource, projectQuestion.text, instant, execMeter(db,null));
+        if (recovered) {
+          const replacement = {...recovered, clause:projectQuestion.clause};
+          actions = actions.map(a => a === projectQuestion ? replacement : a);
+          awaitingProject = replacement;
+        }
       } catch (e) {
         // The first interpretation already produced a useful question. A
         // later project reply can recover it if the optional check is offline.
         if (!(e instanceof Problem) || e.statusCode !== 503) throw e;
       }
-      if (awaitingProject) actions = [awaitingProject];
     }
     if (b.images?.length) {
       const jobs = actions.filter(a => a.type === "work");

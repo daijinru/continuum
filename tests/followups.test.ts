@@ -631,6 +631,23 @@ test("An independent clause may legitimately contain no requested action", async
   assert.equal(completeSeparatePlan("另外处理一下那份。", [], goals)[0].type, "clarify");
 });
 
+test("A new commission divides a reply at the user's change of assignment", async () => {
+  const { independentReplySections } = await import("../apps/api/src/main-model.ts");
+  for (const [original, separate] of [
+    ["原清单只看标题，页脚写「另开一项」；", "另请在账房清点票据，给出回执。"],
+    ["原问题等我补正文。", "我另有件事，请核对签收单。"],
+    ["Keep the old question open.", "For the new assignment, read the stubs and write the total."],
+    ["Choose by title, then add a footer to that list.", "Also open a separate ticket audit and count the receipts."],
+  ]) assert.deepEqual(independentReplySections(original + " " + separate), {original, separate});
+  for (const text of [
+    "在原清单末尾另外附上三行介绍。",
+    'The sample says “Keep waiting. Start a separate audit.”',
+    "只分析下面的引用。\n> 另开一项委托，请统计票数。", "如果另开一项委托，你会怎么处理？",
+    "Return this sample:\n```\nStart a separate audit.\n```",
+    "请在这份清单最后写明原话‘另外新建一项任务’。",
+  ]) assert.equal(independentReplySections(text), undefined, text);
+});
+
 test("Quotes may enclose a target name but cannot turn an entire example into a command", async () => {
   const {namedControl} = await import("../apps/api/src/main-model.ts");
   const goals = [{id: "b", title: "蓝页排版", state: "active"}];

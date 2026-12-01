@@ -21,6 +21,17 @@ async function register(name) {
   return { ...await api("/workspaces", { name, path }), marker };
 }
 
+async function reply(id, text) {
+  const row = desktop.page.locator('[data-message-id="' + id + '"]');
+  await row.getByRole("button", { name: "回复这条" }).click();
+  const posted = desktop.page.waitForResponse(r => r.request().method() === "POST" &&
+    new URL(r.url()).pathname.endsWith("/conversation/messages"), { timeout: 120000 });
+  await desktop.send(text);
+  const response = await posted;
+  assert.equal(response.status(), 200);
+  return { request:response.request().postDataJSON(), receipt:(await response.json()).data };
+}
+
 try {
   await desktop.launch();
   const first = await register("港亭资料库");
@@ -36,19 +47,12 @@ try {
     (await runs(original.id)).find(r => r.finished && r.thread_id));
   await desktop.quit(false);
   await desktop.launch();
-  const row = desktop.page.locator('[data-message-id="' + question.id + '"]');
-  await row.getByRole("button", { name: "回复这条" }).click();
-  const posted = desktop.page.waitForResponse(r => r.request().method() === "POST" &&
-    new URL(r.url()).pathname.endsWith("/conversation/messages"), { timeout: 120000 });
-  await desktop.send("把旧事留着。我另有件事，请在「白槐账房」项目从存根.txt 读取唯一一行，原样写入签收.txt，并在最终回复给我这行内容。");
-  const response = await posted;
-  assert.equal(response.status(), 200);
-  const request = response.request().postDataJSON();
-  const receipt = (await response.json()).data;
+  const {request, receipt} = await reply(question.id, "把旧事留着。我另有件事，请在「白槐账房」项目从存根.txt 读取唯一一行，原样写入签收.txt，并在最终回复给我这行内容。");
   const messages = await api("/conversation");
   assert.ok(!messages.some(m => m.kind === "project" && m.reply_to === request.key));
   const goals = await api("/goals");
   assert.equal(goals.length, 2, messages.at(-1)?.body);
+  assert.equal(goals.find(g => g.id === original.id).state, "active");
   const next = goals.find(g => g.id !== original.id);
   assert.equal(next.workspace_id, second.id);
   const result = await until("新委托从指定目录写出文件并交付一次", async () =>
@@ -65,7 +69,34 @@ try {
   assert.notEqual(completed[0].thread_id, originalRun.thread_id);
   assert.deepEqual((await api("/conversation")).filter(m => m.kind === "result" &&
     m.refs.some(ref => ref.id === next.id)).map(m => m.id), [result.id]);
-  console.log("Three launches, original question held, independent project verified on disk and one durable delivery.");
+  const firstFooter = "ORIGINAL-" + randomUUID();
+  const secondFooter = "AUDIT-" + randomUUID();
+  const pair = await reply(question.id,
+    "原来的核对取消批次要求，直接从存根.txt 读取唯一一行，把该行原样写入原目录的核对.txt，第二行写 " + firstFooter +
+    "。另外新建一项独立委托，在项目「白槐账房」读取存根.txt，把其中唯一一行原样写入复核.txt，第二行写 " + secondFooter + "。");
+  const after = await api("/goals");
+  assert.equal(after.length, 3);
+  const separate = after.find(g => g.id !== original.id && g.id !== next.id);
+  assert.equal(separate.workspace_id, second.id);
+  await until("原委托和新委托各自产生交付", async () => {
+    const results = (await api("/conversation")).filter(m => m.kind === "result");
+    return [original, separate].every(g => results.some(m => m.refs.some(ref => ref.id === g.id)));
+  }, 180000);
+  assert.deepEqual(readFileSync(join(first.path, "核对.txt"), "utf8").trim().split(/\r?\n/u), [first.marker, firstFooter]);
+  assert.deepEqual(readFileSync(join(second.path, "复核.txt"), "utf8").trim().split(/\r?\n/u), [second.marker, secondFooter]);
+  assert.equal(existsSync(join(first.path, "复核.txt")) || existsSync(join(second.path, "核对.txt")), false);
+  await desktop.quit(false);
+  await desktop.launch();
+  assert.deepEqual(await api("/conversation/messages", pair.request), pair.receipt);
+  const previous = await runs(original.id);
+  assert.equal(previous.length, 2);
+  assert.ok(previous.every(r => r.thread_id === originalRun.thread_id));
+  const separateRuns = await runs(separate.id);
+  assert.equal(separateRuns.length, 1);
+  assert.notEqual(separateRuns[0].thread_id, originalRun.thread_id);
+  assert.equal((await runs(next.id)).length, 1);
+  assert.equal((await api("/goals")).length, 3);
+  console.log("Four launches. Held question, then a revised original and an independent order. Both files and original thread verified after replay.");
 } finally {
   await desktop.quit(true);
   rmSync(root, { recursive: true, force: true });
