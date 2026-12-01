@@ -93,7 +93,7 @@ export function followupFor(db: Store, message: Row) {
 function answersFor(db: Store, run: string) {
   return db
     .all(
-      `SELECT f.question, f.answer_kind, m.body answer, r.body clarified_request FROM followup_questions f
+      `SELECT f.question, f.answer_kind, coalesce(f.answer_text,m.body) answer, r.body clarified_request FROM followup_questions f
     JOIN main_messages m ON m.id=f.answer_id
     LEFT JOIN followup_clarifications c ON c.resolved_by=m.id
     LEFT JOIN main_messages r ON r.id=c.request_id WHERE f.run_id=? ORDER BY m.seq`,
@@ -146,7 +146,7 @@ function threadRevision(
 ): string | undefined {
   if (!thread) return;
   return db.one(
-    `SELECT m.body FROM followup_questions f
+    `SELECT coalesce(f.answer_text,m.body) body FROM followup_questions f
     JOIN agent_runs r ON r.id=f.run_id JOIN main_messages m ON m.id=f.answer_id
     WHERE r.goal_id=? AND r.thread_id=? AND f.answer_kind='revision' ORDER BY m.seq DESC LIMIT 1`,
     goal,
@@ -157,7 +157,7 @@ function threadRevision(
 export function waitingFor(db: Store, run: string) {
   return db.one(
     `SELECT question,
-    (SELECT m.body FROM followup_questions p JOIN main_messages m ON m.id=p.answer_id
+    (SELECT coalesce(p.answer_text,m.body) FROM followup_questions p JOIN main_messages m ON m.id=p.answer_id
      WHERE p.run_id=f.run_id ORDER BY m.seq DESC LIMIT 1) last_answer
     FROM followup_questions f WHERE f.run_id=? AND f.answer_id IS NULL`,
     run,
@@ -216,7 +216,11 @@ export function answerFollowup(
   target: Followup,
   user: string,
   text: string,
-  { missing, revised = false }: { missing?: string; revised?: boolean } = {},
+  {
+    missing,
+    revised = false,
+    clause,
+  }: { missing?: string; revised?: boolean; clause?: string } = {},
 ) {
   const latest = db.one(
     "SELECT id,status FROM agent_runs WHERE goal_id=? ORDER BY created DESC,rowid DESC LIMIT 1",
@@ -250,31 +254,16 @@ export function answerFollowup(
   )
     return false;
   db.run(
-    `INSERT INTO followup_questions(message_id,run_id,question,answer_id,answer_kind) VALUES(?,?,?,?,?)
-    ON CONFLICT(message_id) DO UPDATE SET answer_id=excluded.answer_id,answer_kind=excluded.answer_kind`,
+    `INSERT INTO followup_questions(message_id,run_id,question,answer_id,answer_kind,answer_text) VALUES(?,?,?,?,?,?)
+    ON CONFLICT(message_id) DO UPDATE SET answer_id=excluded.answer_id,answer_kind=excluded.answer_kind,answer_text=excluded.answer_text`,
     target.message,
     target.run,
     target.question,
     user,
     revised ? "revision" : "information",
+    clause ?? null,
   );
-  if (missing) {
-    const id = post(
-      db,
-      "assistant",
-      "question",
-      missing,
-      [target.goal],
-      "followup:" + user,
-      user,
-    );
-    db.run(
-      "INSERT INTO followup_questions(message_id,run_id,question) VALUES(?,?,?)",
-      id,
-      target.run,
-      missing,
-    );
-  } else {
+  if (!missing) {
     db.run(
       `INSERT INTO user_messages(id,goal_id,scope,ref,content,created,status,source_run)
       VALUES(?,?,'goal',?,?,?,'queued',?)`,
@@ -287,4 +276,27 @@ export function answerFollowup(
     );
   }
   return true;
+}
+
+export function askRemaining(
+  db: Store,
+  target: Followup,
+  user: string,
+  missing: string,
+) {
+  const id = post(
+    db,
+    "assistant",
+    "question",
+    missing,
+    [target.goal],
+    "followup:" + user,
+    user,
+  );
+  db.run(
+    "INSERT INTO followup_questions(message_id,run_id,question) VALUES(?,?,?)",
+    id,
+    target.run,
+    missing,
+  );
 }

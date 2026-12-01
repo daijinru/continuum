@@ -1,5 +1,9 @@
 export const chinese = {
   "Waiting for the worker to confirm that the current run has stopped.": "正在等待执行器确认当前运行已经停止。",
+  "For “{0}”: {1}": "关于「{0}」，{1}",
+  "I kept the assignment as it is.": "已保持这项委托的现状。",
+  "What would you like me to do with “{0}”?": "你希望我怎样处理“{0}”这部分？",
+  "Which part answers the waiting assignment, and what should I handle separately?": "哪一部分是回复正在等资料的委托，哪一部分需要另外处理？",
   "The assignment is queued to continue with your revised requirements.": "已将这项委托排队，接下来会按你的新要求继续。",
   "The assignment will continue with your revised requirements after the active run.": "已收到你的新要求，当前这一轮结束后，原委托会按新要求继续。",
   "Is this for “{0}”, or should I handle it as a separate assignment?": "这是给「{0}」补充材料，还是要单独处理？",

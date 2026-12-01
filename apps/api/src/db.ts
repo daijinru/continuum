@@ -103,6 +103,7 @@ export class Store {
       "028_followup_clarifications.sql",
       "029_followup_answer_kind.sql",
       "030_run_withdrawals.sql",
+      "031_followup_answer_text.sql",
     ].entries()) {
       const version = index + 1;
       const migrated =

@@ -9,7 +9,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "../apps/api/src/server.ts";
 
-async function waitingChat(t, assignment, question, marked = true) {
+async function waitingChat(
+  t,
+  assignment,
+  question,
+  marked = true,
+  otherAssignments = [],
+) {
   const home = mkdtempSync(join(tmpdir(), "ct-followup-eval-"));
   const open = () => createServer({ home, seed: false, worker: false });
   let server = await open();
@@ -45,6 +51,8 @@ async function waitingChat(t, assignment, question, marked = true) {
     ctx.emit({ key: "done", type: "run.completed", title: "Done" });
   };
   server.s.adapters.codex.start = worker;
+  for (const name of otherAssignments)
+    server.s.createCommission(name, randomUUID(), undefined, false);
   const route = server.conversation.route;
   server.conversation.route = async () => [
     {
@@ -62,7 +70,7 @@ async function waitingChat(t, assignment, question, marked = true) {
   await server.worker.tick();
   const original = await latest();
   assert.equal(original.kind, marked ? "question" : "result");
-  const [goal] = await api("/goals");
+  const goal = (await api("/goals")).find((g) => g.id === original.refs[0].id);
   return {
     api,
     send,
@@ -194,6 +202,24 @@ for (const [label, assignment, question, revision] of [
     "请发已签字的最终对账单，以便核对每笔结算。",
     "先按手上的草稿出一版估算，每个数都标成暂估。",
   ],
+  [
+    "briefing review",
+    "替编辑部发布这期简报。",
+    "请发可发布的最终稿。",
+    "先别发布简报。就这份简报，先用现有草稿列出需要澄清的三处表述。",
+  ],
+  [
+    "invitation proof",
+    "Print the invitations for the river walk.",
+    "How many copies and which paper weight should I order?",
+    "Defer printing. For the same river walk, draft a digital invitation preview instead.",
+  ],
+  [
+    "venue comparison",
+    "Reserve a venue for the reading group gathering.",
+    "Which venue should I reserve, and who will pay the deposit?",
+    "Hold off on making a reservation. For this gathering, just compare the two venues we already discussed.",
+  ],
 ]) {
   test(
     "Revised requirements reach the same worker once: " + label,
@@ -220,6 +246,25 @@ for (const [label, assignment, question, revision] of [
     },
   );
 }
+
+test("An explicitly additional deliverable keeps the quoted assignment open", async (t) => {
+  const f = await waitingChat(
+    t,
+    "Transcribe the reading group discussion.",
+    "Which audio file should I use?",
+  );
+  await f.send(
+    "Keep the transcription assignment open. Separately, draft an invitation to the next reading group meeting.",
+    f.original.id,
+  );
+  await f.tick();
+  assert.equal((await f.api("/goals")).length, 2, (await f.latest()).body);
+  assert.equal(f.starts.length, 2);
+  assert.ok(!f.starts[1].thread);
+  assert.match(f.starts[1].instruction, /invitation|邀请/i);
+  await f.send("进度怎么样", f.original.id);
+  assert.match((await f.latest()).body, /audio file/);
+});
 
 test("A plain-text request from an older worker accepts an unquoted change after restarting", async (t) => {
   const f = await waitingChat(
@@ -253,4 +298,230 @@ test("An optional suggestion at the end of an older delivery leaves a thank-you 
   await f.tick();
   assert.equal(f.starts.length, 1, latest.body);
   assert.equal((await f.api("/goals")).length, 1);
+});
+
+test("One quoted reply revises an article and pauses a different named assignment", async (t) => {
+  const f = await waitingChat(
+    t,
+    "整理本地文章目录",
+    "请提供文章全文，以便核对内容。",
+    true,
+    ["调查翠鸟日志"],
+  );
+  const change = "文章只看标题就行",
+    other = "调查翠鸟日志先暂停";
+  const text = change + "，" + other + "。",
+    key = randomUUID();
+  await f.send(text, f.original.id, key);
+  const state = await f.api("/goals");
+  assert.equal(
+    state.find((g) => g.title === "调查翠鸟日志").state,
+    "paused",
+    (await f.latest()).body,
+  );
+  assert.equal(state.find((g) => g.id === f.goal.id).state, "active");
+  await f.restart();
+  await f.send(text, f.original.id, key);
+  await f.tick();
+  assert.equal(f.starts.length, 2);
+  assert.ok(f.starts[1].thread);
+  assert.ok(f.starts[1].instruction.includes(change));
+  assert.ok(!f.starts[1].instruction.includes("翠鸟日志"));
+});
+
+test("An independent request can precede a partial answer without leaking into the resumed worker", async (t) => {
+  const f = await waitingChat(
+    t,
+    "准备一份单个部门的季度开支表",
+    "需要哪个部门、哪个季度？",
+  );
+  const separate = "另外列出三个适合露台种植的香草",
+    part = "开支表是鹭湾部门的";
+  await f.send(separate + "。" + part + "。", f.original.id);
+  const question = await f.latest();
+  assert.equal(question.kind, "question", question.body);
+  assert.match(question.body, /季度/);
+  assert.equal((await f.api("/goals")).length, 2, question.body);
+  await f.tick();
+  assert.ok(!f.starts[1].thread);
+  assert.match(f.starts[1].instruction, /香草/);
+  assert.doesNotMatch(f.starts[1].instruction, /鹭湾/);
+  await f.restart();
+  await f.send("2028 年第二季度");
+  await f.tick();
+  assert.equal(f.starts.length, 3, (await f.latest()).body);
+  assert.ok(f.starts[2].thread);
+  assert.match(f.starts[2].instruction, /鹭湾/);
+  assert.doesNotMatch(f.starts[2].instruction, /香草/);
+});
+
+test("An ambiguous pause alongside a revision cannot pause an arbitrary matching assignment", async (t) => {
+  const f = await waitingChat(t, "整理本地文章", "请提供正文。", true, [
+    "东岸日志",
+    "西岸日志",
+  ]);
+  await f.send("文章只看目录即可，那个日志委托先暂停。", f.original.id);
+  const latest = await f.latest();
+  assert.equal(latest.kind, "question", latest.body);
+  assert.ok((await f.api("/goals")).every((g) => g.state === "active"));
+  await f.tick();
+  assert.equal(f.starts.length, 2);
+  assert.ok(f.starts[1].instruction.includes("只看目录"));
+  assert.ok(!f.starts[1].instruction.includes("日志委托"));
+  await f.restart();
+  await f.send("西岸日志", latest.id);
+  assert.equal(
+    (await f.api("/goals")).find((g) => g.title === "西岸日志").state,
+    "paused",
+    (await f.latest()).body,
+  );
+  assert.equal(
+    (await f.api("/goals")).find((g) => g.title === "东岸日志").state,
+    "active",
+  );
+});
+
+test("A standalone assignment can specify its own name, project, steps and delivery while another worker waits", async (t) => {
+  const f = await waitingChat(t, "整理云杉专访", "请提供采访录音。");
+  const dir = mkdtempSync(join(tmpdir(), "ct-followup-project-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const project = await f.api("/workspaces", { path: dir, name: "云杉采编" });
+  await f.send(
+    "新建另一份独立委托‘青石排版’，在云杉采编项目里按春夏秋冬顺序列出四个季节的名称，在主对话交付。",
+  );
+  const latest = await f.latest();
+  assert.equal(latest.kind, "ack", latest.body);
+  const goals = await f.api("/goals");
+  assert.equal(goals.length, 2, latest.body);
+  const other = goals.find((g) => g.id !== f.goal.id);
+  assert.equal(other?.workspace_id, project.id, latest.body);
+  await f.tick();
+  assert.equal(f.starts.length, 2, f.starts.map(start => start.instruction).join("\n"));
+  assert.equal((await f.api("/goals/" + f.goal.id + "/runs")).length, 1);
+  assert.ok(!f.starts[1].thread);
+  assert.match(f.starts[1].instruction, /季节/);
+  assert.doesNotMatch(f.starts[1].instruction, /采访录音/);
+  await f.send("进度怎么样", f.original.id);
+  assert.match((await f.latest()).body, /采访录音/);
+});
+
+test("A long revision survives when another assignment is named with an unknown alias", async (t) => {
+  const f = await waitingChat(t, "银杏专访核稿", "需要文章正文。", true, [
+    "列出合成材料的名称",
+  ]);
+  await f.send(
+    "银杏专访核稿这次只看《样稿目录.txt》的两条标题就行，抄出标题和文件中的编号，不用正文；另外暂停‘青石排版’这份独立委托。",
+    f.original.id,
+  );
+  const latest = await f.latest();
+  assert.equal(latest.kind, "question", latest.body);
+  assert.ok((await f.api("/goals")).every((g) => g.state === "active"));
+  await f.tick();
+  assert.equal(f.starts.length, 2, latest.body);
+  assert.ok(f.starts[1].thread);
+  assert.match(f.starts[1].instruction, /样稿目录/);
+  assert.match(f.starts[1].instruction, /编号/);
+  assert.doesNotMatch(f.starts[1].instruction, /青石排版/);
+});
+
+for (const [label, extra, expected] of [
+  ["explicit control", "暂停「青石排版」。", "paused"],
+  ["negation", "不要暂停「青石排版」。", "active"],
+  ["quotation", "示例句是“暂停青石排版”，请原样引用。", "active"],
+  ["hypothetical", "如果暂停青石排版会怎样？先不要操作。", "active"],
+]) {
+  test("A multi-part revision handles a named sibling: " + label, async (t) => {
+    const f = await waitingChat(t, "核对采访稿件", "还需要文章正文。", true, [
+      "青石排版",
+    ]);
+    await f.send(
+      "只看标题清单.txt就行，抄出两条标题和验收码。" + extra,
+      f.original.id,
+    );
+    const goals = await f.api("/goals");
+    const latest = await f.latest();
+    assert.equal(
+      goals.find((g) => g.title === "青石排版").state,
+      expected,
+      latest.body,
+    );
+    await f.tick();
+    assert.equal(f.starts.length, 2, latest.body);
+    assert.ok(f.starts[1].thread);
+    assert.match(f.starts[1].instruction, /标题清单/);
+    assert.match(f.starts[1].instruction, /验收码/);
+    if (expected === "paused")
+      assert.doesNotMatch(f.starts[1].instruction, /青石排版/);
+  });
+}
+
+test("A new named assignment first can accompany a change to the waiting assignment", async (t) => {
+  const f = await waitingChat(t, "银杏专访", "请提供完整正文。");
+  await f.send(
+    "新建另一份独立委托‘雨水手册’，列出三种常见的量雨工具。同时，银杏专访只看两条标题就行。",
+    f.original.id,
+  );
+  const latest = await f.latest();
+  const goals = await f.api("/goals");
+  assert.equal(goals.length, 2, latest.body);
+  await f.tick();
+  assert.equal(f.starts.length, 3, latest.body);
+  const resumed = f.starts.slice(1).filter((start) => start.thread);
+  const separate = f.starts.slice(1).filter((start) => !start.thread);
+  assert.equal(resumed.length, 1);
+  assert.equal(separate.length, 1);
+  assert.match(resumed[0].instruction, /两条标题/);
+  assert.doesNotMatch(resumed[0].instruction, /量雨工具/);
+  assert.match(separate[0].instruction, /量雨工具/);
+  assert.doesNotMatch(separate[0].instruction, /两条标题/);
+});
+
+test("A new assignment heading stays with an English project and delivery destination", async (t) => {
+  const f = await waitingChat(
+    t,
+    "Check the owl interview",
+    "Can you provide the interview transcript?",
+  );
+  const dir = mkdtempSync(join(tmpdir(), "ct-followup-project-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const p = await f.api("/workspaces", { path: dir, name: "Blue Ink" });
+  await f.send(
+    'Create a new assignment called "Calendar colors". In the Blue Ink project, list three colors and post the result in the main chat.',
+  );
+  const latest = await f.latest();
+  const goals = await f.api("/goals");
+  assert.equal(latest.kind, "ack", latest.body);
+  assert.equal(goals.length, 2, latest.body);
+  assert.equal(goals.find((g) => g.id !== f.goal.id).workspace_id, p.id);
+  await f.tick();
+  assert.equal(f.starts.length, 2);
+  assert.ok(!f.starts[1].thread);
+  assert.match(f.starts[1].instruction, /three colors/);
+  assert.doesNotMatch(f.starts[1].instruction, /interview transcript/);
+});
+
+test("The first message in a fresh chat creates one named job and preserves its project", async (t) => {
+  const home = mkdtempSync(join(tmpdir(), "ct-named-intake-"));
+  const project = mkdtempSync(join(tmpdir(), "ct-named-project-"));
+  const api = await createServer({ home, seed: false, worker: false });
+  t.after(async () => {
+    await api.app.close();
+    rmSync(home, { recursive: true, force: true });
+    rmSync(project, { recursive: true, force: true });
+  });
+  const workspace = api.db.workspace(project, "Ink Shelf");
+  const message = {
+    key: randomUUID(),
+    text: 'Start a separate task named "Index cards". In the Ink Shelf project, sort the names Finch, Owl and Wren alphabetically and deliver the answer in the main chat.',
+  };
+  await api.conversation.send(message);
+  await api.conversation.send(message);
+  const jobs = api.db.all("SELECT id,workspace_id,description FROM goals");
+  assert.equal(jobs.length, 1);
+  assert.equal(jobs[0].workspace_id, workspace.id);
+  assert.match(jobs[0].description, /Ink Shelf/);
+  assert.equal(
+    api.db.all("SELECT id FROM user_messages WHERE status='queued'").length,
+    1,
+  );
 });

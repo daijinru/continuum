@@ -147,6 +147,40 @@ test("An inferred project or memory cannot use another action or an example as e
   );
 });
 
+test("A verified independent clause keeps its steps while a private answer stays on its original thread", async (t) => {
+  const f = await fixture(t);
+  const g = f.app.s.commission("Investigate private account details", uid());
+  f.app.s.adapters.codex.start = async (c) => {
+    c.reference("old-thread", "turn");
+    c.emit({ key: "start", type: "run.started", title: "Started" });
+    c.emit({
+      key: "q",
+      type: "agent.message",
+      title: "Which account?",
+      data: { followup: "Which account?" },
+    });
+    c.emit({ key: "end", type: "run.completed", title: "Ended" });
+  };
+  await f.app.worker.tick();
+  const q = timeline(f.app.db).at(-1)!;
+  const answer = "Use the private account PRIVATE-712.";
+  const separate =
+    "Separately review items A and B. Write a file listing both, then check its contents.";
+  f.app.conversation.route = async () => [
+    work("", { type: "supply", clause: answer, target: g.id }),
+    work("Review items", { clause: separate }),
+  ];
+  await f.send(answer + " " + separate, uid(), q.id);
+  const n = f.app.db.must("SELECT * FROM goals WHERE id<>?", g.id);
+  assert.equal(n.description, separate);
+  assert.doesNotMatch(n.description + n.title, /PRIVATE-712/);
+  const queued = f.app.db.all(
+    "SELECT goal_id,content FROM user_messages WHERE status='queued'",
+  );
+  assert.equal(queued.find((v) => v.goal_id === g.id)?.content, answer);
+  assert.equal(queued.find((v) => v.goal_id === n.id)?.content, separate);
+});
+
 test("Choosing a separate assignment after a clarification and restart carries only its original material and the choice", async (t) => {
   const f = await fixture(t);
   const g = f.app.s.commission(
@@ -260,4 +294,18 @@ test("An empty interpretation can dispatch one grounded request with its remembe
       .n,
     0,
   );
+});
+
+
+test("A declaration in a named brief establishes the project even if the action summary omits it", async (t) => {
+  const f = await fixture(t);
+  const project = f.app.db.workspace(mkdtempSync(join(f.app.db.home, "project-")), "Blue Ink");
+  const action = (clause: string) => work("List three colors.", {project:"Blue Ink", clause, assignmentName:"Colors"});
+  const request = 'Create a new assignment called "Colors". In the Blue Ink project, list three colors.';
+  f.app.conversation.route = async () => [action(request)];
+  assert.equal((await f.send(request)).kind, "ack");
+  assert.equal(f.app.db.must("SELECT workspace_id FROM goals").workspace_id, project.id);
+  const example = 'Create a new assignment called "Colors". For example, in the Blue Ink project, people use green. List three colors.';
+  f.app.conversation.route = async () => [action(example)];
+  assert.equal((await f.send(example)).kind, "project");
 });
