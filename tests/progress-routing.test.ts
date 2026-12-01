@@ -275,12 +275,23 @@ test("A separate, expressly named operation keeps the progress question's own sc
     {question, control: command, first: false});
   assert.deepEqual(splitStatusControl([command, "另外，", question], goals),
     {question, control: command, first: true});
+  for (const control of ["再把「轮班复核」暂停。", "然后请暂停「轮班复核」。", "then pause “轮班复核”.", "then put “轮班复核” on pause."])
+    assert.deepEqual(splitStatusControl([question, control], goals), {question, control, first:false});
+  const english = "Tell me where the manuscript stands.";
+  assert.deepEqual(splitStatusControl([english, " Next,", command], goals), {question:english, control:command, first:false});
+  const named = 'Report the progress of “If River, Annex”.';
+  const catalog = [...goals, {id:"a", title:"If River, Annex", state:"active"}];
+  assert.deepEqual(splitStatusControl([named, " Next,", command], catalog), {question:named, control:command, first:false});
+  assert.equal(splitStatusControl(["If approved, ", named, command], catalog), undefined);
   for (const parts of [
     [question, "别暂停「轮班复核」。"],
     [question, "“轮班复核暂停”。"],
     ["如果有新的进展，", command],
     [question, "比如，", command],
     [question, "For example, ", command],
+    [question, "如果作者先同意，", command],
+    [question, "If I get approval, ", command],
+    [question, "do not put “轮班复核” on pause."],
     ["请生成进度周报。", "其中写上“暂停轮班复核”。"],
   ]) assert.equal(splitStatusControl(parts, goals), undefined);
 });

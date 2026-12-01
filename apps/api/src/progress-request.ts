@@ -34,7 +34,7 @@ export function couldAskForStatus(text: string, waitingForInformation = false) {
   // This is a candidate filter. The semantic reader decides whether the
   // entire message is actually a workspace inquiry. A preamble or a hold
   // can accompany it without supplying an answer to a waiting worker.
-  const progress = /状态|进度|进展|到(?:了)?哪|(?:停|卡|中断)(?:在|到)(?:哪|什么)|在等(?:谁|我|什么)|(?:有没(?:有)?|是否)(?:已经)?(?:结束|完成|交付|结果)|已(?:经)?中断|(?:还|仍)(?:欠|差|缺)|缺(?:少)?哪|需要我(?:再)?补|做完|办好|还在|有消息|怎么样|\b(?:status|progress|updates?|going|coming along|finished|done yet|still waiting|still missing|what.s missing|what .{0,40}(?:need from me|missing)|how far|where .{0,160}(?:stand|stop|stall|leave off))\b/iu;
+  const progress = /状态|进度|进展|到(?:了)?哪|(?:停|卡|中断)(?:在|到)(?:哪|什么)|在等(?:谁|我|什么)|(?:有没(?:有)?|是否)(?:已经)?(?:结束|完成|交付|结果)|已(?:经)?中断|(?:还|仍)(?:欠|差|缺)|缺(?:少)?哪|需要我(?:再)?补|做完|办好|还在|有消息|怎么样|\b(?:status|progress|updates?|going|coming along|finished|done yet|still waiting|still missing|what.s missing|what .{0,40}(?:need from me|missing)|how far|where .{0,160}(?:stands?|stops?|stalls?|leave off))\b/iu;
   // A reply can ask the worker to repeat its outstanding question in the
   // user's own words, without using either "status" or "missing".
   const inquiry = /[?？]|什么|哪[些一项份样个里儿]|还要|怎么|没给|再说一遍|重[申述]|再提醒|\b(?:what|which|where|whether|remind|repeat)\b/iu;
