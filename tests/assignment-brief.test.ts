@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { saveMemory } from "../apps/api/src/chat-memory.ts";
-import { uid } from "../apps/api/src/db.ts";
+import { Problem, uid } from "../apps/api/src/db.ts";
 import { createServer } from "../apps/api/src/server.ts";
 import { timeline } from "../apps/api/src/main-conversation.ts";
 import type { Intent } from "../apps/api/src/main-model.ts";
@@ -500,6 +500,160 @@ test("Two independently named jobs may both select the same project", async t =>
   ];
   await f.send("分别建两项委托。第一项在「Cedar」项目核查干花报损数。第二项也在「Cedar」项目核查花瓶进库价。");
   assert.deepEqual((await f.run()).map(run => run.workspace), [project.path, project.path]);
+});
+
+test("A main-chat project clarification waits for a selection and carries the complete original assignment", async t => {
+  const f = await fixture(t);
+  const project = f.app.db.workspace(mkdtempSync(join(f.app.db.home, "project-")), "Cedar, West");
+  const problem = "Which folder should I use for this assignment?";
+  const original = "Audit the source manifests. " + "Include every earlier batch. ".repeat(75) + "Send the receipt marked END-MANIFEST.";
+  f.app.conversation.route = async () => [{ ...work(problem), type: "clarify" }];
+  f.app.conversation.parseProjectIntake = async source => work(source, {project: "?", workload: "deep"});
+  const image = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 11]);
+  const upload = await f.app.app.inject({method: "POST", url: "/api/v1/conversation/images",
+    headers: {"x-continuum-token": f.app.token, "content-type": "image/png"}, payload: image});
+  assert.equal(upload.statusCode, 200);
+  const card = await f.send(original, uid(), undefined, [upload.json().data.id]);
+  assert.equal(card.kind, "project");
+  assert.equal(f.app.db.must("SELECT count(*) n FROM goals").n, 0);
+  await f.restart();
+  const key = uid();
+  await f.send('Use the “Cedar, West” project.', key, card.id);
+  await f.send('Use the “Cedar, West” project.', key, card.id);
+  const workers = await f.run();
+  assert.equal(workers.length, 1);
+  assert.equal(workers[0].workspace, project.path);
+  assert.ok(workers[0].instruction.includes(original));
+  assert.equal(workers[0].workload, "deep");
+  assert.deepEqual(workers[0].imageUrls, ["data:image/png;base64," + image.toString("base64")]);
+  assert.equal(f.app.db.must("SELECT count(*) n FROM main_project_questions WHERE resolved_by IS NOT NULL").n, 1);
+});
+
+test("An older text-only project question can receive a quoted answer after other messages and a restart", async t => {
+  const f = await fixture(t);
+  const project = f.app.db.workspace(mkdtempSync(join(f.app.db.home, "project-")), "青瓦");
+  const question = "这项核对需要在哪个项目中执行？";
+  const source = "请核对交班单。开头标记 BEGIN。"+"每个批次都要合计。".repeat(150)+"在回执中写入 END。";
+  f.app.conversation.route = async () => [{...work(question), type: "clarify"}];
+  f.app.conversation.parseProjectIntake = async () => { throw new Problem("Temporarily offline", 503); };
+  const old = await f.send(source);
+  assert.equal(old.kind, "question");
+  f.app.conversation.route = async () => [{...work("收到。"), type: "talk"}];
+  for (let n = 0; n < 9; n++) await f.send("闲聊 " + n);
+  await f.restart();
+  let validations = 0;
+  f.app.conversation.parseProjectIntake = async (original, asked) => {
+    validations++;
+    assert.equal(original, source);
+    assert.equal(asked, question);
+    return work(original, {project: "?"});
+  };
+  await f.send("用「青瓦」项目。", uid(), old.id);
+  await f.restart();
+  await f.send("青瓦", uid(), old.id);
+  assert.equal(validations, 1);
+  const [worker] = await f.run();
+  assert.equal(worker.workspace, project.path);
+  assert.ok(worker.instruction.includes(source));
+  assert.equal(f.app.db.must("SELECT count(*) n FROM goals").n, 1);
+});
+
+test("A separate commission can be sent while a quoted project question remains open", async t => {
+  const f = await fixture(t);
+  const project = f.app.db.workspace(mkdtempSync(join(f.app.db.home, "project-")), "Cedar");
+  f.app.conversation.route = async () => [work("Check the OLD-MANIFEST.", {project: "?"})];
+  const card = await f.send("Check the OLD-MANIFEST in a project I will choose.");
+  assert.equal(card.kind, "project");
+  await f.restart();
+  const fresh = "另开一个独立委托，整理三条观影建议，在结尾写出 NEW-RESULT。";
+  f.app.conversation.route = async input => {
+    assert.equal(input.replyText, null);
+    return [work("Prepare recommendations.")];
+  };
+  await f.send(fresh, uid(), card.id);
+  const [separate] = await f.run();
+  assert.ok(separate.instruction.includes(fresh));
+  assert.ok(!separate.instruction.includes("OLD-MANIFEST"));
+  assert.notEqual(separate.workspace, project.path);
+  assert.equal(f.app.db.must("SELECT count(*) n FROM main_project_questions WHERE resolved_by IS NULL").n, 1);
+  await f.send("请用项目 Cedar。", uid(), card.id);
+  const [original] = await f.run();
+  assert.equal(original.workspace, project.path);
+  assert.ok(original.instruction.includes("OLD-MANIFEST"));
+  assert.ok(!original.instruction.includes("NEW-RESULT"));
+});
+
+test("A separate approval or project discussion keeps its original scope", async t => {
+  const f = await fixture(t);
+  f.app.db.workspace(mkdtempSync(join(f.app.db.home, "project-")), "Cedar");
+  const prompt = "Which project should I use?";
+  f.app.conversation.route = async () => [{...work(prompt), type: "clarify"}];
+  f.app.conversation.parseProjectIntake = async () => { throw Error("A held request reached project intake"); };
+  const held = await f.send("先不要执行，只和我讨论检查库存的方法。");
+  assert.equal(held.kind, "question");
+  f.app.conversation.route = async () => [{...work("已收到项目名。"), type: "talk"}];
+  await f.send("Cedar", uid(), held.id);
+  assert.equal(f.app.db.must("SELECT count(*) n FROM goals").n, 0);
+  f.app.conversation.route = async () => [{...work("这份项目介绍需要写哪个项目名称？"), type: "clarify"}];
+  f.app.conversation.parseProjectIntake = async () => undefined;
+  const discussion = await f.send("为我解释如何写一个项目介绍。");
+  assert.equal(discussion.kind, "question");
+  f.app.conversation.route = async () => [{...work("可以把项目的用途列在第一段。"), type: "talk"}];
+  await f.send("Cedar", uid(), discussion.id);
+  assert.equal(f.app.db.must("SELECT count(*) n FROM main_project_questions").n, 0);
+  assert.equal(f.app.db.must("SELECT count(*) n FROM user_messages").n, 0);
+});
+
+test("A question about saving a project preference never commissions the example task", async t => {
+  const f = await fixture(t);
+  f.app.db.workspace(mkdtempSync(join(f.app.db.home, "project-")), "Cedar");
+  f.app.conversation.route = async () => [{...work("应该记住哪个项目？"), type: "clarify"}];
+  f.app.conversation.parseProjectIntake = async () => { throw Error("A preference reached project intake"); };
+  const question = await f.send("以后我说看春潮的送货单时，请记得这个项目归属。");
+  assert.equal(question.kind, "question");
+  await f.restart();
+  f.app.conversation.route = async () => [{...work("收到。"), type: "talk"}];
+  f.app.conversation.parseProjectIntake = async () => { throw Error("A saved preference reached project intake"); };
+  await f.send("Use the Cedar project.", uid(), question.id);
+  assert.deepEqual(await f.run(), []);
+  assert.equal(f.app.db.must("SELECT count(*) n FROM main_project_questions").n, 0);
+});
+
+test("A saved folder reply cannot grant a separate approval to start the entire assignment", async t => {
+  const f = await fixture(t);
+  f.app.db.workspace(mkdtempSync(join(f.app.db.home, "project-")), "Cedar");
+  f.app.conversation.route = async () => [{...work("Which workspace would you like to register?"), type: "clarify"}];
+  f.app.conversation.parseProjectIntake = async () => { throw Error("Folder selection was mistaken for approval"); };
+  const message = await f.send("Record the folder now. Wait for my separate approval before starting any work.");
+  assert.equal(message.kind, "question");
+  await f.restart();
+  f.app.conversation.route = async () => { throw Error("Folder choice fell through to new work"); };
+  const key = uid();
+  const receipt = await f.send("Use the Cedar project.", key, message.id);
+  assert.equal(receipt.kind, "ack");
+  assert.match(receipt.body, /单独同意|separate approval/iu);
+  await f.send("Use the Cedar project.", key, message.id);
+  assert.equal(f.app.db.must("SELECT count(*) n FROM goals").n, 0);
+  assert.equal(f.app.db.must("SELECT count(*) n FROM main_project_questions").n, 0);
+});
+
+test("A legacy question answered by an earlier release cannot commission the same work again", async t => {
+  const f = await fixture(t);
+  const project = f.app.db.workspace(mkdtempSync(join(f.app.db.home, "project-")), "Cedar");
+  const original = "Inspect the batch inventory once I choose its folder.";
+  f.app.conversation.parseProjectIntake = async () => undefined;
+  f.app.conversation.route = async () => [{...work("Which project should I use?"), type: "clarify"}];
+  const question = await f.send(original);
+  f.app.conversation.route = async () => [work(original, {project: "Cedar"})];
+  const routed = await f.send("Cedar", uid(), question.id);
+  if (routed.kind === "project") f.app.conversation.resolveProject(routed.id, {kind: "select", workspaceId: project.id});
+  assert.equal(f.app.db.must("SELECT count(*) n FROM goals").n, 1);
+  await f.restart();
+  f.app.conversation.parseProjectIntake = async () => { throw Error("Already handled"); };
+  const again = await f.app.app.inject({method:"POST", url:"/api/v1/conversation/messages",
+    headers:{"x-continuum-token":f.app.token}, payload:{text:"Use Cedar.",key:uid(),replyTo:question.id}});
+  assert.equal(again.statusCode, 409, again.body);
+  assert.equal(f.app.db.must("SELECT count(*) n FROM goals").n, 1);
 });
 
 test("A new assignment uses its own declared project when its summary omits the folder", async (t) => {

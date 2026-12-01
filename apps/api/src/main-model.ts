@@ -226,6 +226,40 @@ export type Interpret = (
   meter: Meter,
 ) => Promise<Intent[]>;
 
+export async function interpretProjectIntake(request: string, question: string, askedAt: Date, meter: Meter): Promise<Intent | undefined> {
+  const workload = z.enum(["light", "standard", "deep"]);
+  const purpose = z.enum(["one_assignment", "several_assignments", "discussion_or_example", "separate_approval", "future_preference", "other"]);
+  const missing = z.enum(["execution_folder_only", "additional_required_inputs", "investigated_entity_or_quoted_name"]);
+  const sentences = request.split(/(?<=[。！？!?；;\n])|(?<=\.)\s+/u).map(s => s.trim())
+    .filter((s, i, all) => s && s !== all[i - 1]);
+  const plan = await structured(
+    [
+      "主会话正在澄清一项请求。分别判断用户交办了什么，以及下面的追问要补哪项信息。",
+      "已交办一项具体工作、选定执行目录即可开始，选 one_assignment 和 execution_folder_only。包含多个步骤仍是一项。",
+      "原文指定了两个冲突的工作项目，追问实际用哪个，即使以代词指代目录，也属于 execution_folder_only。原文要求稍后选项目、或原始材料就在所选项目里，也是这种情况。",
+      "用户只是在设定今后的偏好时，选 future_preference。选目录不能代替另行要求的开工批准。讨论、示例、多项委托分别归类。",
+      "追问调查对象或文案里要写的名称，选 investigated_entity_or_quoted_name。同时需要用户给日期、版本等其他输入，选 additional_required_inputs。",
+      "workSentence 填用户直接要求实际工作的原句编号，未交办填 0。任务名称仅在用户明确命名时填写。",
+      "at 按原请求的本地时间填 YYYY-MM-DDTHH:mm，未预约填空，cadence 填 once。读取原始文件至少 standard，复杂调查 deep。",
+      `原请求时间为 ${askedAt.toString()}。编号及原文为 ${JSON.stringify(sentences.map((s,i) => [i + 1, s]))}。主会话追问为 ${JSON.stringify(question)}。`,
+    ].join("\n"),
+    object({ purpose: {type:"string",enum:purpose.options}, missing: {type:"string",enum:missing.options},
+      workSentence: {type:"integer"}, assignmentName: str, workload: {type:"string",enum:workload.options},
+      at: str, cadence: {type:"string",enum:cadences} }), meter,
+    value => z.object({ purpose, missing, workSentence:z.number().int(), assignmentName:z.string().trim(),
+      workload, at:z.string(), cadence:z.enum(cadences) }).parse(value),
+  );
+  const sentence = sentences[plan.workSentence - 1];
+  if (plan.purpose !== "one_assignment" || plan.missing !== "execution_folder_only" || !sentence) return;
+  const at = request.indexOf(sentence);
+  const prose = request.replace(/```[\s\S]*?(?:```|$)/gu, s => " ".repeat(s.length))
+    .replace(quotedPassages, s => " ".repeat(s.length));
+  if (at < 0 || !/\p{L}/u.test(prose.slice(at, at + sentence.length))) return;
+  return { type: "work", text: request, target: "", project: "?", workload: plan.workload,
+    assignmentName: plan.assignmentName && plan.assignmentName.length <= 120 && request.includes(plan.assignmentName) ? plan.assignmentName : undefined,
+    at: plan.at, cadence: plan.cadence, notify: "always" };
+}
+
 const followupDecisions = [
   "new_work",
   "separate_clarified_work",
