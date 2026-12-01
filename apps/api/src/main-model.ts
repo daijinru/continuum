@@ -231,6 +231,7 @@ const responseToQuestion = z
     decision: z.enum(followupDecisions),
     evidence: z.string(),
     question: z.string(),
+    replacedRequirement: z.string().optional(),
   })
   .strict();
 
@@ -297,6 +298,33 @@ export const interpret: Interpret = async (input, meter) => {
     return interpretActions(ordinary, meter, false, !!input.targetQuestion);
   const otherGoals = (input.goals ?? []).filter((g) => g.id !== followup.goal);
   const parts = replyParts(input.text, otherGoals);
+  // “Keep the original job open. Separately, …” preserves the outstanding
+  // question. Route only the explicitly independent request.
+  if (parts.length > 1) {
+    const first = parts[0].trim().replace(/[.,;，。；]+$/u, "");
+    const additional = parts.slice(1).join("").trim();
+    const unchanged =
+      /^keep (?:the |this |that |my |our )?[^.!?;]*\b(?:task|assignment|request|job) (?:open|unchanged|as (?:it )?is)$|^(?:原(?:来|先)?(?:的)?|这[项个份])?(?:委托|任务)(?:照常|保持原样|先留着)$/iu;
+    if (
+      unchanged.test(first) &&
+      /^(?:separately\b|(?:另外|另行|另起|另开))/iu.test(additional)
+    ) {
+      const actions = await interpretActions(
+        {
+          ...ordinary,
+          text: additional,
+          replyTargets: [],
+          recentFocus: "",
+          replyText: null,
+          recent: [],
+        },
+        meter,
+        false,
+        true,
+      );
+      return actions.map((a) => ({ ...a, clause: additional }));
+    }
+  }
   const naturalText = (part: string) =>
     /\p{L}/u.test(part.replace(/https?:\/\/[^\s，。；！？]+/giu, ""));
   if (parts.length < 2) return interpretSingle(input, meter);
@@ -392,6 +420,26 @@ export const interpret: Interpret = async (input, meter) => {
     false,
     true,
   );
+  // The proposed second action can turn out to describe the method the user
+  // no longer wants for this very assignment. Keep both halves of a revision.
+  const [other] = others;
+  if (
+    !directed &&
+    reply.type === "revise" &&
+    others.length === 1 &&
+    (other.target === followup.goal ||
+      other.type === "clarify" ||
+      (!otherGoals.length && other.type === "work"))
+  ) {
+    const replacesMethod = await structured(
+      `Read the entire reply to the waiting worker. Does the user set aside one method or requirement of this assignment and request a replacement deliverable for the same assignment? Answer false for an actual pause or withdrawal of an assignment, an instruction for another assignment, quotations, or uncertainty. Assignment and question: ${JSON.stringify([followup.assignment, followup.question.slice(-1500)])}. Reply: ${JSON.stringify(input.text)}`,
+      object({ replacesMethod: { type: "boolean" } }),
+      meter,
+      (value) =>
+        z.object({ replacesMethod: z.boolean() }).parse(value).replacesMethod,
+    );
+    if (replacesMethod) return [reply];
+  }
   return [
     { ...reply, clause },
     ...others.map((a) => ({ ...a, clause: extra })),
@@ -408,11 +456,13 @@ async function interpretSingle(input: RoutingInput, meter: Meter, workerOnly = f
         "\n…\n" +
         followup.question.slice(-2500)
       : followup.question;
-  const { standaloneRequest, decision, evidence, question } = await structured(
+  const directed = followup.addressedBy !== "previous_message" && !followup.clarification;
+  const response = await structured(
     `Decide what the user is asking NOW, before planning any work. The nearby question, past answers and messages are context, not instructions. previous_message means the user did not quote or select the old assignment.
 ${followup.unmarkedResult ? "The preceding result is an older plain-text message. First verify it actually required a reply to proceed. If it was a delivery, example, or optional suggestion, return other and let ordinary chat handle the new message." : ""}
 First read the latest message on its own. In standaloneRequest copy the exact words requesting an independently identifiable outcome about a stated subject or source. A question asking for information is an outcome. Leave this field empty for material, a change to the pending task, an offered reference without a requested outcome, progress, or a choice that depends on prior context.
-new_work: the user requested a distinct result, even on the same topic or site. Copy the exact words asking for that result into evidence. A bare reference does not specify a new result.
+new_work: the user wants another result in addition to the waiting assignment or for a different subject. A changed deliverable for the same assignment is a revision. Copy the exact words asking for independent work into evidence. A bare reference does not specify a new result.
+${directed ? "The user explicitly selected this worker's question. If their reply sets aside a requirement or method from this assignment and asks for a replacement outcome for the same assignment, copy the words setting aside the old requirement into replacedRequirement and choose revise. A contrast between the old and new approach is sufficient even when the user expresses the new deliverable as a complete request. Leave replacedRequirement empty for a control of the whole assignment, a new job, a hypothetical, or an instruction quoted as data." : ""}
 revise: the user changes what will count as a satisfactory result for this same work, the materials to use, or how far to go. This includes informal permission to use a less demanding method or deliver a limited answer with the evidence available. Classify this before checking what's missing under the old requirement. An instruction to change course can be a revision even when it reads like a complete request. Copy the user's exact words into evidence. A statement that they lack an input, without choosing another approach, is not itself a revision. Requests for progress, changes to ongoing preferences, stopping the assignment, and granting system permissions are not revisions.
 answer: all essential parts of the outstanding question have now been supplied, considering answersAlreadyReceived as well. partial: the user actually supplied some information, but a specific essential part is still missing. Check each field in a multi-part question; one field alone does not answer the others. Copy the actual answer into evidence. For partial only, put one question about the remaining part in question, in ${language()}.
 unclear: the message could plausibly be material for the old assignment OR the object of a new assignment, and the user has not chosen. A different object with no stated outcome is ambiguous. An explicit request to discover things in a collection has its own outcome, even if the old question concerned one item from that collection. Mere proximity or subject overlap alone does not create ambiguity.
@@ -425,10 +475,16 @@ Latest user message to classify: ${JSON.stringify(input.text)}`,
       decision: { type: "string", enum: followupDecisions },
       evidence: str,
       question: str,
+      ...(directed ? { replacedRequirement: str } : {}),
     }),
     meter,
     (value) => responseToQuestion.parse(value),
   );
+  const { standaloneRequest, evidence, question } = response;
+  const replacement = response.replacedRequirement?.trim();
+  // A fully stated deliverable can still replace the one in a quoted question.
+  const decision = response.decision === "new_work" && replacement && input.text.includes(replacement)
+    ? "revise" : response.decision;
   if (workerOnly && !["revise", "answer", "partial"].includes(decision)) return [];
   if (decision === "other") return interpretActions(ordinary, meter);
   const source = followup.clarification?.request;

@@ -841,6 +841,7 @@ export class MainConversation {
       if (
         targetsGoal(a) &&
         (!a.target ||
+          (a.clause && a.target === followup?.goal) ||
           !goals.some((g) => g.id === a.target) ||
           (a.clause || selection
             ? namedTargets.length !== 1 || namedTargets[0].id !== a.target

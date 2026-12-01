@@ -202,6 +202,12 @@ for (const [label, assignment, question, revision] of [
     "请发已签字的最终对账单，以便核对每笔结算。",
     "先按手上的草稿出一版估算，每个数都标成暂估。",
   ],
+  [
+    "venue comparison",
+    "Reserve a venue for the reading group gathering.",
+    "Which venue should I reserve, and who will pay the deposit?",
+    "Hold off on making a reservation. For this gathering, just compare the two venues we already discussed.",
+  ],
 ]) {
   test(
     "Revised requirements reach the same worker once: " + label,
@@ -228,6 +234,25 @@ for (const [label, assignment, question, revision] of [
     },
   );
 }
+
+test("An explicitly additional deliverable keeps the quoted assignment open", async (t) => {
+  const f = await waitingChat(
+    t,
+    "Transcribe the reading group discussion.",
+    "Which audio file should I use?",
+  );
+  await f.send(
+    "Keep the transcription assignment open. Separately, draft an invitation to the next reading group meeting.",
+    f.original.id,
+  );
+  await f.tick();
+  assert.equal((await f.api("/goals")).length, 2, (await f.latest()).body);
+  assert.equal(f.starts.length, 2);
+  assert.ok(!f.starts[1].thread);
+  assert.match(f.starts[1].instruction, /invitation|邀请/i);
+  await f.send("进度怎么样", f.original.id);
+  assert.match((await f.latest()).body, /audio file/);
+});
 
 test("A plain-text request from an older worker accepts an unquoted change after restarting", async (t) => {
   const f = await waitingChat(
