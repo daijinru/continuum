@@ -104,6 +104,7 @@ export class Store {
       "029_followup_answer_kind.sql",
       "030_run_withdrawals.sql",
       "031_followup_answer_text.sql",
+      "032_memory_project_questions.sql",
     ].entries()) {
       const version = index + 1;
       const migrated =

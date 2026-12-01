@@ -4,6 +4,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createServer } from "../apps/api/src/server.ts";
+import { post } from "../apps/api/src/main-messages.ts";
 import type { Intent } from "../apps/api/src/main-model.ts";
 
 const key = () => crypto.randomUUID();
@@ -56,6 +57,100 @@ async function fixture(t: TestContext) {
     },
   };
 }
+
+test("A deferred memory survives restart, waits for a real choice and needs a confirmed review", async t => {
+  const f = await fixture(t);
+  const file = await f.project("Green Ledger");
+  const scope = {op:"save", kind:"project", subject:"Orchid", cue:"invoices", value:""} as const;
+  f.api.conversation.parseMemory = async () => scope;
+  await f.send("Remember my project for Orchid invoices. I will give its name next.");
+  const question = (await f.request("/conversation")).at(-1);
+  assert.equal(question.kind, "question");
+  assert.match(question.body, /Orchid.*invoices/);
+  await f.restart();
+  f.api.conversation.parseMemory = async () => assert.fail("Stored scope must survive restart");
+  f.api.conversation.parseMemoryReply = async () => ({decision:"wait", name:""});
+  await f.send("I am considering two folders.");
+  assert.equal((await f.request("/conversation")).at(-1).kind, "question");
+  const answer = {key:key(), text:"I choose Green Ledger."};
+  await f.request("/conversation/messages", answer);
+  const proposal = (await f.request("/conversation")).at(-1);
+  assert.equal(proposal.kind, "memory");
+  assert.deepEqual(await f.request("/memory"), []);
+  await f.restart();
+  await f.request("/conversation/messages", answer);
+  await f.request("/conversation/memory/" + proposal.id, {apply:true});
+  await f.request("/conversation/memory/" + proposal.id, {apply:true});
+  const [record] = await f.request("/memory");
+  assert.deepEqual([record.subject, record.cue, record.value, record.version], ["Orchid", "invoices", file.id, 1]);
+  assert.deepEqual(await f.request("/goals"), []);
+  const stale = await f.api.app.inject({method:"POST",url:"/api/v1/conversation/messages",
+    headers:{"x-continuum-token":f.api.token},payload:{key:key(),text:"Green Ledger",replyTo:question.id}});
+  assert.equal(stale.statusCode, 409);
+});
+
+test("An older picker for a memory request confirms only the memory, with identical button replays", async t => {
+  const f = await fixture(t);
+  const project = await f.project("West");
+  f.api.conversation.parseMemory = async () => ({op:"ordinary", kind:"project", subject:"", cue:"", value:""});
+  f.api.conversation.route = async () => [work("Check Orchid invoices", "?")];
+  await f.send("Remember the project for Orchid invoices. Its name comes next.");
+  const picker = (await f.request("/conversation")).at(-1);
+  assert.equal(picker.kind, "project");
+  await f.restart();
+  f.api.conversation.parseMemory = async () => ({op:"save", kind:"project", subject:"Orchid", cue:"invoices", value:""});
+  const select = () => f.request("/conversation/projects/" + picker.id, {kind:"select",workspaceId:project.id});
+  const [one, two] = await Promise.all([select(), select()]);
+  assert.equal(one.id, two.id);
+  assert.equal((await f.request("/conversation")).filter((m: {kind:string}) => m.kind === "memory").length, 1);
+  assert.deepEqual(await f.request("/memory"), []);
+  assert.deepEqual(await f.request("/goals"), []);
+});
+
+test("A deferred rule preserves the named activity and leaves an unrelated commission independent", async t => {
+  const f = await fixture(t);
+  const selected = await f.project("日账");
+  await f.project("西库");
+  f.api.conversation.parseMemory = async () =>
+    ({op:"save", kind:"project", subject:"雏菊", cue:"核对", value:""});
+  await f.send("请记住雏菊的流水单通常在哪个项目核对，我下一条给项目名。");
+  const first = (await f.request("/conversation")).at(-1);
+  assert.match(first.body, /雏菊 · 流水单/);
+  f.api.conversation.parseMemoryReply = async () => undefined;
+  const unrelated = "另开一项委托，在西库项目清点纸票。";
+  f.api.conversation.route = async () => [work(unrelated, "西库")];
+  await f.send(unrelated, {replyTo:first.id});
+  assert.equal((await f.request("/goals")).length, 1);
+  assert.deepEqual(await f.request("/memory"), []);
+  await f.send("日账", {replyTo:first.id});
+  const review = (await f.request("/conversation")).at(-1);
+  await f.request("/conversation/memory/" + review.id, {apply:true});
+  const [stored] = await f.request("/memory");
+  assert.deepEqual([stored.subject,stored.cue,stored.value], ["雏菊","流水单",selected.id]);
+  assert.equal((await f.request("/goals")).length, 1);
+});
+
+test("Older text clarifications and cancellation respect the user's source and the current rule", async t => {
+  const f = await fixture(t);
+  const project = await f.project("Green");
+  const plan = {op:"save",kind:"project",subject:"Orchid",cue:"invoices",value:""} as const;
+  f.api.conversation.parseMemory = async () => plan;
+  const source = post(f.api.db,"user","message","Remember the workspace for Orchid invoices.",[],"in:"+key());
+  const ask = post(f.api.db,"assistant","ack","Which workspace?",[],"ack:"+source,source);
+  await f.send("Never mind", {replyTo:ask});
+  assert.deepEqual(await f.request("/memory"), []);
+  const reopen = await f.api.app.inject({method:"POST",url:"/api/v1/conversation/messages",
+    headers:{"x-continuum-token":f.api.token},payload:{key:key(),text:"Green",replyTo:ask}});
+  assert.equal(reopen.statusCode, 409);
+  await f.send("Remember the workspace for Orchid invoices, I will choose in my next reply.");
+  const pending = (await f.request("/conversation")).at(-1);
+  await f.request("/memory/" + key(), {kind:"project",subject:"Orchid",cue:"invoices",value:project.id,version:0});
+  const changed = await f.api.app.inject({method:"POST",url:"/api/v1/conversation/messages",
+    headers:{"x-continuum-token":f.api.token},payload:{key:key(),text:"Green",replyTo:pending.id}});
+  assert.equal(changed.statusCode, 409);
+  assert.equal((await f.request("/memory")).length, 1);
+  assert.deepEqual(await f.request("/goals"), []);
+});
 
 test("A project answer survives restart; replay dispatches one job to the chosen folder", async (t) => {
   const f = await fixture(t);

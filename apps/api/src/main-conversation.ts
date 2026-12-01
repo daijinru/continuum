@@ -2,7 +2,7 @@ import { declaredAssignmentProject, projectSourceForAction, readsLocalRecords } 
 import { directStatus, statusTargets } from "./progress-request.ts";
 import { routingCatalog, routingProjects, resolveCatalogTarget, directedActions, matchingGoalNames } from "./routing-catalog.ts";
 import { directRestore, explicitResumeScope, isLifecycleOperation, namedLifecycleRequest, requestedControl, selectedAssignmentName } from "./assignment-controls.ts";
-import { decideMemory, directMemoryChange, linkedMemoryRequest, memoryCommand, proposeMemory, scopedProjectChange } from "./memory-requests.ts";
+import { decideMemory, directMemoryChange, finishMemoryProject, linkedMemoryRequest, memoryCommand, memoryProjectAnswer, pendingMemoryProject, proposeMemory, scopedProjectChange } from "./memory-requests.ts";
 import { genericProjectLabel, mentions, memorySubject, matchingMemories, rememberedFolder, rememberAssignmentNotes } from "./chat-memory.ts";
 import { couldAskForWorkingProject, declinesProjectLearning, observeProjectChoice, projectReplyChoice, requiresApprovalToStart, startsSeparateAssignment } from "./project-choices.ts";
 import { language, say } from "./language.ts";
@@ -27,6 +27,7 @@ import {
   interpret,
   namedControl,
   interpretMemory,
+  interpretProjectMemoryReply,
   interpretProjectIntake,
   type Intent,
   type Interpret,
@@ -334,6 +335,7 @@ export class MainConversation {
   s: Service;
   route: Interpret;
   parseMemory = interpretMemory;
+  parseMemoryReply = interpretProjectMemoryReply;
   parseProjectIntake = interpretProjectIntake;
   private tail: Promise<unknown> = Promise.resolve();
   constructor(s: Service, route: Interpret = interpret) {
@@ -393,6 +395,25 @@ export class MainConversation {
     const schedule = next ? say(" Next {0}: {1}{2}.", a.type === "reminder" ? say("reminder") : say("run"), stamp(next), cadence) : "";
     const answer = say("Accepted “{0}”.{1}{2}{3}", g.title, destination, delivery, schedule);
     return { goal: g.id as string, answer };
+  }
+  async decideProjectCard(id: string, decision: ProjectDecision) {
+    const { db } = this.s;
+    const card = db.must("SELECT * FROM main_messages WHERE id=?", id);
+    if (card.kind !== "project" || !db.one("SELECT 1 FROM main_project_questions WHERE message_id=?", id))
+      return this.resolveProject(id, decision);
+    const pending = await pendingMemoryProject(db, card, text => this.parseMemory(text, execMeter(db, null)));
+    if (!pending) return this.resolveProject(id, decision);
+    const prior = db.one("SELECT resolved_by,decision FROM main_project_questions WHERE message_id=?", id);
+    if (prior?.resolved_by) {
+      const saved = JSON.parse(prior.decision);
+      if (saved.kind === decision.kind && (decision.kind !== "select" || saved.workspaceId === decision.workspaceId))
+        return {id:prior.resolved_by};
+      throw new Problem(say("This memory question was already answered. Check the latest memory message."), 409);
+    }
+    const project = decision.kind === "select" && db.projects().find(p => p.id === decision.workspaceId && p.enabled);
+    if (!project && decision.kind !== "cancel") throw new Problem(say("Choose an authorized project."));
+    return db.tx(() => finishMemoryProject(db, pending, uid(), project ? project.name : say("Memory change cancelled."),
+      project ? {kind:"select", project} : {kind:"cancel"}, card));
   }
   resolveProject(id: string, decision: ProjectDecision, reply?: Send & {oneTimeChoice?: boolean},
     older?: {original: Row; intent: Intent}) {
@@ -602,6 +623,14 @@ export class MainConversation {
       ? db.must("SELECT * FROM main_messages WHERE id=?", b.replyTo)
       : undefined;
     if (!b.images?.length && !b.focus) {
+      const memoryCard = reply ?? db.one("SELECT * FROM main_messages ORDER BY seq DESC LIMIT 1");
+      if (memoryCard?.role === "assistant" && ["question", "ack", "project"].includes(memoryCard.kind)) {
+        const pending = await pendingMemoryProject(db, memoryCard, source => this.parseMemory(source, execMeter(db, null)));
+        if (pending) {
+          const choice = await memoryProjectAnswer(text, db.projects(), source => this.parseMemoryReply(source, execMeter(db,null)));
+          if (choice) return db.tx(() => finishMemoryProject(db, pending, b.key, text, choice, reply));
+        }
+      }
       const answer = text.trim().replace(/[。.!！]$/, "");
       const accept = /^(好|好的|可以|是|记住吧|记住这个项目|yes|sure|remember it)$/i.test(answer);
       if (accept || /^(不用|不用了|不用记住?|不要|不了|不记|先不用|不再提醒|no|no thanks|don't remember it)$/i.test(answer)) {
