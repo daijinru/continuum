@@ -386,3 +386,106 @@ test("A completed structured delivery with an optional question stays on the ord
     0,
   );
 });
+
+test("A mixed answer persists only the worker's clause and requires a unique name for the other target", async (t) => {
+  const { api, goal, original, home } = await fixture(true);
+  let current = api;
+  t.after(() => current.app.close());
+  const east = api.s.createCommission("东区日志", uid(), undefined, false);
+  const west = api.s.createCommission("西区日志", uid(), undefined, false);
+  const answer = "先按工号估算",
+    pause = "东区日志先暂停";
+  const send = (text: string, key = uid()) =>
+    api.conversation.send({ key, text, replyTo: original.id });
+  const route = (mention: string) => {
+    api.conversation.route = async () => [
+      { ...intent("revise", goal.id)[0], clause: answer },
+      { ...intent("pause", east.id)[0], targetMention: mention, clause: pause },
+    ];
+  };
+  route("日志");
+  const key = uid(),
+    text = answer + "，" + pause;
+  await send(text, key);
+  await send(text, key);
+  assert.equal(api.s.goal(east.id).state, "active");
+  assert.equal(api.s.goal(west.id).state, "active");
+  assert.equal(api.s.goal(goal.id).state, "active");
+  const question = timeline(api.db).at(-1)!;
+  assert.equal(question.kind, "question");
+  assert.ok(question.body.includes(pause));
+  assert.deepEqual(question.refs, []);
+  const message = api.db.must(
+    "SELECT content FROM user_messages WHERE goal_id=? AND status='queued'",
+    goal.id,
+  );
+  assert.equal(message.content, answer);
+  assert.equal(
+    api.db.must(
+      "SELECT answer_text FROM followup_questions WHERE answer_id=?",
+      key,
+    ).answer_text,
+    answer,
+  );
+  assert.equal(
+    api.db.must("SELECT body FROM main_messages WHERE id=?", key).body,
+    text,
+  );
+
+  await api.app.close();
+  current = await createServer({ home, seed: false, worker: false });
+  // The interpreter may still choose the wrong ID. The new answer grounds
+  // the target, even when both titles match the earlier description.
+  current.conversation.route = async (input) => {
+    assert.equal(input.targetQuestion, question.body);
+    assert.deepEqual(input.recent, []);
+    return [{ ...intent("pause", east.id)[0], targetMention: "西区日志" }];
+  };
+  await current.conversation.send({
+    key: uid(),
+    text: "西区日志",
+    replyTo: question.id,
+  });
+  const retry = timeline(current.db).at(-1)!;
+  assert.equal(retry.kind, "question");
+  assert.equal(retry.body, question.body);
+  assert.equal(current.s.goal(east.id).state, "active");
+  current.conversation.route = async (input) => {
+    assert.equal(input.targetQuestion, question.body);
+    return [{ ...intent("pause", west.id)[0], targetMention: "西区日志" }];
+  };
+  await current.conversation.send({ key: uid(), text: "西区日志" });
+  assert.equal(current.s.goal(west.id).state, "paused");
+  assert.equal(current.s.goal(east.id).state, "active");
+
+  current.conversation.route = async () => {
+    throw Error("A second name cannot replay the old command");
+  };
+  await current.conversation.send({
+    key: uid(),
+    text: "东区日志",
+    replyTo: question.id,
+  });
+  await current.conversation.send({
+    key: uid(),
+    text: "东区日志",
+    replyTo: retry.id,
+  });
+  assert.match(
+    timeline(current.db).at(-1)!.body,
+    /已经有答复|already answered/i,
+  );
+  assert.equal(current.s.goal(east.id).state, "active");
+  current.conversation.route = async (input) => {
+    assert.equal(input.targetQuestion, undefined);
+    assert.deepEqual(input.recent, []);
+    assert.equal(input.replyText, null);
+    return intent("pause", east.id);
+  };
+  await current.conversation.send({
+    key: uid(),
+    text: "现在也暂停东区日志。",
+    replyTo: question.id,
+  });
+  assert.equal(current.s.goal(east.id).state, "paused");
+});

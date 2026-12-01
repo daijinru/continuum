@@ -7,7 +7,7 @@ import { maxImages } from "../../../packages/contracts/src/chat-images.ts";
 import { z } from "zod";
 import { post } from "./main-messages.ts";
 import { pendingDirectory, releaseDirectory } from "./directory-recovery.ts";
-import { followupFor, waitingFor, answerFollowup, askFollowupClarification, resolveFollowupClarification } from "./followups.ts";
+import { followupFor, waitingFor, answerFollowup, askRemaining, askFollowupClarification, resolveFollowupClarification } from "./followups.ts";
 import { execMeter } from "./usage.ts";
 import {
   DirectoryUnavailable,
@@ -338,7 +338,7 @@ export class MainConversation {
           throw new Problem(say("The project was already selected. Check the latest reply."), 409);
         return { id: q.resolved_by as string };
       }
-      const a = action.parse(JSON.parse(q.intent));
+      const a = action.extend({clause:z.string().optional()}).parse(JSON.parse(q.intent));
       let project: Row | undefined;
       if (decision.kind === "authorize") {
         project = db.workspace(decision.path, decision.name);
@@ -374,7 +374,7 @@ export class MainConversation {
         reply?.focus ?? null,
       );
       if (created && this.s.config().memoryMode === "automatic") {
-        const source = db.must("SELECT body FROM main_messages WHERE id=?",q.request_id).body;
+        const source = a.clause ?? db.must("SELECT body FROM main_messages WHERE id=?",q.request_id).body;
         rememberAssignmentNotes(db,created.goal,matchingMemories(db,source,a.text,"automatic",a.subject));
       }
       if (created)
@@ -576,17 +576,47 @@ export class MainConversation {
     const latest = reply ?? db.one("SELECT * FROM main_messages ORDER BY seq DESC LIMIT 1");
     const bound = b.replyTo ? refs(b.replyTo) : b.focus ? [b.focus] : [];
     const adjacentResult = !reply && !b.focus && latest?.kind === "result";
+    // A separate action can still be waiting for its target after the worker
+    // answering the first clause has delivered. Use only its own question.
+    const lastQuestion =
+      adjacentResult && goals.some((g) => sameName(g.title, text))
+        ? db.one(`SELECT * FROM main_messages WHERE kind='question'
+          AND reply_to=(SELECT id FROM main_messages WHERE role='user' ORDER BY seq DESC LIMIT 1)
+          ORDER BY seq DESC LIMIT 1`)
+        : latest;
+    const selectionQuestion =
+      !b.focus && lastQuestion?.origin?.startsWith("additional-question:")
+        ? lastQuestion
+        : undefined;
+    // Every retry of this question shares the original user message's ID.
+    // The first successful selection posts a unique, durable acknowledgement.
+    const selectionKey = selectionQuestion?.origin.split(":")[1];
+    const receipt = selectionKey && "additional-answer:" + selectionKey;
+    const alreadySelected =
+      receipt && db.one("SELECT id FROM main_messages WHERE origin=?", receipt);
+    const selection = alreadySelected ? undefined : selectionQuestion;
     let questionMessage =
       reply ??
       (latest?.kind === "question" || adjacentResult ? latest : undefined);
+    // Work accepted in the same message may deliver between asking for the
+    // remaining field and receiving it. Keep that unanswered question reachable.
+    if (adjacentResult) {
+      const remaining = db.one(`SELECT m.* FROM followup_questions f JOIN main_messages m ON m.id=f.message_id
+        JOIN followup_questions previous ON previous.answer_id=m.reply_to AND previous.run_id=f.run_id
+        JOIN agent_runs r ON r.id=f.run_id JOIN dispatchable_goals g ON g.id=r.goal_id
+        WHERE f.answer_id IS NULL AND previous.answer_text IS NOT NULL
+        AND m.reply_to=(SELECT id FROM main_messages WHERE role='user' ORDER BY seq DESC LIMIT 1)
+        AND r.id=(SELECT id FROM agent_runs WHERE goal_id=g.id ORDER BY created DESC,rowid DESC LIMIT 1)`);
+      if (remaining) questionMessage=remaining;
+    }
     const statusGoals = latest?.kind === "status" ? refs(latest.id) : [];
     const questionGoal = !b.replyTo && b.focus ? b.focus : statusGoals.length === 1 ? statusGoals[0] : undefined;
     if (questionGoal && (!reply || reply.kind === "status"))
       questionMessage = db.one(`SELECT m.* FROM main_messages m JOIN followup_questions f ON f.message_id=m.id
         WHERE f.answer_id IS NULL AND f.run_id=(SELECT id FROM agent_runs WHERE goal_id=? ORDER BY created DESC,rowid DESC LIMIT 1)`, questionGoal);
     const candidate = questionMessage && followupFor(db, questionMessage);
-    const followup = b.focus && b.focus !== candidate?.goal ? undefined : candidate;
-    const possibleLegacyQuestion = adjacentResult && !!followup;
+    const followup = selectionQuestion || (b.focus && b.focus !== candidate?.goal) ? undefined : candidate;
+    const possibleLegacyQuestion = adjacentResult && questionMessage?.id === latest?.id && !!followup;
     const fresh = last && Date.now() - Date.parse(last.created) < 10 * 60_000;
     const focus =
       bound.length === 1
@@ -657,7 +687,9 @@ export class MainConversation {
     const observeChoices = !reply && !b.focus && (!followup || possibleLegacyQuestion) && this.s.config().memoryMode !== "off" &&
       !!db.one("SELECT 1 FROM authorized_projects LIMIT 1");
     let actions: Intent[];
-    if (directoryChoices.length > 1)
+    if (alreadySelected && goals.some(g => sameName(g.title, text)))
+      actions = [{type:"talk",target:"",text:say("This clarification was already answered. Check the latest message."),at:"",cadence:"once",notify:"always"}];
+    else if (directoryChoices.length > 1)
       actions = [
         {
           type: "clarify",
@@ -668,7 +700,7 @@ export class MainConversation {
           text: say("These assignments are waiting for their folders: {0}. Reply to the notice for the assignment you want to resume.", directoryChoices.map((h) => say("“{0}”", h.title)).join(say(", "))),
         },
       ];
-    else if (continueRequest && !followup) {
+    else if (continueRequest && !followup && !selection) {
       const available = goals.filter(g => g.state === "active" || g.state === "paused");
       const target = focus || (!b.replyTo && available.length === 1 ? available[0].id : "");
       actions = [{
@@ -731,15 +763,16 @@ export class MainConversation {
           ...(observeChoices ? {observeProjectChoice:true} : {}),
           ...(b.images?.length ? { attachedImages: b.images.length } : {}),
           replyTargets: bound,
-          recentFocus: followup && !bound.length ? "" : focus,
-          replyText: reply ? (followup?.clarification?.question ?? followup?.question ?? reply.body.slice(0, 400)) : null,
+          recentFocus: selectionQuestion || (followup && !bound.length) ? "" : focus,
+          ...(selection ? { targetQuestion: selection.body } : {}),
+          replyText: !alreadySelected && reply ? (followup?.clarification?.question ?? followup?.question ?? reply.body.slice(0, 400)) : null,
           followup: followup && {
             ...followup,
             clarification: followup.clarification && { request: followup.clarification.request, question: followup.clarification.question },
             addressedBy: reply ? "reply" : b.focus ? "selected_assignment" : "previous_message",
             ...(possibleLegacyQuestion ? {unmarkedResult:true} : {}),
           },
-          recent: recent.map((m) => ({
+          recent: selectionQuestion ? [] : recent.map((m) => ({
             role: m.role,
             text: m.body,
             goals: refs(m.id),
@@ -751,38 +784,75 @@ export class MainConversation {
       );
     if (b.images?.length) {
       const jobs = actions.filter(a => a.type === "work");
-      if (jobs.length > 1) throw new Problem(say("Select the assignment that should receive the images."));
+      if (jobs.length > 1 || (jobs.length && actions.some(a => a.clause && a.type !== "work"))) throw new Problem(say("Select the assignment that should receive the images."));
       if (actions.length === 1 && jobs.length) actions = [{ ...jobs[0], text }];
     }
-    const supplements = actions.filter(a => a.type === "supply" || a.type === "supply_partial" || a.type === "revise");
-    if (supplements.length && (!followup || actions.length !== 1 || supplements[0].target !== followup.goal ||
-        (supplements[0].type === "supply_partial" && !supplements[0].text.trim())))
-      throw new Problem(say("Reply to the original question to link this information."));
+    const supplements = actions.filter(
+      (a) =>
+        a.type === "supply" ||
+        a.type === "supply_partial" ||
+        a.type === "revise",
+    );
+    if (
+      supplements.length &&
+      (!followup ||
+        supplements.length !== 1 ||
+        (actions.length > 1 &&
+          actions.some((a) => !a.clause || !text.includes(a.clause))) ||
+        supplements[0].target !== followup.goal ||
+        (supplements[0].type === "supply_partial" &&
+          !supplements[0].text.trim()))
+    )
+      throw new Problem(
+        say("Reply to the original question to link this information."),
+      );
     // A clarifying question supersedes proposed side effects.
     const clarify = actions.find((a) => a.type === "clarify");
-    if (clarify) actions = [clarify];
-    for (const a of actions) {
+    let otherQuestion: Intent | undefined;
+    const requestClarification = (question: Intent) => {
       if (
-        ([
-          "pause",
-          "stop",
-          "resume",
-          "continue",
-          "preference",
-          "rerun",
-          "reschedule",
-        ].includes(a.type) || (a.type === "status" && !!a.target)) &&
+        supplements[0]?.clause &&
+        question.clause &&
+        supplements[0].clause !== question.clause
+      ) {
+        actions = supplements;
+        otherQuestion = question;
+      } else actions = [question];
+    };
+    if (clarify) requestClarification(clarify);
+    const targetsGoal = (a: Intent) =>
+      [
+        "pause",
+        "stop",
+        "resume",
+        "continue",
+        "preference",
+        "rerun",
+        "reschedule",
+      ].includes(a.type) ||
+      (a.type === "status" && !!a.target);
+    for (const a of actions) {
+      const mention = a.targetMention?.trim().toLowerCase();
+      const nameSource = a.clause ?? (selection ? text : "");
+      const namedTargets =
+        mention && nameSource.toLowerCase().includes(mention)
+          ? goals.filter((g) => g.title.toLowerCase().includes(mention))
+          : [];
+      if (
+        targetsGoal(a) &&
         (!a.target ||
           !goals.some((g) => g.id === a.target) ||
-          (bound.length && !bound.includes(a.target)))
+          (a.clause || selection
+            ? namedTargets.length !== 1 || namedTargets[0].id !== a.target
+            : bound.length && !bound.includes(a.target)))
       ) {
-        actions = [
-          {
-            ...a,
-            type: "clarify",
-            text: say("Which assignment do you mean? Give its name or reply to its message."),
-          },
-        ];
+        requestClarification({
+          ...a,
+          type: "clarify",
+          text: say(
+            "Which assignment do you mean? Give its name or reply to its message.",
+          ),
+        });
         break;
       }
     }
@@ -790,6 +860,10 @@ export class MainConversation {
       answers: string[] = [],
       interrupts: Row[] = [];
     db.tx(() => {
+      const resolveSelection = selection && actions.some(targetsGoal);
+      if (resolveSelection && db.one("SELECT id FROM main_messages WHERE origin=?", receipt))
+        throw new Problem(say("This clarification was already answered. Check the latest message."), 409);
+      let remaining: string | undefined;
       const user = post(
         db,
         "user",
@@ -814,11 +888,12 @@ export class MainConversation {
           links.push(target.goal);
           const missing = a.type === "supply_partial" ? redact(a.text.trim()) : undefined;
           const revised = a.type === "revise";
-          if (!answerFollowup(db, target, user, text, {missing,revised}))
+          if (!answerFollowup(db, target, user, a.clause ?? text, {missing,revised,clause:a.clause}))
             answers.push(say("The original question can no longer accept information. ") + progress(db, this.s.goal(target.goal)));
+          else if (missing) remaining = missing;
           else if (revised)
             answers.push(this.s.run(target.run).finished ? say("The assignment is queued to continue with your revised requirements.") : say("The assignment will continue with your revised requirements after the active run."));
-          else if (!missing)
+          else
             answers.push(this.s.run(target.run).finished ? say("Information received. The assignment is queued to resume.") : say("Information received. The assignment will resume after the active run."));
           continue;
         }
@@ -833,7 +908,7 @@ export class MainConversation {
         if (a.type === "status") {
           const targets = a.target
             ? [this.s.goal(a.target)]
-            : bound.length ? bound.map(id => this.s.goal(id))
+            : bound.length && !a.clause ? bound.map(id => this.s.goal(id))
               : goals.filter((g) => !["completed", "archived"].includes(g.state));
           const show = targets.length ? targets : goals.slice(0, 5);
           answers.push(
@@ -851,16 +926,17 @@ export class MainConversation {
             );
           const hint = a.type === "work" ? a.project?.trim() : "";
           const mode = this.s.config().memoryMode;
-          const records = a.type === "work" && !bound.length ? matchingMemories(db,text,a.text,mode,a.subject) : [];
+          const source = a.clause ?? text;
+          const records = a.type === "work" && (!bound.length || a.clause) ? matchingMemories(db,source,a.text,mode,a.subject) : [];
           const projects = hint ? db.projects() : [];
-          const remembered = hint && records.length ? rememberedFolder(records,projects,text,hint) : undefined;
+          const remembered = hint && records.length ? rememberedFolder(records,projects,source,hint) : undefined;
           let project: Row | undefined;
           if (hint) {
             const matches = projects.filter((p) => sameName(p.name, hint));
             if (
               matches.length === 1 &&
               matches[0].enabled &&
-              text.toLowerCase().includes(hint.toLowerCase()) &&
+              source.toLowerCase().includes(hint.toLowerCase()) &&
               a.text.toLowerCase().includes(hint.toLowerCase())
             )
               project = matches[0];
@@ -886,7 +962,7 @@ export class MainConversation {
                 "INSERT INTO main_project_questions(message_id,request_id,intent,asked_at) VALUES(?,?,?,?)",
                 id,
                 user,
-                JSON.stringify({...a, project: remembered?.folder.name ?? a.project,
+                JSON.stringify({...a, targetMention:undefined, project: remembered?.folder.name ?? a.project,
                   activity: observeChoices && actions.length === 1 && !remembered ? a.activity : undefined}),
                 instant.toISOString(),
               );
@@ -947,7 +1023,7 @@ export class MainConversation {
           )) {
             db.run(
               "INSERT INTO user_messages(id,goal_id,scope,ref,content,created,status,source_run) VALUES(?,?,'goal',?,?,?,'queued',?)",
-              uid(), g.id, g.id, text, now(), run.id,
+              uid(), g.id, g.id, a.clause ?? text, now(), run.id,
             );
             answers.push(say("“{0}” is queued to resume its original thread.", g.title));
           } else {
@@ -1050,6 +1126,7 @@ export class MainConversation {
       }
       for (const goal of new Set(links))
         db.run("INSERT INTO main_refs VALUES(?,?)", user, goal);
+      const repeatSelection = selection && actions.length === 1 && actions[0].type === "clarify";
       if (answers.length)
         post(
           db,
@@ -1059,11 +1136,14 @@ export class MainConversation {
             : actions.some((a) => a.type === "clarify")
               ? "question"
               : "ack",
-          answers.join("\n\n"),
+          repeatSelection ? selection.body : answers.join("\n\n"),
           links,
-          "ack:" + user,
+          resolveSelection ? receipt : repeatSelection ? "additional-question:" + selectionKey + ":" + user : "ack:" + user,
           user,
         );
+      if (otherQuestion)
+        post(db,"assistant","question",say("For “{0}”: {1}",otherQuestion.clause!,otherQuestion.text),[],"additional-question:"+user,user);
+      if (remaining && followup) askRemaining(db,followup,user,remaining);
     });
     // Cancellation is best-effort and comes after the committed withdrawal.
     // A provider may already have performed an external action.
