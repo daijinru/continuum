@@ -91,6 +91,8 @@ GitHub Actions requires `lint` for PRs. Run `pnpm typecheck`, `pnpm test`, `pnpm
 
 On macOS, run `pnpm desktop:package` and then `pnpm desktop:test:approvals` to test the packaged app with the signed-in Codex executor. It uses a fresh profile for each of four quit points on a redacted command card. It checks what happens before a decision, after preview, immediately after allowing once, and immediately after denial. Each case resumes from the old progress message and verifies one delivery after reopening.
 
+Run `node tests/desktop-named-continuation.mjs` with the same build to check two projects. It quits while one assignment is running, reopens the app, and asks to continue that assignment by name in a reply to the other. It checks the original thread, the file written in each project, and the delivery after a third launch.
+
 Run `node --test tests/followup-evaluation.mjs` to replay main chat follow-ups with the signed-in Codex interpreter. It uses temporary profiles and a controlled worker to check which assignment receives each message, including after a restart.
 
 `node --test tests/followup-worker.mjs` also runs a real worker. It checks that a user can relax a request after restarting and receive a result based on two randomly tagged local headlines.

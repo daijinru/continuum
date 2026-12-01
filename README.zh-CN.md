@@ -93,6 +93,8 @@ pnpm lint
 
 在 macOS 上，先运行 `pnpm desktop:package` 打包，再运行 `pnpm desktop:test:approvals`。测试使用已登录的 Codex 和独立的临时项目，分别在等待审批、仅查看完整命令、刚允许一次、刚拒绝时退出。每种情况都会在重启后从原进度消息继续，并在再次打开时核对只交付了一次。
 
+使用同一安装包运行 `node tests/desktop-named-continuation.mjs`，可以验证两个项目之间的续跑。测试在一项委托执行时退出软件，重启后回复另一项委托的旧消息，点名继续中断的那一项。第三次打开时会核对原线程、两个目录中的实际文件和交付次数。
+
 运行 `node --test tests/followup-evaluation.mjs`，可使用已登录的 Codex 模型回放主会话追问。测试使用临时数据和可控的执行器，核对每条消息进入了哪个委托，也覆盖重启后继续对话的情况。
 
 运行 `node --test tests/followup-worker.mjs` 可连同真实执行器一起验收。测试在重启后将要求放宽为只看标题，并核对交付包含临时项目里两条带随机标识的标题。
