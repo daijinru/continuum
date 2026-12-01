@@ -6,7 +6,7 @@ import test, { type TestContext } from "node:test";
 import { saveMemory } from "../apps/api/src/chat-memory.ts";
 import { Problem, uid } from "../apps/api/src/db.ts";
 import { createServer } from "../apps/api/src/server.ts";
-import { timeline } from "../apps/api/src/main-conversation.ts";
+import { post, timeline } from "../apps/api/src/main-conversation.ts";
 import type { Intent } from "../apps/api/src/main-model.ts";
 import type { Context } from "../packages/agent-core/src/index.ts";
 
@@ -57,6 +57,43 @@ async function fixture(t: TestContext) {
     },
   };
 }
+
+test("An image caption can start separate work from an old status, survive folder selection and replay once", async t => {
+  const f = await fixture(t);
+  const old = f.app.s.createCommission("Old cover", uid(), undefined, false);
+  const status = post(f.app.db, "assistant", "status", "Old cover status", [old.id], "fixture:" + uid());
+  const project = f.app.db.workspace(mkdtempSync(join(f.app.db.home, "studio-")), "Studio");
+  const images: string[] = [], expected: string[] = [];
+  for (const value of [1, 2]) {
+    const bytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, value]);
+    const uploaded = await f.app.app.inject({method:"POST", url:"/api/v1/conversation/images",
+      headers:{"x-continuum-token":f.app.token, "content-type":"image/png"}, payload:bytes});
+    assert.equal(uploaded.statusCode, 200);
+    images.push(uploaded.json().data.id);
+    expected.push("data:image/png;base64," + bytes.toString("base64"));
+  }
+  const caption = "Start a separate cover inventory using the two attached drawings and a project I choose.";
+  f.app.conversation.route = async input => {
+    assert.equal(input.attachedImages, 2);
+    assert.deepEqual(input.replyTargets, [old.id]);
+    return [work(caption, {project:"?", clause:caption})];
+  };
+  const key = uid();
+  const choice = await f.send(caption, key, status, images);
+  assert.equal(choice.kind, "project");
+  assert.deepEqual(await f.run(), []);
+  await f.restart();
+  await f.send(caption, key, status, images);
+  await f.send("Studio", uid(), choice.id);
+  const workers = await f.run();
+  assert.equal(workers.length, 1);
+  assert.equal(workers[0].workspace, project.path);
+  assert.deepEqual(workers[0].imageUrls, expected);
+  assert.equal(f.app.db.must("SELECT count(*) n FROM agent_runs WHERE goal_id=?", old.id).n, 0);
+  await f.restart();
+  await f.send(caption, key, status, images);
+  assert.deepEqual(await f.run(), []);
+});
 
 test("Single work carries the complete redacted source through restart, project selection and dispatch", async (t) => {
   const f = await fixture(t);

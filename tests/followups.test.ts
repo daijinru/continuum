@@ -4,7 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createServer } from "../apps/api/src/server.ts";
-import { timeline } from "../apps/api/src/main-conversation.ts";
+import { post, timeline } from "../apps/api/src/main-conversation.ts";
 import { uid } from "../apps/api/src/db.ts";
 import type { Context } from "../packages/agent-core/src/index.ts";
 import type { Intent } from "../apps/api/src/main-model.ts";
@@ -56,6 +56,39 @@ async function fixture(marked: boolean, finish = true) {
   await api.worker.tick();
   return { api, home, goal, original: timeline(api.db).at(-1)! };
 }
+
+test("A photo sent from a progress reply answers the open worker question while respecting a held plan", async t => {
+  for (const held of [false, true]) {
+    const { api, goal, original } = await fixture(true);
+    t.after(() => api.app.close());
+    if (held) {
+      api.conversation.route = async () => [{...intent("clarify_followup", goal.id, "Use the photo after approval.")[0], discussionPlan:"proposed"}];
+      await api.conversation.send({key:uid(), text:"Describe the plan and wait for approval.", replyTo:original.id});
+    }
+    const status = post(api.db, "assistant", "status", "Current progress", [goal.id], "fixture:" + uid());
+    const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 2]);
+    const image = await api.app.inject({method:"POST", url:"/api/v1/conversation/images",
+      headers:{"x-continuum-token":api.token, "content-type":"image/png"}, payload:png});
+    const send = {key:uid(), text:"", images:[image.json().data.id], replyTo:status};
+    if (held) {
+      await assert.rejects(api.conversation.send(send), error => error instanceof Error && /确认|approval/i.test(error.message));
+      assert.equal(api.db.must("SELECT count(*) n FROM user_messages WHERE status='queued'").n, 0);
+      api.conversation.route = async () => [{...intent("revise", goal.id)[0], discussionPlan:"accepted"}];
+      send.text = "I approve the proposed plan. Use the attached photo now.";
+    }
+    await api.conversation.send(send);
+    assert.equal(api.db.must("SELECT answer_id FROM followup_questions WHERE answer_id IS NOT NULL").answer_id, send.key);
+    const workers: Context[] = [];
+    api.s.adapters.codex.start = async ctx => {
+      workers.push(ctx);
+      ctx.emit({type:"run.completed", key:"done", title:"Done"});
+    };
+    await api.worker.tick();
+    assert.equal(workers.length, 1);
+    assert.equal(workers[0].thread, "test-thread");
+    assert.deepEqual(workers[0].imageUrls, ["data:image/png;base64," + png.toString("base64")]);
+  }
+});
 
 test("Only an authored reservation of consent holds the whole discussion", async () => {
   const { discussionHold } = await import("../apps/api/src/main-model.ts");
