@@ -136,6 +136,7 @@ export const chinese = {
   "Which assignment should pause? Give its name.": "要暂停哪一项委托？请告诉我名称。",
   "Reply to the original question to link this information.": "无法将补充资料关联到原问题，请回复要补充的那条消息。",
   "Which assignment do you mean? Give its name or reply to its message.": "你指的是哪一项委托？请告诉我名称，或回复它的消息。",
+  "Which assignment do you mean by “{0}”? Matching titles include {1}. Give the full title or reply to the assignment’s own message.": "「{0}」匹配多项委托，包括{1}。请告诉我完整名称，或回复目标委托的原消息。",
   "The original question can no longer accept information. ": "原问题当前不能继续接收资料。",
   "Agreed approach: {0}\nUser confirmation: {1}": "已确认的方案：{0}\n用户确认：{1}",
   "Information received. The assignment is queued to resume.": "资料已收到，已排队继续原委托。",

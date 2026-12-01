@@ -7,6 +7,81 @@ import { uid } from "../apps/api/src/db.ts";
 import { createServer } from "../apps/api/src/server.ts";
 import type { Intent } from "../apps/api/src/main-model.ts";
 import { timeline } from "../apps/api/src/main-conversation.ts";
+import { namedLifecycleRequest, selectedAssignmentName } from "../apps/api/src/assignment-controls.ts";
+
+test("A shared short name needs a selection before either assignment changes", async t => {
+  const home = mkdtempSync(join(tmpdir(), "ct-shared-control-"));
+  const open = () => createServer({ home, worker: false, seed: false });
+  let api = await open();
+  t.after(async () => { await api.app.close(); rmSync(home, { recursive: true, force: true }); });
+  const spring = api.s.createCommission("鹤亭目录·春", uid(), undefined, false);
+  const fall = api.s.createCommission("鹤亭目录·秋", uid(), undefined, false);
+  const other = api.s.createCommission("山湖目录·秋", uid(), undefined, false);
+  const guessed = async (): Promise<Intent[]> => [{
+    type: "pause", target: spring.id, text: "", at: "", cadence: "once", notify: "always",
+  }];
+  api.conversation.route = guessed;
+  await api.conversation.send({ key: uid(), text: "把鹤亭目录暂停。" });
+  const question = timeline(api.db).at(-1)!;
+  assert.equal(question.kind, "question");
+  assert.match(question.body, /鹤亭目录·秋/);
+  assert.equal(api.s.goal(spring.id).state, "active");
+  assert.equal(api.s.goal(fall.id).state, "active");
+  await api.app.close();
+  api = await open();
+  api.conversation.route = guessed;
+  await api.conversation.send({ key: uid(), text: "山湖目录·秋", replyTo: question.id });
+  assert.equal(timeline(api.db).at(-1)!.kind, "question");
+  assert.deepEqual(timeline(api.db).at(-1)!.refs.map((r: {id: string}) => r.id).sort(), [spring.id, fall.id].sort());
+  assert.equal(api.s.goal(other.id).state, "active");
+  const answer = { key: uid(), text: "我说的秋那项。", replyTo: timeline(api.db).at(-1)!.id };
+  await api.conversation.send(answer);
+  await api.conversation.send(answer);
+  assert.equal(api.s.goal(spring.id).state, "active");
+  assert.equal(api.s.goal(fall.id).state, "paused");
+  assert.deepEqual(timeline(api.db).at(-1)!.refs.map((r: {id: string}) => r.id), [fall.id]);
+  await api.conversation.send({ key: uid(), text: "我指的是「鹤亭目录·春」。", replyTo: question.id });
+  assert.equal(api.s.goal(spring.id).state, "active");
+  assert.equal(api.s.goal(other.id).state, "active");
+});
+
+test("Selecting a shared name preserves the original rerun instructions and workload", async t => {
+  const home = mkdtempSync(join(tmpdir(), "ct-rerun-choice-"));
+  const open = () => createServer({home, seed: false, worker: false});
+  let api = await open();
+  t.after(async () => { await api.app.close(); rmSync(home, {recursive: true, force: true}); });
+  const north = api.s.createCommission("Tide papers North", uid(), undefined, false);
+  const south = api.s.createCommission("Tide papers South", uid(), undefined, false);
+  const request = "Please rerun the Tide papers assignment and include tracking code TR-42.";
+  api.conversation.route = async () => [{
+    type: "clarify", target: north.id, targetMention: "Tide papers assignment",
+    pendingOperation: "rerun", text: "Which one did you mean?", workload: "deep",
+    at: "", cadence: "once", notify: "always",
+  }];
+  await api.conversation.send({key: uid(), text: request});
+  const question = timeline(api.db).at(-1)!;
+  assert.equal(question.kind, "question");
+  assert.deepEqual(question.refs.map((r: {id: string}) => r.id).sort(), [north.id, south.id].sort());
+  await api.app.close();
+  api = await open();
+  const selection = {key: uid(), text: "The South one please.", replyTo: question.id};
+  await api.conversation.send(selection);
+  await api.conversation.send(selection);
+  const messages = api.db.all("SELECT goal_id,content,workload FROM user_messages");
+  assert.deepEqual(messages.map(m => [m.goal_id, m.content, m.workload]), [[south.id, request, "deep"]]);
+});
+
+test("A complete command retains its literal name; quotations and conditionals remain conversation", () => {
+  assert.deepEqual(namedLifecycleRequest("请暂停「夜班，乙组」这项委托。"), { type: "pause", name: "夜班，乙组" });
+  assert.deepEqual(namedLifecycleRequest("Cancel the Tide chart task."), { type: "stop", name: "Tide chart" });
+  assert.deepEqual(namedLifecycleRequest("把季风清册先暂停一下。"), { type: "pause", name: "季风清册" });
+  for (const text of ["如果暂停季风清册会怎样？", "“暂停季风清册”", "请暂停“甲”。稍后撤回乙。", "Pause this one."]) {
+    assert.equal(namedLifecycleRequest(text), undefined, text);
+  }
+  assert.equal(selectedAssignmentName("I meant “Tide chart, north”."), "Tide chart, north");
+  assert.equal(selectedAssignmentName("The South one please."), "South");
+  assert.equal(selectedAssignmentName("我说的晚班那项。"), "晚班");
+});
 
 test("Large histories keep explicit targets, reject ambiguous mutations and retain full status scope", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "ct-goal-catalog-"));

@@ -351,7 +351,8 @@ function MessageLinks({
   const [open, setOpen] = useRowState("links", false);
   const run = m.origin?.startsWith("run:") && m.origin.slice(4);
   const inbox = m.origin?.startsWith("inbox:") && m.origin.slice(6);
-  const canReply = m.kind === "memory" || m.kind === "memory-receipt" || m.refs.length > 0 || (m.kind === "project" && !m.resolvedBy);
+  const canReply = m.kind === "memory" || m.kind === "memory-receipt" || m.refs.length > 0 ||
+    m.origin?.startsWith("control-question:") || (m.kind === "project" && !m.resolvedBy);
   if (!inbox && !canReply && !run) return null;
   return (
     <footer>
