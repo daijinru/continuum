@@ -137,3 +137,92 @@ test("旧结果中超过 400 字的提问仍可回复；错绑或判读期间暂
     goal.id,
   );
 });
+
+test("An adjacent worker question does not appear as a quote or selected goal on an independent request", async (t) => {
+  const { api, goal } = await fixture(true);
+  t.after(() => api.app.close());
+  const text = "List this week's events on https://bulletin.example.test/";
+  api.conversation.route = async (input) => {
+    assert.equal(input.replyText, null);
+    assert.notEqual(input.recentFocus, goal.id);
+    assert.deepEqual(input.replyTargets, []);
+    assert.equal((input.followup as { goal: string }).goal, goal.id);
+    return intent("work", "", text);
+  };
+  await api.conversation.send({ key: uid(), text });
+  const starts: Context[] = [];
+  api.s.adapters.codex.start = async (ctx) => {
+    starts.push(ctx);
+  };
+  await api.worker.tick();
+  assert.equal(starts.length, 1);
+  assert.ok(!starts[0].thread);
+  assert.match(starts[0].instruction, /bulletin\.example\.test/);
+  assert.doesNotMatch(starts[0].instruction, /工号|排查合成样例/);
+});
+
+test("Resolving an ambiguous source after restart sends its original text once to the waiting thread", async (t) => {
+  const { api, home, goal } = await fixture(true);
+  let current = api;
+  t.after(() => current.app.close());
+  const send = async (
+    text: string,
+    replyTo?: string,
+    key = uid(),
+    images?: string[],
+  ) => {
+    const res = await current.app.inject({
+      method: "POST",
+      url: "/api/v1/conversation/messages",
+      headers: { "x-continuum-token": current.token },
+      payload: { key, text, replyTo, images },
+    });
+    assert.equal(res.statusCode, 200, res.body);
+    return timeline(current.db).at(-1)!;
+  };
+  const source = "Another record: https://records.example.test/BLUE-19";
+  const relation =
+    "Is that a source for the current investigation, or a separate investigation?";
+  current.conversation.route = async () =>
+    intent("clarify_followup", goal.id, relation);
+  const bytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 1]);
+  const upload = await api.app.inject({
+    method: "POST",
+    url: "/api/v1/conversation/images",
+    headers: { "x-continuum-token": api.token, "content-type": "image/png" },
+    payload: bytes,
+  });
+  assert.equal(upload.statusCode, 200, upload.body);
+  const clarify = await send(source, undefined, uid(), [upload.json().data.id]);
+  assert.equal(clarify.body, relation);
+  assert.equal(clarify.kind, "question");
+  assert.ok((await send("进度怎样了", clarify.id)).body.includes(question));
+  await current.app.close();
+  current = await createServer({ home, seed: false, worker: false });
+  current.conversation.route = async (input) => {
+    assert.equal(input.replyText, relation);
+    assert.deepEqual(input.followup?.clarification, {
+      request: source,
+      question: relation,
+    });
+    return intent("supply", goal.id);
+  };
+  const answer = "Use that record for the existing investigation.",
+    key = uid();
+  await send(answer, clarify.id, key);
+  await send(answer, clarify.id, key);
+  const starts: Context[] = [];
+  current.s.adapters.codex.start = async (ctx) => {
+    starts.push(ctx);
+    ctx.emit({ key: "end", type: "run.completed", title: "Done" });
+  };
+  await current.worker.tick();
+  await current.worker.tick();
+  assert.equal(starts.length, 1);
+  assert.equal(starts[0].thread, "test-thread");
+  assert.ok(starts[0].instruction.includes(source));
+  assert.ok(starts[0].instruction.includes(answer));
+  assert.deepEqual(starts[0].imageUrls, [
+    "data:image/png;base64," + bytes.toString("base64"),
+  ]);
+});

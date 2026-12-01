@@ -91,6 +91,8 @@ pnpm lint
 
 日常 PR 以 GitHub Actions 的 `lint` 为必需检查；按改动补跑 `pnpm typecheck`、`pnpm test`、`pnpm build` 或构建后的 `pnpm test:e2e`。浏览器测试使用临时数据库和 4389 端口，可设置 `CHROME_PATH`。`pnpm test:codex` 是独立的真实模型验收，需要有效登录并消耗模型配额。 在 macOS 上，构建后运行 `node tests/desktop-resume.mjs` 可用独立桌面实例和真实 Codex 验证批准、退出、重启及原线程续跑。
 
+运行 `node --test tests/followup-evaluation.mjs`，可使用已登录的 Codex 模型回放主会话追问。测试使用临时数据和可控的执行器，核对每条消息进入了哪个委托，也覆盖重启后继续对话的情况。
+
 工作分支推送后，用 `pnpm harness pr submit --issue N` 申请自动合并并跟到合入 **`main`**。若检查失败，在原分支修复、验证并推送，用 `pnpm harness pr watch <PR编号> --finish` 接续。合入后 harness 自动切回并同步 `main`，再清理已合并的本地分支。收尾回执和分支保留条件见 [分支清理](docs/harness.zh-CN.md#分支清理)。
 
 第一次接手开发，可以从[开发交接](docs/development-handoff.zh-CN.md)了解一条消息如何变成委托，以及该从哪个测试开始。按需查阅[架构与恢复](docs/architecture.zh-CN.md)、[本机 API](docs/api.zh-CN.md)、[Codex 协议](docs/protocol.zh-CN.md)、[仓库 harness](docs/harness.zh-CN.md) 和[界面设计](design-demos/macos/direction-approved.zh-CN.md)。

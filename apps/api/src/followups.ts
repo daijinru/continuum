@@ -1,7 +1,27 @@
-import { now, type Row, type Store } from "./db.ts";
+import { now, Problem, type Row, type Store } from "./db.ts";
+import { say } from "./language.ts";
 import { post } from "./main-messages.ts";
 
 export function followupFor(db: Store, message: Row) {
+  const choice = message.origin?.startsWith("followup-clarify:")
+    ? db.must(
+        `SELECT c.*,r.body request FROM followup_clarifications c
+     JOIN main_messages r ON r.id=c.request_id WHERE c.message_id=?`,
+        message.id,
+      )
+    : undefined;
+  const clarification = choice && {
+    id: String(choice.message_id),
+    requestId: String(choice.request_id),
+    questionId: String(choice.question_id),
+    request: String(choice.request),
+    question: String(message.body),
+  };
+  if (choice)
+    message = db.must(
+      "SELECT * FROM main_messages WHERE id=?",
+      choice.question_id,
+    );
   const saved = db.one(
     "SELECT * FROM followup_questions WHERE message_id=?",
     message.id,
@@ -23,7 +43,7 @@ export function followupFor(db: Store, message: Row) {
   )
     return;
   const run = db.one(
-    "SELECT id,goal_id,status FROM agent_runs WHERE id=?",
+    "SELECT r.id,r.goal_id,r.status,g.description assignment FROM agent_runs r JOIN goals g ON g.id=r.goal_id WHERE r.id=?",
     saved?.run_id ?? live?.run_id ?? message.origin.slice(4),
   );
   if (
@@ -45,6 +65,8 @@ export function followupFor(db: Store, message: Row) {
   return {
     run: String(run.id),
     goal: String(run.goal_id),
+    assignment: String(run.assignment),
+    clarification,
     message: String(pending?.message_id ?? message.id),
     question: String(
       pending?.question ?? saved?.question ?? live?.question ?? message.body,
@@ -62,13 +84,15 @@ export function followupFor(db: Store, message: Row) {
 function answersFor(db: Store, run: string) {
   return db
     .all(
-      `SELECT f.question, m.body answer FROM followup_questions f
-    JOIN main_messages m ON m.id=f.answer_id WHERE f.run_id=? ORDER BY m.seq`,
+      `SELECT f.question, m.body answer, r.body clarified_request FROM followup_questions f
+    JOIN main_messages m ON m.id=f.answer_id
+    LEFT JOIN followup_clarifications c ON c.resolved_by=m.id
+    LEFT JOIN main_messages r ON r.id=c.request_id WHERE f.run_id=? ORDER BY m.seq`,
       run,
     )
     .map((row) => ({
       question: String(row.question),
-      answer: String(row.answer),
+      answer: [row.clarified_request, row.answer].filter(Boolean).join("\n"),
     }));
 }
 
@@ -101,6 +125,50 @@ export function waitingFor(db: Store, run: string) {
 }
 
 export type Followup = NonNullable<ReturnType<typeof followupFor>>;
+
+export function askFollowupClarification(
+  db: Store,
+  target: Followup,
+  user: string,
+  question: string,
+) {
+  const id = post(
+    db,
+    "assistant",
+    "question",
+    question,
+    [target.goal],
+    "followup-clarify:" + user,
+    user,
+  );
+  db.run(
+    "INSERT INTO followup_clarifications(message_id,question_id,request_id) VALUES(?,?,?)",
+    id,
+    target.message,
+    target.clarification?.requestId ?? user,
+  );
+}
+
+export function resolveFollowupClarification(
+  db: Store,
+  target: Followup,
+  user: string,
+) {
+  const choice = target.clarification;
+  if (
+    choice &&
+    (choice.questionId !== target.message ||
+      !db.run(
+        "UPDATE followup_clarifications SET resolved_by=? WHERE message_id=? AND resolved_by IS NULL",
+        user,
+        choice.id,
+      ).changes)
+  )
+    throw new Problem(
+      say("This clarification was already answered. Check the latest message."),
+      409,
+    );
+}
 
 // Called inside the transaction that records the reply, after interpretation.
 export function answerFollowup(

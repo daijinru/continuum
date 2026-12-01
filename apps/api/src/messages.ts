@@ -1,4 +1,6 @@
 export const chinese = {
+  "Is this for “{0}”, or should I handle it as a separate assignment?": "这是给「{0}」补充材料，还是要单独处理？",
+  "This clarification was already answered. Check the latest message.": "这个澄清问题已经有答复了，请查看最新消息。",
   "You chose “{0}” for three assignments about “{1}”. Remember this project for similar work?": "你已连续三次为「{1}」选择「{0}」。要为这类委托记住这个项目吗？",
   "This project suggestion no longer applies.": "这条项目建议已失效。",
   "Edit the existing personal reporting default.": "请编辑已有的个人汇报默认设置。",
