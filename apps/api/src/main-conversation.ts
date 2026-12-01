@@ -101,6 +101,10 @@ export const stamp = (date: string) =>
     minute: "2-digit",
     hour12: false,
   });
+const missingReply = () => say("I couldn't recover a reply. Please send your last message again.");
+function readableMessage(role: string, kind: string, body: string) {
+  return role === "assistant" && (kind === "ack" || kind === "question") && !body.trim() ? missingReply() : body;
+}
 export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: string[]): Row[] {
   return db
     .all(
@@ -141,7 +145,11 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
       ...(changed ? [JSON.stringify(changed)] : []),
     )
     .reverse()
-    .map((m) => ({ ...m, images: JSON.parse(m.images), quote: m.quote && JSON.parse(m.quote), refs: JSON.parse(m.refs) }));
+    .map(m => {
+      const quote = m.quote && JSON.parse(m.quote);
+      if (quote?.type === "message") quote.text = readableMessage(quote.role, quote.kind, quote.text);
+      return {...m, body:readableMessage(m.role,m.kind,m.body), images:JSON.parse(m.images), quote, refs:JSON.parse(m.refs)};
+    });
 }
 function currentRunScope(db: Store, r: Row, checkPreferences: boolean) {
   const goal = db.must("SELECT state,constraints_json FROM goals WHERE id=?", r.goal_id);
@@ -343,6 +351,21 @@ export class MainConversation {
   constructor(s: Service, route: Interpret = interpret) {
     this.s = s;
     this.route = route;
+  }
+  private async routeWithReply(input: Parameters<Interpret>[0], meter: Parameters<Interpret>[1]) {
+    const blank = (a: Intent) => (a.type === "talk" || a.type === "clarify" || a.type === "clarify_followup") && !a.text.trim();
+    let actions = await this.route(input, meter);
+    if (!actions.some(blank)) return actions;
+    if (actions.every(blank)) {
+      try {
+        actions = await this.route({...input, requireVisibleReply:true}, meter);
+      } catch (err) {
+        if (!(err instanceof Problem && err.statusCode === 503)) throw err;
+      }
+    }
+    const visible = actions.filter(a => a.type !== "talk" || !blank(a));
+    if (!visible.length) return [{type:"clarify" as const, target:"", text:missingReply(), at:"", cadence:"once" as const, notify:"always" as const}];
+    return visible.map(a => blank(a) ? {...a, text:missingReply()} : a);
   }
   send(input: Send) {
     const log = (stage: string) =>
@@ -957,14 +980,14 @@ export class MainConversation {
         localTime: instant.toString(),
       };
       const meter = execMeter(db, null);
-      actions = await this.route(routing, meter);
+      actions = await this.routeWithReply(routing, meter);
       const possibleRepeat = !bound.length && !selection && !followup && actions.length === 1 && actions[0].type === "rerun" &&
         /第[零〇一二两三四五六七八九十百千万\d]+(?:批|期)|\b(?:batch|lot)[\s#-]+\d/iu.test(text)
         ? goals.find(g => g.id === actions[0].target) : undefined;
       if (possibleRepeat) {
         const relation = await this.readBatchRepeat(text, possibleRepeat.title, meter);
         if (relation === "new_work") {
-          actions = await this.route({...routing, goals:[], recent:[], recentFocus:"", replyText:null}, meter);
+          actions = await this.routeWithReply({...routing, goals:[], recent:[], recentFocus:"", replyText:null}, meter);
         }
         if (relation === "unclear" || (relation === "new_work" && (!actions.length || !actions.every(a => ["work","clarify","talk"].includes(a.type))))) {
           actions = [{type:"clarify",target:"",text:say("Should I start a new assignment for this batch, or repeat the previous one?"),at:"",cadence:"once",notify:"always"}];
