@@ -1,4 +1,4 @@
-import { declaredAssignmentProject, projectSourceForAction, readsLocalRecords } from "./assignment-source.ts";
+import { declaredAssignmentProject, projectSourceForAction, readsLocalRecords, requestsNextRecordBatch } from "./assignment-source.ts";
 import { directStatus, statusTargets } from "./progress-request.ts";
 import { routingCatalog, routingProjects, resolveCatalogTarget, directedActions, matchingGoalNames } from "./routing-catalog.ts";
 import { describesSelectedRun, directRestore, explicitResumeScope, isLifecycleOperation, namedLifecycleRequest, requestedControl, selectedAssignmentName } from "./assignment-controls.ts";
@@ -1018,6 +1018,21 @@ export class MainConversation {
       };
       const meter = execMeter(db, null);
       actions = await this.routeWithReply(routing, meter);
+      if (freshRequest && !selection && !followup && !b.images?.length && actions.length === 1 &&
+          ["talk","continue","rerun"].includes(actions[0].type) && requestsNextRecordBatch(text)) {
+        try {
+          const relation = await this.readBatchRepeat(text,"",meter);
+          if (relation === "new_work") {
+            const fresh = await this.routeWithReply({...routing, confirmedNewBatch:true, goals:[], recent:[], recentFocus:"", replyText:null},meter);
+            actions = fresh.length === 1 && (fresh[0].type === "work" || fresh[0].type === "clarify")
+              ? fresh : [{type:"clarify",target:"",text:say("Should I start a new assignment for this batch, or repeat the previous one?"),at:"",cadence:"once",notify:"always"}];
+          } else if (relation === "unclear" && actions[0].type !== "talk") {
+            actions = [{type:"clarify",target:"",text:say("Should I start a new assignment for this batch, or repeat the previous one?"),at:"",cadence:"once",notify:"always"}];
+          }
+        } catch (err) {
+          if (!(err instanceof Problem && err.statusCode === 503) || actions[0].type !== "talk") throw err;
+        }
+      }
       const possibleRepeat = !bound.length && !selection && !followup && actions.length === 1 && actions[0].type === "rerun" &&
         /第[零〇一二两三四五六七八九十百千万\d]+(?:批|期)|\b(?:batch|lot)[\s#-]+\d/iu.test(text)
         ? goals.find(g => g.id === actions[0].target) : undefined;
