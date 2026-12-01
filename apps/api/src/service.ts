@@ -15,6 +15,7 @@ import {
   type Context,
   type Observation,
   type RunStatus,
+  type Workload,
   canMove,
   redact,
   maskSecrets,
@@ -39,6 +40,27 @@ function classifyWork(request: string) {
   if (/排查|根因|跨模块|架构|迁移|并发|诊断|root cause|diagnos|debug|architect|migration|race condition/i.test(request)) return "deep";
   if (/^(?:请|帮我|please )?(?:摘要|总结|翻译|提取|归类|summari[sz]e|translate|extract)/i.test(request.trim())) return "light";
   return "standard";
+}
+
+// Already-queued light jobs predate the router's distinction between supplied
+// text and evidence that still has to be read. Check the user's instruction
+// before adding system prompts, which themselves mention files and tools.
+function dispatchWorkload(request: string, assessed?: Workload): Workload {
+  const tier = assessed ?? classifyWork(request);
+  if (tier !== "light") return tier;
+  const withoutCode = request.replace(/```[\s\S]*?(?:```|$)/gu, "");
+  const suppliedBlock = /(?:翻译|润色|改写|下文|(?:以下|下面)(?:的)?(?:段落|内容|文字|记录|示例|句子)|\b(?:translate|rephrase|rewrite|(?:following|pasted|quoted) (?:text|content|example|passage))\b)[^\n:：]*[:：][^\S\n]*\n/iu.exec(withoutCode);
+  const instructions = suppliedBlock ? withoutCode.slice(0, suppliedBlock.index) : withoutCode;
+  const read = /^(?:(?:请|先|然后|再|并|直接|务必|please|then|first)\s*)*(?:读取|查阅|查看|打开|检查|核对|提取|read\b|open\b|inspect\b|check\b|extract\b)/iu;
+  const source = /(?:[\p{L}\p{N}_-]\.[a-z][a-z0-9]{0,9}\b|(?:项目|目录|工作区)(?:里|中|内|下|的)*[^，,；;]{0,30}(?:日志|文件)|(?:project|workspace|repository|folder)(?:'s|’s)?\s+(?:files?|logs?))/iu;
+  const provided = /下文|下面|以下|已(?:附|贴|给|提供)|粘贴|贴出|所附|\b(?:pasted|quoted|supplied|provided|given|following|attached|example|sample text)\b/iu;
+  const needsFile = instructions.split(/[，,。！？；;]|\.\s+|\n/u).some(part => {
+    const clause = part.trim().replace(/^(?:[-*•]|\d+[.)、）])\s*/u, "");
+    // A web address in the clause is not a local file name.
+    const local = clause.replace(/(?:https?:\/\/|www\.)[^\s，。；]+/giu, "");
+    return read.test(clause) && source.test(local) && !provided.test(clause);
+  });
+  return needsFile ? "standard" : tier;
 }
 
 const open = "('pending','deferred')";
@@ -345,7 +367,7 @@ export class Service {
       if (goal.provider === "codex") {
         const continuing = previous && (message?.source_run || !instruction || /^(继续|接着做|continue)[。.!！]?$/i.test(request.trim()));
         const inherited = continuing ? db.one("SELECT workload FROM model_calls WHERE source=?", previous.id)?.workload : null;
-        const workload = message?.workload ?? inherited ?? classifyWork(instruction || goal.description);
+        const workload = dispatchWorkload(instruction || goal.description, message?.workload ?? inherited);
         context.workload = workload;
         context.selection = choice => {
           if (!this.closed) recordChoice(db, run.id, "委托执行", workload, choice);
