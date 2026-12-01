@@ -1,7 +1,7 @@
 import { declaredAssignmentProject, projectSourceForAction, readsLocalRecords } from "./assignment-source.ts";
 import { directStatus, statusTargets } from "./progress-request.ts";
 import { routingCatalog, routingProjects, resolveCatalogTarget, directedActions, matchingGoalNames } from "./routing-catalog.ts";
-import { directRestore, explicitResumeScope, isLifecycleOperation, namedLifecycleRequest, requestedControl, selectedAssignmentName } from "./assignment-controls.ts";
+import { describesSelectedRun, directRestore, explicitResumeScope, isLifecycleOperation, namedLifecycleRequest, requestedControl, selectedAssignmentName } from "./assignment-controls.ts";
 import { decideMemory, directMemoryChange, finishMemoryProject, linkedMemoryRequest, memoryCommand, memoryProjectAnswer, pendingMemoryProject, proposeMemory, scopedProjectChange } from "./memory-requests.ts";
 import { genericProjectLabel, mentions, memorySubject, matchingMemories, rememberedFolder, rememberAssignmentNotes } from "./chat-memory.ts";
 import { couldAskForWorkingProject, declinesProjectLearning, observeProjectChoice, projectReplyChoice, requiresApprovalToStart, startsSeparateAssignment } from "./project-choices.ts";
@@ -782,7 +782,8 @@ export class MainConversation {
     if (newLocation && reply)
       return this.resolveDirectory(reply.id, newLocation[1].trim(), b);
     let directoryChoices: Row[] = [];
-    const continueRequest = /^continue task[.!]?$/i.test(text) || /^(?:请|那就|现在)?(?:(?:原)?目录(?:已恢复|恢复了)[，, ]*)?(?:继续(?:(?:原|这个|这项)?(?:任务|委托)|执行|工作|吧)?|接着做)[。！!\s]*$/.test(text);
+    const continueRequest = /^continue task[.!]?$/i.test(text) || /^(?:请|那就|现在)?(?:(?:原)?目录(?:已恢复|恢复了)[，, ]*)?(?:继续(?:(?:原|这个|这项)?(?:任务|委托)|执行|工作|吧)?|接着做)[。！!\s]*$/.test(text) ||
+      (!b.images?.length && bound.length === 1 && describesSelectedRun(text,goals));
     const restoreRequest = !b.images?.length && directRestore(text);
     if ((continueRequest || restoreRequest) && bound.length < 2) {
       if (reply?.kind === "directory")
