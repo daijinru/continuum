@@ -45,8 +45,12 @@ export class Worker {
       }
       if (Date.now() >= this.nextReconcile) {
         this.nextReconcile = Date.now() + 60000;
+        for (const row of db.all("SELECT run_id FROM run_withdrawals"))
+          await s.interruptWithdrawn(row.run_id);
         for (const run of db.all(
-          "SELECT id FROM agent_runs WHERE status='unknown' AND provider='codex' AND turn_id IS NOT NULL LIMIT 10",
+          `SELECT r.id FROM agent_runs r WHERE r.status='unknown' AND r.provider='codex' AND
+            (r.turn_id IS NOT NULL OR EXISTS (SELECT 1 FROM codex_turn_dispatch d JOIN run_withdrawals w USING(run_id)
+              WHERE d.run_id=r.id AND d.attempted=0)) LIMIT 10`,
         )) {
           await s.reconcile(run.id).catch(() => {});
         }
