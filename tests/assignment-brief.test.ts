@@ -295,3 +295,17 @@ test("An empty interpretation can dispatch one grounded request with its remembe
     0,
   );
 });
+
+
+test("A declaration in a named brief establishes the project even if the action summary omits it", async (t) => {
+  const f = await fixture(t);
+  const project = f.app.db.workspace(mkdtempSync(join(f.app.db.home, "project-")), "Blue Ink");
+  const action = (clause: string) => work("List three colors.", {project:"Blue Ink", clause, assignmentName:"Colors"});
+  const request = 'Create a new assignment called "Colors". In the Blue Ink project, list three colors.';
+  f.app.conversation.route = async () => [action(request)];
+  assert.equal((await f.send(request)).kind, "ack");
+  assert.equal(f.app.db.must("SELECT workspace_id FROM goals").workspace_id, project.id);
+  const example = 'Create a new assignment called "Colors". For example, in the Blue Ink project, people use green. List three colors.';
+  f.app.conversation.route = async () => [action(example)];
+  assert.equal((await f.send(example)).kind, "project");
+});

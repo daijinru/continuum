@@ -24,6 +24,7 @@ import {
   action,
   interpret,
   namedControl,
+  declaredAssignmentProject,
   interpretMemory,
   type Intent,
   type Interpret,
@@ -1056,7 +1057,8 @@ export class MainConversation {
               matches.length === 1 &&
               matches[0].enabled &&
               source.toLowerCase().includes(hint.toLowerCase()) &&
-              a.text.toLowerCase().includes(hint.toLowerCase())
+              (a.text.toLowerCase().includes(hint.toLowerCase()) ||
+                (a.clause && sameName(declaredAssignmentProject(a.clause) ?? "", hint)))
             )
               project = matches[0];
             else if (remembered && mode === "automatic") project = remembered.folder;
