@@ -169,7 +169,7 @@ export class Service {
         goal.id,
         goal.workspace_id,
       ),
-      instruction: run.instruction + followupInstruction(this.db, run.goal_id, run.key) +
+      instruction: run.instruction + followupInstruction(this.db, run.goal_id, run.key, run.thread_id) +
         (!run.thread_id && this.config().memoryMode === "automatic" ? memoryInstruction(this.db,goal.id) : ""),
       thread: run.thread_id,
       turn: run.turn_id,

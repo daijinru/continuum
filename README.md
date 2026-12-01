@@ -91,6 +91,8 @@ GitHub Actions requires `lint` for PRs. Run `pnpm typecheck`, `pnpm test`, `pnpm
 
 Run `node --test tests/followup-evaluation.mjs` to replay main chat follow-ups with the signed-in Codex interpreter. It uses temporary profiles and a controlled worker to check which assignment receives each message, including after a restart.
 
+`node --test tests/followup-worker.mjs` also runs a real worker. It checks that a user can relax a request after restarting and receive a result based on two randomly tagged local headlines.
+
 Push the work branch and run `pnpm harness pr submit --issue N` to enable auto-merge and follow it into **main**. Fix failed checks on the same branch, verify and push, then resume with `pnpm harness pr watch <PR-number> --finish`. After merge the harness switches back to main, fast-forwards it, and cleans up eligible local branches. [Branch cleanup](docs/harness.md#branch-cleanup)
 
 Start with the [developer handoff](docs/development-handoff.md) to trace a message into an assignment and find its tests. See also the [architecture](docs/architecture.md), [local API](docs/api.md), [Codex protocol](docs/protocol.md), [repository harness](docs/harness.md), and [interface design](design-demos/macos/direction-approved.md).

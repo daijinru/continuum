@@ -43,7 +43,7 @@ export function followupFor(db: Store, message: Row) {
   )
     return;
   const run = db.one(
-    "SELECT r.id,r.goal_id,r.status,g.description assignment FROM agent_runs r JOIN goals g ON g.id=r.goal_id WHERE r.id=?",
+    "SELECT r.id,r.goal_id,r.thread_id,r.status,g.description assignment FROM agent_runs r JOIN goals g ON g.id=r.goal_id WHERE r.id=?",
     saved?.run_id ?? live?.run_id ?? message.origin.slice(4),
   );
   if (
@@ -66,6 +66,7 @@ export function followupFor(db: Store, message: Row) {
     run: String(run.id),
     goal: String(run.goal_id),
     assignment: String(run.assignment),
+    currentRevision: threadRevision(db, run.goal_id, run.thread_id),
     clarification,
     message: String(pending?.message_id ?? message.id),
     question: String(
@@ -84,7 +85,7 @@ export function followupFor(db: Store, message: Row) {
 function answersFor(db: Store, run: string) {
   return db
     .all(
-      `SELECT f.question, m.body answer, r.body clarified_request FROM followup_questions f
+      `SELECT f.question, f.answer_kind, m.body answer, r.body clarified_request FROM followup_questions f
     JOIN main_messages m ON m.id=f.answer_id
     LEFT JOIN followup_clarifications c ON c.resolved_by=m.id
     LEFT JOIN main_messages r ON r.id=c.request_id WHERE f.run_id=? ORDER BY m.seq`,
@@ -92,26 +93,57 @@ function answersFor(db: Store, run: string) {
     )
     .map((row) => ({
       question: String(row.question),
+      revised: row.answer_kind === "revision",
       answer: [row.clarified_request, row.answer].filter(Boolean).join("\n"),
     }));
 }
 
 // Use the user's actual answers in the resumed execution, including partial
 // replies that never reached the provider. The queue key is the final reply ID.
-export function followupInstruction(db: Store, goalId: string, key: string) {
+export function followupInstruction(
+  db: Store,
+  goalId: string,
+  key: string,
+  thread: string | null,
+) {
   const source = db.one(
     `SELECT f.run_id FROM followup_questions f JOIN user_messages u ON u.id=f.answer_id
       WHERE u.id=? AND u.goal_id=? AND u.source_run=f.run_id`,
     key,
     goalId,
   );
-  if (!source) return "";
-  return (
-    "\n继续原委托，以下是这次追问收到的资料：\n" +
-    answersFor(db, source.run_id)
-      .map((entry) => entry.question + "\n用户回复：" + entry.answer)
-      .join("\n")
-  );
+  const answers = source ? answersFor(db, source.run_id) : [];
+  const material = answers.filter((entry) => !entry.revised);
+  let instruction = material.length
+    ? "\n继续原委托，以下是这次追问收到的资料：\n" +
+      material
+        .map((entry) => entry.question + "\n用户回复：" + entry.answer)
+        .join("\n")
+    : "";
+  const revision =
+    answers.findLast((entry) => entry.revised)?.answer ??
+    threadRevision(db, goalId, thread);
+  if (revision)
+    instruction +=
+      "\n用户已修改这项委托的要求。按以下原话执行本轮工作，与旧描述或追问冲突的要求以这条为准。只追问完成新要求仍然缺少的必要资料。\n" +
+      revision;
+  return instruction;
+}
+
+// A fresh run on another thread keeps its own requirements.
+function threadRevision(
+  db: Store,
+  goal: string,
+  thread: string | null,
+): string | undefined {
+  if (!thread) return;
+  return db.one(
+    `SELECT m.body FROM followup_questions f
+    JOIN agent_runs r ON r.id=f.run_id JOIN main_messages m ON m.id=f.answer_id
+    WHERE r.goal_id=? AND r.thread_id=? AND f.answer_kind='revision' ORDER BY m.seq DESC LIMIT 1`,
+    goal,
+    thread,
+  )?.body;
 }
 
 export function waitingFor(db: Store, run: string) {
@@ -176,7 +208,7 @@ export function answerFollowup(
   target: Followup,
   user: string,
   text: string,
-  missing?: string,
+  { missing, revised = false }: { missing?: string; revised?: boolean } = {},
 ) {
   const latest = db.one(
     "SELECT id,status FROM agent_runs WHERE goal_id=? ORDER BY created DESC,rowid DESC LIMIT 1",
@@ -210,12 +242,13 @@ export function answerFollowup(
   )
     return false;
   db.run(
-    `INSERT INTO followup_questions(message_id,run_id,question,answer_id) VALUES(?,?,?,?)
-    ON CONFLICT(message_id) DO UPDATE SET answer_id=excluded.answer_id`,
+    `INSERT INTO followup_questions(message_id,run_id,question,answer_id,answer_kind) VALUES(?,?,?,?,?)
+    ON CONFLICT(message_id) DO UPDATE SET answer_id=excluded.answer_id,answer_kind=excluded.answer_kind`,
     target.message,
     target.run,
     target.question,
     user,
+    revised ? "revision" : "information",
   );
   if (missing) {
     const id = post(
