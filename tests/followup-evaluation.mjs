@@ -87,6 +87,24 @@ async function waitingChat(
   };
 }
 
+test("Wording for the revised delivery reaches only the selected worker", async (t) => {
+  const f = await waitingChat(t, "为展映选出两部短片。", "请提供两部短片的完整介绍。", true, ["蓝册校样"]);
+  const sample = "暂停蓝册校样";
+  const message = "只按片名筛选就行。交付中逐字附上这句版式样例：“" + sample + "”。";
+  await f.send(message, f.original.id);
+  await f.tick();
+  await f.restart();
+  await f.tick();
+  const goals = await f.api("/goals");
+  assert.equal(goals.length, 2);
+  const sibling = goals.find(g => g.title === "蓝册校样");
+  assert.equal(sibling.state, "active");
+  assert.deepEqual(await f.api("/goals/" + sibling.id + "/runs"), []);
+  assert.equal(f.starts.length, 2);
+  assert.ok(f.starts[1].thread);
+  assert.ok(f.starts[1].instruction.includes(message));
+});
+
 test("A discussion can wait for consent across restart and then resume the agreed approach once", async (t) => {
   const f = await waitingChat(t, "为社区通讯挑两篇文章。", "请粘贴文章全文。");
   await f.send("如果只看标题，你会怎么筛？先解释方法，等我确认后再继续。", f.original.id);

@@ -592,3 +592,32 @@ test("An explicit literal passage keeps sample commands inside the supplied mate
     "请抄录这句话：“今天下雨”。另外请暂停蓝页排版。", "请给三个示例，然后暂停蓝页排版。"])
     assert.equal(literalInstruction(text), undefined, text);
 });
+
+test("A sample footer or field preserves its destination while excluding the example from routing", async () => {
+  const { literalInstruction } = await import("../apps/api/src/main-model.ts");
+  for (const [text, destination] of [
+    ["对片单只按标题筛选。交付中逐字附上这句版式样例：“暂停松帆”。", "交付"],
+    ["原任务只看标题。把这句文字放在交付的页脚：“暂停松帆”。", "页脚"],
+    ["筛选要求照旧，在原表的演示字段填入“恢复松帆”。", "字段"],
+    ["Append “Withdraw River” to the final report as a formatting sample.", "report"],
+    ["Copy this exactly into the original report: “Pause River.”", "report"],
+  ]) {
+    const instruction = literalInstruction(text);
+    assert.ok(instruction, text);
+    assert.ok(instruction.includes(destination), text);
+    assert.doesNotMatch(instruction, /松帆|River/);
+  }
+  for (const text of [
+    "请在原交付的页脚写入“样张”。另外，请暂停松帆。",
+    "Pause “River” and put the reason in the final report.",
+    "在项目“松帆”里读取报表，检查页脚。",
+    "从项目“松帆”读取数据写入原报告。",
+    "Write the report in project “River”.",
+    "Use project “River” to write the original report.",
+    "把“松帆”项目的附件放进报告。",
+    "新建名为“松帆”的委托，制作一份报表。",
+    "先新建一项做清点的委托。回到原交付，在页脚填入“暂停蓝册”。",
+    "把样例行填入“样张”，另外创建一项库存清点任务。",
+    "Write a report: first research the sources and supply the results.",
+  ]) assert.equal(literalInstruction(text), undefined, text);
+});
