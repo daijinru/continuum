@@ -222,11 +222,49 @@ test("A read-only qualification does not hide the name in a progress question", 
     "Just checking the status of Shift Review; no need to rerun it.",
   ]) assert.equal(couldAskForStatus(text), true, text);
   for (const text of [
+    "Could you remind me what you are waiting for me to send?",
+    "我还得补交什么，原来的委托才能继续？",
+    "麻烦把你刚才留给我的问题再说一遍。",
+  ]) {
+    assert.equal(couldAskForStatus(text, true), true, text);
+    assert.equal(couldAskForStatus(text, false), false, text);
+  }
+  for (const text of [
     "先看看进度，再暂停「轮班复核」。",
     "「轮班复核」现在是什么状态？也请重跑一次。",
     "What's the status of Shift Review? Then create a follow-up.",
     "不要重跑日志，但把「轮班复核」暂停。再告诉我进展。",
   ]) assert.equal(couldAskForStatus(text), false, text);
+});
+
+test("A preamble or a hold can accompany a read without becoming a second action", () => {
+  for (const text of [
+    "我在回复另一个消息。我想问「秋季指标」上一次是否已经结束，不要操作任何委托。",
+    "这边审批我晚点处理；「秋季指标」这项委托到哪儿了？",
+    "继续之前，请告诉我「秋季指标」中断在哪里。只查进度。",
+    "Before we continue, where did “Autumn Report” leave off? Just give me its status.",
+    "我目前还缺哪份资料？先只告诉我进度，不要继续执行。",
+    "Which detail is still missing from me? Please leave the assignment on hold.",
+    "上周我填过几张表了。这项委托现在需要我补什么？",
+  ]) assert.equal(couldAskForStatus(text), true, text);
+  for (const text of [
+    "告诉我还有哪些资料没交。然后请继续原任务。",
+    "先只查进度。另外请新建一项委托整理说明书。",
+    "What's missing from my submission? Then resume the original assignment.",
+    "Tell me the status and pause the original assignment.",
+    "请报告进度并把「轮班复核」暂停。",
+  ]) assert.equal(couldAskForStatus(text), false, text);
+});
+
+test("A counted group matches the selection or a unique set of current assignments", () => {
+  const a = {id: "a", title: "First", state: "active"};
+  const b = {id: "b", title: "Second", state: "paused"};
+  const old = {id: "z", title: "Past", state: "archived"};
+  const reading: StatusReading = {scope: "group", count: 2, mentions: []};
+  assert.deepEqual(statusTargets(reading, "How are both tasks doing?", [a,b,old], ["a"], ""), ["a","b"]);
+  assert.deepEqual(statusTargets(reading, "这两项各自怎样了？", [a,b,old], ["a","z"], ""), ["a","z"]);
+  assert.equal(statusTargets(reading, "这两项各自怎样了？", [a,b,{...old,state:"active"}], ["a"], ""), undefined);
+  assert.equal(statusTargets(reading, "这两项各自怎样了？", [a,b], ["a","missing"], ""), undefined);
 });
 
 test("A separate, expressly named operation keeps the progress question's own scope", () => {
@@ -242,6 +280,7 @@ test("A separate, expressly named operation keeps the progress question's own sc
     [question, "“轮班复核暂停”。"],
     ["如果有新的进展，", command],
     [question, "比如，", command],
+    [question, "For example, ", command],
     ["请生成进度周报。", "其中写上“暂停轮班复核”。"],
   ]) assert.equal(splitStatusControl(parts, goals), undefined);
 });
