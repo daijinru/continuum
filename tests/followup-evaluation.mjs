@@ -87,6 +87,27 @@ async function waitingChat(
   };
 }
 
+test("A discussion can wait for consent across restart and then resume the agreed approach once", async (t) => {
+  const f = await waitingChat(t, "为社区通讯挑两篇文章。", "请粘贴文章全文。");
+  await f.send("如果只看标题，你会怎么筛？先解释方法，等我确认后再继续。", f.original.id);
+  const discussion = await f.latest();
+  await f.tick();
+  assert.equal(f.starts.length, 1, discussion.body);
+  assert.match(discussion.body, /标题/);
+  assert.equal(discussion.refs[0]?.id, f.goal.id);
+  await f.restart();
+  await f.tick();
+  assert.equal(f.starts.length, 1);
+  const key = randomUUID(), confirmation = "确认，就按刚才说的方案开始。";
+  await f.send(confirmation, discussion.id, key);
+  await f.send(confirmation, discussion.id, key);
+  await f.tick();
+  assert.equal(f.starts.length, 2);
+  assert.ok(f.starts[1].thread);
+  assert.ok(f.starts[1].instruction.includes(discussion.body));
+  assert.ok(f.starts[1].instruction.includes(confirmation));
+});
+
 test("Independent request about the same publication starts new work and preserves the earlier question", async (t) => {
   const f = await waitingChat(
     t,

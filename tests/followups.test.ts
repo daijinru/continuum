@@ -37,6 +37,42 @@ async function fixture(marked: boolean, finish = true) {
   return { api, home, goal, original: timeline(api.db).at(-1)! };
 }
 
+test("A proposed approach stays linked across restart and reaches the worker only after confirmation", async (t) => {
+  const { api, home, goal, original } = await fixture(true);
+  let current = api;
+  t.after(() => current.app.close());
+  const request = "先说说能如何交叉核对，我确认之后再做。";
+  const proposal = "可以先对照报工时间，再检查截图的时间戳。等你确认后继续。";
+  current.conversation.route = async () => [
+    { ...intent("clarify_followup", goal.id, proposal)[0], discussionPlan: "proposed" },
+  ];
+  await current.conversation.send({ key: uid(), text: request, replyTo: original.id });
+  const held = timeline(current.db).at(-1)!;
+  assert.equal(held.body, proposal);
+  assert.equal(held.refs[0].id, goal.id);
+  await current.worker.tick();
+  assert.equal(current.db.must("SELECT count(*) n FROM agent_runs").n, 1);
+  await current.app.close();
+  current = await createServer({ home, seed: false, worker: false });
+  current.conversation.route = async (input) => {
+    assert.deepEqual(input.followup?.clarification, { request, question: proposal, plan: true });
+    return [{ ...intent("revise", goal.id)[0], discussionPlan: "accepted" }];
+  };
+  const confirmation = { key: uid(), text: "按刚才的方案开始。", replyTo: held.id };
+  await current.conversation.send(confirmation);
+  await current.conversation.send(confirmation);
+  const starts: Context[] = [];
+  current.s.adapters.codex.start = async (ctx) => {
+    starts.push(ctx);
+    ctx.emit({ key: "done", type: "run.completed", title: "Done" });
+  };
+  await current.worker.tick();
+  assert.equal(starts.length, 1);
+  assert.equal(starts[0].thread, "test-thread");
+  assert.ok(starts[0].instruction.includes(proposal));
+  assert.ok(starts[0].instruction.includes(confirmation.text));
+});
+
 test("分步补资料、问进度、重启和重复提交；只带原话续跑原线程一次", async (t) => {
   const { api, home, goal, original } = await fixture(true);
   let current = api;
