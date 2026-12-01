@@ -17,6 +17,7 @@ import {
   type RunStatus,
   canMove,
   redact,
+  maskSecrets,
 } from "../../../packages/agent-core/src/index.ts";
 import {
   DemoAdapter,
@@ -47,6 +48,7 @@ export class Service {
   bus = new EventEmitter();
   closed = false;
   deciding = new Set<string>();
+  private withdrawing = new Set<string>();
   // A live run may reuse one explicit grant. A restarted or disconnected
   // execution must obtain a new one. The decision history stays in SQLite.
   private runGrants = new Map<string, string>();
@@ -104,6 +106,8 @@ export class Service {
     key: string,
     workspaceId?: string,
     queue = true,
+    assignmentName?: string,
+    clarification?: string,
   ) {
     const prior = this.db.one(
       "SELECT goal_id,content FROM user_messages WHERE id=?",
@@ -124,11 +128,15 @@ export class Service {
     // The queue retains work for an enabled project even if its folder moved
     // before intake. Dispatch checks the actual location before starting.
     this.db.enabledWorkspace(workspaceId!);
+    // Each user message already fits the input limit. If two cannot fit in
+    // one description, keep the second as an explicit assignment requirement.
+    const combined = clarification ? request + "\n" + clarification : request;
+    const extra = combined.length > 4000 ? clarification : undefined;
     const g = this.insertGoal({
-      title: request.split(/\n/)[0].slice(0, 80),
-      description: request,
+      title: assignmentName ?? request.split(/\n/)[0].slice(0, 80),
+      description: extra ? request : combined,
       criteria: ["按原始要求交付可直接使用的结果"],
-      constraints: [],
+      constraints: extra ? [extra] : [],
       provider: "codex",
       priority: 3,
       workspaceId: workspaceId!,
@@ -159,6 +167,14 @@ export class Service {
     return {
       id: run.id,
       workspace,
+      withdrawalRequested: () => !this.closed && !!this.db.one("SELECT 1 FROM run_withdrawals WHERE run_id=?",run.id),
+      // This write precedes every provider turn/start, including a fallback.
+      // A crash after it cannot prove whether the request reached the provider.
+      beforeTurnStart: () => !this.closed && !!this.db.run(
+        `UPDATE codex_turn_dispatch SET attempted=1 WHERE run_id=?
+          AND NOT EXISTS (SELECT 1 FROM run_withdrawals WHERE run_id=?)`,
+        run.id, run.id,
+      ).changes,
       imageUrls: this.db.all(`SELECT i.mime,i.bytes FROM user_messages u
         JOIN main_input_images m ON m.message_id=coalesce(u.image_message,u.id)
         JOIN conversation_images i ON i.id=m.image_id WHERE u.id=? AND u.goal_id=?
@@ -182,13 +198,14 @@ export class Service {
         });
       },
       reference: (thread, turn) => {
-        if (!this.closed)
-          this.db.run(
+        if (this.closed) return;
+        this.db.run(
             "UPDATE agent_runs SET thread_id=?,turn_id=coalesce(?,turn_id) WHERE id=?",
             thread,
             turn || null,
             run.id,
           );
+        if (turn) queueMicrotask(() => void this.interruptWithdrawn(run.id));
       },
       emit: (e) => {
         if (!this.closed) this.event(run.id, e);
@@ -207,12 +224,8 @@ export class Service {
   }
   reserve(goal: Row, key: string, instruction: string, thread: string | null) {
     const db = this.db;
-    if (
-      db.one(
-        "SELECT 1 FROM main_tasks WHERE goal_id=? AND mode!='work'",
-        goal.id,
-      )
-    )
+    const mainTask = db.one("SELECT mode FROM main_tasks WHERE goal_id=?", goal.id);
+    if (mainTask && mainTask.mode !== "work")
       throw new Problem(say("The workspace handles this assignment directly without starting Codex."));
     if (goal.state !== "active") throw new Problem(say("Set the goal to active first."));
     if (
@@ -234,11 +247,15 @@ export class Service {
       goal.provider,
       thread,
       null,
-      redact(instruction),
+      mainTask
+        ? "主会话已经创建并分派了这项委托，当前工作目录已经分配给你。原文开头让主会话“新建委托”或“另开任务”的登记步骤已完成。请直接完成其余要求，并在最终回复中交付结果。若要求读取或写入文件，请在当前项目使用工具实际操作。如果用户明确要求在另一个系统实际创建记录，那仍然属于需要完成的工作。\n\n" + maskSecrets(instruction)
+        : redact(instruction),
       key,
       stamp,
       stamp,
     );
+    if (goal.provider === "codex")
+      db.run("INSERT INTO codex_turn_dispatch(run_id) VALUES(?)", id);
     this.move(this.run(id), "starting");
     db.run("INSERT INTO main_run_scope VALUES(?,?)", id, goal.constraints_json);
     return this.run(id);
@@ -286,13 +303,13 @@ export class Service {
         : null;
     if (continuation && !previous) throw new Problem(say("No thread available to resume"));
     const prompt = [
-      goal.title,
+      ...(goal.description.startsWith(goal.title) ? [] : [goal.title]),
       goal.description,
       "验收条件",
-      ...JSON.parse(goal.criteria),
+      redact(JSON.parse(goal.criteria).join("\n")),
       "约束",
-      ...JSON.parse(goal.constraints_json),
-      request,
+      redact(JSON.parse(goal.constraints_json).filter((value: string) => value !== request).join("\n")),
+      ...(request === goal.description ? [] : [request]),
     ].join("\n");
     let run: Row, context: Context;
     try {
@@ -349,6 +366,17 @@ export class Service {
   event(id: string, e: Observation) {
     const db = this.db;
     const result = db.tx(() => {
+      // Older clients persisted a placeholder for this exact provider item. A
+      // thread replay can correct it without guessing from user-visible text or
+      // rewriting the append-only log. Fresh empty items have nothing to retract.
+      if (e.type === "agent.empty_message") {
+        const prior = db.one(
+          "SELECT id FROM raw_events WHERE run_id=? AND fingerprint=? AND type='agent.message'",
+          id, createHash("sha256").update(e.key).digest("hex"),
+        );
+        if (!prior) return;
+        e = { ...e, key: "empty:" + e.key, data: { original: prior.id } };
+      }
       const r = this.run(id),
         fingerprint = createHash("sha256").update(e.key).digest("hex");
       if (
@@ -400,7 +428,8 @@ export class Service {
         redact(e.title),
       );
       const event = db.must("SELECT * FROM raw_events WHERE id=?", eventId);
-      if (e.approval && !r.finished && r.status !== "unknown") {
+      const withdrawnRequest = e.approval && db.one("SELECT 1 FROM run_withdrawals WHERE run_id=?", id);
+      if (e.approval && !withdrawnRequest && !r.finished && r.status !== "unknown") {
         const a = e.approval;
         db.run(
           "INSERT OR IGNORE INTO inbox_items(id,goal_id,run_id,request_id,status,title,action,reason,scope,risk,created,expires,kind,blocking,allow_for_run,masked_command,single_use) VALUES(?,?,?,?,'pending',?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -457,7 +486,7 @@ export class Service {
         "system.reconciled": e.data?.status as RunStatus,
       };
       const target = targets[e.type];
-      if (target) this.move(r, target);
+      if (target && !withdrawnRequest) this.move(r, target);
       if (
         !r.finished &&
         ["succeeded", "failed", "interrupted", "unknown"].includes(target)
@@ -487,11 +516,15 @@ export class Service {
       db.run("UPDATE agent_runs SET heartbeat=? WHERE id=?", stamp, id);
       projectStory(db, r, event, e);
       if (e.type === "agent.message" && e.data?.delivery === "async") deliverUpdate(db, r, event);
-      if (!r.finished && target && this.run(id).finished)
+      if (!r.finished && target && this.run(id).finished) {
+        db.run("DELETE FROM run_withdrawals WHERE run_id=?", id);
+        db.run("DELETE FROM codex_turn_dispatch WHERE run_id=?", id);
+        this.withdrawing.delete(id);
         requestLanguage.run(
           db.one("SELECT language FROM main_tasks WHERE goal_id=?", r.goal_id)?.language ?? "zh-CN",
           () => reportRun(db, r, target, e.title),
         );
+      }
       if (e.approval && !r.finished && r.status !== "unknown") {
         const item = db.one(
           "SELECT * FROM inbox_items WHERE run_id=? AND request_id=?",
@@ -856,9 +889,29 @@ export class Service {
     this.verifyRunAfterDecision(item, "审批已过期，正在核对原运行是否已中断");
     await this.adapters[run.provider].interrupt(run.id).catch(() => {});
   }
+  // Wait for the provider's turn ID. Only its terminal event confirms the stop.
+  async interruptWithdrawn(id: string) {
+    if (this.closed || this.withdrawing.has(id)) return;
+    const run = this.db.one(`SELECT r.* FROM agent_runs r JOIN run_withdrawals w ON w.run_id=r.id
+      WHERE r.id=? AND r.finished IS NULL AND r.status!='unknown' AND r.turn_id IS NOT NULL`,id);
+    if (!run) return;
+    this.withdrawing.add(id);
+    try {
+      await this.adapters[run.provider].interrupt(id);
+    } catch {
+      this.withdrawing.delete(id);
+    }
+  }
   async reconcile(id: string) {
     const r = this.run(id);
     if (r.status !== "unknown") return r;
+    if (!r.turn_id && this.db.one(
+      `SELECT 1 FROM codex_turn_dispatch d JOIN run_withdrawals w USING(run_id)
+        WHERE d.run_id=? AND d.attempted=0`, r.id,
+    )) {
+      this.event(id, {key:"withdrawn-before-turn",type:"run.interrupted",title:"委托已撤回，本轮未启动"});
+      return this.run(id);
+    }
     const status = await this.adapters[r.provider].reconcile(this.context(r));
     if (status !== "unknown")
       this.event(id, {
@@ -904,6 +957,7 @@ export class Service {
           continue;
         }
         await this.demo.reconcile(context);
+        await this.interruptWithdrawn(r.id);
         continue;
       }
       if (r.provider === "demo") {

@@ -1,0 +1,263 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test, { type TestContext } from "node:test";
+import { saveMemory } from "../apps/api/src/chat-memory.ts";
+import { uid } from "../apps/api/src/db.ts";
+import { createServer } from "../apps/api/src/server.ts";
+import { timeline } from "../apps/api/src/main-conversation.ts";
+import type { Intent } from "../apps/api/src/main-model.ts";
+import type { Context } from "../packages/agent-core/src/index.ts";
+
+const work = (text: string, extras: Partial<Intent> = {}): Intent => ({
+  type: "work",
+  text,
+  target: "",
+  at: "",
+  cadence: "once",
+  notify: "always",
+  ...extras,
+});
+async function fixture(t: TestContext) {
+  const home = mkdtempSync(join(tmpdir(), "ct-intake-brief-"));
+  const opts = { home, seed: false, worker: false };
+  let app = await createServer(opts);
+  t.after(async () => {
+    await app.app.close();
+    rmSync(home, { recursive: true, force: true });
+  });
+  return {
+    get app() {
+      return app;
+    },
+    async restart() {
+      await app.app.close();
+      app = await createServer(opts);
+    },
+    async send(text: string, key = uid(), replyTo?: string, images?: string[]) {
+      const r = await app.app.inject({
+        method: "POST",
+        url: "/api/v1/conversation/messages",
+        headers: { "x-continuum-token": app.token },
+        payload: { key, text, replyTo, images },
+      });
+      assert.equal(r.statusCode, 200, r.body);
+      return timeline(app.db).at(-1)!;
+    },
+    async run() {
+      const workers: Context[] = [];
+      app.s.adapters.codex.start = async (c) => {
+        workers.push(c);
+        c.emit({ key: "start", type: "run.started", title: "Started" });
+        c.emit({ key: "done", type: "run.completed", title: "Ended" });
+      };
+      await app.worker.tick();
+      return workers;
+    },
+  };
+}
+
+test("Single work carries the complete redacted source through restart, project selection and dispatch", async (t) => {
+  const f = await fixture(t);
+  const path = mkdtempSync(join(f.app.db.home, "project-"));
+  const project = f.app.db.workspace(path, "Cedar");
+  const prefix = "新建独立委托，核对项目里的清单。";
+  const tail = "最后写入 receipt.txt，内容为 FINISHED。";
+  const secret = " token=abc-example-synthetic ";
+  const request =
+    prefix +
+    "x".repeat(4000 - prefix.length - tail.length - secret.length) +
+    secret +
+    tail;
+  const key = uid();
+  f.app.conversation.route = async () => [work(prefix, { project: "?" })];
+  const question = await f.send(request, key);
+  assert.equal(question.kind, "project");
+  await f.restart();
+  f.app.conversation.resolveProject(question.id, {
+    kind: "select",
+    workspaceId: project.id,
+  });
+  await f.send(request, key);
+  const [g] = f.app.db.all("SELECT * FROM goals");
+  assert.equal(g.workspace_id, project.id);
+  assert.ok(g.description.endsWith(tail));
+  assert.doesNotMatch(g.description, /token=abc/);
+  const workers = await f.run();
+  assert.equal(workers.length, 1);
+  assert.ok(workers[0].instruction.includes(g.description));
+  assert.ok(workers[0].instruction.includes(tail));
+  assert.match(workers[0].instruction, /当前工作目录已经分配/);
+  assert.equal(workers[0].workspace, realpathSync(path));
+});
+
+test("An inferred project or memory cannot use another action or an example as evidence", async (t) => {
+  const f = await fixture(t);
+  const project = f.app.db.workspace(
+    mkdtempSync(join(f.app.db.home, "project-")),
+    "Cedar",
+  );
+  const settings = await f.app.app.inject({
+    method: "PATCH",
+    url: "/api/v1/settings",
+    headers: { "x-continuum-token": f.app.token },
+    payload: { memoryMode: "automatic" },
+  });
+  assert.equal(settings.statusCode, 200);
+  saveMemory(f.app.db, uid(), {
+    version: 0,
+    kind: "fact",
+    scope: "subject",
+    subject: "Cedar",
+    cue: "",
+    value: "PRIVATE-CEDAR-NOTE",
+  });
+  f.app.conversation.route = async () => [
+    work("Prepare a second report (PRIVATE-OTHER-GOAL)", {
+      project: "Cedar",
+      subject: "Cedar",
+    }),
+  ];
+  const q = await f.send(
+    "Prepare a second report. The name Cedar is only an example. Exclude finance records.",
+  );
+  assert.equal(q.kind, "project");
+  assert.equal(f.app.db.must("SELECT count(*) n FROM goals").n, 0);
+  f.app.conversation.resolveProject(q.id, { kind: "independent" });
+  const [g] = f.app.db.all("SELECT * FROM goals");
+  assert.notEqual(g.workspace_id, project.id);
+  assert.match(g.description, /Exclude finance records/);
+  const [worker] = await f.run();
+  assert.doesNotMatch(
+    worker.instruction,
+    /PRIVATE-CEDAR-NOTE|PRIVATE-OTHER-GOAL/,
+  );
+  assert.equal(f.app.db.must("SELECT count(*) n FROM assignment_memory").n, 0);
+  const a = "独立核对红库的测试编号 R-117";
+  const b = "另将青库的访谈材料交给陈某。";
+  f.app.conversation.route = async () => [work(a), work(b)];
+  await f.send(a + "；" + b);
+  const jobs = f.app.db
+    .all("SELECT description FROM goals ORDER BY rowid")
+    .slice(1);
+  assert.deepEqual(
+    jobs.map((j) => j.description),
+    [a, b],
+  );
+});
+
+test("Choosing a separate assignment after a clarification and restart carries only its original material and the choice", async (t) => {
+  const f = await fixture(t);
+  const g = f.app.s.commission(
+    "Private report: private-original.example",
+    uid(),
+  );
+  f.app.s.adapters.codex.start = async (c) => {
+    c.reference("old-thread", "turn");
+    c.emit({ key: "start", type: "run.started", title: "Started" });
+    c.emit({
+      key: "q",
+      type: "agent.message",
+      title: "Provide private case ID Q-444",
+      data: { followup: "Provide private case ID Q-444" },
+    });
+    c.emit({ key: "end", type: "run.completed", title: "Ended" });
+  };
+  await f.app.worker.tick();
+  const source =
+    "Another reference: https://new-material.example.test/guide. " +
+    "x".repeat(3920);
+  const clarification =
+    "Open a separate assignment and deliver a table. " +
+    "y".repeat(300) +
+    " Include the final reference in the table.";
+  f.app.conversation.route = async () => [
+    work("Use the same assignment, or a separate one?", {
+      type: "clarify_followup",
+      target: g.id,
+    }),
+  ];
+  const image = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 1]);
+  const upload = await f.app.app.inject({
+    method: "POST",
+    url: "/api/v1/conversation/images",
+    headers: { "x-continuum-token": f.app.token, "content-type": "image/png" },
+    payload: image,
+  });
+  assert.equal(upload.statusCode, 200, upload.body);
+  const q = await f.send(source, uid(), undefined, [upload.json().data.id]);
+  assert.equal(q.kind, "question");
+  await f.restart();
+  f.app.conversation.route = async (input) => {
+    assert.equal(input.followup?.clarification?.request, source);
+    return [work("Prepare a table", { target: g.id })];
+  };
+  await f.send(clarification, uid(), q.id);
+  const [worker] = await f.run();
+  assert.ok(worker.instruction.includes(source));
+  assert.ok(worker.instruction.includes(clarification));
+  assert.doesNotMatch(worker.instruction, /private-original|Q-444/);
+  assert.ok(!worker.thread);
+  assert.deepEqual(worker.imageUrls, [
+    "data:image/png;base64," + image.toString("base64"),
+  ]);
+});
+
+test("An empty interpretation can dispatch one grounded request with its remembered project, while unscoped empty jobs remain atomic", async (t) => {
+  const f = await fixture(t);
+  const project = f.app.db.workspace(
+    mkdtempSync(join(f.app.db.home, "project-")),
+    "Blue",
+  );
+  saveMemory(f.app.db, uid(), {
+    version: 0,
+    scope: "subject",
+    subject: "Orchid",
+    cue: "logs",
+    kind: "project",
+    value: project.id,
+  });
+  const settings = await f.app.app.inject({
+    method: "PATCH",
+    url: "/api/v1/settings",
+    headers: { "x-continuum-token": f.app.token },
+    payload: { memoryMode: "automatic" },
+  });
+  assert.equal(settings.statusCode, 200);
+  f.app.conversation.route = async () => [
+    work("  ", { subject: "Orchid", project: "?" }),
+  ];
+  const source =
+    "Inspect Orchid logs and include the two request IDs in the result.";
+  const key = uid();
+  const ack = await f.send(source, key);
+  assert.equal(ack.kind, "ack");
+  await f.send(source, key);
+  const [goal] = f.app.db.all("SELECT * FROM goals");
+  assert.equal(goal.workspace_id, project.id);
+  assert.equal(goal.description, source);
+  const workers = await f.run();
+  assert.equal(workers.length, 1);
+  assert.ok(workers[0].instruction.includes(source));
+  f.app.conversation.route = async () => [
+    work("Review the other account PRIVATE-504"),
+    work("", { project: "?", subject: "Orchid" }),
+  ];
+  const bad = await f.app.app.inject({
+    method: "POST",
+    url: "/api/v1/conversation/messages",
+    headers: { "x-continuum-token": f.app.token },
+    payload: {
+      key: uid(),
+      text: "Review PRIVATE-504 separately and investigate Orchid logs too.",
+    },
+  });
+  assert.equal(bad.statusCode, 422, bad.body);
+  assert.equal(f.app.db.must("SELECT count(*) n FROM goals").n, 1);
+  assert.equal(
+    f.app.db.must("SELECT count(*) n FROM user_messages WHERE status='queued'")
+      .n,
+    0,
+  );
+});

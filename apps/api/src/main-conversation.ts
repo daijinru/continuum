@@ -1,3 +1,5 @@
+import { directStatus, statusTargets } from "./progress-request.ts";
+import { routingCatalog, resolveCatalogTarget, directedActions } from "./goal-catalog.ts";
 import { decideMemory, directMemoryChange, linkedMemoryRequest, memoryCommand, proposeMemory } from "./memory-requests.ts";
 import { memorySubject, matchingMemories, rememberedFolder, rememberAssignmentNotes } from "./chat-memory.ts";
 import { observeProjectChoice } from "./project-choices.ts";
@@ -21,12 +23,19 @@ import type { Service } from "./service.ts";
 import {
   action,
   interpret,
+  namedControl,
   interpretMemory,
   type Intent,
   type Interpret,
 } from "./main-model.ts";
 import { redact } from "../../../packages/agent-core/src/index.ts";
 export { post } from "./main-messages.ts";
+
+const acceptedBrief = z.object({
+  request: z.string().max(4000),
+  clarification: z.string().max(4000).optional(),
+});
+type AcceptedBrief = z.infer<typeof acceptedBrief>;
 
 export const sendInput = z
   .object({
@@ -126,7 +135,13 @@ export function reportRun(db: Store, r: Row, type: string, title: string) {
   if (!currentRunScope(db, r, type === "succeeded")) return;
   if (type === "succeeded" || type === "failed" || type === "interrupted") {
     const last = db.one(
-      "SELECT id,title,json_extract(payload,'$.followup') question,json_extract(payload,'$.delivery') delivery FROM raw_events WHERE run_id=? AND type='agent.message' ORDER BY seq DESC LIMIT 1",
+      `SELECT id,title,json_extract(payload,'$.followup') question,json_extract(payload,'$.delivery') delivery
+       FROM raw_events message WHERE run_id=? AND type='agent.message'
+       AND NOT EXISTS (SELECT 1 FROM raw_events invalid WHERE invalid.run_id=message.run_id
+         AND invalid.type='agent.empty_message' AND json_extract(invalid.payload,'$.original')=message.id)
+       AND trim(title,char(9,10,11,12,13,32))<>''
+       AND (coalesce(json_extract(payload,'$.phase'),'') <> 'commentary' OR json_extract(payload,'$.followup') IS NOT NULL)
+       ORDER BY seq DESC LIMIT 1`,
       r.id,
     );
     const question = type === "succeeded" && last?.question;
@@ -145,7 +160,7 @@ export function reportRun(db: Store, r: Row, type: string, title: string) {
     const id = post(
       db,
       "assistant",
-      question ? "question" : type === "succeeded" ? "result" : "problem",
+      question ? "question" : type === "succeeded" && last ? "result" : "problem",
       question && !body.includes(question) ? body + "\n\n" + question : body,
       [r.goal_id],
       "run:" + r.id,
@@ -253,9 +268,10 @@ export function progress(db: Store, g: Row) {
       return g.title + say(": ") + (r.finished ? "" : (labels[r.status] || r.status) + say(".")) + (waiting.last_answer ? say("Received “") + String(waiting.last_answer).slice(0, 140) + say("”. ") : "") +
         say("Waiting for more information: ") + waiting.question;
     facts.push(labels[r.status] || r.status);
-    const e = r.status === "waiting_approval"
+    const receipt = r.status === "succeeded" && db.one("SELECT body title FROM main_messages WHERE origin=?", "run:" + r.id);
+    const e = receipt || (r.status === "waiting_approval"
       ? db.one("SELECT title,masked_command FROM inbox_items WHERE run_id=? AND blocking=1 AND status IN ('pending','deferred') ORDER BY created,rowid LIMIT 1", r.id)
-      : db.one("SELECT title FROM raw_events WHERE run_id=? AND type IN ('agent.message','run.failed','run.interrupted','system.disconnected','system.reconciled','approval.resolved') ORDER BY seq DESC LIMIT 1", r.id);
+      : db.one("SELECT title FROM raw_events WHERE run_id=? AND type IN ('agent.message','run.failed','run.interrupted','system.disconnected','system.reconciled','approval.resolved') ORDER BY seq DESC LIMIT 1", r.id));
     if (e) facts.push(String(e.title).replace(/\s+/g, " ").slice(0, 140));
     if (e?.masked_command)
       facts.push(say("Open Decisions to inspect the full command locally, then allow it once or deny it"));
@@ -268,6 +284,21 @@ export function progress(db: Store, g: Row) {
 
 const sameName = (a: string, b: string) =>
   a.trim().toLowerCase() === b.trim().toLowerCase();
+
+// The UI already selected one assignment. Recognize a complete, direct control
+// even when a separate clause says to leave other assignments alone.
+function selectedControl(text: string): "stop" | "pause" | undefined {
+  const clauses = text.trim().split(/[，,。.!！；;\n]+/u).map(s => s.trim()).filter(Boolean);
+  const instructions = clauses.filter(s =>
+    !/^(?:(?:其他的?|其余的?|别的|另[一外]份)(?:委托|任务)?(?:保持原样|照常|不变)|everything else stays as it is|leave (?:the others|everything else) alone)$/iu.test(s),
+  );
+  if (instructions.length !== 1) return;
+  const clause = instructions[0];
+  const verb = /^(?:请)?(?:把|将)?这(?:一)?(?:项|份|个)(?:委托|任务)?(?:先)?(撤回|取消|暂停)$/u.exec(clause)?.[1]
+    ?? /^(?:请)?(?:先)?(撤回|取消|暂停)这(?:一)?(?:项|份|个)(?:委托|任务)?$/u.exec(clause)?.[1]
+    ?? /^(?:please )?(cancel|withdraw|pause) this (?:one|assignment|task)$/iu.exec(clause)?.[1];
+  if (verb) return /^(?:暂停|pause)$/iu.test(verb) ? "pause" : "stop";
+}
 
 export class MainConversation {
   s: Service;
@@ -297,12 +328,18 @@ export class MainConversation {
   async drain() {
     await this.tail;
   }
-  private accept(a: Intent, instant: Date, project?: Row, imageMessage?: string) {
+  private accept(a: Intent, instant: Date, project?: Row, imageMessage?: string, brief?: AcceptedBrief) {
     const { db } = this.s;
     const { next, clock } = when(a, instant),
       immediate = a.type === "work" && !a.at;
     const key = uid();
-    const g = this.s.createCommission(a.text, key, project?.id, immediate);
+    const summary = a.text.trimStart().split("\n", 1)[0].slice(0, 80);
+    const title = brief && !brief.request.includes(summary) && !brief.clarification?.includes(summary)
+      ? (brief.request || brief.clarification || a.text).trimStart().split("\n", 1)[0].slice(0, 80)
+      : summary;
+    const g = this.s.createCommission(
+      brief?.request ?? a.text, key, project?.id, immediate, a.assignmentName ?? title, brief?.clarification,
+    );
     if (immediate && imageMessage) db.run("UPDATE user_messages SET image_message=? WHERE id=?", imageMessage, key);
     if (immediate && a.workload) db.run("UPDATE user_messages SET workload=? WHERE id=?", a.workload, key);
     db.run(
@@ -338,7 +375,10 @@ export class MainConversation {
           throw new Problem(say("The project was already selected. Check the latest reply."), 409);
         return { id: q.resolved_by as string };
       }
-      const a = action.extend({clause:z.string().optional()}).parse(JSON.parse(q.intent));
+      const { brief, ...a } = action.extend({
+        clause: z.string().optional(),
+        brief: acceptedBrief.optional(),
+      }).parse(JSON.parse(q.intent));
       let project: Row | undefined;
       if (decision.kind === "authorize") {
         project = db.workspace(decision.path, decision.name);
@@ -353,7 +393,7 @@ export class MainConversation {
       const created =
         decision.kind !== "cancel"
           ? this.accept(a, new Date(q.asked_at), project,
-              db.one("SELECT message_id FROM main_input_images WHERE message_id=? LIMIT 1", q.request_id)?.message_id)
+              db.one("SELECT message_id FROM main_input_images WHERE message_id=? LIMIT 1", q.request_id)?.message_id, brief)
           : null;
       const refs = created ? [created.goal] : [];
       const user = post(
@@ -686,6 +726,8 @@ export class MainConversation {
       );
     const observeChoices = !reply && !b.focus && (!followup || possibleLegacyQuestion) && this.s.config().memoryMode !== "off" &&
       !!db.one("SELECT 1 FROM authorized_projects LIMIT 1");
+    const control = bound.length === 1 && !followup && !b.images?.length ? selectedControl(text) : undefined;
+    const statusScope = b.images?.length ? undefined : directStatus(text);
     let actions: Intent[];
     if (alreadySelected && goals.some(g => sameName(g.title, text)))
       actions = [{type:"talk",target:"",text:say("This clarification was already answered. Check the latest message."),at:"",cadence:"once",notify:"always"}];
@@ -710,6 +752,13 @@ export class MainConversation {
         at: "",
         cadence: "once",
         notify: "always",
+      }];
+    } else if (control) {
+      actions = [{ type: control, target: bound[0], text, at: "", cadence: "once", notify: "always" }];
+    } else if (statusScope) {
+      actions = [{
+        type: "status", target: "", text: "", at: "", cadence: "once", notify: "always",
+        statusReading: { scope: statusScope, mentions: [] },
       }];
     } else if (named && named.length === 1)
       actions = [
@@ -751,19 +800,26 @@ export class MainConversation {
           notify: "always",
         },
       ];
-    else
+    else {
+      const modelFocus = selectionQuestion || (followup && !bound.length) ? "" : focus;
+      const catalog = routingCatalog(goals, text, bound, modelFocus);
+      const visible = new Set(catalog.goals.map(g => g.id));
       actions = await this.route(
         {
           text,
-          goals: goals.map(({ id, title, state }) => ({ id, title, state })),
+          goals: catalog.goals.map(({ id, title, state }) => ({
+            id, title, state,
+            ...(bound.length === 1 && bound[0] === id ? { addressedByUser: true } : {}),
+          })),
+          ...(catalog.shortened ? { limitedGoalCatalog: true } : {}),
           projects: db
             .projects()
             .map(({ name, enabled }) => ({ name, enabled: !!enabled })),
           ...(!bound.length && memorySubject(db,text,this.s.config().memoryMode) ? {identifySubject:true} : {}),
           ...(observeChoices ? {observeProjectChoice:true} : {}),
           ...(b.images?.length ? { attachedImages: b.images.length } : {}),
-          replyTargets: bound,
-          recentFocus: selectionQuestion || (followup && !bound.length) ? "" : focus,
+          replyTargets: bound.filter(id => visible.has(id)),
+          recentFocus: modelFocus,
           ...(selection ? { targetQuestion: selection.body } : {}),
           replyText: !alreadySelected && reply ? (followup?.clarification?.question ?? followup?.question ?? reply.body.slice(0, 400)) : null,
           followup: followup && {
@@ -775,17 +831,80 @@ export class MainConversation {
           recent: selectionQuestion ? [] : recent.map((m) => ({
             role: m.role,
             text: m.body,
-            goals: refs(m.id),
+            goals: refs(m.id).filter(id => visible.has(id)),
             time: m.created,
           })),
           localTime: instant.toString(),
         },
         execMeter(db, null),
       );
+      if (actions.some(a => directedActions.has(a.type))) {
+        const current = db.all("SELECT id,title,state FROM goals");
+        for (const a of actions) {
+          if (!directedActions.has(a.type)) continue;
+          const scoped = !!a.clause || !!selection;
+          const source = a.clause ?? text;
+          // A side action carries a verbatim target name. A guessed or spliced
+          // model UUID cannot override an unambiguous name in the user's clause.
+          if (scoped && !a.targetMention) {
+            const exact = goals.filter(g => namedControl(source,[{id:g.id,title:g.title,state:g.state}]));
+            if (exact.length === 1) a.targetMention = exact[0].title;
+          }
+          const token = scoped ? a.targetMention?.trim() : a.target;
+          if (!token && !a.target && a.type === "status") continue;
+          const args = [visible, scoped || catalog.shortened, token || "", source,
+            scoped ? [] : bound, scoped ? "" : modelFocus] as const;
+          const prior = resolveCatalogTarget(goals, ...args);
+          const next = resolveCatalogTarget(current, ...args);
+          // A bare answer to a target question carries no new control verb.
+          // If it was interpreted as a different real assignment, leave the
+          // existing question open rather than performing either operation.
+          const contradictory = selection && !a.clause && a.target !== prior &&
+            goals.some(g => g.id === a.target);
+          if (prior && prior === next && !contradictory) a.target = next;
+          else {
+            a.type = "clarify";
+            a.target = "";
+            a.text = say("Which assignment do you mean? Give its name or reply to its message.");
+          }
+        }
+      }
+    }
+    const readings = new Map<Intent, string[]>();
+    for (const a of actions) {
+      if (a.type !== "status" || !a.statusReading) continue;
+      const targets = statusTargets(
+        a.statusReading, a.clause ?? text,
+        goals.map(({id, title, state}) => ({id, title, state})),
+        a.clause ? [] : bound, a.clause ? "" : focus,
+      );
+      if (targets) readings.set(a, targets);
+      else {
+        a.type = "clarify";
+        a.text = say("Which assignment do you mean? Give its name or reply to its message.");
+      }
+    }
     if (b.images?.length) {
       const jobs = actions.filter(a => a.type === "work");
       if (jobs.length > 1 || (jobs.length && actions.some(a => a.clause && a.type !== "work"))) throw new Problem(say("Select the assignment that should receive the images."));
       if (actions.length === 1 && jobs.length) actions = [{ ...jobs[0], text }];
+    }
+    // Capture worker input before clarifying or dropping any actions. Project
+    // selection and memory matching still use the action's own interpretation.
+    const briefs = new Map<Intent, AcceptedBrief>();
+    for (const a of actions) {
+      if (a.type !== "work") continue;
+      if (a.clause) {
+        const sameClause = actions.filter(other => other.clause === a.clause);
+        if (sameClause.length === 1 && text.includes(a.clause))
+          briefs.set(a, { request: a.clause });
+      } else if (actions.length === 1) {
+        if (followup?.clarification && a.target === followup.goal) {
+          briefs.set(a, { request: followup.clarification.request, clarification: text });
+        } else if (followup || b.images?.length || (!reply && !b.focus && latest?.kind !== "question")) {
+          briefs.set(a, { request: text });
+        }
+      }
     }
     const supplements = actions.filter(
       (a) =>
@@ -834,10 +953,10 @@ export class MainConversation {
     for (const a of actions) {
       const mention = a.targetMention?.trim().toLowerCase();
       const nameSource = a.clause ?? (selection ? text : "");
-      const namedTargets =
-        mention && nameSource.toLowerCase().includes(mention)
-          ? goals.filter((g) => g.title.toLowerCase().includes(mention))
-          : [];
+      const candidates = mention && nameSource.toLowerCase().includes(mention)
+        ? goals.filter((g) => g.title.toLowerCase().includes(mention)) : [];
+      const exact = candidates.filter((g) => g.title.toLowerCase() === mention);
+      const namedTargets = exact.length ? exact : candidates;
       if (
         targetsGoal(a) &&
         (!a.target ||
@@ -883,7 +1002,9 @@ export class MainConversation {
         (a.type === "clarify_followup" && a.target === followup.goal))) {
         resolveFollowupClarification(db, followup, user);
       }
-      for (const a of actions) {
+      for (const planned of actions) {
+        const brief = briefs.get(planned);
+        const a = brief && !planned.text.trim() ? { ...planned, text: brief.request } : planned;
         if (a.type === "supply" || a.type === "supply_partial" || a.type === "revise") {
           const target = followup!;
           links.push(target.goal);
@@ -907,16 +1028,13 @@ export class MainConversation {
           continue;
         }
         if (a.type === "status") {
-          const targets = a.target
-            ? [this.s.goal(a.target)]
-            : bound.length && !a.clause ? bound.map(id => this.s.goal(id))
-              : goals.filter((g) => !["completed", "archived"].includes(g.state));
-          const show = targets.length ? targets : goals.slice(0, 5);
-          answers.push(
-            show.map((g) => progress(db, this.s.goal(g.id))).join("\n\n") ||
-              say("No assignments yet."),
-          );
-          links.push(...show.map((g) => g.id));
+          const readTargets = readings.get(a);
+          const targets = readTargets ?? (a.target ? [a.target]
+            : !a.clause && bound.length ? bound
+            : goals.filter(g => !["completed", "archived"].includes(g.state)).map(g => g.id));
+          const ids = readTargets !== undefined || targets.length ? targets : goals.slice(0, 5).map(g => g.id);
+          answers.push(ids.map(id => progress(db, this.s.goal(id))).join("\n\n") || say("No assignments yet."));
+          links.push(...ids);
           continue;
         }
         if (["work", "reminder", "trending"].includes(a.type)) {
@@ -963,7 +1081,7 @@ export class MainConversation {
                 "INSERT INTO main_project_questions(message_id,request_id,intent,asked_at) VALUES(?,?,?,?)",
                 id,
                 user,
-                JSON.stringify({...a, targetMention:undefined, project: remembered?.folder.name ?? a.project,
+                JSON.stringify({...a, brief, targetMention: undefined, project: remembered?.folder.name ?? a.project,
                   activity: observeChoices && actions.length === 1 && !remembered ? a.activity : undefined}),
                 instant.toISOString(),
               );
@@ -972,7 +1090,7 @@ export class MainConversation {
           }
           const imageMessage = a.type === "work" && (b.images?.length || (followup?.clarification && a.target === followup.goal))
             ? db.one("SELECT message_id FROM main_input_images WHERE message_id=? LIMIT 1", user)?.message_id : undefined;
-          const created = this.accept(a, instant, project, imageMessage);
+          const created = this.accept(a, instant, project, imageMessage, brief);
           links.push(created.goal);
           if (a.type === "work" && mode === "automatic") rememberAssignmentNotes(db,created.goal,records);
           answers.push(created.answer + (remembered && project?.id === remembered.folder.id ? say(" Used your saved project for “{0}”.",remembered.subject) : ""));
@@ -1051,10 +1169,14 @@ export class MainConversation {
           );
           if (a.type === "stop") {
             const live = db.one(
-              "SELECT id,provider FROM agent_runs WHERE goal_id=? AND status IN ('running','waiting_approval')",
+              "SELECT id,goal_id FROM agent_runs WHERE goal_id=? AND finished IS NULL",
               g.id,
             );
-            if (live) interrupts.push(live);
+            if (live) {
+              db.run("INSERT OR IGNORE INTO run_withdrawals(run_id) VALUES(?)", live.id);
+              db.run("UPDATE inbox_items SET status='expired',version=version+1 WHERE run_id=? AND kind!='decision' AND status IN ('pending','deferred')", live.id);
+              interrupts.push(live);
+            }
             db.run(
               "UPDATE schedule_jobs SET state='disabled' WHERE goal_id=?",
               g.id,
@@ -1062,7 +1184,8 @@ export class MainConversation {
             db.run("UPDATE main_tasks SET next_at=NULL WHERE goal_id=?", g.id);
           }
           answers.push(
-            say("{0}: {1} ", g.title, a.type === "pause" ? say("New runs paused.") : a.type === "stop" ? say("Future work and delivery stopped.") : say("Resumed.")),
+            say("{0}: {1} ", g.title, a.type === "pause" ? say("New runs paused.") : a.type === "stop" ? say("Future work and delivery stopped.") : say("Resumed.")) + (a.type === "stop" && interrupts.some(r => r.goal_id === g.id)
+              ? say("Waiting for the worker to confirm that the current run has stopped.") : ""),
           );
         } else if (a.type === "preference") {
           const prefs: string[] = JSON.parse(g.constraints_json);
@@ -1146,10 +1269,7 @@ export class MainConversation {
         post(db,"assistant","question",say("For “{0}”: {1}",otherQuestion.clause!,otherQuestion.text),[],"additional-question:"+user,user);
       if (remaining && followup) askRemaining(db,followup,user,remaining);
     });
-    // Cancellation is best-effort and comes after the committed withdrawal.
-    // A provider may already have performed an external action.
-    for (const r of interrupts)
-      void this.s.adapters[r.provider].interrupt(r.id).catch(() => {});
+    for (const r of interrupts) void this.s.interruptWithdrawn(r.id);
     return { id: b.key };
   }
 }

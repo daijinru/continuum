@@ -23,6 +23,7 @@ import type { ToolRequestUserInputResponse } from "../generated/v2/ToolRequestUs
 import type { ThreadReadResponse } from "../generated/v2/ThreadReadResponse.ts";
 import type { TurnCompletedNotification } from "../generated/v2/TurnCompletedNotification.ts";
 import type { CommandExecutionRequestApprovalResponse } from "../generated/v2/CommandExecutionRequestApprovalResponse.ts";
+class WithdrawnBeforeTurn extends Error {}
 const exec = promisify(execFile);
 export async function checkCodex() {
   let version = "";
@@ -65,6 +66,7 @@ type Session = {
   c: Context;
   thread?: string;
   turn?: string;
+  awaitingStart?: Packet[];
   ended: boolean;
   items: Map<string, ThreadItem>;
   requests: Map<
@@ -123,6 +125,7 @@ export class CodexAdapter implements AgentAdapter {
     const s: Session = {
       rpc,
       c,
+      awaitingStart: [],
       ended: false,
       items: new Map(),
       requests: new Map(),
@@ -153,8 +156,10 @@ export class CodexAdapter implements AgentAdapter {
       if (catalog.length && !models.length) throw new RpcRejection("当前模型不支持图片分析");
       const choice = selectModel(models, tier);
       const defaults: ModelSelection = { model: result.model, effort: result.reasoningEffort ?? undefined, fallback: true };
-      const sendTurn = (override: ModelSelection) =>
-        rpc.call("turn/start", {
+      const sendTurn = (override: ModelSelection) => {
+        if (c.beforeTurnStart ? !c.beforeTurnStart() : c.withdrawalRequested?.())
+          throw new WithdrawnBeforeTurn();
+        return rpc.call("turn/start", {
           model: override.model,
           effort: override.effort,
           threadId: result.thread.id,
@@ -165,7 +170,7 @@ export class CodexAdapter implements AgentAdapter {
               text: [
                 ...instruction,
                 structuredDelivery
-                  ? "将用户可见的完整回复原样写入 message，保留所需的 Markdown、代码、链接和格式。若本轮工作因缺少用户资料或业务选择而停止，把必须让用户回答的具体问题写入 requiredInput。已经完成、有可选的下一步或只是受外部条件限制时，requiredInput 填空字符串。"
+                  ? "将用户可见的完整回复原样写入 message，保留所需的 Markdown、代码、链接和格式。如果没有生成交付物，说明实际完成了什么、还有什么未完成。message 和 requiredInput 至少一项要有可阅读内容。若本轮工作因缺少用户资料或业务选择而停止，把必须让用户回答的具体问题写入 requiredInput。已经完成、有可选的下一步或只是受外部条件限制时，requiredInput 填空字符串。"
                   : "若本轮因缺少用户资料而停止，在最终回复末尾另起一行写「待补充：」和要用户回答的一个具体问题。可选建议不使用这一行。",
               ].join("\n\n"),
               text_elements: [],
@@ -185,6 +190,8 @@ export class CodexAdapter implements AgentAdapter {
             excludeSlashTmp: true,
           },
         });
+      };
+      const sawTurnStart = () => !!s.turn || !!s.awaitingStart?.some(p => p.method === "turn/started");
       const startTurn = async (override: ModelSelection) => {
         try {
           return await sendTurn(override);
@@ -192,7 +199,7 @@ export class CodexAdapter implements AgentAdapter {
           // Only an explicit pre-start format rejection is safe to retry.
           if (
             !structuredDelivery ||
-            s.turn ||
+            sawTurnStart() ||
             s.ended ||
             !(e instanceof RpcRejection) ||
             !/output[_ -]?schema|response[_ -]?format|json[_ -]?schema|structured output/i.test(
@@ -213,7 +220,7 @@ export class CodexAdapter implements AgentAdapter {
         started = await startTurn(choice);
       } catch (e) {
         // A lost reply may hide an accepted turn. Never replay it.
-        if ((c.imageUrls?.length && !models.some(model => model.model === result.model)) || !choice.model || !(e instanceof RpcRejection) || !modelRejected(e.message) || s.turn || s.ended) throw e;
+        if ((c.imageUrls?.length && !models.some(model => model.model === result.model)) || !choice.model || !(e instanceof RpcRejection) || !modelRejected(e.message) || sawTurnStart() || s.ended) throw e;
         expireCatalog(result.modelProvider, c.workspace);
         c.selection?.(defaults);
         started = await startTurn({});
@@ -227,9 +234,18 @@ export class CodexAdapter implements AgentAdapter {
           title: "Codex 开始执行",
           method: "turn/start",
         });
+        const pending = s.awaitingStart ?? [];
+        s.awaitingStart = undefined;
+        for (const packet of pending) this.packet(s, packet);
       }
     } catch (e) {
-      if (!s.turn && !s.ended && e instanceof RpcRejection) {
+      if (e instanceof WithdrawnBeforeTurn && !s.turn && !s.ended) {
+        s.ended = true;
+        rpc.close();
+        c.emit({key:"withdrawn-before-turn",type:"run.interrupted",title:"委托已撤回，本轮未启动"});
+        return;
+      }
+      if (!s.turn && !s.awaitingStart?.length && !s.ended && e instanceof RpcRejection) {
         s.ended = true;
         c.emit({ key: "rejected", type: "run.failed", title: redact(e.message) });
       }
@@ -243,11 +259,18 @@ export class CodexAdapter implements AgentAdapter {
       method = p.method!,
       c = s.c;
     if (s.ended) return;
+    const turn = method === "turn/started" || method === "turn/completed" ? a.turn?.id : a.turnId;
+    // Notifications may precede the response or belong to another turn on a
+    // resumed thread. Only this request's turn/start response identifies it.
+    if (turn && s.thread && a.threadId === s.thread && s.awaitingStart) {
+      s.awaitingStart.push(p);
+      return;
+    }
     const request = p.id !== undefined;
     if (
       !s.thread ||
       a.threadId !== s.thread ||
-      (s.turn && a.turnId && a.turnId !== s.turn)
+      (s.turn && turn && turn !== s.turn)
     ) {
       if (request)
         void s.rpc
@@ -511,7 +534,7 @@ export class CodexAdapter implements AgentAdapter {
     if (item.type === "agentMessage") {
       const delivery =
         item.phase !== "commentary" ? readDelivery(item.text, c.id) : undefined;
-      const question =
+      const question = (
         item.questions
           ?.map((q) =>
             q.options?.length
@@ -522,13 +545,18 @@ export class CodexAdapter implements AgentAdapter {
         (delivery
           ? delivery.requiredInput
           : item.phase !== "commentary" &&
-            /(?:^|\n)待补充[：:]\s*([^\n]+)$/.exec(item.text.trim())?.[1]);
+            /(?:^|\n)待补充[：:]\s*([^\n]+)$/.exec(item.text.trim())?.[1]) || ""
+      ).trim();
+      const message = delivery?.message ?? item.text;
+      const title = message.trim() ? message : question;
+      if (!title) {
+        c.emit({ key, type: "agent.empty_message", title: "执行器未返回消息正文", method });
+        return;
+      }
       c.emit({
         key,
         type: "agent.message",
-        title: redact(
-          (delivery?.message ?? item.text) || question || "Codex 消息",
-        ),
+        title: redact(title),
         data: {
           ...(item.phase ? { phase: item.phase } : {}),
           ...(item.delivery === "async" ? { delivery: "async" } : {}),
@@ -630,7 +658,7 @@ export class CodexAdapter implements AgentAdapter {
     await s.rpc.call("turn/interrupt", { threadId: s.thread, turnId: s.turn });
   }
   async reconcile(c: Context): Promise<RunStatus> {
-    if (!c.thread || !c.turn) return "unknown";
+    if (!c.thread || (!c.turn && !c.withdrawalRequested?.())) return "unknown";
     const rpc = new Rpc(
       () => {},
       () => {},
@@ -641,7 +669,14 @@ export class CodexAdapter implements AgentAdapter {
         threadId: c.thread,
         includeTurns: true,
       });
+      // A thread can contain turns belonging to other runs. Reading its
+      // transcript cannot establish which one received a missing response.
+      if (result.thread.id !== c.thread || !c.turn) return "unknown";
       const turn = result.thread.turns.find((t) => t.id === c.turn);
+      if (turn?.status === "inProgress" && c.withdrawalRequested?.()) {
+        await rpc.call("turn/interrupt", {threadId:c.thread,turnId:turn.id});
+        return "unknown";
+      }
       if (turn && turn.status !== "inProgress") {
         const recovered: Session = {
           rpc,
@@ -662,6 +697,11 @@ export class CodexAdapter implements AgentAdapter {
       if (turn?.status === "failed" || turn?.status === "interrupted")
         return turn.status;
       return "unknown";
+    } catch (error) {
+      // A thread accepted before any turn can be absent from the provider's
+      // saved history. It is not evidence of a terminal outcome for an older run.
+      if (!c.turn && error instanceof RpcRejection) return "unknown";
+      throw error;
     } finally {
       rpc.close();
     }

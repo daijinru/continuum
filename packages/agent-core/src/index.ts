@@ -63,6 +63,8 @@ export type Context = {
   imageUrls?: string[];
   workload?: Workload;
   selection?: (choice: ModelSelection) => void;
+  withdrawalRequested?: () => boolean;
+  beforeTurnStart?: () => boolean;
   id: string;
   workspace: string;
   managedCommission?: boolean;
