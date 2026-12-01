@@ -246,7 +246,10 @@ export class Service {
   }
   reserve(goal: Row, key: string, instruction: string, thread: string | null) {
     const db = this.db;
-    const mainTask = db.one("SELECT mode FROM main_tasks WHERE goal_id=?", goal.id);
+    const mainTask = db.one(`SELECT t.mode, EXISTS (
+      SELECT 1 FROM main_refs r JOIN main_messages m ON m.id=r.message_id
+      WHERE r.goal_id=t.goal_id AND m.origin LIKE 'project-answer:%'
+    ) AS chose_project FROM main_tasks t WHERE t.goal_id=?`, goal.id);
     if (mainTask && mainTask.mode !== "work")
       throw new Problem(say("The workspace handles this assignment directly without starting Codex."));
     if (goal.state !== "active") throw new Problem(say("Set the goal to active first."));
@@ -262,6 +265,9 @@ export class Service {
     db.allowed(goal.workspace_id);
     const id = uid(),
       stamp = now();
+    const projectReceipt = mainTask?.chose_project
+      ? "\n\n用户已在主会话选定了这项委托的执行目录。当前工作目录就是选择结果。原始请求中等待选择项目的步骤已经完成，请在此目录继续。这个选择只适用于原始委托的执行目录。"
+      : "";
     db.run(
       "INSERT INTO agent_runs VALUES(?,?,?,?,?,'queued',?,?,?,NULL,?)",
       id,
@@ -270,7 +276,7 @@ export class Service {
       thread,
       null,
       mainTask
-        ? "主会话已经创建并分派了这项委托，当前工作目录已经分配给你。原文开头让主会话“新建委托”或“另开任务”的登记步骤已完成。请直接完成其余要求，并在最终回复中交付结果。若要求读取或写入文件，请在当前项目使用工具实际操作。如果用户明确要求在另一个系统实际创建记录，那仍然属于需要完成的工作。\n\n" + maskSecrets(instruction)
+        ? "主会话已经创建并分派了这项委托，当前工作目录已经分配给你。原文开头让主会话“新建委托”或“另开任务”的登记步骤已完成。请直接完成其余要求，并在最终回复中交付结果。若要求读取或写入文件，请在当前项目使用工具实际操作。如果用户明确要求在另一个系统实际创建记录，那仍然属于需要完成的工作。\n\n" + maskSecrets(instruction) + projectReceipt
         : redact(instruction),
       key,
       stamp,

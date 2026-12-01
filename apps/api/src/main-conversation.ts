@@ -384,7 +384,13 @@ export class MainConversation {
         id,
       );
       if (q.resolved_by) {
-        if (q.decision !== JSON.stringify(decision))
+        const previous: ProjectDecision | null = JSON.parse(q.decision ?? "null");
+        // The button supplies enable=false for an active project. A typed
+        // answer may omit it. Both confirm the same recorded destination.
+        const same = previous?.kind === "select" && decision.kind === "select"
+          ? previous.workspaceId === decision.workspaceId
+          : q.decision === JSON.stringify(decision);
+        if (!same)
           throw new Problem(say("The project was already selected. Check the latest reply."), 409);
         return { id: q.resolved_by as string };
       }

@@ -127,6 +127,12 @@ test("Project choices survive older routing metadata and do not dispatch twice",
     const [first, replay] = await Promise.all([choose(card.id, decision), choose(card.id, decision)]);
     assert.equal(first.statusCode, 200, first.body);
     assert.deepEqual(replay.json(), first.json());
+    if (answer !== "cancel") {
+      const buttonReplay = await choose(card.id, { ...decision, enable: false });
+      assert.equal(buttonReplay.statusCode, 200);
+      assert.deepEqual(buttonReplay.json(), first.json());
+      assert.equal((await choose(card.id, { kind: "select", workspaceId: uid() })).statusCode, 409);
+    }
     assert.equal((await choose(card.id, { kind: "independent" })).statusCode, 409);
     const rows = f.app.db.all("SELECT id, workspace_id FROM goals WHERE description=?", request);
     assert.equal(rows.length, answer === "cancel" ? 0 : 1);
@@ -135,6 +141,7 @@ test("Project choices survive older routing metadata and do not dispatch twice",
   const runs = await f.run();
   assert.equal(runs.length, 2);
   assert.ok(runs.every(run => run.workspace === realpathSync(path)));
+  assert.ok(runs.every(run => run.instruction.includes("用户已在主会话选定了这项委托的执行目录")));
   assert.equal(f.app.db.must("SELECT count(*) n FROM goals").n, 4);
 });
 
@@ -191,6 +198,9 @@ test("An inferred project or memory cannot use another action or an example as e
     jobs.map((j) => j.description),
     [a, b],
   );
+  const next = await f.run();
+  assert.equal(next.length, 2);
+  assert.ok(next.every(run => !run.instruction.includes("用户已在主会话选定了这项委托的执行目录")));
 });
 
 test("A verified independent clause keeps its steps while a private answer stays on its original thread", async (t) => {
