@@ -1,3 +1,4 @@
+import { declaredAssignmentProject, projectSourceForAction, readsLocalRecords } from "./assignment-source.ts";
 import { directStatus, statusTargets } from "./progress-request.ts";
 import { routingCatalog, routingProjects, resolveCatalogTarget, directedActions, matchingGoalNames } from "./routing-catalog.ts";
 import { isLifecycleOperation, namedLifecycleRequest, requestedControl, selectedAssignmentName } from "./assignment-controls.ts";
@@ -25,7 +26,6 @@ import {
   action,
   interpret,
   namedControl,
-  declaredAssignmentProject,
   interpretMemory,
   type Intent,
   type Interpret,
@@ -1115,15 +1115,17 @@ export class MainConversation {
               say("Change-only reports are supported for GitHub Trending. Other assignments can deliver on a schedule."),
             );
           const modelProject = a.type === "work" ? a.project?.trim() : "";
-          const declared = modelProject ? declaredAssignmentProject(a.clause ?? brief?.request ?? "") : undefined;
-          // An abbreviated hint cannot claim a different, shorter registered project.
-          const hint = modelProject && modelProject !== "?" && declared?.toLowerCase().includes(modelProject.toLowerCase())
-            ? declared : modelProject;
+          const ownSource = a.type === "work" ? a.clause ?? brief?.request ??
+            projectSourceForAction(text, a.text, actions.filter(other => other !== planned).map(other => other.text)) : "";
+          const evidence = a.projectEvidence?.trim();
+          const unplaced = a.type === "work" && !ownSource && !modelProject && evidence && text.includes(evidence);
+          const declared = declaredAssignmentProject(ownSource, modelProject, evidence) ?? (unplaced ? "?" : undefined);
+          const hint = declared ?? (modelProject || (readsLocalRecords(ownSource) ? "?" : ""));
           const mode = this.s.config().memoryMode;
-          const source = a.clause ?? text;
+          const source = ownSource || a.clause || text;
           const records = a.type === "work" && (!bound.length || a.clause) ? matchingMemories(db,source,a.text,mode,a.subject) : [];
           const projects = hint ? db.projects() : [];
-          const remembered = hint && records.length ? rememberedFolder(records,projects,source,hint) : undefined;
+          const remembered = hint && declared !== "?" && records.length ? rememberedFolder(records,projects,source,hint) : undefined;
           let project: Row | undefined;
           if (hint) {
             const matches = projects.filter((p) => sameName(p.name, hint));

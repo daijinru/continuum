@@ -1,11 +1,11 @@
+import { quotedPassages } from "./assignment-source.ts";
 import { mentions, postMemoryProposal } from "./chat-memory.ts";
 import type { Row, Store } from "./db.ts";
 import { say } from "./language.ts";
 import type { Intent } from "./main-model.ts";
 
 // Quoted examples may themselves contain an instruction about memory.
-const outsideQuotes = (text: string) =>
-  text.replace(/“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』|"[^"]*"|(?<![\p{L}\d])'[^'\n]+'(?![\p{L}\d])/gu, "…");
+const outsideQuotes = (text: string) => text.replace(quotedPassages, "…");
 const clauses = (text: string) => text.split(/[。，,；;！？!?\n]+|\.(?=\s|$|(?:do not|don['’]t|please|never|just|only|use|choose|select)\b)/iu)
   .map(s => s.trim()).filter(Boolean);
 

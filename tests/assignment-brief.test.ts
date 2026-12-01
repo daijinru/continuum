@@ -366,6 +366,142 @@ test("A declaration in a named brief establishes the project even if the action 
   assert.equal((await f.send(example)).kind, "project");
 });
 
+test("The current assignment's project declaration survives a shortened or mistaken summary", async t => {
+  const chosen = "Depot, West";
+  const other = "Depot";
+  for (const [instruction, hint, expected] of [
+    ["核对本批运单。本单用「Depot, West」。这次的选择别记住。", chosen, chosen],
+    ["核对本批运单。我选的项目是「Depot, West」。", "?", chosen],
+    ['Check the ledger. For this run, work in the “Depot, West” project.', other, chosen],
+    ["核对运单。样本中有“本单用「Depot」项目”。这单实际在「Depot, West」项目核对原文件。", other, chosen],
+    ['Check the ledger. Use the “Depot” project. For this job switch to the “Depot, West” project.', other, chosen],
+    ['Check the ledger. Use the Depot project. Switch to the Depot Annex project.', other, ""],
+    ["核对运单。示例原话是“这单实际在「Depot, West」项目核对”。工作目录我还没选。", chosen, ""],
+    ["核对运单。如果要用「Depot, West」项目，我会另外告诉你。这次等我选。", chosen, ""],
+    ["核对运单。我选的项目是「Depot」。我选的项目是「Depot, West」。", other, ""],
+    ["核对运单。工作目录指定为「Depot」。工作目录指定为「Depot, West」。", chosen, ""],
+  ]) {
+    const f = await fixture(t);
+    for (const name of [other, chosen]) f.app.db.workspace(mkdtempSync(join(f.app.db.home, "project-")), name);
+    f.app.conversation.route = async () => [work(expected ? "Check this batch of shipments." : instruction, {project: hint})];
+    const reply = await f.send(instruction);
+    assert.equal(reply.kind, expected ? "ack" : "project", instruction);
+    const workers = await f.run();
+    assert.equal(workers.length, expected ? 1 : 0, instruction);
+    if (expected) assert.equal(workers[0].workspace, f.app.db.must("SELECT path FROM workspaces WHERE name=?", expected).path);
+  }
+});
+
+test("Project evidence belongs to the user's own instruction and later examples cannot change it", async t => {
+  const owner = "Lake House";
+  for (const [text, evidence, expected] of [
+    ['Check the log. My working folder for this assignment is “Lake House”.', 'My working folder for this assignment is “Lake House”.', "ack"],
+    ["请在「Lake House」项目核实示例文件，报告列出标注的错误。", "", "ack"],
+    ['Check the log. The source quotes “Use the Lake House project”.', 'Use the Lake House project', "project"],
+    ['Check the log. The source quotes “Use the Lake House project”.', 'Use Lake House for the inspection.', "project"],
+    ['Check the log. If we agree, use the Lake House project.', 'use the Lake House project', "project"],
+  ]) {
+    const f = await fixture(t);
+    const project = f.app.db.workspace(mkdtempSync(join(f.app.db.home, "project-")), owner);
+    f.app.conversation.route = async () => [work(expected === "ack" ? "Check the log." : text, {project: owner, projectEvidence: evidence})];
+    assert.equal((await f.send(text)).kind, expected, text);
+    const workers = await f.run();
+    assert.equal(workers.length, expected === "ack" ? 1 : 0);
+    if (workers.length) assert.equal(workers[0].workspace, project.path);
+  }
+});
+
+test("A blank project hint preserves an applicable default for an explicit local-file check", async t => {
+  const f = await fixture(t);
+  const project = f.app.db.workspace(mkdtempSync(join(f.app.db.home, "project-")), "Default lab");
+  saveMemory(f.app.db, uid(), {version: 0, kind: "project", scope: "subject", subject: "Orchid", cue: "logs", value: project.id});
+  const settings = await f.app.app.inject({method: "PATCH", url: "/api/v1/settings",
+    headers: {"x-continuum-token": f.app.token}, payload: {memoryMode: "automatic"}});
+  assert.equal(settings.statusCode, 200);
+  f.app.conversation.route = async input => [work(input.text, {project: "", subject: "Orchid"})];
+  await f.send("Check the local service logs for Orchid and report the errors.");
+  const [worker] = await f.run();
+  assert.equal(worker.workspace, project.path);
+  const draft = "Edit the wording of this sentence for Orchid: “Check the local service logs.”";
+  await f.send(draft);
+  const [independent] = await f.run();
+  assert.notEqual(independent.workspace, project.path);
+});
+
+test("Independent jobs use the project in their own source sentence", async t => {
+  for (const [text, first, second, expected] of [
+    ["分别开两项独立委托。第一项到「船笛甲库」项目查实际运单数。第二项核对另一批库房记录，目录等我自己选。",
+      "查实际运单数。", "核对另一批库房记录。", 1],
+    ["Two independent assignments. First, in the “船笛甲库” project, count the shipments. Second, check the other ledger after I select its folder.",
+      "Count the shipments.", "Check the other ledger.", 1],
+    ["Two independent assignments. For the first, use the “船笛甲库” project to count the shipments. For the second, check the other ledger after I select its folder.",
+      "Count the shipments.", "Check the other ledger.", 1],
+    ["第一项查实际运单数。第二项到「船笛甲库」项目核对另一批库房记录。",
+      "查实际运单数。", "核对另一批库房记录。", 1],
+    ["第一项如果到「船笛甲库」项目就查实际运单数，我还没选。第二项核对另一批库房记录，目录待定。",
+      "查实际运单数。", "核对另一批库房记录。", 0],
+    ["第一项的例句是“到「船笛甲库」项目查实际运单数”。第二项核对另一批库房记录，目录待定。",
+      "查实际运单数。", "核对另一批库房记录。", 0],
+    ["第一项到「船笛甲库」项目查实际运单数，同时核对另一批库房记录，两份工作各选各的地方。",
+      "查实际运单数。", "核对另一批库房记录。", 0],
+  ] as const) {
+    const f = await fixture(t);
+    const project = f.app.db.workspace(mkdtempSync(join(f.app.db.home, "project-")), "船笛甲库");
+    const evidence = text.startsWith("Two") ? "in the “船笛甲库” project" : "到「船笛甲库」项目";
+    const otherOwnsProject = text.startsWith("第一项查实际");
+    f.app.conversation.route = async () => [
+      work(first, {project: project.name, projectEvidence: evidence}),
+      work(second, {project: otherOwnsProject ? project.name : "?", projectEvidence: otherOwnsProject ? evidence : ""}),
+    ];
+    await f.send(text);
+    const tasks = f.app.db.all("SELECT description,workspace_id FROM goals");
+    assert.equal(tasks.length, expected, text);
+    assert.equal(f.app.db.must("SELECT count(*) n FROM main_project_questions WHERE resolved_by IS NULL").n, 2 - expected, text);
+    if (expected) {
+      assert.equal(tasks[0].workspace_id, project.id);
+      assert.equal(tasks[0].description, otherOwnsProject ? second : first);
+    }
+  }
+});
+
+test("A third assignment retains its named project even with an empty router hint", async t => {
+  const f = await fixture(t);
+  const first = f.app.db.workspace(mkdtempSync(join(f.app.db.home, "first-")), "Cedar");
+  const third = f.app.db.workspace(mkdtempSync(join(f.app.db.home, "third-")), "Aspen");
+  f.app.conversation.route = async () => [
+    work("在「Cedar」项目盘点纸箱数量。", {project: first.name}),
+    work("核对铜线进货价。", {project: "?"}),
+    work("在「Aspen」项目核算印章库存。", {project: ""}),
+  ];
+  await f.send("开三项独立委托。第一项在「Cedar」项目盘点纸箱数量。第二项核对铜线进货价，该项项目由我再选。第三项在「Aspen」项目核算印章库存。");
+  const workers = await f.run();
+  assert.deepEqual(workers.map(w => w.workspace), [first.path, third.path]);
+  assert.equal(f.app.db.must("SELECT count(*) n FROM main_project_questions WHERE resolved_by IS NULL").n, 1);
+});
+
+test("An unplaced project selection cannot silently become a separate workspace", async t => {
+  const f = await fixture(t);
+  f.app.db.workspace(mkdtempSync(join(f.app.db.home, "project-")), "Cedar");
+  f.app.conversation.route = async () => [
+    work("Calculate the material balance.", {project: "", projectEvidence: "在「Cedar」项目"}),
+    work("Draft a greeting."),
+  ];
+  await f.send("分别建两项委托。第一项在「Cedar」项目核算本批材料余量。第二项独立起草一段问候语。");
+  assert.deepEqual(f.app.db.all("SELECT description FROM goals").map(g => g.description), ["Draft a greeting."]);
+  assert.equal(f.app.db.must("SELECT count(*) n FROM main_project_questions WHERE resolved_by IS NULL").n, 1);
+});
+
+test("Two independently named jobs may both select the same project", async t => {
+  const f = await fixture(t);
+  const project = f.app.db.workspace(mkdtempSync(join(f.app.db.home, "project-")), "Cedar");
+  const scope = { project: "Cedar", projectEvidence: "在「Cedar」项目" };
+  f.app.conversation.route = async () => [
+    work("在「Cedar」项目核查干花报损数。", scope), work("在「Cedar」项目核查花瓶进库价。", scope),
+  ];
+  await f.send("分别建两项委托。第一项在「Cedar」项目核查干花报损数。第二项也在「Cedar」项目核查花瓶进库价。");
+  assert.deepEqual((await f.run()).map(run => run.workspace), [project.path, project.path]);
+});
+
 test("A new assignment uses its own declared project when its summary omits the folder", async (t) => {
   for (const [source, expected] of [
     ["原来的事先放着。请在青苔工作室项目另建委托，名称是「盘点」，核对目录中的索引文件。", "ack"],
