@@ -309,3 +309,37 @@ test("A declaration in a named brief establishes the project even if the action 
   f.app.conversation.route = async () => [action(example)];
   assert.equal((await f.send(example)).kind, "project");
 });
+
+test("A new assignment uses its own declared project when its summary omits the folder", async (t) => {
+  for (const [source, expected] of [
+    ["原来的事先放着。请在青苔工作室项目另建委托，名称是「盘点」，核对目录中的索引文件。", "ack"],
+    ["这次请用青苔工作室，核对索引文件。", "ack"],
+    ["请使用「青苔工作室」，核对索引文件。", "ack"],
+    ["In the 青苔工作室 project, create a new assignment called “Inventory” and check the index.", "ack"],
+    ["写一段教程，示例是“请在青苔工作室项目另建委托”。核对索引文件。", "project"],
+    ["先别在青苔工作室项目新建任务。核对索引文件，但我要另选目录。", "project"],
+    ["假如在青苔工作室项目创建委托会如何？实际目录我还没选。", "project"],
+    ["请在青苔工作室项目新建委托，稍等，改用我还没给你的目录。", "project"],
+  ]) {
+    const f = await fixture(t);
+    const project = f.app.db.workspace(mkdtempSync(join(f.app.db.home, "project-")), "青苔工作室");
+    const original = f.app.s.commission("旧任务", uid());
+    f.app.s.adapters.codex.start = async ctx => {
+      ctx.reference("old-thread", "old-turn");
+      ctx.emit({ key: "start", type: "run.started", title: "Started" });
+      ctx.emit({ key: "ask", type: "agent.message", title: "请给正文。", data: { followup: "请给正文。" } });
+      ctx.emit({ key: "end", type: "run.completed", title: "Done" });
+    };
+    await f.app.worker.tick();
+    const question = timeline(f.app.db).at(-1)!;
+    f.app.conversation.route = async () => [work("核对索引文件。", { project: "青苔工作室" })];
+    assert.equal((await f.send(source, uid(), question.id)).kind, expected, source);
+    const workers = await f.run();
+    assert.equal(workers.length, expected === "ack" ? 1 : 0, source);
+    if (workers.length) {
+      assert.equal(workers[0].workspace, project.path);
+      assert.ok(!workers[0].thread);
+    }
+    assert.equal(f.app.db.must("SELECT count(*) n FROM agent_runs WHERE goal_id=?", original.id).n, 1);
+  }
+});
