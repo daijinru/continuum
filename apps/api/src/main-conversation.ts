@@ -806,6 +806,7 @@ export class MainConversation {
       const modelFocus = selectionQuestion || (followup && !bound.length) ? "" : focus;
       const catalog = routingCatalog(goals, text, bound, modelFocus);
       const visible = new Set(catalog.goals.map(g => g.id));
+      const subject = !bound.length ? memorySubject(db, text, this.s.config().memoryMode) : undefined;
       actions = await this.route(
         {
           text,
@@ -817,7 +818,7 @@ export class MainConversation {
           projects: db
             .projects()
             .map(({ name, enabled }) => ({ name, enabled: !!enabled })),
-          ...(!bound.length && memorySubject(db,text,this.s.config().memoryMode) ? {identifySubject:true} : {}),
+          ...(subject ? { identifySubject: subject } : {}),
           ...(observeChoices ? {observeProjectChoice:true} : {}),
           ...(b.images?.length ? { attachedImages: b.images.length } : {}),
           replyTargets: bound.filter(id => visible.has(id)),

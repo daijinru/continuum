@@ -132,7 +132,17 @@ export function memorySubject(
       "SELECT DISTINCT subject FROM chat_memory WHERE kind IS NOT NULL AND scope='subject'",
     )
     .filter((row) => mentions(source, row.subject));
-  if (subjects.length === 1) return subjects[0].subject;
+  if (subjects.length !== 1) return;
+  const subject = String(subjects[0].subject);
+  // Only one product in a comparison may have a saved entry. The local
+  // catalog alone cannot establish that it owns the whole investigation.
+  const sourceText = source.normalize("NFKC");
+  if (/分别|各自|两(?:个|款|套|家|者)|二者|两边|双方|互相|对比|比对|\b(?:both|compare|versus|side by side)\b/iu.test(sourceText)) {
+    const name = subject.normalize("NFKC").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const connector = "(?:[和与跟及、&]|以及|\\b(?:and|versus|vs\\.?)\\b)";
+    if (new RegExp(name + "\\s*" + connector + "|" + connector + "\\s*" + name, "iu").test(sourceText)) return;
+  }
+  return subject;
 }
 export function matchingMemories(
   db: Store,

@@ -414,6 +414,39 @@ test("Cancelled and stale proposals cannot write; an attachment can never author
   assert.equal((await f.request("/conversation")).at(-1).kind, "ack");
 });
 
+test("Only a sole subject can choose a remembered folder after a temporary override", async (t) => {
+  const f = await fixture(t);
+  const old = await f.project("常用库"), temporary = await f.project("临时库");
+  await f.request("/settings", { memoryMode: "automatic" }, "PATCH");
+  await f.request("/memory/" + key(), { version: 0, kind: "project", subject: "寒芒", cue: "值班纪要", value: old.id });
+  await f.request("/memory/" + key(), { version: 0, kind: "fact", subject: "未提过的产品", cue: "", value: "CONFIDENTIAL-FIXTURE-NOTE" });
+  const once = "寒芒的值班纪要这次请在临时库项目中核查日志。";
+  f.api.conversation.route = async () => [{ ...work(once, "临时库"), subject: "寒芒" }];
+  await f.send(once);
+  assert.equal((await f.request("/goals"))[0].workspace_id, temporary.id);
+  await f.restart();
+  const single = "对比寒芒今天和昨天的值班纪要，在项目日志中核实。";
+  f.api.conversation.route = async input => {
+    assert.equal(input.identifySubject, "寒芒");
+    assert.doesNotMatch(JSON.stringify(input), /未提过的产品|CONFIDENTIAL-FIXTURE-NOTE/);
+    return [{ ...work(single, "?"), subject: "寒芒" }];
+  };
+  await f.send(single);
+  const assigned = await f.request("/goals");
+  assert.deepEqual(new Set(assigned.map((g: {workspace_id: string}) => g.workspace_id)), new Set([old.id, temporary.id]));
+  for (const shared of [
+    "寒芒和栀雨两个产品的值班纪要需要互相比对，请核对本地日志。",
+    "请分别核对栀雨与寒芒的值班纪要。",
+    "Check both 寒芒 and Keel for their 值班纪要, using local logs.",
+  ]) {
+    // Even a mistaken primary-subject classification cannot narrow a shared investigation.
+    f.api.conversation.route = async () => [{ ...work(shared, "?"), subject: "寒芒" }];
+    await f.send(shared);
+    assert.equal((await f.request("/conversation")).at(-1).kind, "project", shared);
+    assert.equal((await f.request("/goals")).length, 2, shared);
+  }
+});
+
 test("Held-out assignment wording across off, suggest and automatic modes", async (t) => {
   const cases = [
     {
