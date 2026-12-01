@@ -325,7 +325,7 @@ export class MainConversation {
     const { next, clock } = when(a, instant),
       immediate = a.type === "work" && !a.at;
     const key = uid();
-    const g = this.s.createCommission(a.text, key, project?.id, immediate);
+    const g = this.s.createCommission(a.text, key, project?.id, immediate, a.assignmentName);
     if (immediate && imageMessage) db.run("UPDATE user_messages SET image_message=? WHERE id=?", imageMessage, key);
     if (immediate && a.workload) db.run("UPDATE user_messages SET workload=? WHERE id=?", a.workload, key);
     db.run(
