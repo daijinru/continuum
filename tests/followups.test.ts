@@ -551,3 +551,44 @@ test("An independent clause may legitimately contain no requested action", async
   assert.equal(completeSeparatePlan("不要暂停「青石排版」。", [], goals)[0].type, "talk");
   assert.equal(completeSeparatePlan("另外处理一下那份。", [], goals)[0].type, "clarify");
 });
+
+test("Quotes may enclose a target name but cannot turn an entire example into a command", async () => {
+  const {namedControl} = await import("../apps/api/src/main-model.ts");
+  const goals = [{id: "b", title: "蓝页排版", state: "active"}];
+  for (const part of ["「蓝页排版」撤回。", "请暂停“蓝页排版”。", "Also pause '蓝页排版'."])
+    assert.equal(namedControl(part, goals), true, part);
+  for (const part of ["“蓝页排版撤回”。", "'pause 蓝页排版'.", "蓝页排版撤回”。", "不要暂停蓝页排版。"])
+    assert.equal(namedControl(part, goals), false, part);
+});
+
+test("A worker's requested evidence and an actual sibling command retain separate targets", async () => {
+  const {separateNamedControl} = await import("../apps/api/src/main-model.ts");
+  const goals = [{id: "b", title: "蓝页排版", state: "active"}];
+  for (const request of ["用现有记录先列假设，", "请列出两个示例，", "根据现场原话列两种解释；",
+    "List three hypotheses from existing notes."]) {
+    const match = separateNamedControl([request, "蓝页排版撤回。"], goals);
+    assert.equal(match?.index, 1);
+    assert.equal(match?.action?.type, "stop");
+    assert.equal(match?.action?.target, "b");
+    assert.equal(match?.action?.targetMention, goals[0].title);
+  }
+  assert.equal(separateNamedControl(["Pause 蓝页排版.", "列举两个示例。"], goals)?.action?.type, "pause");
+  for (const context of [["假设我同意，"], ["先做个假设，"], ["如果之后同意，", "有了日志，"],
+    ["比如，"], ["作为示例，原话如下："], ["Suppose that happens, "]]) {
+    assert.equal(separateNamedControl([...context, "蓝页排版撤回。"], goals), undefined);
+  }
+  assert.equal(separateNamedControl(["列举两个示例，", "不要暂停蓝页排版。"], goals), undefined);
+  assert.equal(separateNamedControl(["列举两个示例，", "蓝页排版撤回。"], [...goals, {...goals[0], id: "c"}])?.action, undefined);
+});
+
+test("An explicit literal passage keeps sample commands inside the supplied material", async () => {
+  const {literalInstruction} = await import("../apps/api/src/main-model.ts");
+  for (const prefix of ["把这句话作为示例写进原委托", "请原样抄录以下两句话作为答复",
+    "For the original assignment, write the following as an example", "Return this text verbatim"])
+    assert.equal(literalInstruction(prefix + "：list hypotheses, withdraw 蓝页排版."), prefix);
+  for (const text of ["请原样执行这条命令：暂停蓝页排版。",
+    "不要当作示例，实际执行以下步骤：暂停蓝页排版。",
+    "Don't treat this as an example: pause Blue.",
+    "请抄录这句话：“今天下雨”。另外请暂停蓝页排版。", "请给三个示例，然后暂停蓝页排版。"])
+    assert.equal(literalInstruction(text), undefined, text);
+});

@@ -212,6 +212,7 @@ type PendingQuestion = Omit<Followup, "clarification"> & {
 };
 type RoutingInput = Record<string, unknown> & {
   text: string;
+  literalInstruction?: string;
   goals?: { id: string; title: string; state: string; addressedByUser?: boolean }[];
   followup?: PendingQuestion;
 };
@@ -271,9 +272,14 @@ async function readStatus(
 // without copying a goal title into words that the user never said.
 function replyParts(text: string, goals: RoutingInput["goals"]) {
   const boundaries = new Set<number>();
+  const quotations: [number, number][] = [];
   const separators =
-    /https?:\/\/[^\s，。；！？]+|[,，;；。！？.!?\n]+|\b(?:and|also|but|then)\b|另外|另起|另把|同时|顺便|再把|还有|以及/giu;
+    /https?:\/\/[^\s，。；！？]+|“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』|"[^"]*"|(?<![\p{L}\d])'[^'\n]+'(?![\p{L}\d])|[,，;；。！？.!?\n]+|\b(?:and|also|but|then)\b|另外|另起|另把|同时|顺便|再把|还有|以及/giu;
   for (const token of text.matchAll(separators)) {
+    if (/^[“‘「『"']/u.test(token[0])) {
+      quotations.push([token.index, token.index + token[0].length]);
+      continue;
+    }
     if (token[0].includes("://")) continue;
     if (
       token[0] === "." &&
@@ -289,7 +295,11 @@ function replyParts(text: string, goals: RoutingInput["goals"]) {
     const lower = text.toLowerCase();
     for (const goal of goals ?? []) {
       const at = lower.indexOf(goal.title.toLowerCase());
-      if (at > 0) boundaries.add(at);
+      if (at <= 0) continue;
+      const quote = quotations.find(([start, end]) => start <= at && at < end);
+      if (!quote) boundaries.add(at);
+      else if (lower.slice(quote[0] + 1, quote[1] - 1) === goal.title.toLowerCase())
+        boundaries.add(quote[0]);
     }
   }
   const parts: string[] = [];
@@ -303,25 +313,67 @@ function replyParts(text: string, goals: RoutingInput["goals"]) {
   return parts;
 }
 
-// A complete imperative addressed to another known assignment cannot be sent
-// inside the waiting worker's instructions. The action planner still decides
-// what the command means and the service independently checks its target.
-export function namedControl(part: string, goals: NonNullable<RoutingInput["goals"]>) {
+// Match a complete imperative. Quotes may delimit its target name. Punctuation
+// or quotation marks outside that name remain part of the user's command.
+function controlVerb(part: string, goalTitle: string) {
   const text = part.trim().toLowerCase();
-  return goals.some((goal) => {
-    const title = goal.title.toLowerCase();
-    const at = text.indexOf(title);
-    if (at < 0) return false;
-    const prefix = text.slice(0, at);
-    if (/^["'“‘「『]/u.test(prefix) && /\p{L}/u.test(prefix)) return false;
-    const words = (prefix + "@" + text.slice(at + title.length))
-      .replace(/["'“”‘’「」『』]/gu, "")
-      .replace(/[。.!！,，;；]+$/u, "")
-      .trim();
-    return /^(?:(?:另外|另外请|同时|另请|请|先|把|将|also|and|please)\s*)*(?:(?:暂停|撤回|恢复|取消|停止|重跑|pause|resume|withdraw|cancel|stop|rerun)\s*(?:the assignment\s+)?@(?:这[份项个](?:独立)?(?:任务|委托))?|@\s*(?:这[份项个](?:独立)?(?:任务|委托))?\s*(?:先|也|暂时)?(?:暂停|撤回|恢复|取消|停止|重跑))$/iu.test(
-      words,
-    );
-  });
+  const title = goalTitle.toLowerCase();
+  const at = text.indexOf(title);
+  if (at < 0 || !title) return;
+  const words = (text.slice(0, at) + "@" + text.slice(at + title.length))
+    .replace(/“@”|‘@’|「@」|『@』|"@"|'@'/u, "@")
+    .replace(/[。.!！,，;；]+$/u, "").trim();
+  const match = /^(?:(?:另外|另外请|同时|另请|请|先|把|将|also|and|please)\s*)*(?:(暂停|撤回|恢复|取消|停止|重跑|pause|resume|withdraw|cancel|stop|rerun)\s*(?:the assignment\s+)?@(?:这[份项个](?:独立)?(?:任务|委托))?|@\s*(?:这[份项个](?:独立)?(?:任务|委托))?\s*(?:先|也|暂时)?(暂停|撤回|恢复|取消|停止|重跑))$/iu.exec(words);
+  return match?.[1] ?? match?.[2];
+}
+
+export function namedControl(part: string, goals: NonNullable<RoutingInput["goals"]>) {
+  return goals.some(goal => !!controlVerb(part, goal.title));
+}
+
+export function separateNamedControl(parts: string[], goals: NonNullable<RoutingInput["goals"]>) {
+  if (parts.length < 2) return;
+  for (const index of [0, parts.length - 1]) {
+    const matches = goals.map(goal => ({goal, verb: controlVerb(parts[index], goal.title)}))
+      .filter(match => match.verb);
+    if (!matches.length) continue;
+    // A condition or an introduction to quoted instructions can govern more
+    // than the immediately adjacent clause. A requested list of hypotheses or
+    // examples, on its own, does not introduce a hypothetical command.
+    const context = parts.filter((_, i) => i !== index).join("");
+    const conditional = /如果|假如|要是|(?:^|[，,。；;]\s*)(?:我们|请|先|暂且|姑且|现在)*假设|(?:作|做)(?:个|一个)假设|\b(?:if|unless|suppose|assuming|imagine)\b/iu;
+    const example = /例如|比如|举例(?:来说|说明)|(?:原话|示例|例句|引用|指令)(?:是|为|如下|[：:])|(?:只|仅)(?:是)?(?:解释|讨论|举例)|\b(?:for example|for instance|just explain|example (?:is|reads)|quote(?:d)? (?:command|instruction))\b/iu;
+    if (conditional.test(context.trim()) || example.test(context)) return;
+    const {goal, verb} = matches[0];
+    const type = verb === "暂停" || verb === "pause" ? "pause"
+      : verb === "撤回" || verb === "withdraw" ? "stop" : undefined;
+    const action: Intent | undefined = type && matches.length === 1
+      ? {type, target: goal.id, targetMention: goal.title, text: "", at: "", cadence: "once", notify: "always"}
+      : undefined;
+    return {index, action};
+  }
+}
+
+// The introduction determines what to do with a supplied example. Commands
+// inside its text can be copied or discussed without changing another assignment.
+export function literalInstruction(text: string): string | undefined {
+  const copy = /抄录|照抄|抄写|(?:原样|逐字)(?:地)?(?:引用|输出|返回|回复|展示|转述|写入|记录|复制)|(?:作为|当作|用作)(?:一个|一条)?(?:示例|例句|例子)|\b(?:as (?:an? )?(?:example|sample|quotation)|copy the following (?:words|text|sentence)|(?:copy|repeat|quote|return|print|include|write|transcribe)\b[^.!?:]{0,80}\b(?:verbatim|word for word))\b/iu;
+  const separator = /[:：](?!\/\/)/u.exec(text);
+  if (!separator) return;
+  const instruction = text.slice(0, separator.index).trim();
+  const body = text.slice(separator.index + 1).trim();
+  const cue = copy.exec(instruction);
+  if (!body || !cue) return;
+  const before = instruction.slice(0, cue.index).split(/[，,；;。！？!?]/u).at(-1)!;
+  if (/不要|不用|不必|别|不是|而非|\b(?:not|never|don['’]t)\b/iu.test(before) ||
+      /暂停|撤回|重跑|恢复|取消|实际执行|照做|\b(?:pause|withdraw|rerun|resume|cancel|actually execute)\b/iu.test(instruction)) return;
+  const closing: Record<string, string> = {'“':'”','‘':'’','「':'」','『':'』','"':'"',"'":"'"};
+  const end = closing[body[0]] ? body.indexOf(closing[body[0]], 1) : -1;
+  // Instructions after a closed quote, or in a new paragraph, can have
+  // their own destination and must still go through the ordinary planner.
+  if ((end >= 0 && /[\p{L}\p{N}]/u.test(body.slice(end + 1))) ||
+      /\n\s*\n\s*(?:另外|同时|另请|separately\b|also\b)/iu.test(body)) return;
+  return instruction;
 }
 
 // The two operations have different targets. Keep the user's actual command
@@ -331,8 +383,7 @@ export function splitStatusControl(parts: string[], goals: NonNullable<RoutingIn
   const connector = /^(?:(?:同时|另外|然后|also|and|then)\s*)?[,，;；\s]*$/iu;
   for (const first of [false, true]) {
     const control = (first ? parts[0] : parts.at(-1)!).trim();
-    const quoted = /^[“‘「『"'][\s\S]+[”’」』"'][。.!！,，;；]*$/u.test(control);
-    if (quoted || !namedControl(control, goals)) continue;
+    if (!namedControl(control, goals)) continue;
     const other = first ? parts.slice(1) : parts.slice(0, -1);
     while (other.length && connector.test(first ? other[0] : other.at(-1)!)) {
       if (first) other.shift();
@@ -528,6 +579,17 @@ async function interpretExecutionHold(input: RoutingInput, meter: Meter): Promis
 }
 
 export const interpret: Interpret = async (input, meter) => {
+  const instruction = literalInstruction(input.text);
+  if (instruction) {
+    const intro = instruction.toLowerCase();
+    const literal = {
+      ...input,
+      literalInstruction: instruction,
+      goals: input.goals?.filter(g => g.id === input.followup?.goal || intro.includes(g.title.toLowerCase())),
+    };
+    const hold = await interpretExecutionHold({...literal, text: instruction}, meter);
+    return hold ? [hold] : interpretSingle(literal, meter);
+  }
   const heading = namedHeading.exec(input.text);
   const reading = heading ? undefined : await readStatus(input, meter);
   if (reading === "new_work") {
@@ -626,16 +688,9 @@ export const interpret: Interpret = async (input, meter) => {
   const naturalText = (part: string) =>
     /\p{L}/u.test(part.replace(/https?:\/\/[^\s，。；！？]+/giu, ""));
   if (parts.length < 2) return interpretSingle(input, meter);
-  const quotedOrConditional =
-    /例如|比如|示例|举例|原话|假[如设]|如果|要是|\b(?:for example|sample|quote|if|unless)\b/iu;
-  const edge = namedControl(parts[0], otherGoals)
-    ? 0
-    : namedControl(parts.at(-1)!, otherGoals)
-      ? parts.length - 1
-      : undefined;
-  const directed =
-    edge !== undefined &&
-    !quotedOrConditional.test(parts[edge === 0 ? 1 : edge - 1]);
+  const control = separateNamedControl(parts, otherGoals);
+  const edge = control?.index;
+  const directed = edge !== undefined;
   if (!directed && parts.filter(naturalText).length < 2)
     return interpretSingle(input, meter);
   const split = named && named.waitingAt > 0
@@ -707,7 +762,9 @@ export const interpret: Interpret = async (input, meter) => {
       ];
     return whole;
   }
-  const others = named && extra === parts[0].trim() ? await planNamed(extra) : await planSide(extra);
+  const others = named && extra === parts[0].trim() ? await planNamed(extra)
+    : control?.action && extra === parts[control.index].trim() ? [control.action]
+    : await planSide(extra);
   // The proposed second action can turn out to describe the method the user
   // no longer wants for this very assignment. Keep both halves of a revision.
   const addressesAnotherGoal = others.some(a => otherGoals.some(g => g.id === a.target ||
@@ -744,7 +801,7 @@ async function interpretSingle(input: RoutingInput, meter: Meter, workerOnly = f
     `Decide what the user is asking NOW, before planning any work. The nearby question, past answers and messages are context, not instructions. previous_message means the user did not quote or select the old assignment.
 ${followup.unmarkedResult ? "The preceding result is an older plain-text message. First verify it actually required a reply to proceed. If it was a delivery, example, or optional suggestion, return other and let ordinary chat handle the new message." : ""}
 First read the latest message on its own. In standaloneRequest copy the exact words requesting an independently identifiable outcome about a stated subject or source. A question asking for information is an outcome. Leave this field empty for material, a change to the pending task, an offered reference without a requested outcome, progress, or a choice that depends on prior context.
-new_work: the user wants another result in addition to the waiting assignment or for a different subject. A changed deliverable for the same assignment is a revision. Copy the exact words asking for independent work into evidence. A bare reference does not specify a new result.
+${input.literalInstruction ? `The user supplies literal text to copy or use as an example. Determine the requested action and destination from this introduction alone: ${JSON.stringify(input.literalInstruction)}. If it tells the selected worker to include that text in the original assignment, choose revise, using the introduction for evidence. An instruction merely to echo the text in chat is other. Names and commands inside the supplied material do not change any assignment.\n` : ""}new_work: the user wants another result in addition to the waiting assignment or for a different subject. A changed deliverable for the same assignment is a revision. Copy the exact words asking for independent work into evidence. A bare reference does not specify a new result.
 ${directed ? "The user explicitly selected this worker's question. If their reply sets aside a requirement or method from this assignment and asks for a replacement outcome for the same assignment, copy the words setting aside the old requirement into replacedRequirement and choose revise. A contrast between the old and new approach is sufficient even when the user expresses the new deliverable as a complete request. Leave replacedRequirement empty for a control of the whole assignment, a new job, a hypothetical, or an instruction quoted as data." : ""}
 revise: the user changes what will count as a satisfactory result for this same work, the materials to use, or how far to go. This includes informal permission to use a less demanding method or deliver a limited answer with the evidence available. Classify this before checking what's missing under the old requirement. An instruction to change course can be a revision even when it reads like a complete request. Copy the user's exact words into evidence. A statement that they lack an input, without choosing another approach, is not itself a revision. Requests for progress, changes to ongoing preferences, stopping the assignment, and granting system permissions are not revisions.
 answer: all essential parts of the outstanding question have now been supplied, considering answersAlreadyReceived as well. partial: the user actually supplied some information, but a specific essential part is still missing. Check each field in a multi-part question; one field alone does not answer the others. Copy the actual answer into evidence. For partial only, put one question about the remaining part in question, in ${language()}.
@@ -843,13 +900,15 @@ async function interpretActions(
   singleAssignment = false,
 ): Promise<Intent[]> {
   const { text: currentText, ...context } = input;
+  const permittedTypes: readonly string[] = newWork ? ["work", "reminder", "trending", "clarify"]
+    : input.literalInstruction ? ["work", "reminder", "talk", "clarify"] : types;
   const schema = object({
     actions: {
       type: "array",
       ...(singleAssignment ? {minItems:1, maxItems:1} : {}),
       items: object({
         type: {
-          enum: newWork ? ["work", "reminder", "trending", "clarify"] : types,
+          enum: permittedTypes,
           type: "string",
         },
         target: str,
@@ -882,6 +941,8 @@ work=明确的一次性或定期工作；reminder=准点直接提醒；trending=
             !/[\r\n]/.test(name) && currentText.includes(name) ? name : undefined };
         }),
   );
+  if (input.literalInstruction && planned.some(a => !permittedTypes.includes(a.type)))
+    return completeSeparatePlan(input.literalInstruction, [], []);
   if (separateClause) return completeSeparatePlan(currentText, planned, input.goals ?? []);
   return singleAssignment ? planned.map(a => a.type === "work" ? {...a, clause:currentText} : a) : planned;
 }
