@@ -165,13 +165,24 @@ export function matchingMemories(
     return [];
   const relevant = memoryEvidence(source);
   const scopes = [action];
+  let batchIntroduction = "";
   // A short planner summary may describe only the file-reading step. An
   // explicitly addressed subject in this worker's own brief also establishes scope.
   if (ownsRequest) {
-    const first = relevant.trim().split(/[。.!?！？,，;；\n]/u)[0];
-    const marked = first.replace(labelPattern(subject, true), "@").replace(/[“”‘’「」『』"']/gu, "");
-    if (/^(?:请|麻烦)?(?:帮我)?(?:调查|核对|核查|检查|审阅|查看|统计)\s*(?:产品|服务|应用)?\s*@(?:的|\s|$)|^(?:please )?(?:investigate|audit|review|inspect|check) (?:the |our )?(?:(?:product|service|application) )?@(?:s\b|\s|$)/iu.test(marked))
+    const [first, next = ""] = relevant.trim().split(/[。.!?！？,，;；\n]+\s*/u, 2);
+    const markSubject = (line: string) => line.replace(labelPattern(subject, true), "@").replace(/[“”‘’「」『』"']/gu, "");
+    const subjectRequest = /^(?:请|麻烦)?(?:帮我)?(?:调查|核对|核查|检查|审阅|查看|统计)\s*(?:产品|服务|应用)?\s*@(?=的|第|\s|$)|^(?:please )?(?:investigate|audit|review|inspect|check) (?:the |our )?(?:(?:product|service|application) )?@(?=s\b|\s|$)/iu;
+    if (subjectRequest.test(markSubject(first)))
       scopes.push(first);
+    // In “A new manifest arrived. Inspect Orchid batch 9”, the first
+    // sentence supplies the activity omitted from the second. A different
+    // named activity after the batch number must still get its own scope.
+    const request = markSubject(next);
+    const batchOnly = /^(?:的?第[零〇一二两三四五六七八九十百千万\d]+批(?:次)?|\s+(?:for )?(?:batch|lot)[\s#-]+\d+(?: (?:using|from|against) (?:the |our )?(?:existing |local )?(?:project|workspace|repository) (?:files|records|logs))?)$/iu;
+    if (subjectRequest.test(request) && batchOnly.test(request.replace(subjectRequest, ""))) {
+      scopes.push(next);
+      batchIntroduction = first;
+    }
   }
   const own = scopes.filter(scope => mentions(scope, subject));
   if (!own.length) return [];
@@ -179,9 +190,13 @@ export function matchingMemories(
     "SELECT * FROM chat_memory WHERE subject=? AND kind IS NOT NULL ORDER BY updated DESC,id",
     subject,
   );
-  return records.filter(
-    (r) => !r.cue || (mentions(relevant, r.cue) && own.some(scope => mentions(scope, r.cue))),
-  );
+  return records.filter(r => {
+    if (!r.cue) return true;
+    if (!mentions(relevant, r.cue)) return false;
+    if (own.some(scope => mentions(scope, r.cue))) return true;
+    const introduction = batchIntroduction.replace(labelPattern(r.cue, true), "@");
+    return /^(?:(?:新(?:的?一[份个批])?|(?:刚|刚刚)(?:收到|拿到)(?:一[份个批])?)@(?:刚刚?|已经)?(?:到了|到齐了|来了)?|(?:a|the) (?:new|fresh|next) @ (?:has arrived|just arrived|is here)|we (?:just |have just )?received (?:the |a |a new |a fresh )?@)$/iu.test(introduction);
+  });
 }
 // A common location label only names a workspace when the user uses it as a proper name.
 export function genericProjectLabel(label: string) {

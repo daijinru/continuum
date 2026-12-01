@@ -226,6 +226,20 @@ export type Interpret = (
   meter: Meter,
 ) => Promise<Intent[]>;
 
+export async function interpretBatchRepeat(text: string, previousTitle: string, meter: Meter) {
+  const relation = z.enum(["new_work", "repeat", "unclear"]);
+  const result = await structured(
+    "The planner thinks the user wants to run a previous assignment again. Compare the current request with the previous title. " +
+    "Choose repeat only if the user asks to redo the original assignment with its original scope now. " +
+    "Choose new_work if the user is commissioning work on a new lot, batch or reporting period. Similar wording or the same product alone does not request a rerun. " +
+    "Choose unclear for a status question, a hypothetical, an example, an instruction to wait or uncertainty. Copy the actual words of the current request supporting your answer into evidence. " +
+    JSON.stringify({currentRequest:text, previousTitle}),
+    object({relation:{type:"string",enum:relation.options}, evidence:str}), meter,
+    value => z.object({relation,evidence:z.string()}).parse(value),
+  );
+  return authoredPhrase(text, result.evidence) ? result.relation : "unclear";
+}
+
 export async function interpretProjectIntake(request: string, question: string, askedAt: Date, meter: Meter): Promise<Intent | undefined> {
   const workload = z.enum(["light", "standard", "deep"]);
   const purpose = z.enum(["one_assignment", "several_assignments", "discussion_or_example", "separate_approval", "future_preference", "other"]);

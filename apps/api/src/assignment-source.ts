@@ -191,8 +191,9 @@ export function declaredAssignmentProject(text: string, hint = "", evidence = ""
 // A fresh commission that explicitly reads existing local records needs an
 // owner even if the model leaves the project field blank.
 export function readsLocalRecords(text: string) {
-  const prose = text.replace(quotedBlocks, " ").replace(quotedPassages, " ");
-  if (/如果|假如|(?:不必|不需(?:要)?|不用|不要|别).{0,16}(?:读取|查看|检查|查阅|本地)|\b(?:unless|if|don't|do not|no need to)\b/iu.test(prose)) return false;
+  const prose = text.replace(quotedBlocks, " ").replace(quotedPassages, " ")
+    .replace(/(?:^|(?<=[。.!?！？；;\n]))\s*(?:(?:例句|示例)(?:是|为)?|(?:the )?(?:sample|example)(?: reads| says| is)?)\s*[:：]?\s*(?=[。.!?！？；;\n])/giu, "");
+  if (/如果|假如|(?:不必|不需(?:要)?|不用|不要|别).{0,16}(?:读|查看|检查|查阅|本地)|\b(?:unless|if|don't|do not|no need to)\b/iu.test(prose)) return false;
   const searchFiles = /(?:^|[。；;.!?])\s*(?:请)?(?:在|从)(?:现有|已有|本地|这个|当前)?(?:代码|软件)?(?:项目|工作区|工程|仓库)(?:目录)?(?:[中里内]的?|的)?(?:测试|源码|源代码)?文件(?:[里中内])?(?:定位|查找|搜索|检索|匹配)|^\s*(?:please )?(?:search|inspect|read) (?:the |our )?(?:existing |local )?(?:project|workspace|repository) (?:test )?(?:files|fixtures)\b/iu;
   if (searchFiles.test(prose)) return true;
   if (/示例|例句|\bfor example\b/iu.test(prose)) return false;
@@ -201,6 +202,6 @@ export function readsLocalRecords(text: string) {
   // the source, including when their name was omitted from the model summary.
   const pieces = prose.split(/[。；;！？!?，,\n]|\.(?=\s|$)|\band\s+(?=(?:save|write|export|store|place|put)\b)/iu);
   return pieces.some(clause =>
-    /(?:从|拿|根据|依据|读取|查看|检查|查阅)(?:本地|现有|已有|这个|该)?(?:项目|工作区)(?:目录)?(?:[里内中]的?|的)?(?:文件|资料|日志|记录|清单)|在(?:本地|现有|已有)?(?:项目|工作区)(?:[里内中]的?|的)?(?:文件|资料|日志|记录|清单)[里内中].{0,12}(?:核实|核对|查验|找|查看|检索|统计|检查|核查)/u.test(clause) ||
-    /\b(?:inspect|check|read|review|consult|search|verify|reconcile|audit)\b(?:(?!\b(?:save|write|export|store|output)\b).){0,160}\b(?:in|from|against|using|within) (?:the |its |our )?(?:local |existing )?(?:project|workspace) (?:files|records|logs)\b/iu.test(clause));
+    /(?:从|拿|根据|依据|读取?|查看|检查|查阅)(?:本地|现有|已有|这个|该)?(?:项目|工作区|工程|仓库)(?:目录)?(?:[里内中]的?|的)?(?:原始|原有)?(?:文件|资料|日志|记录|清单)|(?:去|到|在)(?:本地|现有|已有)?(?:项目|工作区|工程|仓库)(?:[里内中])?(?:读取?|查看?|检查|查阅|找)(?:原始|原有)?(?:文件|资料|日志|记录|清单)|在(?:本地|现有|已有)?(?:项目|工作区|工程|仓库)(?:[里内中]的?|的)?(?:文件|资料|日志|记录|清单)[里内中].{0,12}(?:核实|核对|查验|找|查看|检索|统计|检查|核查)/u.test(clause) ||
+    /\b(?:inspect|check|read|review|consult|search|verify|reconcile|audit)\b(?:(?!\b(?:save|write|export|store|output)\b).){0,160}\b(?:in|from|against|using|within) (?:the |its |our )?(?:local |existing )?(?:project|workspace|repository) (?:files|records|logs)\b/iu.test(clause));
 }
