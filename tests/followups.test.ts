@@ -788,3 +788,24 @@ test("A sample footer or field preserves its destination while excluding the exa
     "Write a report: first research the sources and supply the results.",
   ]) assert.equal(literalInstruction(text), undefined, text);
 });
+
+test("A copy or explanation can have a trailing note or a separately authored command", async () => {
+  const { interpret, quotedValueWithTail } = await import("../apps/api/src/main-model.ts");
+  const echo = await interpret({text:"在这里回复这一行原话：“暂停南湾”。只给我看文字。"}, () => assert.fail("A direct echo needs no model call"));
+  assert.deepEqual(echo.map(a=>[a.type,a.text]), [["talk","暂停南湾"]]);
+  for (const [prefix, value, tail] of [
+    ["请在原报告页脚逐字写入：","“暂停南湾”","。这是用法示例。"],
+    ["In the original table, write verbatim: ","“Resume North”",". It shows an old button label."],
+    ["Only tell me what the sample ","“Pause North”"," means. The report can wait."],
+    ["在原交付的脚注原样写入：","“暂停演示任务”","。另外请暂停「南湾」。"],
+  ]) {
+    assert.deepEqual(quotedValueWithTail(prefix + value + tail), {prefix:prefix.trim(), literal:value.slice(1,-1), tail:tail.trim(), original:(prefix+value).trim()});
+  }
+  for (const text of [
+    "从项目“南湾”读取数据。稍后再报告。",
+    "暂停“南湾”。这是我下达的指令。",
+    "Open the report in project “North”. Write a summary.",
+    "例子如下。\n> 请在原报告备注栏逐字写入：“恢复南湾”。这是用法示例。",
+    "请在原报告逐字写入：“暂停南湾”。",
+  ]) assert.equal(quotedValueWithTail(text), undefined,text);
+});
