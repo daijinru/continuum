@@ -65,8 +65,9 @@ export const sendInput = z
     images: z.array(z.string().uuid()).min(1).max(maxImages).optional(),
     replyTo: z.string().uuid().optional(),
     focus: z.string().uuid().optional(),
+    workspaceId: z.string().uuid().optional(),
   })
-  .strict().refine(input => !!input.text || !!input.images?.length, "请填写消息或粘贴图片");
+  .strict().refine(input => !!input.text || !!input.images?.length || !!(input.workspaceId && (input.replyTo || input.focus)), "请填写消息或粘贴图片");
 export const projectDecision = z.discriminatedUnion("kind", [
   z
     .object({
@@ -122,10 +123,10 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
           min(CASE WHEN status IN ('pending','deferred') THEN seq END) first_pending
         FROM notices GROUP BY goal_id
       )
-      SELECT m.*, a.goal_id approvalGoal,a.total approvalTotal,a.pending approvalPending,
+      SELECT m.*, picked.name projectName, a.goal_id approvalGoal,a.total approvalTotal,a.pending approvalPending,
       CASE WHEN original.id IS NOT NULL THEN json_object(
         'type','message','id',original.id,'role',original.role,'kind',original.kind,'created',original.created,
-        'text',substr(original.body,1,240),'origin',original.origin)
+        'text',substr(coalesce(nullif(original.body,''),'@'||quotedProject.name,''),1,240),'origin',original.origin)
         WHEN selected.id IS NOT NULL THEN json_object('type','goal','id',selected.id,'text',selected.title)
       END quote,
       substr(p.origin,7) nextApproval, json_extract(q.intent,'$.project') project, coalesce(q.resolved_by,h.resolved_by,mr.receipt,ia.answer_id) resolvedBy,
@@ -133,10 +134,11 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
       h.resolved_at directoryResolvedAt,
       w.path directoryPath, (g.state='active' AND w.enabled=1) canRecover,
       coalesce((SELECT json_group_array(json_object('id',g.id,'title',g.title)) FROM goals g JOIN main_refs r ON r.goal_id=g.id WHERE r.message_id=m.id),'[]') refs
-    FROM main_messages m LEFT JOIN main_project_questions q ON q.message_id=m.id
+    FROM main_messages m LEFT JOIN workspaces picked ON picked.id=m.project_id LEFT JOIN main_project_questions q ON q.message_id=m.id
     LEFT JOIN chat_memory_requests mr ON mr.message_id=m.id
     LEFT JOIN main_intake_answers ia ON ia.question_id=m.id
     LEFT JOIN main_messages original ON m.role='user' AND original.id=m.reply_to
+    LEFT JOIN workspaces quotedProject ON quotedProject.id=original.project_id
     LEFT JOIN goals selected ON selected.id=m.reply_goal
     LEFT JOIN directory_holds h ON h.notice_id=m.id LEFT JOIN workspaces w ON w.id=h.workspace_id
     LEFT JOIN goals g ON g.id=h.goal_id
@@ -507,6 +509,7 @@ export class MainConversation {
         reply?.key || uid(),
         reply?.focus ?? null,
       );
+      if (reply?.workspaceId) db.run("UPDATE main_messages SET project_id=? WHERE id=?",reply.workspaceId,user);
       if (created && this.s.config().memoryMode === "automatic") {
         const source = a.clause ?? brief?.request ?? db.must("SELECT body FROM main_messages WHERE id=?",q.request_id).body;
         rememberAssignmentNotes(db,created.goal,matchingMemories(db,source,a.text,"automatic",a.subject,!!brief));
@@ -617,13 +620,14 @@ export class MainConversation {
         throw new Problem(say("This result cannot start a continuation."), 409);
       db.allowed(project.id);
       const goal = run.goal_id;
-      const user = post(db, "user", "message", b.text, [goal], "in:" + b.key, reply.id, b.key, b.focus ?? null);
+      const user = post(db, "user", "message", redact(b.text), [goal], "in:" + b.key, b.replyTo ?? null, b.key, b.focus ?? null);
+      if (b.workspaceId) db.run("UPDATE main_messages SET project_id=? WHERE id=?",b.workspaceId,user);
       if (b.images?.length) attachImages(db, user, b.images);
-      const request = [b.text, say("Continue the original request in {0}.", project.name),
+      const request = [redact(b.text), say("Continue the original request in {0}.", project.name),
         say("Previous result ({0}): {1}", run.created, followup?.original ?? reply.body)].join("\n");
       const hasQuestion = followup && db.one("SELECT 1 FROM followup_questions WHERE message_id=?",followup.message);
       if (hasQuestion) {
-        if (!answerFollowup(db, followup, user, request, {revised:true, clause:b.text}))
+        if (!answerFollowup(db, followup, user, request, {revised:true, clause:redact(b.text)}))
           throw new Problem(say("This result cannot start a continuation."), 409);
         if (followup.clarification) resolveFollowupClarification(db,followup,user);
       } else {
@@ -648,13 +652,14 @@ export class MainConversation {
       if (!b.focus && related.length > 1) throw new Problem(say("Select the assignment that should receive the images."));
       const selected = b.focus ?? related[0]?.goal_id;
       const open = selected && (!reply || reply.kind === "status") ? currentWorkerQuestion(db, selected) : undefined;
-      const question = open ?? reply ?? db.one("SELECT * FROM main_messages ORDER BY seq DESC LIMIT 1");
+      const question = open ?? reply ?? (!b.workspaceId && db.one("SELECT * FROM main_messages ORDER BY seq DESC LIMIT 1"));
       const followup = question && (reply || question.kind === "question") ? followupFor(db, question) : undefined;
       const target = selected ?? followup?.goal;
       if (followup?.goal === target && followup?.clarification?.plan)
         throw new Problem(say("The approach is waiting for your approval. Add a caption to confirm it or explain what to do with these images."));
-      const goal = target ? this.s.goal(target) : this.s.createCommission(instruction, b.key);
+      const goal = target ? this.s.goal(target) : this.s.createCommission(instruction, b.key, b.workspaceId);
       const user = post(db, "user", "message", text, [goal.id], "in:" + b.key, b.replyTo ?? null, b.key, b.focus ?? null);
+      if (b.workspaceId) db.run("UPDATE main_messages SET project_id=? WHERE id=?",b.workspaceId,user);
       attachImages(db, user, images);
       if (target) {
         const mode = db.one("SELECT mode FROM main_tasks WHERE goal_id=?", target)?.mode;
@@ -680,6 +685,7 @@ export class MainConversation {
       if (
         previous.role !== "user" ||
         previous.body !== text ||
+        previous.project_id !== (b.workspaceId ?? null) ||
         JSON.stringify(db.all("SELECT id FROM conversation_images WHERE message_id=? ORDER BY position", b.key).map(i => i.id)) !== JSON.stringify(b.images ?? []) ||
         previous.reply_to !== (b.replyTo || null) ||
         (previous.reply_goal && previous.reply_goal !== b.focus)
@@ -690,6 +696,24 @@ export class MainConversation {
     const reply = b.replyTo
       ? db.must("SELECT * FROM main_messages WHERE id=?", b.replyTo)
       : undefined;
+    const selectedProject = b.workspaceId ? db.projects().find(p => p.id === b.workspaceId && p.enabled) : undefined;
+    if (b.workspaceId && !selectedProject) throw new Problem(say("Choose an authorized project."));
+    if (selectedProject && (reply || b.focus)) {
+      if (reply?.kind === "project" && !b.text && !b.images?.length) {
+        const memory = await pendingMemoryProject(db,reply,source => this.parseMemory(source,execMeter(db,null)));
+        if (memory) return db.tx(() => {
+          const receipt = finishMemoryProject(db,memory,b.key,b.text,{kind:"select",project:selectedProject},reply);
+          db.run("UPDATE main_messages SET project_id=? WHERE id=?",selectedProject.id,receipt.id);
+          return receipt;
+        });
+        return this.resolveProject(reply.id,{kind:"select",workspaceId:selectedProject.id},{...b,oneTimeChoice:true});
+      }
+      const result = reply ?? currentWorkerQuestion(db,b.focus!) ?? db.one(
+        "SELECT m.* FROM main_messages m JOIN agent_runs r ON m.origin='run:'||r.id WHERE r.goal_id=? ORDER BY m.seq DESC LIMIT 1", b.focus!);
+      if (!result || result.role !== "assistant" || !(result.origin?.startsWith("run:") || followupFor(db,result)))
+        throw new Problem(say("Reply to the investigation result to continue in this project."));
+      return this.continueInProject(b,result,selectedProject);
+    }
     if (reply?.role === "assistant" && (reply.origin?.startsWith("run:") || reply.kind === "question" && followupFor(db,reply))) {
       const name = correctionProjectName(text);
       if (name) {
@@ -698,7 +722,7 @@ export class MainConversation {
         return this.continueInProject(b,reply,project);
       }
     }
-    if (!b.images?.length && !b.focus) {
+    if (!selectedProject && !b.images?.length && !b.focus) {
       const memoryCard = reply ?? db.one("SELECT * FROM main_messages ORDER BY seq DESC LIMIT 1");
       if (memoryCard?.role === "assistant" && ["question", "ack", "project"].includes(memoryCard.kind)) {
         const pending = await pendingMemoryProject(db, memoryCard, source => this.parseMemory(source, execMeter(db, null)));
@@ -742,7 +766,7 @@ export class MainConversation {
           "SELECT * FROM main_project_questions WHERE message_id=?",
           b.replyTo,
         )
-      : !b.focus
+      : !b.focus && !selectedProject
         ? db.all(`SELECT * FROM main_project_questions WHERE resolved_by IS NULL AND
           request_id=(SELECT id FROM main_messages WHERE role='user' ORDER BY seq DESC LIMIT 1)`)
         : [];
@@ -756,7 +780,7 @@ export class MainConversation {
         throw new Problem(say("Project already selected. Reply to the acceptance message."), 409);
       if (b.replyTo)
         throw new Problem(say("Confirm a project below the question or reply with an enabled project name."));
-    } else if (!pending.length && !b.focus && !b.images?.length) {
+    } else if (!selectedProject && !pending.length && !b.focus && !b.images?.length) {
       const last = reply ?? db.one("SELECT * FROM main_messages ORDER BY seq DESC LIMIT 1");
       const handled = await this.answerOlderProjectQuestion(last, b);
       if (handled) return handled;
@@ -770,13 +794,13 @@ export class MainConversation {
         "SELECT id,role,kind,substr(body,1,400) body,created FROM main_messages WHERE kind IN('message','ack','question','status','answer','directory') ORDER BY seq DESC LIMIT 8",
       )
       .reverse();
-    const last = recent.at(-1);
+    const last = selectedProject ? undefined : recent.at(-1);
     const refs = (id: string) =>
       db
         .all("SELECT goal_id FROM main_refs WHERE message_id=?", id)
         .map((r) => r.goal_id as string);
     // Read the actual last message: the abbreviated routing history omits results.
-    const latest = reply ?? db.one("SELECT * FROM main_messages ORDER BY seq DESC LIMIT 1");
+    const latest = reply ?? (selectedProject ? undefined : db.one("SELECT * FROM main_messages ORDER BY seq DESC LIMIT 1"));
     const directoryAnswer = latest?.kind === "question" && couldAskForWorkingProject("",latest.body) &&
       writtenProjectDecision(text,db.projects());
     const intake = !b.focus && !directoryAnswer ? pendingMaterial(db,latest) : undefined;
@@ -1030,6 +1054,7 @@ export class MainConversation {
         })),
         ...(catalog.shortened ? { limitedGoalCatalog: true } : {}),
         projects: directory.projects,
+        ...(selectedProject ? {selectedProject:selectedProject.name} : {}),
         ...(directory.shortened ? {limitedProjectCatalog: true} : {}),
         ...(subject ? { identifySubject: subject } : {}),
         ...(observeChoices ? {observeProjectChoice:true} : {}),
@@ -1049,7 +1074,7 @@ export class MainConversation {
           addressedBy: reply ? "reply" : b.focus ? "selected_assignment" : "previous_message",
           ...(possibleLegacyQuestion ? {unmarkedResult:true} : {}),
         },
-        recent: selectionQuestion ? [] : recent.map((m) => ({
+        recent: selectionQuestion || selectedProject ? [] : recent.map((m) => ({
           role: m.role,
           text: m.body,
           goals: refs(m.id).filter(id => visible.has(id)),
@@ -1202,6 +1227,8 @@ export class MainConversation {
       if (jobs.length > 1 || (jobs.length && actions.some(a => a.clause && a.type !== "work"))) throw new Problem(say("Select the assignment that should receive the images."));
       if (actions.length === 1 && jobs.length && material?.kind !== "complete") actions = [{ ...jobs[0], text }];
     }
+    if (selectedProject && !actions.every(a => ["work","talk","clarify"].includes(a.type)))
+      throw new Problem(say("Describe the work to perform in the selected project."));
     // Capture worker input before clarifying or dropping any actions. Project
     // selection and memory matching still use the action's own interpretation.
     const briefs = new Map<Intent, AcceptedBrief>();
@@ -1216,7 +1243,7 @@ export class MainConversation {
       } else if (actions.length === 1) {
         if (followup?.clarification && a.target === followup.goal) {
           briefs.set(a, { request: followup.clarification.request, clarification: text });
-        } else if (a === awaitingProject || followup || b.images?.length || separateFromProject || (!reply && !b.focus && latest?.kind !== "question")) {
+        } else if (selectedProject || a === awaitingProject || followup || b.images?.length || separateFromProject || (!reply && !b.focus && latest?.kind !== "question")) {
           briefs.set(a, { request: text });
         }
       }
@@ -1313,6 +1340,7 @@ export class MainConversation {
         b.focus ?? null,
       );
       if (b.images?.length) attachImages(db, user, b.images);
+      if (selectedProject) db.run("UPDATE main_messages SET project_id=? WHERE id=?",selectedProject.id,user);
       if (material?.kind === "complete" && intake) {
         if (db.one("SELECT 1 FROM main_intake_answers WHERE question_id=?",intake.question))
           throw new Problem(say("This clarification was already answered. Check the latest message."),409);
@@ -1383,8 +1411,8 @@ export class MainConversation {
           const records = a.type === "work" && (!bound.length || a.clause) ? matchingMemories(db,source,a.text,mode,a.subject,!!brief) : [];
           const projects = hint ? db.projects() : [];
           const remembered = hint && !needsChoice && records.length ? rememberedFolder(records,projects,source,hint) : undefined;
-          let project: Row | undefined;
-          if (hint) {
+          let project: Row | undefined = selectedProject;
+          if (!project && hint) {
             const matches = projects.filter((p) => sameName(p.name, hint));
             if (
               matches.length === 1 &&

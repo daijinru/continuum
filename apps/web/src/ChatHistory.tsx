@@ -274,6 +274,7 @@ function Message({
               </span>
             )}
           </div>
+          {m.projectName && <span className="selected-project">@{m.projectName}</span>}
           {m.quote && <Quote quote={m.quote} jump={jump} />}
           {m.body.length > 800 ? (
             <LongMessage text={m.body} messageId={fileMessageId} />

@@ -1598,3 +1598,46 @@ dialog::backdrop {
 .image-dialog button { display: block; margin: 0 0 6px auto; }
 
 .reply-image { display: inline-flex; flex-direction: column; align-items: flex-start; max-width: 100%; vertical-align: middle; }
+
+.project-entry { position: relative; }
+.project-menu {
+  position: absolute;
+  z-index: 2;
+  inset: auto 0 calc(100% + 4px);
+  max-height: min(40vh, 18rem);
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 5px 16px #0002;
+}
+.project-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+.project-menu button:hover, .project-menu [aria-selected=true] { background: var(--bg); }
+.project-menu button span { min-width: 0; overflow-wrap: anywhere; }
+.project-menu small { display: block; color: var(--muted); }
+.selected-project {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  margin: 0 0 4px;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.selected-project button { border: 0; margin: 0; min-height: 24px; padding: 2px; background: transparent; }
+.compose-entry .send-btn.with-project { border-radius: 6px; width: auto; height: auto; padding: 4px 8px; }

@@ -1,5 +1,10 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "Give an assignment, @ a project, or paste an image…": "交代工作、用 @ 选目录，或粘贴图片…",
+  "Start in this project": "在此目录开始",
+  "Continue in this project": "在此目录继续调查",
+  "Remove project": "移除目录",
+  "No matching enabled projects": "没有匹配的已启用目录",
   "Remember this project": "记住这个项目",
   "Don't ask about this choice again": "这项选择不再提醒",
   "All assignments in this profile": "此工作台的所有委托",
