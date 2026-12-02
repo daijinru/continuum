@@ -4,7 +4,7 @@ import { routingCatalog, routingProjects, resolveCatalogTarget, directedActions,
 import { describesSelectedRun, directRestore, explicitResumeScope, isLifecycleOperation, namedLifecycleRequest, requestedControl, selectedAssignmentName } from "./assignment-controls.ts";
 import { decideMemory, directMemoryChange, finishMemoryProject, linkedMemoryRequest, memoryCommand, memoryProjectAnswer, pendingMemoryProject, proposeMemory, scopedProjectChange } from "./memory-requests.ts";
 import { genericProjectLabel, mentions, memorySubject, matchingMemories, rememberedFolder, rememberAssignmentNotes } from "./chat-memory.ts";
-import { couldAskForWorkingProject, declinesProjectLearning, observeProjectChoice, projectReplyChoice, requiresApprovalToStart, startsSeparateAssignment } from "./project-choices.ts";
+import { correctedProject, correctionProjectName, couldAskForWorkingProject, declinesProjectLearning, observeProjectChoice, projectReplyChoice, requiresApprovalToStart, startsSeparateAssignment } from "./project-choices.ts";
 import { language, say } from "./language.ts";
 import { attachImages } from "./chat-images.ts";
 import { linkMaterialAssignment, pendingMaterial } from "./prestart-material.ts";
@@ -606,6 +606,39 @@ export class MainConversation {
       return { id: user };
     });
   }
+  private continueInProject(b: Send, reply: Row, project: Row) {
+    const { db } = this.s;
+    return db.tx(() => {
+      const followup = followupFor(db, reply);
+      const runId = followup?.run ?? (reply.origin?.startsWith("run:") ? reply.origin.slice(4) : undefined);
+      const run = runId && this.s.run(runId);
+      if (!run || followup?.clarification?.plan || (b.focus && b.focus !== run.goal_id) ||
+          !db.one("SELECT 1 FROM dispatchable_goals WHERE id=?", run.goal_id))
+        throw new Problem(say("This result cannot start a continuation."), 409);
+      db.allowed(project.id);
+      const goal = run.goal_id;
+      const user = post(db, "user", "message", b.text, [goal], "in:" + b.key, reply.id, b.key, b.focus ?? null);
+      if (b.images?.length) attachImages(db, user, b.images);
+      const request = [b.text, say("Continue the original request in {0}.", project.name),
+        say("Previous result ({0}): {1}", run.created, followup?.original ?? reply.body)].join("\n");
+      const hasQuestion = followup && db.one("SELECT 1 FROM followup_questions WHERE message_id=?",followup.message);
+      if (hasQuestion) {
+        if (!answerFollowup(db, followup, user, request, {revised:true, clause:b.text}))
+          throw new Problem(say("This result cannot start a continuation."), 409);
+        if (followup.clarification) resolveFollowupClarification(db,followup,user);
+      } else {
+        const latest = db.one("SELECT id FROM agent_runs WHERE goal_id=? ORDER BY created DESC,rowid DESC LIMIT 1",goal);
+        if (latest?.id !== run.id || run.status !== "succeeded" ||
+            db.one("SELECT 1 FROM user_messages WHERE goal_id=? AND status IN ('queued','dispatching')",goal))
+          throw new Problem(say("This result cannot start a continuation."), 409);
+        db.run("INSERT INTO user_messages(id,goal_id,scope,ref,content,created,status,source_run) VALUES(?,?,'goal',?,?,?,'queued',?)",
+          user,goal,goal,request,now(),run.id);
+      }
+      db.run("UPDATE user_messages SET project_id=? WHERE id=?",project.id,user);
+      post(db,"assistant","ack",say("Queued to continue in “{0}”.",project.name),[goal],"ack:"+user,user);
+      return {id:user};
+    });
+  }
   private receiveImages(b: Send, text: string, reply?: Row) {
     const { db } = this.s;
     const images = b.images!;
@@ -657,6 +690,14 @@ export class MainConversation {
     const reply = b.replyTo
       ? db.must("SELECT * FROM main_messages WHERE id=?", b.replyTo)
       : undefined;
+    if (reply?.role === "assistant" && (reply.origin?.startsWith("run:") || reply.kind === "question" && followupFor(db,reply))) {
+      const name = correctionProjectName(text);
+      if (name) {
+        const project = correctedProject(db.projects(), name);
+        if (!project) throw new Problem(say("Choose an enabled project matching “{0}”.",name));
+        return this.continueInProject(b,reply,project);
+      }
+    }
     if (!b.images?.length && !b.focus) {
       const memoryCard = reply ?? db.one("SELECT * FROM main_messages ORDER BY seq DESC LIMIT 1");
       if (memoryCard?.role === "assistant" && ["question", "ack", "project"].includes(memoryCard.kind)) {

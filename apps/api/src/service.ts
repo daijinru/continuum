@@ -182,7 +182,8 @@ export class Service {
   }
   context(run: Row): Context {
     const goal = this.goal(run.goal_id);
-    const workspace = this.db.allowed(goal.workspace_id);
+    const workspaceId = this.db.runWorkspace(run.id);
+    const workspace = this.db.allowed(workspaceId);
     const baseline = run.thread_id
       ? this.db.one("SELECT total FROM token_usage WHERE source=?", "thread:" + run.thread_id)?.total
       : 0;
@@ -205,7 +206,7 @@ export class Service {
       managedCommission: !!this.db.one(
         "SELECT 1 FROM managed_commissions WHERE goal_id=? AND workspace_id=?",
         goal.id,
-        goal.workspace_id,
+        workspaceId,
       ),
       instruction: run.instruction + followupInstruction(this.db, run.goal_id, run.key, run.thread_id) +
         (!run.thread_id && this.config().memoryMode === "automatic" ? memoryInstruction(this.db,goal.id) : ""),
@@ -244,7 +245,7 @@ export class Service {
         run.id,
       );
   }
-  reserve(goal: Row, key: string, instruction: string, thread: string | null) {
+  reserve(goal: Row, key: string, instruction: string, thread: string | null, project?: string) {
     const db = this.db;
     const mainTask = db.one(`SELECT t.mode, EXISTS (
       SELECT 1 FROM main_refs r JOIN main_messages m ON m.id=r.message_id
@@ -267,7 +268,7 @@ export class Service {
       throw new Problem(say("This goal already has a run or an outcome awaiting verification."), 409);
     if (pendingDirectory(db, goal.id))
       throw new Problem(say("Confirm this assignment’s project folder in main chat first."), 409);
-    db.allowed(goal.workspace_id);
+    db.allowed(project ?? goal.workspace_id);
     const id = uid(),
       stamp = now();
     const projectReceipt = mainTask?.chose_project
@@ -295,6 +296,7 @@ export class Service {
     );
     if (goal.provider === "codex")
       db.run("INSERT INTO codex_turn_dispatch(run_id) VALUES(?)", id);
+    if (project) db.run("INSERT INTO run_projects VALUES(?,?)", id, project);
     this.move(this.run(id), "starting");
     db.run("INSERT INTO main_run_scope VALUES(?,?)", id, goal.constraints_json);
     return this.run(id);
@@ -318,7 +320,7 @@ export class Service {
       origin === "schedule"
         ? undefined
         : db.one(
-            "SELECT goal_id,content,source_run,workload FROM user_messages WHERE id=?",
+            "SELECT goal_id,content,source_run,workload,project_id FROM user_messages WHERE id=?",
             key,
           );
     const request = instruction || "执行目标并报告证据";
@@ -330,17 +332,19 @@ export class Service {
       throw new Problem(say("Submission ID belongs to another instruction"), 409);
     const previous = message?.source_run
       ? db.one(
-          "SELECT id,thread_id FROM agent_runs WHERE goal_id=? AND id=?",
+          "SELECT r.id,r.thread_id,w.project_id,w.workspace_id FROM agent_runs r JOIN run_workspaces w ON w.run_id=r.id WHERE r.goal_id=? AND r.id=?",
           goalId,
           message.source_run,
         )
       : continuation
         ? db.one(
-            "SELECT id,thread_id FROM agent_runs WHERE goal_id=? AND thread_id IS NOT NULL ORDER BY created DESC LIMIT 1",
+            "SELECT r.id,r.thread_id,w.project_id,w.workspace_id FROM agent_runs r JOIN run_workspaces w ON w.run_id=r.id WHERE r.goal_id=? AND r.thread_id IS NOT NULL ORDER BY r.created DESC,r.rowid DESC LIMIT 1",
             goalId,
           )
         : null;
     if (continuation && !previous) throw new Problem(say("No thread available to resume"));
+    const project = message?.project_id ?? previous?.project_id;
+    const sameDirectory = !message?.project_id || previous?.workspace_id === project;
     const prompt = [
       ...(goal.description.startsWith(goal.title) ? [] : [goal.title]),
       goal.description,
@@ -357,7 +361,8 @@ export class Service {
           goal,
           key,
           prompt,
-          previous?.thread_id || null,
+          sameDirectory ? previous?.thread_id || null : null,
+          project,
         );
         return { run, context: this.context(run) };
       }));
@@ -375,7 +380,7 @@ export class Service {
               now(),
               previous?.id ?? null,
             );
-          holdDirectory(db, goal, e.message);
+          if (!project || project === goal.workspace_id) holdDirectory(db, goal, e.message);
         });
       }
       throw e;
@@ -617,13 +622,16 @@ export class Service {
   }
   private approvalGrant(item: Row): ApprovalGrant | undefined {
     if (item.single_use) return;
+    const matchingProject = this.db.one(`SELECT 1 FROM active_goal_approval_grants a
+      JOIN run_workspaces w ON w.workspace_id=a.workspace_id WHERE a.goal_id=? AND w.run_id=?`, item.goal_id,item.run_id);
     if (item.masked_command) {
+      if (!matchingProject) return;
       const source = this.maskedCommandGrant(item.goal_id);
       return source ? { source, actor: "goal_grant" } : undefined;
     }
     if (!item.allow_for_run) return;
     const source = this.goalGrant(item.goal_id);
-    if (source) return { source, actor: "goal_grant" };
+    if (source && matchingProject) return { source, actor: "goal_grant" };
     const run = this.runGrants.get(item.run_id);
     if (run) return { source: run, actor: "run_grant" };
   }
@@ -679,7 +687,7 @@ export class Service {
       (item.expires && item.expires <= now()) ||
       run.finished ||
       run.status === "unknown" ||
-      item.scope !== this.db.allowed(goal.workspace_id) ||
+      item.scope !== this.db.allowed(this.db.runWorkspace(run.id)) ||
       goal.state !== "active"
     )
       throw new Problem(say("This command can no longer be verified. Refresh the approval page."), 409);
@@ -737,11 +745,12 @@ export class Service {
       await this.expire(item);
       throw new Problem(say("Request expired. Check the linked run."), 409);
     }
-    const newRunGrant = d.decision === "approve_run" && !this.goalGrant(run.goal_id);
+    const newRunGrant = d.decision === "approve_run";
     const approving = d.decision === "approve" || d.decision === "approve_run" || d.decision === "approve_goal";
     if (approving) {
       const goal = this.goal(run.goal_id);
-      const workspace = db.allowed(goal.workspace_id);
+      const workspaceId = db.runWorkspace(run.id);
+      const workspace = db.allowed(workspaceId);
       if (item.risk.includes("仅可拒绝"))
         throw new Problem(say("Could not display the full scope of the request."));
       if (item.masked_command && !grant) {
@@ -768,11 +777,12 @@ export class Service {
       // switch or withdrawal during the reply must not recreate consent.
       if (d.decision === "approve_goal")
         db.tx(() => {
+          db.run("DELETE FROM goal_approval_grants WHERE goal_id=? AND workspace_id<>?", goal.id, workspaceId);
           if (!this.goalGrant(goal.id)) {
             const saved = db.run(
               "INSERT INTO goal_approval_grants(goal_id,workspace_id,source) VALUES(?,?,?) ON CONFLICT(goal_id) DO NOTHING",
               goal.id,
-              goal.workspace_id,
+              workspaceId,
               id,
             );
             if (!saved.changes)
@@ -857,7 +867,7 @@ export class Service {
         );
       });
       if (d.decision === "approve_goal") this.runGrants.delete(run.id);
-      if (newRunGrant && !this.goalGrant(run.goal_id)) {
+      if (newRunGrant) {
         const current = this.run(run.id);
         if (!current.finished && current.status !== "unknown") this.runGrants.set(run.id, id);
       }

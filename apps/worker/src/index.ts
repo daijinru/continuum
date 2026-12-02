@@ -1,3 +1,5 @@
+import { post } from "../../api/src/main-messages.ts";
+import { say } from "../../api/src/language.ts";
 import { DirectoryUnavailable, now, uid, type Row } from "../../api/src/db.ts";
 import type { Service } from "../../api/src/service.ts";
 import { checkRestoredDirectories } from "../../api/src/directory-recovery.ts";
@@ -93,6 +95,18 @@ export class Worker {
           )
         )
           continue;
+        const selectedProject = msg.project_id ?? (msg.source_run && db.one(
+          "SELECT workspace_id FROM run_projects WHERE run_id=?", msg.source_run,
+        )?.workspace_id);
+        if (selectedProject) {
+          try {
+            db.allowed(selectedProject);
+          } catch (error) {
+            post(db, "assistant", "problem", say("The selected project is unavailable. Work will continue when it is available again. {0}", (error as Error).message),
+              [msg.goal_id], "queued-project:" + msg.id);
+            continue;
+          }
+        }
         // An earlier dispatch in this batch may have yielded while the user disabled the project.
         const claimed = db.run(
           `UPDATE user_messages SET status='dispatching' WHERE id=? AND status IN('queued','dispatching')

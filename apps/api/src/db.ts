@@ -106,6 +106,7 @@ export class Store {
       "031_followup_answer_text.sql",
       "032_memory_project_questions.sql",
       "033_prestart_material.sql",
+      "034_run_projects.sql",
     ].entries()) {
       const version = index + 1;
       const migrated =
@@ -180,6 +181,9 @@ export class Store {
       .all(`SELECT w.*, (SELECT count(*) FROM goals g WHERE g.workspace_id=w.id
       AND g.state NOT IN ('completed','archived')) affected
       FROM authorized_projects p JOIN workspaces w ON w.id=p.workspace_id ORDER BY w.name,w.path`);
+  }
+  runWorkspace(run: string) {
+    return this.must("SELECT workspace_id FROM run_workspaces WHERE run_id=?", run).workspace_id as string;
   }
   enabledWorkspace(id: string) {
     const w = this.must("SELECT * FROM workspaces WHERE id=?", id);
