@@ -1189,3 +1189,41 @@ test("An isolated missing-material fallback is omitted only when interpreting th
     "Please explain this example: “If the roster is missing, ask me for it.”",
   ]) assert.equal(workBeforeMaterialFallback(request),undefined,request);
 });
+
+test("An instruction can select a sequenced location or the folder identified by a missing-file condition", async t => {
+  const conditional = "If the roster is missing from the “Bay, East” project, ask me for a copy.";
+  const pointer = "Inspect that project and produce the list of departures.";
+  for (const [request,evidence,shouldDispatch] of [
+    ["先到项目「Bay, East」检查交班表。只有没记班次才让我补充。","项目「Bay, East」",true],
+    ["请先在「Bay, East」目录核对票数。","先在「Bay, East」目录",true],
+    ["从「Bay, East」项目现存文件提取所有展品编号。如果缺少登记表再问我。","「Bay, East」项目",true],
+    ["请先从「Bay, East」项目现存文件提取编号。","「Bay, East」项目",true],
+    ["从「Bay, East」项目现存文件提取编号后写到「West」项目。","「Bay, East」项目",false],
+    ["根据样例“从「Bay, East」项目现存文件提取编号”拟一份说明。","「Bay, East」项目",false],
+    [conditional + " " + pointer,pointer,true],
+    ["If the roster is missing from the Bay, East project, ask me for a copy. " + pointer,pointer,false],
+    [conditional + " Tell me which folder I should select.",conditional,false],
+    [conditional + " You may inspect that project if I approve later.",conditional,false],
+    ["If the roster is absent in the “Bay, East” project but present in the “West” project, ask me. " + pointer,pointer,false],
+    ["If the roster is missing from the “Bay, East” project, ask me whether to use “West”. " + pointer,pointer,false],
+    [conditional + " “" + pointer + "” is an example.",conditional,false],
+    ["If the roster is missing from the “West” or “Bay, East” project, ask me. " + pointer,pointer,false],
+    ["If the roster is missing from the “Bay, East” project, ask me. The previous job used West. " + pointer,pointer,false],
+  ] as const) {
+    const f = await fixture(t);
+    const target = f.app.db.workspace(mkdtempSync(join(f.app.db.home,"east-")),"Bay, East");
+    f.app.db.workspace(mkdtempSync(join(f.app.db.home,"west-")),"West");
+    f.app.conversation.route = async () => [work("Inspect project files.",{project:"Bay, East",projectEvidence:evidence})];
+    f.app.conversation.readMaterialTiming = async () => undefined;
+    const key = uid(), message = await f.send(request,key);
+    assert.equal(message.kind, shouldDispatch ? "ack" : "project",request);
+    await f.restart();
+    assert.equal((await f.send(request,key)).id,message.id);
+    const workers = await f.run();
+    assert.equal(workers.length,shouldDispatch ? 1 : 0);
+    if (shouldDispatch) {
+      assert.equal(workers[0].workspace,target.path);
+      assert.ok(workers[0].instruction.includes(request));
+    }
+  }
+});
