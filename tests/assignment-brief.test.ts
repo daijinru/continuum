@@ -1175,3 +1175,17 @@ test("Explicit pre-start content takes precedence over an unrelated intake quest
   assert.equal((await offline.send(request)).body,"Which year?");
   assert.deepEqual(await offline.run(),[]);
 });
+
+test("An isolated missing-material fallback is omitted only when interpreting the immediate request",async () => {
+  const { workBeforeMaterialFallback } = await import("../apps/api/src/main-model.ts");
+  const start = "Check the project files and draft a schedule.";
+  assert.equal(workBeforeMaterialFallback(start + " If there is no roster in that folder, ask me to provide it."), start);
+  assert.equal(workBeforeMaterialFallback("请在项目核对票据，若缺存根请先问我。写出数量。"), "请在项目核对票据。写出数量。");
+  for (const request of [
+    start + " If there is no roster, ask me for approval before you start.",
+    "Ask me for the week first. " + start + " If the roster is missing, ask me for it.",
+    "Check the project if the roster is missing, ask me for it.",
+    "请在项目核对票据。如果缺存根，请先问我并等我批准开工。",
+    "Please explain this example: “If the roster is missing, ask me for it.”",
+  ]) assert.equal(workBeforeMaterialFallback(request),undefined,request);
+});

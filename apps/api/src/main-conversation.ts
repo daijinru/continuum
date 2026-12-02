@@ -1106,7 +1106,7 @@ export class MainConversation {
     if (freshRequest && !intake && !selection && !followup && intakeAction &&
         ["work","clarify","talk"].includes(intakeAction.type) && mentionsMaterialHandoff(text)) {
       try {
-        const timing = await this.readMaterialTiming(text,b.images?.length ?? 0,execMeter(db,null));
+        const timing = await this.readMaterialTiming(text,b.images?.length ?? 0,execMeter(db,null),intakeAction);
         if (timing?.type === "work" && intakeAction.type === "work") {
           if (intakeAction.workload !== "deep") intakeAction.workload = timing.workload;
         } else if (timing) actions = [timing];
