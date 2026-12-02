@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Store } from "../apps/api/src/db.ts";
@@ -14,6 +15,51 @@ test("数据库迁移可重复打开，同时只允许一个服务持有数据�
   assert.equal(reopened.all("SELECT * FROM schema_migrations").length, 33);
   reopened.close();
 });
+for (const branch of ["answer text", "run withdrawals"]) {
+  test(`Opening and reopening a version-30 database from the ${branch} branch preserves its records`, t => {
+    const path = mkdtempSync(join(tmpdir(), "continuum-upgrade-"));
+    t.after(() => rmSync(path, { recursive: true, force: true }));
+    const legacy = new DatabaseSync(join(path, "continuum.sqlite"));
+    const migrations = new URL("../migrations/", import.meta.url);
+    const apply = (file: string) => legacy.exec(readFileSync(new URL(file, migrations), "utf8"));
+    for (const file of readdirSync(migrations).filter(file => /^\d{3}_/u.test(file)).sort()) {
+      const version = Number(file.slice(0, 3));
+      if (version >= 30) break;
+      apply(file);
+      legacy.prepare("INSERT INTO schema_migrations VALUES(?, 'original')").run(version);
+    }
+    const hasAnswer = branch === "answer text";
+    apply(hasAnswer ? "031_followup_answer_text.sql" : "030_run_withdrawals.sql");
+    legacy.exec(`
+      INSERT INTO schema_migrations VALUES(30,'original');
+      INSERT INTO workspaces VALUES('w','Test','/test',1);
+      INSERT INTO goals VALUES('g','Test','','','{}','completed',3,'w','demo','then','then');
+      INSERT INTO agent_runs VALUES('r','g','demo','thread','turn','succeeded','','key','then','then','then');
+      INSERT INTO main_messages(id,role,kind,body,created) VALUES
+        ('q','assistant','question','Question','then'), ('a','user','text','Reply','then');
+      INSERT INTO followup_questions(message_id,run_id,question,answer_id) VALUES('q','r','Question','a');
+    `);
+    if (hasAnswer) legacy.exec("UPDATE followup_questions SET answer_text='kept reply'");
+    else legacy.exec("INSERT INTO run_withdrawals VALUES('r'); INSERT INTO codex_turn_dispatch VALUES('r',1)");
+    legacy.close();
+
+    for (let open = 0; open < 2; open++) {
+      const store = new Store(path);
+      try {
+        assert.equal(store.must("SELECT answer_text FROM followup_questions WHERE answer_id='a'").answer_text,
+          hasAnswer ? "kept reply" : null);
+        assert.equal(store.all("SELECT run_id FROM run_withdrawals").length, hasAnswer ? 0 : 1);
+        assert.equal(store.one("SELECT attempted FROM codex_turn_dispatch WHERE run_id='r'")?.attempted,
+          hasAnswer ? undefined : 1);
+        assert.equal(store.must("SELECT count(*) AS n FROM main_intake_answers").n, 0);
+        assert.equal(store.must("SELECT count(*) AS n FROM schema_migrations WHERE version BETWEEN 30 AND 33").n, 4);
+        assert.deepEqual(store.all("PRAGMA foreign_key_check"), []);
+      } finally {
+        store.close();
+      }
+    }
+  });
+}
 test("终态和未知态转换，凭据脱敏", () => {
   assert.equal(canMove("succeeded", "running"), false);
   assert.equal(canMove("unknown", "succeeded"), true);
