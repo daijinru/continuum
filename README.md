@@ -48,6 +48,18 @@ Closing the last window leaves reminders running. Reopen main chat from the menu
 
 Before switching an existing workspace, run `pnpm desktop:test` against the packaged app. It uses temporary data to check background reminders, crash recovery, and quitting. Wait for active assignments to finish, disable the old launcher, confirm the port is available, and back up the data directory. In `~/Library/Application Support/Continuum/workbench.json`, set `dataDirectory` to the existing absolute path. Set `codexBinDirectory` if you need a particular Codex CLI. Reusing the directory preserves paths referenced by historical records. To roll back, quit the desktop app and restore the old launcher. The default local port is 4317.
 
+### Publish a Mac release
+
+Choose a tag in the form `vYEAR.MONTH.NUMBER`. Start the number at 1 each month and increment it for each release. For example, to release the latest commit on `origin/main` as the second release of December 2026, run the following commands.
+
+```sh
+git fetch origin main
+git tag v2026.12.2 origin/main
+git push origin refs/tags/v2026.12.2
+```
+
+GitHub Actions builds the tagged commit on an Apple silicon Mac, then unzips and tests the app before publishing the ZIP to [GitHub Releases](https://github.com/daijinru/continuum/releases). The app version matches the tag. It uses an ad hoc signature and has not been notarized by Apple, so macOS may block the first launch. If the workflow fails, rerun it from the Actions tab using the same tag.
+
 ## Try two assignments
 
 > Watch GitHub Trending for new tools that non-developers can use. Tell me when you find something worth trying. Also remind me on Friday morning to prepare for the weekly meeting.

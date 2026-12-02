@@ -50,6 +50,18 @@ pnpm dev
 
 已有工作台切换前，先运行 `pnpm desktop:test`。它会打开刚构建的应用，使用临时数据检查关窗后的提醒、服务异常恢复和完全退出。正式切换前等运行中的委托结束，停用原工作台启动项，确认端口释放，备份原数据目录。可在 `~/Library/Application Support/Continuum/workbench.json` 中设置 `dataDirectory` 为原数据目录的绝对路径。若原服务使用特定的 Codex CLI，再将 `codexBinDirectory` 设为包含该命令的绝对目录。直接沿用原目录可以保留历史记录中引用的项目路径。回退时完全退出桌面端，再恢复原启动项。工作台默认监听本机 4317 端口。
 
+### 发布 Mac 版
+
+标签格式为 `v年.月.当月发布序号`，每月从 1 开始计数。例如，要把 `origin/main` 最新提交作为 2026 年 12 月的第二版发布，可以运行以下命令。
+
+```sh
+git fetch origin main
+git tag v2026.12.2 origin/main
+git push origin refs/tags/v2026.12.2
+```
+
+GitHub Actions 会在 Apple 芯片 Mac 上构建标签对应的提交，解压并测试应用，再把 ZIP 发布到 [GitHub Releases](https://github.com/daijinru/continuum/releases)。应用版本号与标签一致。安装包使用本机签名，未经 Apple 公证，macOS 首次打开时可能拦截。如果流程失败，可在 Actions 页面重新运行同一次发布。
+
 ## 试着交代两件事
 
 > 帮我留意 GitHub 热榜上适合普通人用的新工具，有值得看的再说。另外，周五上午提醒我准备周会。

@@ -11,6 +11,12 @@ if (
   process.versions.node.split(".")[0] !== "24"
 )
   throw Error("在目标架构的 Mac 上使用 Node 24 构建桌面端。");
+const releaseTag = process.env.CONTINUUM_RELEASE_TAG;
+if (
+  releaseTag !== undefined &&
+  !/^v[1-9]\d{3}\.(?:[1-9]|1[0-2])\.[1-9]\d*$/.test(releaseTag)
+)
+  throw Error("Expected a release tag like v2026.12.1 (year.month.release).");
 const stage = await mkdtemp(join(tmpdir(), "continuum-package-"));
 const ui = join(stage, "desktop"),
   service = join(stage, "workbench");
@@ -21,7 +27,7 @@ try {
     JSON.stringify({
       name: "continuum",
       productName: "Continuum",
-      version: "0.1.0",
+      version: releaseTag?.slice(1) ?? "0.1.0",
       main: "main.mjs",
     }),
   );
