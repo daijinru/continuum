@@ -28,7 +28,7 @@ export function projectStory(db: Store, run: Row, event: Row, e: Observation) {
   const goal = db.must("SELECT * FROM goals WHERE id=?", run.goal_id);
   const file = e.path
     ? verifiedFile(
-        db.must("SELECT path FROM workspaces WHERE id=?", goal.workspace_id)
+        db.must("SELECT path FROM workspaces WHERE id=?", db.runWorkspace(run.id))
           .path,
         e.path,
       )
@@ -147,7 +147,7 @@ export function reports(
     `SELECT m.id,g.id goal_id,g.title goal,r.id run_id,r.provider,
       g.title title,m.title summary,w.name workspace,'insight' category,'reported' verification,
       e.received updated,e.seq last_seq
-    FROM raw_events e JOIN agent_runs r ON r.id=e.run_id JOIN goals g ON g.id=r.goal_id JOIN workspaces w ON w.id=g.workspace_id
+    FROM raw_events e JOIN agent_runs r ON r.id=e.run_id JOIN goals g ON g.id=r.goal_id JOIN run_workspaces rw ON rw.run_id=r.id JOIN workspaces w ON w.id=rw.workspace_id
     JOIN raw_events m ON m.seq=(SELECT max(x.seq) FROM raw_events x
       WHERE x.run_id=r.id AND x.type='agent.message' AND x.seq<=e.seq)
     WHERE coalesce(json_extract(m.payload,'$.delivery'),'') != 'async'

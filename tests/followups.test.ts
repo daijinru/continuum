@@ -876,3 +876,26 @@ test("Only present approval directed at the discussed method can trigger a conse
     "I approve that method, but do not run it.", "我还没同意这个方案。", "我同意这个方案，但先不要执行。"])
     assert.equal(explicitPlanApproval(text),false,text);
 });
+
+test("A project correction in a result reply dispatches once in the selected folder", async t => {
+  const { api, goal, original } = await fixture(true);
+  t.after(() => api.app.close());
+  const project = api.db.workspace(mkdtempSync(join(tmpdir(), "corrected-")), "sample-fix-bug");
+  api.conversation.route = async () => intent("preference", goal.id, "save the directory");
+  const reply = { key: uid(), text: "提到 用户日志 这一块，你应该使用 sample fix bug 目录", replyTo: original.id };
+  await api.conversation.send(reply);
+  await api.conversation.send(reply);
+  const starts: Context[] = [];
+  api.s.adapters.codex.start = async ctx => {
+    starts.push(ctx);
+    ctx.emit({key:"done",type:"run.completed",title:"Done"});
+  };
+  await api.worker.tick();
+  assert.deepEqual(starts.map(ctx => ctx.workspace), [project.path]);
+  assert.equal(starts[0].thread, null);
+  assert.match(starts[0].instruction, /排查合成样例/);
+  assert.ok(starts[0].instruction.includes(reply.text));
+  assert.equal(api.s.goal(goal.id).workspace_id, goal.workspace_id);
+  assert.equal(api.s.goal(goal.id).constraints_json, "[]");
+  assert.ok(timeline(api.db).some(m => m.kind === "ack" && m.body.includes(project.name)));
+});

@@ -233,3 +233,22 @@ export function observeProjectChoice(
     project.id,
   );
 }
+
+// Resolve an instruction about the current investigation. Only the registered
+// name may vary in spacing or punctuation, never the surrounding instruction.
+export function correctionProjectName(text: string) {
+  const source = text.trim().replace(/[。.!！]$/u, "").trim();
+  const directive = source.replace(/^(?:(?:提到|关于)[^，,。！？\n]{1,60}(?:这[一块部分]+)?[，,]\s*)/u, "");
+  const match = /^(?:(?:你|这次|本次|现在|请|应该|应当|需要)\s*)*(?:改用|换用|切换到|使用|用|去|到|在)\s*(.+?)\s*(?:这个)?(?:项目|工作区|目录|文件夹)(?:[里中下内])?(?:[，,]?\s*(?:再|继续|重新|接着)?(?:调查|排查|查找|查|找|查看|核对)(?:一下|日志|记录|原问题)?)?$/u.exec(directive)
+    ?? /^(?:please\s+)?(?:use|switch to|continue in|look in|check in)\s+(?:the\s+)?(.+?)\s+(?:folder|project|workspace|directory)(?:\s+(?:to|and)\s+(?:continue|investigate|check again))?$/iu.exec(directive);
+  if (!match || /[，,。；;！？?!\n]/u.test(match[1])) return;
+  return match[1].trim().replace(/^[“「『"](.+)[”」』"]$/u, "$1");
+}
+
+export function correctedProject(projects: Row[], name: string) {
+  const normalized = (value: string) => value.normalize("NFKC").trim().toLowerCase();
+  const exact = projects.filter(p => normalized(p.name) === normalized(name));
+  const compact = (value: string) => normalized(value).replace(/[\s_-]+/gu, "");
+  const matches = exact.length ? exact : projects.filter(p => compact(p.name) === compact(name));
+  return matches.length === 1 && matches[0].enabled ? matches[0] : undefined;
+}

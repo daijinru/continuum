@@ -19,14 +19,11 @@ export function messageFile(
   preview = false,
 ) {
   const message = db.must(
-    `SELECT m.body,r.id run_id,coalesce((
-        SELECT h.workspace_id FROM directory_holds h WHERE h.goal_id=g.id
-        AND h.replacement_path IS NOT NULL AND h.resolved_at>=r.created
-        ORDER BY h.resolved_at LIMIT 1),g.workspace_id) workspace_id
+    `SELECT m.body,r.id run_id,w.workspace_id
      FROM main_messages m
      LEFT JOIN raw_events e ON m.origin='event:'||m.id AND e.id=m.id
      JOIN agent_runs r ON r.id=coalesce(e.run_id,substr(m.origin,5))
-     JOIN goals g ON g.id=r.goal_id
+     JOIN run_workspaces w ON w.run_id=r.id
      WHERE m.id=? AND m.role='assistant' AND (m.origin LIKE 'run:%' OR e.id IS NOT NULL)`,
     id,
   );
