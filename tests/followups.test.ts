@@ -921,3 +921,25 @@ test("A project-only reply binds the selected ID across retries and rejects an u
   assert.equal(api.s.goal(goal.id).workspace_id,goal.workspace_id);
   assert.equal(timeline(api.db).find(row => row.id === reply.key)?.projectName,folder.name);
 });
+
+test("A future-only project mention offers a scoped default without consuming the worker question", async t => {
+  const {api,original,goal} = await fixture(true);
+  t.after(() => api.app.close());
+  const folder = api.db.workspace(mkdtempSync(join(tmpdir(),"future-")), "Log desk");
+  api.db.workspace(mkdtempSync(join(tmpdir(),"other-desk-")), "Log desk");
+  const text = "以后查 Juniper 日志都用这里，这次不用重跑。";
+  api.conversation.parseMemory = async () => ({op:"save",kind:"project",subject:"Juniper",cue:"日志",value:""});
+  const input = {key:uid(),text,replyTo:original.id,workspaceId:folder.id};
+  await api.conversation.send(input);
+  await api.conversation.send(input);
+  const proposal = timeline(api.db).at(-1)!;
+  assert.equal(proposal.kind,"memory");
+  assert.equal(api.db.all("SELECT id FROM user_messages WHERE status='queued'").length,0);
+  assert.equal(api.db.must("SELECT answer_id FROM followup_questions WHERE message_id=?",original.id).answer_id,null);
+  assert.equal(api.db.all("SELECT id FROM chat_memory WHERE kind='project'").length,0);
+  const confirm = await api.app.inject({method:"POST",url:"/api/v1/conversation/memory/"+proposal.id,
+    headers:{"x-continuum-token":api.token},payload:{apply:true}});
+  assert.equal(confirm.statusCode,200,confirm.body);
+  assert.equal(api.db.must("SELECT value FROM chat_memory WHERE subject='Juniper' AND cue='日志'").value,folder.id);
+  assert.equal(api.s.goal(goal.id).constraints_json,"[]");
+});

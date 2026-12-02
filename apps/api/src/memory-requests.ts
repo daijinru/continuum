@@ -393,6 +393,7 @@ export function proposeMemory(
   plan: ProjectChange,
   reply?: Row,
   confirmedScope?: RememberedScope,
+  selectedProject?: Row,
 ) {
   const previous = reply && linkedMemoryRequest(db, reply.id);
   const user = post(
@@ -478,6 +479,12 @@ export function proposeMemory(
       kind === "project"
         ? (db.projects().find((w) => w.id === value)?.name ?? "")
         : value;
+  } else if (kind === "project" && selectedProject) {
+    if (value && value.toLowerCase() !== selectedProject.name.toLowerCase()) return question();
+    if (!db.projects().some(p => p.id === selectedProject.id && p.enabled))
+      throw new Problem(say("Choose an authorized project."));
+    value = selectedProject.id;
+    display = selectedProject.name + " · " + selectedProject.path;
   } else {
     if (!value || !text.toLowerCase().includes(value.toLowerCase()))
       return question();

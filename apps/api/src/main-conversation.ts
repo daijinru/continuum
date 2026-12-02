@@ -8,6 +8,7 @@ import { correctedProject, correctionProjectName, couldAskForWorkingProject, dec
 import { language, say } from "./language.ts";
 import { attachImages } from "./chat-images.ts";
 import { linkMaterialAssignment, pendingMaterial } from "./prestart-material.ts";
+import { mayRequestProjectDefault } from "../../../packages/contracts/src/chat-project.ts";
 import { maxImages } from "../../../packages/contracts/src/chat-images.ts";
 import { z } from "zod";
 import { post } from "./main-messages.ts";
@@ -698,6 +699,16 @@ export class MainConversation {
       : undefined;
     const selectedProject = b.workspaceId ? db.projects().find(p => p.id === b.workspaceId && p.enabled) : undefined;
     if (b.workspaceId && !selectedProject) throw new Problem(say("Choose an authorized project."));
+    if (selectedProject && mayRequestProjectDefault(text)) {
+      const plan = await this.parseMemory(text,execMeter(db,null),undefined,selectedProject.name);
+      if (plan.op === "save" && plan.kind === "project")
+        return db.tx(() => {
+          const result = proposeMemory(db,b.key,text,plan,reply,undefined,selectedProject);
+          if (b.images?.length) attachImages(db,result.id,b.images);
+          db.run("UPDATE main_messages SET project_id=?,reply_goal=? WHERE id=?",selectedProject.id,b.focus ?? null,result.id);
+          return result;
+        });
+    }
     if (selectedProject && (reply || b.focus)) {
       if (reply?.kind === "project" && !b.text && !b.images?.length) {
         const memory = await pendingMemoryProject(db,reply,source => this.parseMemory(source,execMeter(db,null)));
