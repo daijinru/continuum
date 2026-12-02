@@ -1076,9 +1076,9 @@ test("A direct request to ask for missing content before writing stays in chat u
   const f=await fixture(t);
   const request="In the Cedar project, write a badge. Ask me for its caption before starting.";
   f.app.conversation.route=async()=>[work(request,{project:"Cedar"})];
-  f.app.conversation.readMissingMaterial=async(source,images)=>{
+  f.app.conversation.readMaterialTiming=async(source,images)=>{
     assert.equal(source,request);assert.equal(images,0);
-    return "Which caption should I use?";
+    return work("Which caption should I use?",{type:"clarify"});
   };
   assert.equal((await f.send(request)).kind,"question");
   assert.deepEqual(await f.run(),[]);
@@ -1142,4 +1142,50 @@ test("A batch incorrectly read as continuing the old thread can start in its own
   await f.send(text);
   assert.deepEqual((await f.run()).map(c=>c.workspace),[folder.path]);
   assert.equal(f.app.db.must("SELECT count(*) n FROM agent_runs WHERE goal_id=?",old.id).n,0);
+});
+
+test("A request to inspect first can recover from a premature unlinked material question", async t => {
+  const f = await fixture(t);
+  const project = f.app.db.workspace(mkdtempSync(join(f.app.db.home, "concert-")), "Concert");
+  const request = "In the “Concert” project, read the register and list the acts. If it is absent, ask me for the register.";
+  const key = uid();
+  f.app.conversation.route = async () => [work("Please provide the register.", {type:"clarify"})];
+  f.app.conversation.readMaterialTiming = async () => work(request,{project:"Concert", workload:"standard"});
+  const accepted = await f.send(request,key);
+  assert.equal(accepted.kind,"ack");
+  const [worker] = await f.run();
+  assert.equal(worker.workspace,project.path);
+  assert.ok(worker.instruction.includes(request));
+  await f.restart();
+  await f.send(request,key);
+  assert.deepEqual(await f.run(),[]);
+  assert.equal(f.app.db.must("SELECT count(*) n FROM goals").n,1);
+});
+
+test("Explicit pre-start content takes precedence over an unrelated intake question", async t => {
+  const f = await fixture(t);
+  const request = "In the Cedar project, ask me for the year before you inspect any files.";
+  f.app.conversation.route = async () => [work("Which project?",{type:"clarify"})];
+  f.app.conversation.readMaterialTiming = async () => work("Which year should I inspect?",{type:"clarify"});
+  assert.equal((await f.send(request)).body,"Which year should I inspect?");
+  assert.deepEqual(await f.run(),[]);
+  const offline = await fixture(t);
+  offline.app.conversation.route = async () => [work("Which year?",{type:"clarify"})];
+  offline.app.conversation.readMaterialTiming = async () => {throw new Problem("Unavailable",503);};
+  assert.equal((await offline.send(request)).body,"Which year?");
+  assert.deepEqual(await offline.run(),[]);
+});
+
+test("An isolated missing-material fallback is omitted only when interpreting the immediate request",async () => {
+  const { workBeforeMaterialFallback } = await import("../apps/api/src/main-model.ts");
+  const start = "Check the project files and draft a schedule.";
+  assert.equal(workBeforeMaterialFallback(start + " If there is no roster in that folder, ask me to provide it."), start);
+  assert.equal(workBeforeMaterialFallback("请在项目核对票据，若缺存根请先问我。写出数量。"), "请在项目核对票据。写出数量。");
+  for (const request of [
+    start + " If there is no roster, ask me for approval before you start.",
+    "Ask me for the week first. " + start + " If the roster is missing, ask me for it.",
+    "Check the project if the roster is missing, ask me for it.",
+    "请在项目核对票据。如果缺存根，请先问我并等我批准开工。",
+    "Please explain this example: “If the roster is missing, ask me for it.”",
+  ]) assert.equal(workBeforeMaterialFallback(request),undefined,request);
 });
