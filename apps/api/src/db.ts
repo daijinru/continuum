@@ -115,9 +115,17 @@ export class Store {
         this.one("SELECT 1 FROM schema_migrations WHERE version=?", version);
       if (migrated) continue;
       this.tx(() => {
+        // Two historical branches used version 30. A profile that already
+        // has the answer column still needs the other branch's worker tables.
+        const legacyAnswerColumn = file === "031_followup_answer_text.sql" &&
+          this.one(`SELECT 1 FROM pragma_table_info('followup_questions')
+            WHERE name='answer_text' AND type='TEXT' AND NOT EXISTS (
+              SELECT 1 FROM sqlite_schema WHERE name IN ('run_withdrawals','codex_turn_dispatch')
+            )`);
+        const pendingFile = legacyAnswerColumn ? "030_run_withdrawals.sql" : file;
         this.db.exec(
           readFileSync(
-            new URL("../../../migrations/" + file, import.meta.url),
+            new URL("../../../migrations/" + pendingFile, import.meta.url),
             "utf8",
           ),
         );
