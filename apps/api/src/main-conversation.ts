@@ -32,8 +32,8 @@ import {
   interpretProjectMemoryReply,
   interpretProjectIntake,
   interpretIntakeMaterial,
-  explicitlyAsksForMaterial,
-  interpretMissingMaterial,
+  mentionsMaterialHandoff,
+  interpretMaterialTiming,
   type IntakeMaterialReading,
   type Intent,
   type Interpret,
@@ -353,7 +353,7 @@ export class MainConversation {
   parseMemoryReply = interpretProjectMemoryReply;
   parseProjectIntake = interpretProjectIntake;
   parseIntakeMaterial = interpretIntakeMaterial;
-  readMissingMaterial = interpretMissingMaterial;
+  readMaterialTiming = interpretMaterialTiming;
   readBatchRepeat = interpretBatchRepeat;
   private tail: Promise<unknown> = Promise.resolve();
   constructor(s: Service, route: Interpret = interpret) {
@@ -1102,9 +1102,18 @@ export class MainConversation {
         }
       }
     }
-    if (freshRequest && !intake && actions.length === 1 && actions[0].type === "work" && explicitlyAsksForMaterial(text)) {
-      const question = await this.readMissingMaterial(text,b.images?.length ?? 0,execMeter(db,null));
-      if (question) actions = [{type:"clarify",target:"",text:question,at:"",cadence:"once",notify:"always"}];
+    const intakeAction = actions.length === 1 ? actions[0] : undefined;
+    if (freshRequest && !intake && !selection && !followup && intakeAction &&
+        ["work","clarify","talk"].includes(intakeAction.type) && mentionsMaterialHandoff(text)) {
+      try {
+        const timing = await this.readMaterialTiming(text,b.images?.length ?? 0,execMeter(db,null));
+        if (timing?.type === "work" && intakeAction.type === "work") {
+          if (intakeAction.workload !== "deep") intakeAction.workload = timing.workload;
+        } else if (timing) actions = [timing];
+      } catch (e) {
+        // Keep a usable question when the optional second reading is offline.
+        if (intakeAction.type === "work" || !(e instanceof Problem) || e.statusCode !== 503) throw e;
+      }
     }
     if (actions.some(a => a.type === "supply_image")) {
       const selected = actions[0];
