@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ArrowUp, Folder, X } from "lucide-react";
+import { mayRequestProjectDefault } from "../../../packages/contracts/src/chat-project.ts";
 import { msg } from "./i18n.ts";
 
 export type ChatProject = { id: string; name: string; path: string; enabled: number };
@@ -46,7 +47,7 @@ export function ProjectEntry({editor,text,onChange,onPaste,projects,selection,on
       editor.current?.setSelectionRange(before.length,before.length);
     });
   }
-  const label = selection ? msg(continuing ? "Continue in this project" : "Start in this project") : msg("Send");
+  const label = selection && !mayRequestProjectDefault(text) ? msg(continuing ? "Continue in this project" : "Start in this project") : msg("Send");
   return <div className="project-entry">
     {selection && <div className="selected-project" title={selection.path}>
       <Folder size={14}/><span>{selection.name}</span>

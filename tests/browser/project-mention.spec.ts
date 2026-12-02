@@ -44,6 +44,14 @@ test("Select a chat project by name or path and continue a result with only a pr
     await expect(page.locator("article.assistant").filter({hasText:"将在「Archive」继续"})).toBeVisible();
     await api.worker.tick();
     expect(starts).toEqual([first.path,second.path]);
+    api.conversation.parseMemory = async () => ({op:"save",kind:"project",subject:"Juniper",cue:"日志",value:""});
+    await page.locator("article.assistant").filter({hasText:"请提供日志目录"}).last().getByRole("button",{name:"回复这条",exact:true}).click();
+    await editor.fill("以后调查 Juniper 的日志都用这里，这次不用重跑。 @archive-two");
+    await editor.press("Enter");
+    await page.getByRole("button",{name:"发送",exact:true}).click();
+    await expect(page.getByRole("button",{name:"确认更改记忆"})).toBeVisible();
+    await api.worker.tick();
+    expect(starts).toHaveLength(2);
     expect(api.db.all("SELECT id FROM goals")).toHaveLength(1);
   } finally {
     await page.close();
