@@ -1227,3 +1227,43 @@ test("An instruction can select a sequenced location or the folder identified by
     }
   }
 });
+
+test("An account log investigation resolves the working project before the first run", async t => {
+  for (const saved of [false,true]) {
+    const f = await fixture(t);
+    const folder = f.app.db.workspace(mkdtempSync(join(f.app.db.home,"logs-")),"Service Desk");
+    if (saved) {
+      await f.app.app.inject({method:"PATCH",url:"/api/v1/settings",headers:{"x-continuum-token":f.app.token},payload:{memoryMode:"automatic"}});
+      saveMemory(f.app.db,uid(),{version:0,scope:"subject",kind:"project",subject:"Juniper",cue:"日志",value:folder.id});
+    }
+    const source = saved ? "调查 Juniper 的客户端日志，核对报错时间。" :
+      "调查用户 sample@example.test 当天日志，他反馈弹出错误提示。";
+    f.app.conversation.route = async () => [work(saved ? "核查 Juniper 日志" : "查明报错",{subject:saved ? "Juniper" : ""})];
+    const response = await f.send(source);
+    if (!saved) {
+      assert.equal(response.kind,"project");
+      assert.equal(f.app.db.all("SELECT id FROM goals").length,0);
+      assert.deepEqual(await f.run(),[]);
+      await f.send("Service Desk",uid(),response.id);
+    } else assert.equal(response.kind,"ack");
+    const runs = await f.run();
+    assert.deepEqual(runs.map(r => r.workspace),[folder.path]);
+    assert.ok(runs[0].instruction.includes(source));
+  }
+});
+
+test("Project log intake distinguishes retrieval from supplied logs and examples", async () => {
+  const {readsLocalRecords} = await import("../apps/api/src/assignment-source.ts");
+  for (const source of [
+    "调查用户 sample@example.test 当天日志",
+    "请查一下 Orchid 客户端日志，看看刚才为什么报错。",
+    "Check today's application logs for account sample@example.test.",
+    "Investigate the client logs for this user and identify the first failure.",
+  ]) assert.equal(readsLocalRecords(source),true,source);
+  for (const source of [
+    "整理下列用户日志，按时间排序。", "请分析附件中的客户端日志。", "写一份如何排查用户日志的说明。",
+    "核对“请调查用户 sample@example.test 当天日志”这句话的译文。", "检查用户日志格式是否符合下面的模板。",
+    "Review the attached client logs.", "Write a guide for investigating application logs.",
+    "Inspect the following logs for this user.", "Check the application logs dashboard design.",
+  ]) assert.equal(readsLocalRecords(source),false,source);
+});

@@ -208,12 +208,30 @@ export function declaredAssignmentProject(text: string, hint = "", evidence = ""
   if (current) return {kind:"current"};
 }
 
+// Determine whether the user is asking us to retrieve actual logs. A pasted
+// excerpt or a request to write a logging guide already has a different source.
+function requestsProjectLogs(prose: string) {
+  const request = prose.replace(/[\w.+-]+@[\w.-]+\.[\w-]+/gu," account ");
+  return request.split(/[，,。；;！？!?\n]|\.(?=\s|$)/u).some(part => {
+    const clause = part.trim();
+    const log = /日志|\blogs?\b/iu.exec(clause);
+    if (!log) return false;
+    const before = clause.slice(0,log.index), after = clause.slice(log.index + log[0].length);
+    if (/附件|粘贴|贴出|贴的|下[列面]|以下|这[些段]|给[出的]|提供的|示例|样例|举例|如何|怎么|\b(?:attached|pasted|supplied|provided|following|these|sample|example|how to)\b/iu.test(clause)) return false;
+    if (/^\s*(?:的\s*)?(?:格式|模板|示例|规则|面板|页面|设计|文案|方案|指南|系统|模块|功能|配置|权限|开关|\b(?:format|template|dashboard|design|guide|settings|configuration|policy|viewer)\b)/iu.test(after)) return false;
+    if (!/^(?:(?:请|麻烦|帮我|请你)\s*)*(?:调查|排查|核查|核对|分析|检查|查看|查阅|查询|查找|拉取|下载|检索|查)|^(?:please\s+)?(?:investigate|inspect|review|check|search|retrieve|fetch|download|examine|look (?:at|up)|analy[sz]e)\b/iu.test(before)) return false;
+    return /用户|账号|账户|客户端|应用|服务端|服务器|系统|项目|线上|运行|当天|今天|昨日|昨天|\b(?:user|account|client|application|app|server|service|system|production|project|runtime|today|yesterday)\b/iu.test(clause) ||
+      /\b[A-Z][\w-]*(?:'s|’s|\s*的)?\s*$/u.test(before.replace(/^(?:please\s+)?[A-Za-z]+\s+/iu,""));
+  });
+}
+
 // A fresh commission that explicitly reads existing local records needs an
 // owner even if the model leaves the project field blank.
 export function readsLocalRecords(text: string) {
   const prose = text.replace(quotedBlocks, " ").replace(quotedPassages, " ")
     .replace(/(?:^|(?<=[。.!?！？；;\n]))\s*(?:(?:例句|示例)(?:是|为)?|(?:the )?(?:sample|example)(?: reads| says| is)?)\s*[:：]?\s*(?=[。.!?！？；;\n])/giu, "");
   if (/如果|假如|(?:不必|不需(?:要)?|不用|不要|别).{0,16}(?:读|查看|检查|查阅|本地)|\b(?:unless|if|don't|do not|no need to)\b/iu.test(prose)) return false;
+  if (requestsProjectLogs(prose)) return true;
   const searchFiles = /(?:^|[。；;.!?])\s*(?:请)?(?:在|从)(?:现有|已有|本地|这个|当前)?(?:代码|软件)?(?:项目|工作区|工程|仓库)(?:目录)?(?:[中里内]的?|的)?(?:测试|源码|源代码)?文件(?:[里中内])?(?:定位|查找|搜索|检索|匹配)|^\s*(?:please )?(?:search|inspect|read) (?:the |our )?(?:existing |local )?(?:project|workspace|repository) (?:test )?(?:files|fixtures)\b/iu;
   if (searchFiles.test(prose)) return true;
   if (/(?:从|在)(?:本地|当前|已有|现有)?(?:项目|工程|工作区|仓库)(?:目录)?[内中里](?:实际)?(?:读取|查阅|核对|检查)(?:上|下|新|这)(?:一?[个份])?批(?:次)?(?:的)?(?:记录|清单|文件|日志)/u.test(prose)) return true;
