@@ -9,7 +9,8 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from "react"
 import { api, useData, type Data } from "./lib.tsx";
 import { conversationStorage, outgoingRow, queueMessage, reconcileOutbox, useOutbox } from "./conversation-outbox.ts";
 import { tokenTotal } from "./TokenUsage.tsx";
-import { ArrowUp, CornerUpLeft, X } from "lucide-react";
+import { ProjectEntry, type ChatProject } from "./ProjectEntry.tsx";
+import { CornerUpLeft, X } from "lucide-react";
 
 const ChatHistory = React.lazy(() => import("./ChatHistory.tsx"));
 
@@ -26,7 +27,10 @@ export function Conversation({ focus, live }: { focus?: string; live: boolean })
   const [text, setText] = useState(
       () => conversationStorage().getItem("main-draft") || "",
     ),
-    [reply, setReply] = useState<Data | null>(null),
+    [reply, setReply] = useState<Data | null>(() => {
+      try { return JSON.parse(conversationStorage().getItem("main-draft-reply") || "null"); }
+      catch { return null; }
+    }),
     [target, setTarget] = useState<Data | null>(null),
     [error, setError] = useState(""),
     [offline, setOffline] = useState(false);
@@ -34,6 +38,22 @@ export function Conversation({ focus, live }: { focus?: string; live: boolean })
     try { return JSON.parse(conversationStorage().getItem("main-draft-images") || "[]"); }
     catch { return []; }
   });
+  const [project, setProject] = useState<ChatProject | null>(() => {
+    try { return JSON.parse(conversationStorage().getItem("main-draft-project") || "null"); }
+    catch { return null; }
+  });
+  function changeProject(value: ChatProject | null) {
+    draftKey.current = crypto.randomUUID();
+    setProject(value);
+    if (value) conversationStorage().setItem("main-draft-project", JSON.stringify(value));
+    else conversationStorage().removeItem("main-draft-project");
+  }
+  useEffect(() => {
+    if (project && reply) {
+      const {id,role,kind,created,origin,body} = reply;
+      conversationStorage().setItem("main-draft-reply",JSON.stringify({id,role,kind,created,origin,body:body.slice(0,240)}));
+    } else conversationStorage().removeItem("main-draft-reply");
+  }, [project,reply]);
   const [uploading, setUploading] = useState(false);
   const pasteInFlight = useRef(false);
   function changeImages(next: typeof images) {
@@ -222,8 +242,11 @@ export function Conversation({ focus, live }: { focus?: string; live: boolean })
       jumpToSent.current = false;
     }
   }, [visible.at(-1)?.id]);
+  const projectReply = !!(focus || reply?.kind === "project" || reply?.origin?.startsWith("run:") ||
+    (reply?.kind === "question" && reply.origin?.startsWith("event:")));
+  const canSend = !!(text.trim() || images.length || (project && projectReply));
   const send = (quick = false) => {
-    if (!quick && (pasteInFlight.current || (!text.trim() && !images.length))) return;
+    if (!quick && (pasteInFlight.current || !canSend)) return;
     jumpToSent.current = true;
     setError("");
     let quote: ReplyQuote | undefined;
@@ -233,10 +256,12 @@ export function Conversation({ focus, live }: { focus?: string; live: boolean })
     }
     queueMessage({
       key: quick ? crypto.randomUUID() : draftKey.current, text: quick ? msg("How is everything going?") : text.trim(),
+      ...(!quick && project ? {workspaceId:project.id} : {}),
       ...(!quick && images.length ? { images: images.map(i => i.id) } : {}),
       ...(quote?.type === "message" ? { replyTo: quote.id } : quote ? { focus: quote.id } : {}),
-    }, quote);
+    }, quote, quick ? undefined : project?.name);
     if (!quick) {
+      changeProject(null);
       changeImages([]);
       setText("");
       conversationStorage().removeItem("main-draft");
@@ -296,41 +321,13 @@ export function Conversation({ focus, live }: { focus?: string; live: boolean })
               <button type="button" disabled={uploading} aria-label={msg("Remove image {0}", index + 1)} onClick={() => changeImages(images.filter(i => i.id !== image.id))}><X size={14}/></button>
             </div>)}</div>}
           {uploading && <small role="status">{msg("Reading images…")}</small>}
-          <div className="compose-entry">
-            <textarea
-              aria-label={msg("Message main chat")}
-              name="message"
-              ref={editor}
-              value={text}
-              onPaste={pasteImages}
-              onKeyDown={(e) => {
-                if (
-                  !e.nativeEvent.isComposing &&
-                  (e.metaKey || e.ctrlKey) &&
-                  e.key === "Enter"
-                ) {
-                  e.preventDefault();
-                  e.currentTarget.form?.requestSubmit();
-                }
-              }}
-              onChange={(e) => {
-                draftKey.current = crypto.randomUUID();
-                setText(e.target.value);
-                conversationStorage().setItem("main-draft", e.target.value);
-              }}
-              maxLength={4000}
-              rows={1}
-              placeholder={msg("Give an assignment or paste an image…")}
-            />
-            <button
-              className="send-btn"
-              aria-label={msg("Send")}
-              title={msg("Send (⌘↵)")}
-              disabled={uploading || (!text.trim() && !images.length)}
-            >
-              <ArrowUp size={18} />
-            </button>
-          </div>
+          <ProjectEntry editor={editor} text={text} onPaste={pasteImages} selection={project}
+            onSelect={changeProject} projects={settings?.workspaces ?? []} continuing={projectReply}
+            disabled={uploading || !canSend} onChange={value => {
+              draftKey.current = crypto.randomUUID();
+              setText(value);
+              conversationStorage().setItem("main-draft",value);
+            }} />
           {error && <p role="alert">{error}</p>}
           <div className="compose-tools">
             <button

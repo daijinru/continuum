@@ -164,6 +164,8 @@ export const chinese = {
   "Resumed.": "已恢复。",
   "Too many assignment instructions.": "委托要求过多。",
   "The selected project is unavailable. Work will continue when it is available again. {0}": "所选项目当前不可用，恢复后将继续执行。{0}",
+  "Reply to the investigation result to continue in this project.": "请回复调查结果，在所选目录继续。",
+  "Describe the work to perform in the selected project.": "请说明在所选目录中要完成的工作。",
   "This result cannot start a continuation.": "这条结果已经处理，或委托当前无法续查。请查看最新进展。",
   "Choose an enabled project matching “{0}”.": "请指定与「{0}」对应的已启用项目。",
   "Continue the original request in {0}.": "请在「{0}」继续原委托。",

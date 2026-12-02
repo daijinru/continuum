@@ -1,0 +1,91 @@
+import React, { useEffect, useRef, useState } from "react";
+import { ArrowUp, Folder, X } from "lucide-react";
+import { msg } from "./i18n.ts";
+
+export type ChatProject = { id: string; name: string; path: string; enabled: number };
+type Props = {
+  editor: React.RefObject<HTMLTextAreaElement | null>;
+  text: string;
+  onChange: (text: string) => void;
+  onPaste: React.ClipboardEventHandler<HTMLTextAreaElement>;
+  projects: ChatProject[];
+  selection: ChatProject | null;
+  onSelect: (project: ChatProject | null) => void;
+  continuing: boolean;
+  disabled: boolean;
+};
+
+const searchable = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[\s_-]+/gu, "");
+
+export function ProjectEntry({editor,text,onChange,onPaste,projects,selection,onSelect,continuing,disabled}: Props) {
+  const [mention, setMention] = useState<{start:number; end:number; query:string} | null>(null);
+  const [active,setActive] = useState(0);
+  const list = useRef<HTMLDivElement>(null);
+  const choices = mention ? projects.filter(p => p.enabled &&
+    [p.name,p.path].some(value => searchable(value).includes(searchable(mention.query)))) : [];
+  const index = Math.min(active, choices.length - 1);
+  useEffect(() => {
+    if (mention) list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({block:"nearest"});
+  }, [index, mention]);
+
+  function findMention(input: HTMLTextAreaElement) {
+    const end = input.selectionStart;
+    const match = /(?:^|[\s，。；：、（(]|(?<=[\p{Script=Han}]))@([^@\n，。；：、]*)$/u.exec(input.value.slice(0,end));
+    if (!match || end !== input.selectionEnd) return setMention(null);
+    setMention({start:end-match[1].length-1,end,query:match[1]});
+    setActive(0);
+  }
+  function choose(project: ChatProject) {
+    if (!mention) return;
+    const before = text.slice(0,mention.start), after = text.slice(mention.end);
+    onChange(before + after);
+    onSelect(project);
+    setMention(null);
+    requestAnimationFrame(() => {
+      editor.current?.focus();
+      editor.current?.setSelectionRange(before.length,before.length);
+    });
+  }
+  const label = selection ? msg(continuing ? "Continue in this project" : "Start in this project") : msg("Send");
+  return <div className="project-entry">
+    {selection && <div className="selected-project" title={selection.path}>
+      <Folder size={14}/><span>{selection.name}</span>
+      <button type="button" aria-label={msg("Remove project")} onClick={() => {onSelect(null); editor.current?.focus();}}><X size={14}/></button>
+    </div>}
+    {mention && <div className="project-menu" ref={list} id="composer-projects" role="listbox" aria-label={msg("Authorized projects")}>
+      {choices.map((project,i) => <button key={project.id} id={"project-option-"+project.id} type="button" role="option"
+        aria-selected={i === index} tabIndex={-1} onMouseDown={e => e.preventDefault()} onClick={() => choose(project)}>
+        <Folder size={16}/><span><strong>{project.name}</strong><small>{project.path}</small></span>
+      </button>)}
+      {!choices.length && <small role="status">{msg("No matching enabled projects")}</small>}
+    </div>}
+    <div className="compose-entry">
+      <textarea aria-label={msg("Message main chat")} name="message" ref={editor} value={text} onPaste={onPaste}
+        aria-autocomplete="list" aria-controls={mention ? "composer-projects" : undefined}
+        aria-activedescendant={mention && choices[index] ? "project-option-"+choices[index].id : undefined}
+        onBlur={e => { if (!list.current?.contains(e.relatedTarget)) setMention(null); }}
+        onClick={e => findMention(e.currentTarget)}
+        onKeyDown={e => {
+          if (e.nativeEvent.isComposing) return;
+          if (mention && ["ArrowDown","ArrowUp","Escape","Enter"].includes(e.key)) {
+            e.preventDefault();
+            if (e.key === "Escape") setMention(null);
+            else if (e.key === "Enter") { if (choices[index]) choose(choices[index]); }
+            else if (choices.length) setActive((index + choices.length + (e.key === "ArrowDown" ? 1 : -1)) % choices.length);
+            return;
+          }
+          if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+            e.preventDefault();
+            if (!disabled) e.currentTarget.form?.requestSubmit();
+          }
+        }}
+        onKeyUp={e => { if (["ArrowLeft","ArrowRight","Home","End"].includes(e.key)) findMention(e.currentTarget); }}
+        onChange={e => { onChange(e.target.value); findMention(e.currentTarget); }}
+        maxLength={4000} rows={1} placeholder={msg("Give an assignment, @ a project, or paste an image…")}/>
+      <button className={"send-btn" + (selection ? " with-project" : "")} aria-label={label}
+        title={selection ? label : msg("Send (⌘↵)")} disabled={disabled}>
+        {selection ? label : <ArrowUp size={18}/>}
+      </button>
+    </div>
+  </div>;
+}

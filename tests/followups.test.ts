@@ -899,3 +899,25 @@ test("A project correction in a result reply dispatches once in the selected fol
   assert.equal(api.s.goal(goal.id).constraints_json, "[]");
   assert.ok(timeline(api.db).some(m => m.kind === "ack" && m.body.includes(project.name)));
 });
+
+test("A project-only reply binds the selected ID across retries and rejects an unavailable selection", async t => {
+  const {api,original,goal} = await fixture(true);
+  t.after(() => api.app.close());
+  const folder = api.db.workspace(mkdtempSync(join(tmpdir(),"picked-")), "Same name");
+  const other = api.db.workspace(mkdtempSync(join(tmpdir(),"other-")), "Same name");
+  const reply = {key:uid(),text:"",replyTo:original.id,workspaceId:folder.id};
+  const send = (payload: object) => api.app.inject({method:"POST",url:"/api/v1/conversation/messages",
+    headers:{"x-continuum-token":api.token},payload});
+  api.db.run("UPDATE workspaces SET enabled=0 WHERE id=?",folder.id);
+  assert.notEqual((await send(reply)).statusCode,200);
+  api.db.run("UPDATE workspaces SET enabled=1 WHERE id=?",folder.id);
+  assert.equal((await send(reply)).statusCode,200);
+  assert.equal((await send(reply)).statusCode,200);
+  assert.equal((await send({...reply,workspaceId:other.id})).statusCode,409);
+  const starts: Context[] = [];
+  api.s.adapters.codex.start = async ctx => { starts.push(ctx); };
+  await api.worker.tick();
+  assert.deepEqual(starts.map(ctx => ctx.workspace),[folder.path]);
+  assert.equal(api.s.goal(goal.id).workspace_id,goal.workspace_id);
+  assert.equal(timeline(api.db).find(row => row.id === reply.key)?.projectName,folder.name);
+});

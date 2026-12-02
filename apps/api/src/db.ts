@@ -107,6 +107,7 @@ export class Store {
       "032_memory_project_questions.sql",
       "033_prestart_material.sql",
       "034_run_projects.sql",
+      "035_chat_project_selection.sql",
     ].entries()) {
       const version = index + 1;
       const migrated =

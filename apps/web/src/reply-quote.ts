@@ -6,7 +6,7 @@ export type { ReplyQuote } from "../../../packages/contracts/src/reply-quote.ts"
 
 export function messageQuote(m: Data): ReplyQuote {
   return {
-    type: "message", id: m.id, text: m.body.slice(0, 240),
+    type: "message", id: m.id, text: (m.body || (m.projectName ? "@"+m.projectName : "")).slice(0, 240),
     role: m.role, kind: m.kind, created: m.created, origin: m.origin,
   };
 }

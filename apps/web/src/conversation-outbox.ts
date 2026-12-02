@@ -11,10 +11,12 @@ type Submission = {
   images?: string[];
   replyTo?: string;
   focus?: string;
+  workspaceId?: string;
 };
 type Entry = {
   submission: Submission;
   quote?: ReplyQuote;
+  projectName?: string;
   created: string;
   status: "queued" | "sending" | "failed" | "sent";
   error?: string;
@@ -116,12 +118,12 @@ async function deliver() {
   }
 }
 
-export function queueMessage(submission: Submission, quote?: ReplyQuote) {
+export function queueMessage(submission: Submission, quote?: ReplyQuote, projectName?: string) {
   if (entries.some((entry) => entry.submission.key === submission.key)) return;
   logPage("queued", { message: submission.key });
   publish([
     ...entries,
-    { submission, quote, created: new Date().toISOString(), status: "queued" },
+    { submission, quote, projectName, created: new Date().toISOString(), status: "queued" },
   ]);
   void deliver();
 }
@@ -152,6 +154,7 @@ export function outgoingRow(entry: Entry): Data {
     refs: [],
     images: entry.submission.images,
     quote: entry.quote,
+    projectName: entry.projectName,
     delivery: entry.status,
     error: entry.error,
   };
