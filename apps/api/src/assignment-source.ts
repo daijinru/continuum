@@ -62,11 +62,16 @@ function inlineWorkingLocations(sentence: string, hint: string) {
     clause = clause
       .replace(/^(?:这[份项个]|本[单项次])[\p{Script=Han}]{0,16}?(?=请(?:在|到|去|使用))/u, "")
       .replace(/^(?:(?:另外|请|先)\s*)*(?:另[建开起]|新建|创建)(?:一[份个项]?)?(?:独立|单独|新的?)?(?:任务|委托)(?=在|到|去|使用)/u, "")
-      .replace(/^(?:(?:这次|本次|本单|实际|明确|另外|同时|另|请)\s*)+/u, "")
+      .replace(/^(?:(?:这次|本次|本单|实际|明确|另外|同时|另|请|先(?=在|到|去|从|使用))\s*)+/u, "")
       .replace(/^(?:also|separately)\s+/iu, "")
       .replace(/^(?:please\s+)?(?:create|start|open|I (?:also )?(?:need|want))\s+(?:(?:a|an|one|another|new|separate|independent)\s+)*(?:task|assignment|job|(?:[\p{L}-]+\s+){0,2}(?:audit|review|report|inventory|reconciliation|count|delivery))(?:\s+(?:called|named)\s+\u0000\d+\u0000)?\s+(?=(?:in|within|from)\b)/iu, "")
       .replace(/^(?:(?:first|second|separately|independently|please)\s+)*(?:check|inspect|examine|verify|read|review|count|tally|audit|search|find|reconcile|summari[sz]e)\s+(?:(?!(?:if|unless|not|without|instead|except|outside|in|within|from)\b)[\p{L}\p{N}'’-]+\s+){1,8}(?=(?:in|within|from)\b)/iu, "");
-    const location = /^(?:在|到|去|放到|使用|用|选择|(?:执行|工作)地点(?:选在|是|为))\s*(?:(?:项目|目录|工作区|文件夹)\s*(\u0000\d+\u0000)|(\u0000\d+\u0000)\s*(?:这[个项])?(?:项目|目录|工作区|文件夹))/u.exec(clause)
+    const fileSource = /^从\s*(?:(?:项目|目录|工作区|文件夹)\s*(\u0000\d+\u0000)|(\u0000\d+\u0000)\s*(?:项目|目录|工作区|文件夹))(?=(?:[里中内]的?|的)?(?:现存|现有|已有|原始|本地)?的?(?:文件|记录|清单|日志|台账|账本)[里中内]?(?:提取|读取|查找|搜索|核对|统计|汇总))/u.exec(clause);
+    // A source folder and a separate destination do not identify one workspace.
+    if (fileSource && /(?:项目|目录|工作区|文件夹)\s*\u0000\d+\u0000|\u0000\d+\u0000\s*(?:项目|目录|工作区|文件夹)/u.test(sentence.slice(sentence.indexOf(fileSource[0]) + fileSource[0].length))) {
+      locations.push("?");
+    }
+    const location = fileSource ?? /^(?:在|到|去|放到|使用|用|选择|(?:执行|工作)地点(?:选在|是|为))\s*(?:(?:项目|目录|工作区|文件夹)\s*(\u0000\d+\u0000)|(\u0000\d+\u0000)\s*(?:这[个项])?(?:项目|目录|工作区|文件夹))/u.exec(clause)
       ?? /^(?:把|将)\s*(\u0000\d+\u0000)\s*(?:项目|目录|工作区)(?=(?:里|中|内)?的[^。；，,]{1,32}(?:合计|清点|核对|汇总|统计)\s*(?:$|[一出为成到]))/u.exec(clause)
       ?? /^(?:please\s+)?(?:in|within|from|(?:work|run) in|use|choose|select)\s+(?:the\s+)?(?:(?:project|workspace|folder)\s+(\u0000\d+\u0000)|(\u0000\d+\u0000)\s+(?:project|workspace|folder)\b)/iu.exec(clause);
     if (location) {
@@ -84,6 +89,19 @@ function inlineWorkingLocations(sentence: string, hint: string) {
     }
   }
   return locations;
+}
+
+// "Inspect that project" can point back to the single location in the
+// preceding missing-file condition. The condition alone selects nothing.
+function referencedInspectionFolder(previous: string, sentence: string, hint: string) {
+  if (!/^(?:please\s+)?(?:inspect|check|search|review|examine|audit)\s+(?:that|the same)\s+(?:project|folder|workspace)\b/iu.test(sentence) ||
+      /\b(?:if|unless|once|when|after|instead|or|except|hypothetically)\b/iu.test(sentence)) return [];
+  const condition = /^if\s+([^,，]+),\s*(?:(?:then|please|first)\s+)*(?:ask|tell) (?:me|us)\b/iu.exec(previous);
+  if (!condition || previous.match(/\b(?:project|workspace|folder)\b/giu)?.length !== 1 ||
+      previous.slice(condition[0].length).includes("\u0000") || !/\b(?:missing|absent|unavailable|cannot find|no)\b/iu.test(condition[1]) ||
+      /\b(?:or|and|previous|earlier|example|instead)\b/iu.test(condition[1])) return [];
+  const place = /\b((?:in|from|within)\s+(?:the\s+)?(?:project|folder|workspace)\s+\u0000\d+\u0000|(?:in|from|within)\s+[^,，]+?\s+(?:project|folder|workspace))$/iu.exec(condition[1]);
+  return place ? inlineWorkingLocations(place[1],hint) : [];
 }
 
 // Read only the source of this assignment. A quoted project name can contain
@@ -112,8 +130,10 @@ export function declaredAssignmentProject(text: string, hint = "", evidence = ""
   const authored = (s: string) => s.replace(/\u0000(\d+)\u0000/gu, (_, n) =>
     quotes[Number(n)].slice(1, -1).trim().toLowerCase() === hint.toLowerCase() ? hint : "…");
   let excluded = !!hint && mentions(source, hint) && !mentions(body, hint);
-  for (const sentence of prose.split(sentenceBreak).map(s => s.trim()).filter(Boolean)) {
+  const sentences = prose.split(sentenceBreak).map(s => s.trim()).filter(Boolean);
+  for (const [index,sentence] of sentences.entries()) {
     const locations = inlineWorkingLocations(sentence, hint);
+    if (index && !locations.length) locations.push(...referencedInspectionFolder(sentences[index-1],sentence,hint));
     const words = authored(sentence);
     const at = hint ? words.toLowerCase().indexOf(hint.toLowerCase()) : -1;
     // A condition or a sample introducing the name governs it. “In this

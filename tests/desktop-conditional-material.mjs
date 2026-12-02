@@ -19,7 +19,7 @@ async function project(name, hasPermit) {
   writeFileSync(join(path, "批次.txt"), batch);
   if (hasPermit) writeFileSync(join(path, "许可.txt"), permit);
   const folder = await api("/workspaces", {name, path});
-  return {name, path, id:folder.id, batch, permit};
+  return {name, path, id:folder.id, batch, permit, hasPermit};
 }
 
 async function send(text, replyTo) {
@@ -34,7 +34,13 @@ async function send(text, replyTo) {
 }
 
 async function commission(folder) {
-  const request = await send("请在「" + folder.name + "」项目核对本批许可。先打开批次.txt 和许可.txt。仅当目录缺少许可.txt 时才问我要本批许可号，提问时附上刚读到的完整批号，等我给出许可号再交付。最终在原项目写回执.txt，两行分别照录完整批号和完整许可号，不加其他文字。");
+  const reference = process.argv.includes("--project-reference");
+  const opening = process.argv.includes("--file-source") ? "请先从「" + folder.name + "」项目现存文件提取本批编号。"
+    : reference ? "先到项目「" + folder.name + "」核对本批许可。" : "请在「" + folder.name + "」项目核对本批许可。";
+  const instruction = reference && !folder.hasPermit
+    ? "If the permit is missing from the “" + folder.name + "” project, ask me for it. Inspect that project and verify the batch. Read 批次.txt and 许可.txt. If the permit file is absent, include the full batch identifier in your question and wait for my answer. Once both identifiers are available, write 回执.txt in the original project, with the exact batch identifier on line one and the permit identifier on line two, with no extra text."
+    : opening + "先打开批次.txt 和许可.txt。仅当目录缺少许可.txt 时才问我要本批许可号，提问时附上刚读到的完整批号，等我给出许可号再交付。最终在原项目写回执.txt，两行分别照录完整批号和完整许可号，不加其他文字。";
+  const request = await send(instruction);
   const goal = (await api("/goals")).find(g => g.workspace_id === folder.id);
   assert.ok(goal, (await messages()).at(-1)?.body);
   await api("/conversation/messages", request);
