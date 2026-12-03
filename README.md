@@ -67,7 +67,7 @@ GitHub Actions builds the tagged commit on an Apple silicon Mac, then unzips and
 - **Run monitor** shows active, scheduled, paused, and decision-blocked assignments, plus CPU and resident memory for the service and its children. Open a linked run from the process details. Sampling runs while the monitor is visible.
 - Press ⌘K to focus the composer and ⌘↵ to send. The theme follows the system until you choose one.
 
-The built-in watch source is GitHub Trending’s daily list. Schedules support one-time, daily, and weekday delivery in local time. Reminders arrive in main chat. If the machine is asleep or the service is stopped, a catch-up reminder includes its originally scheduled time.
+The built-in watch source is GitHub Trending’s daily list. Schedules support one-time, daily, and weekday delivery in local time. Reminders arrive in main chat and as system notifications in the Mac app. Click a reminder notification to open its assignment. If the machine is asleep or the service is stopped, the catch-up message in chat includes its originally scheduled time.
 
 ## Continue in main chat
 

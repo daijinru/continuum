@@ -14,7 +14,7 @@ const data = join(temporary, "data");
 const fixture = await createServer({ home: data, worker: false, seed: false });
 const demo = fixture.s.createGoal({
   title: "Preview draft", description: "Prepare a demo preview", criteria: ["Review preview"], constraints: [],
-  priority: 3, provider: "demo", workspaceId: fixture.db.workspace(data).id,
+  priority: 3, provider: "demo", workspaceId: fixture.db.workspace(data, undefined, false).id,
 });
 const due = Date.now() + 30000;
 try {
@@ -129,6 +129,7 @@ try {
     db.prepare("SELECT created FROM main_messages WHERE kind='reminder'").all();
   try {
     await until(() => delivered().length === 1, 40000);
+    await until(() => desktop.evaluate(() => globalThis.testNotices.some(n => /Scheduled reminder|定时提醒/.test(n.title))));
     assert.ok(Date.parse(delivered()[0].created) >= due);
     assert.equal(await windows(), 0);
     console.log("关窗后，定时委托在后台完成，并只交付一次。");
@@ -161,10 +162,16 @@ try {
     });
     assert.equal(await windows(), 0);
     const opening = desktop.waitForEvent("window");
-    await desktop.evaluate(({ app }) => {
-      app.emit("activate");
+    const reminder = db.prepare("SELECT goal_id FROM main_tasks WHERE mode='reminder'").get();
+    await desktop.evaluate(() => {
+      const notices = globalThis.testNotices.filter(n => /Scheduled reminder|定时提醒/.test(n.title));
+      if (notices.length !== 1) throw Error("Expected exactly one reminder after service restart");
+      notices[0].emit("click");
     });
     const reopened = await opening;
+    await reopened.waitForURL("**/#goal/" + reminder.goal_id);
+    await reopened.getByRole("heading", { name: "桌面关窗验收" }).waitFor();
+    await reopened.locator('a[href="#chat"]').first().click();
     await reopened
       .getByText(/到时间了.*桌面关窗验收/)
       .first()
