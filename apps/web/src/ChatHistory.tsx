@@ -350,7 +350,8 @@ function MessageLinks({
   reply: () => void;
 }) {
   const [open, setOpen] = useRowState("links", false);
-  const run = m.origin?.startsWith("run:") && m.origin.slice(4);
+  const refs = m.quotedRecords?.refs ?? m.refs;
+  const run = m.origin?.startsWith("run:") ? m.origin.slice(4) : m.quotedRecords?.run;
   const inbox = m.origin?.startsWith("inbox:") && m.origin.slice(6);
   const canReply = ["ack", "answer", "question", "memory", "memory-receipt"].includes(m.kind) ||
     m.refs.length > 0 ||
@@ -364,7 +365,7 @@ function MessageLinks({
           <button onClick={reply}>
             <CornerUpLeft size={14} />{msg("Reply")}</button>
         )}
-        {(m.refs.length > 0 || run) && (
+        {(refs.length > 0 || run) && (
           <button
             aria-expanded={open}
             aria-controls={"sources-" + m.id}
@@ -375,7 +376,7 @@ function MessageLinks({
         )}
       </div>
       <div className="chat-sources" id={"sources-" + m.id} hidden={!open}>
-        {m.refs.map((g: Data) => (
+        {refs.map((g: Data) => (
           <a key={g.id} href={"#goal/" + g.id}>
             <span>{msg("Assignment")}</span>
             <strong>{g.title}</strong>

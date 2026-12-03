@@ -110,8 +110,11 @@ test("Explicit follow-ups can discuss a completed delivery after intervening cha
   };
   await api.conversation.send({ key: uid(), text: question, replyTo: result.id });
   const reply = timeline(api.db).at(-1)!;
+  const expectedRecords = { refs: [{ id: goal.id, title: goal.title }], run: result.origin.slice(4) };
+  assert.deepEqual(reply.quotedRecords, expectedRecords);
+  assert.deepEqual(reply.refs, []);
   const unrelated = "Unrelated exhibit reservation";
-  for (let n = 0; n < 10; n++) post(api.db, "user", "message", unrelated, [], "in:" + uid());
+  for (let n = 0; n < 81; n++) post(api.db, "user", "message", unrelated, [], "in:" + uid());
   await api.app.close();
   api = await open();
   api.conversation.route = async (input) => {
@@ -126,8 +129,38 @@ test("Explicit follow-ups can discuss a completed delivery after intervening cha
   };
   await api.conversation.send({ key: uid(), text: "What was the reason?", replyTo: reply.id });
   assert.equal(timeline(api.db).at(-1)!.body, finding);
+  const next = timeline(api.db).at(-1)!;
+  assert.deepEqual(timeline(api.db, undefined, [next.id])[0].quotedRecords, expectedRecords);
   assert.equal(api.db.all("SELECT id FROM agent_runs").length, 1);
   assert.equal(api.db.all("SELECT id FROM user_messages WHERE status='queued'").length, 0);
+});
+
+test("Related records follow only the quoted source and refresh when that source changes", async t => {
+  const { db, s, app } = await createServer({ home: mkdtempSync(join(tmpdir(), "continuum-records-")), seed: false, worker: false });
+  t.after(() => app.close());
+  const first = s.commission("Gallery inventory", uid());
+  const second = s.commission("Archive inventory", uid());
+  const source = post(db, "assistant", "result", "Gallery result", [first.id], "run:" + uid());
+  const ask = (parent: string | null) => post(db, "user", "message", "Details?", [], "in:" + uid(), parent);
+  const explain = (question: string) => post(db, "assistant", "ack", "Details", [], "ack:" + question, question);
+  const explanation = explain(ask(source));
+  const further = explain(ask(explanation));
+  const other = explain(ask(null));
+  const another = post(db, "assistant", "ack", "Archive result", [second.id], "ack:" + uid(), ask(source));
+  const alternate = explain(ask(another));
+  const rows = timeline(db);
+  assert.equal(rows.find(m => m.id === other)!.quotedRecords, null);
+  const direct = rows.find(m => m.id === another)!;
+  assert.deepEqual(direct.refs, [{ id: second.id, title: second.title }]);
+  assert.equal(direct.quotedRecords, null);
+  assert.deepEqual(rows.find(m => m.id === alternate)!.quotedRecords, { refs: direct.refs, run: null });
+
+  const snapshot = await app.inject("/api/v1/conversation");
+  db.run("UPDATE goals SET title=? WHERE id=?", "Renamed gallery", first.id);
+  const changes = await app.inject("/api/v1/conversation/changes?since=" + snapshot.headers["x-conversation-version"]);
+  const changed = changes.json().data.rows;
+  assert.deepEqual(changed.map((m: {id: string}) => m.id), [source, explanation, further]);
+  assert.deepEqual(changed[2].quotedRecords.refs, [{ id: first.id, title: "Renamed gallery" }]);
 });
 
 test("A photo sent from a progress reply answers the open worker question while respecting a held plan", async t => {
