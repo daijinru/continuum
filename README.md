@@ -40,7 +40,7 @@ Natural-language interpretation and live execution require a signed-in local Cod
 
 Run `pnpm desktop:dev` once per development session. A successful UI build refreshes the window. If the build fails, the previous UI stays usable until you save a fix. Changes to the backend, executors, shared packages, migrations, or Electron code trigger an update. By default it waits for active assignments to finish. To apply it immediately, choose **Restart to update → Interrupt and restart**. Choose **Wait** to let work finish. The app restores the current page and draft after an update and keeps a closed window closed. Run `pnpm install` after changing dependencies.
 
-The development app uses a separate data directory and a system-assigned local port, so it can run alongside the installed app. Open it from the Dock or menu bar. The browser app uses the same icon. Quit from the menu or press Ctrl+C in the launch terminal to end the session. Run `node tests/desktop-dev.mjs` to exercise updates with temporary source and data.
+The development app appears as **Continuum Dev** in macOS. It uses a separate data directory and a system-assigned local port, so it can run alongside the installed app. Open it from the Dock or menu bar. The browser app uses the same icon. Quit from the menu or press Ctrl+C in the launch terminal to end the session. Run `node tests/desktop-dev.mjs` to exercise updates with temporary source and data.
 
 On a Mac of the target architecture, install dependencies, run `pnpm desktop:package`, and copy the resulting `Continuum.app` to Applications. The locally signed app includes Node and the web assets. A new desktop workspace starts empty. Live work needs a signed-in Codex CLI.
 

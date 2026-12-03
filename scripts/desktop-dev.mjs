@@ -1,9 +1,9 @@
 // This process outlives the editable Electron entry point, including bad saves.
 import { execFileSync, fork, spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, watch } from "node:fs";
+import { constants, cpSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, watch } from "node:fs";
 import { cp, glob, mkdir, readdir, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
 const scratch = mkdtempSync(join(tmpdir(), "continuum-dev-web-"));
@@ -64,6 +64,46 @@ const watcher = watch(root, { recursive: true }, (_event, file) => {
   schedule();
 });
 
+function developmentExecutable() {
+  // Resolve again on relaunch so a new pnpm install takes effect.
+  const electron = execFileSync(process.execPath, ["-p", "require('electron')"], {
+    cwd: root, encoding: "utf8",
+  }).trim();
+  if (process.platform !== "darwin") return electron;
+
+  const name = "Continuum Dev";
+  const installed = statSync(electron);
+  const cache = join(root, "apps/desktop/dist/dev", `${process.arch}-${installed.ino}-${installed.mtimeMs}`);
+  const bundle = join(cache, name + ".app");
+  // The stock executable name keeps Electron's development-mode detection.
+  const executable = join(bundle, "Contents/MacOS", basename(electron));
+  if (existsSync(executable)) return executable;
+
+  mkdirSync(cache, { recursive: true });
+  const staging = mkdtempSync(join(cache, ".prepare-"));
+  const copy = join(staging, name + ".app");
+  try {
+    cpSync(resolve(electron, "../../.."), copy, {
+      recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE,
+    });
+    const plist = join(copy, "Contents/Info.plist");
+    for (const key of ["CFBundleDisplayName", "CFBundleName"])
+      execFileSync("/usr/bin/plutil", ["-replace", key, "-string", name, plist]);
+    execFileSync("/usr/bin/plutil", ["-replace", "CFBundleIdentifier", "-string", "dev.continuum.workbench.dev", plist]);
+    execFileSync("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", copy]);
+    // Another launcher can finish the same cache entry while the copy is signing.
+    try {
+      renameSync(copy, bundle);
+    } catch (error) {
+      if (error.code !== "ENOTEMPTY" && error.code !== "EEXIST") throw error;
+      if (!existsSync(executable)) throw error;
+    }
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
+  }
+  return executable;
+}
+
 function launch() {
   const entry = join(root, "scripts/desktop-dev-entry.mjs");
   if (
@@ -73,11 +113,7 @@ function launch() {
     return;
   console.log("[desktop:dev] 启动开发客户端");
   const proc = fork(entry, process.argv.slice(2), {
-    // A pnpm install can point the Electron dependency at a new version.
-    execPath: execFileSync(process.execPath, ["-p", "require('electron')"], {
-      cwd: root,
-      encoding: "utf8",
-    }).trim(),
+    execPath: developmentExecutable(),
     execArgv: [],
     cwd: root,
     env: {

@@ -14,10 +14,11 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "
 import { isAbsolute, join } from "node:path";
 
 const development = !app.isPackaged;
+const appName = development ? "Continuum Dev" : "Continuum";
 const supervised =
   development && !!process.send && !!process.env.CONTINUUM_DEV_WEB_DIST;
 if (development) {
-  app.setName("Continuum Dev");
+  app.setName(appName);
   if (!app.commandLine.hasSwitch("user-data-dir")) {
     const devProfile = join(app.getPath("appData"), app.getName());
     mkdirSync(devProfile, { recursive: true, mode: 0o700 });
@@ -78,7 +79,7 @@ function showWindow() {
   notificationHash = "";
   if (!win) {
     win = new BrowserWindow({
-      title: "Continuum",
+      title: appName,
       width: 1180,
       height: 820,
       webPreferences: {
@@ -92,6 +93,7 @@ function showWindow() {
         nodeIntegration: false,
       },
     });
+    if (development) win.on("page-title-updated", event => event.preventDefault());
     win.webContents.on("will-navigate", (event, url) => {
       if (new URL(url).origin !== address) event.preventDefault();
     });
@@ -337,7 +339,7 @@ function menu() {
   return [
     { label: nativeText("Open workspace", "打开工作台"), click: showWindow },
     {
-      label: nativeText("Start Continuum at login", "登录时启动 Continuum"),
+      label: nativeText(`Start ${appName} at login`, `登录时启动 ${appName}`),
       type: "checkbox",
       enabled: !development,
       checked: login.openAtLogin,
@@ -355,15 +357,15 @@ function menu() {
       },
     },
     { type: "separator" },
-    { role: "quit", label: nativeText("Quit Continuum", "完全退出 Continuum") },
+    { role: "quit", label: nativeText(`Quit ${appName}`, `完全退出 ${appName}`) },
   ];
 }
 function updateMenus() {
-  tray.setToolTip(nativeText("Continuum workspace", "Continuum 工作台"));
+  tray.setToolTip(nativeText(`${appName} workspace`, `${appName} 工作台`));
   tray.setContextMenu(Menu.buildFromTemplate(menu()));
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
-      { label: "Continuum", submenu: menu() },
+      { label: appName, submenu: menu() },
       { role: "editMenu" },
       { role: "windowMenu" },
     ]),
@@ -429,7 +431,7 @@ else {
       }
       app.on("activate", showWindow);
       tray = new Tray(nativeImage.createEmpty());
-      tray.setTitle("Continuum");
+      tray.setTitle(appName);
       updateMenus();
       serviceEnv = environment();
       startService();
