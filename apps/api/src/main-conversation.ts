@@ -11,7 +11,7 @@ import { linkMaterialAssignment, pendingMaterial } from "./prestart-material.ts"
 import { mayRequestProjectDefault } from "../../../packages/contracts/src/chat-project.ts";
 import { maxImages } from "../../../packages/contracts/src/chat-images.ts";
 import { z } from "zod";
-import { post } from "./main-messages.ts";
+import { maxQuotedText, post, replyAncestors } from "./main-messages.ts";
 import { pendingDirectory, releaseDirectory } from "./directory-recovery.ts";
 import { followupFor, waitingFor, answerFollowup, askRemaining, askFollowupClarification, resolveFollowupClarification } from "./followups.ts";
 import { execMeter } from "./usage.ts";
@@ -894,7 +894,7 @@ export class MainConversation {
       questionMessage = currentWorkerQuestion(db, questionGoal);
     const candidate = questionMessage && followupFor(db, questionMessage);
     const followup = selectionQuestion || (b.focus && b.focus !== candidate?.goal) ? undefined : candidate;
-    const possibleLegacyQuestion = adjacentResult && questionMessage?.id === latest?.id && !!followup;
+    const possibleLegacyQuestion = adjacentResult && questionMessage?.id === latest?.id && followup?.unmarkedResult;
     const fresh = last && Date.now() - Date.parse(last.created) < 10 * 60_000;
     const focus =
       bound.length === 1
@@ -1057,6 +1057,9 @@ export class MainConversation {
       const directory = routingProjects(db, text);
       const visible = new Set(catalog.goals.map(g => g.id));
       const subject = !bound.length ? memorySubject(db, text, this.s.config().memoryMode) : undefined;
+      const quoted = !alreadySelected && !separateFromProject ? reply : undefined;
+      const history = selectionQuestion || selectedProject || separateFromProject ? []
+        : quoted ? replyAncestors(db, quoted) : recent;
       const routing: Parameters<Interpret>[0] = {
         text,
         goals: catalog.goals.map(({ id, title, state }) => ({
@@ -1074,7 +1077,7 @@ export class MainConversation {
         replyTargets: bound.filter(id => visible.has(id)),
         recentFocus: modelFocus,
         ...(selection ? { targetQuestion: selection.body } : {}),
-        replyText: !alreadySelected && !separateFromProject && reply ? (followup?.clarification?.question ?? followup?.question ?? reply.body.slice(0, 400)) : null,
+        replyText: quoted ? (followup?.clarification?.question ?? followup?.question ?? quoted.body.slice(0, maxQuotedText)) : null,
         followup: followup && {
           ...followup,
           clarification: followup.clarification && {
@@ -1083,10 +1086,10 @@ export class MainConversation {
             ...(followup.clarification.plan ? { plan: true } : {}),
           },
           addressedBy: reply ? "reply" : b.focus ? "selected_assignment" : "previous_message",
-          ...(possibleLegacyQuestion ? {unmarkedResult:true} : {}),
         },
-        recent: selectionQuestion || selectedProject ? [] : recent.map((m) => ({
+        recent: history.map((m) => ({
           role: m.role,
+          kind: m.kind,
           text: m.body,
           goals: refs(m.id).filter(id => visible.has(id)),
           time: m.created,

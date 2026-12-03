@@ -85,6 +85,51 @@ async function fixture(marked: boolean, finish = true) {
   return { api, home, goal, original: timeline(api.db).at(-1)! };
 }
 
+test("Explicit follow-ups can discuss a completed delivery after intervening chat and restart", async (t) => {
+  const home = mkdtempSync(join(tmpdir(), "continuum-result-reply-"));
+  const open = () => createServer({ home, seed: false, worker: false });
+  let api = await open();
+  t.after(() => api.app.close());
+  const goal = api.s.commission("Compare the gallery lamps", uid());
+  const finding = "The teal shade prevents reflections in the glass.";
+  const report = "Gallery lighting measurements. ".repeat(30) + finding;
+  api.s.adapters.codex.start = async (ctx) => {
+    ctx.reference("gallery-thread", "one");
+    ctx.emit({ key: "start", type: "run.started", title: "Started" });
+    ctx.emit({ key: "report", type: "agent.message", title: report, data: { structuredDelivery: true } });
+    ctx.emit({ key: "done", type: "run.completed", title: "Done" });
+  };
+  await api.worker.tick();
+  const result = timeline(api.db).at(-1)!;
+  assert.equal(result.kind, "result");
+  const question = "Which shade should we use with glass?";
+  api.conversation.route = async (input) => {
+    assert.deepEqual(input.replyTargets, [goal.id]);
+    assert.equal(input.replyText, report);
+    return intent("talk", "", "Choose teal.");
+  };
+  await api.conversation.send({ key: uid(), text: question, replyTo: result.id });
+  const reply = timeline(api.db).at(-1)!;
+  const unrelated = "Unrelated exhibit reservation";
+  for (let n = 0; n < 10; n++) post(api.db, "user", "message", unrelated, [], "in:" + uid());
+  await api.app.close();
+  api = await open();
+  api.conversation.route = async (input) => {
+    assert.equal(input.replyText, reply.body);
+    assert.deepEqual(input.replyTargets, []);
+    assert.ok(Array.isArray(input.recent));
+    assert.deepEqual(
+      input.recent.map((turn) => turn.text),
+      [report, question],
+    );
+    return intent("talk", "", finding);
+  };
+  await api.conversation.send({ key: uid(), text: "What was the reason?", replyTo: reply.id });
+  assert.equal(timeline(api.db).at(-1)!.body, finding);
+  assert.equal(api.db.all("SELECT id FROM agent_runs").length, 1);
+  assert.equal(api.db.all("SELECT id FROM user_messages WHERE status='queued'").length, 0);
+});
+
 test("A photo sent from a progress reply answers the open worker question while respecting a held plan", async t => {
   for (const held of [false, true]) {
     const { api, goal, original } = await fixture(true);
@@ -293,6 +338,7 @@ test("旧结果中超过 400 字的提问仍可回复；错绑或判读期间暂
   assert.equal(original.kind, "result");
   const input = { text: "工号 TEST-12，周五上午。", replyTo: original.id };
   api.conversation.route = async (context) => {
+    assert.equal(context.followup?.unmarkedResult, true);
     assert.match(String(context.replyText), /工号和大致发生时间/);
     return intent("supply", uid());
   };
