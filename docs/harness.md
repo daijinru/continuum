@@ -59,6 +59,14 @@ pnpm harness issue reopen 42
 
 Push sends the current work branch to the target repository. It excludes main/master and never force-pushes. Publishing, commenting, and closing are separate operations. In the delivery comment, describe the user-visible change, checks actually run, relevant commit links, and remaining limitations. Creation and comment receipts include GitHub URLs. A network failure may occur after a remote write. Check `issue list` or `issue show` before retrying.
 
+## Publish a release
+
+Run `pnpm harness release` when asked to release. Use an authenticated GitHub CLI with Actions access, Git push access to origin, Python 3.9 or newer, and curl. You can run it from a work branch with local edits. It selects the commit from remote `main` and pushes a lightweight tag directly to GitHub.
+
+A fresh release takes the next `vYEAR.MONTH.NUMBER` using the calendar in Shanghai. If the newest tag is unfinished, the command finishes that release first, even if main has advanced. If the main commit is already published, it verifies its existing download. To return to a specific existing tag after an interruption, run `pnpm harness release --resume TAG`. A failed, cancelled or timed-out Actions build gets one retry per invocation on the same tag. If it still fails, inspect the linked run.
+
+Report success on `outcome: verified`. The receipt identifies the commit and release and includes the public ZIP URL, byte count, SHA-256, and app version read from the downloaded bundle.
+
 ## Checks and auto-merge
 
 Review the full diff against the acceptance conditions. `commit push` and `pr submit --issue N` both update `origin/main` and check every new non-merge commit, including commits merged from another work branch. Each must have exactly one `Refs: #N` trailer for the same issue. Commits already on main are excluded. On failure, inspect the named SHA with `pnpm harness commit show SHA` and put each result on its own branch.

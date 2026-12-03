@@ -4,6 +4,8 @@
 
 Start with `pnpm harness status`. For commands, task splitting, recovery, and branch cleanup, see the [repository harness](docs/harness.md).
 
+**Release requests.** When the user asks to publish a version (for example, “发版”), run `pnpm harness release` and report the verified tag and public Mac download from its receipt. See [release and recovery](docs/harness.md#publish-a-release).
+
 **Deliver repository changes to main by default.** A request to change code, tests, docs, or collaboration rules authorizes committing, pushing, opening or updating a PR, and merging under branch protection. Stop at an explicitly requested stage such as local edits, commit only, draft, review only, or hold for merge. Answer read-only investigations directly.
 
 **Write commit messages and GitHub issues primarily in English**, including issue titles, bodies, and delivery comments. Preserve original quotations, UI labels, and error text when they help identify or verify the issue.
