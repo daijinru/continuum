@@ -12,6 +12,7 @@ import { randomBytes } from "node:crypto";
 import type { ServerResponse } from "node:http";
 import { join, resolve } from "node:path";
 import { Store, Problem, now, uid } from "./db.ts";
+import { watchDesktopNotices, type DesktopNotice } from "./desktop-notifications.ts";
 import { Service } from "./service.ts";
 import { Worker } from "../../worker/src/index.ts";
 import { conversationRunProgress, conversationWorkStatus, monitorTasks, processSampler } from "./monitor.ts";
@@ -48,6 +49,7 @@ export async function createServer(
     delay?: number;
     worker?: boolean;
     restart?: () => void;
+    desktopNotice?: (notice: DesktopNotice) => void;
     openDocument?: (path: string) => Promise<void>;
   } = {},
 ) {
@@ -56,6 +58,7 @@ export async function createServer(
     worker = new Worker(s),
     conversation = new MainConversation(s),
     agenda = new MainAgenda(s);
+  const stopNotices = options.desktopNotice && watchDesktopNotices(db, options.desktopNotice);
   await s.recover();
   if (options.seed !== false) s.seed();
   const app = Fastify({
@@ -793,6 +796,7 @@ export async function createServer(
   app.addHook("onClose", async () => {
     await Promise.all([worker.stop(), agenda.stop(), conversation.drain()]);
     if (chatWake) clearImmediate(chatWake);
+    stopNotices?.();
     s.close();
   });
   return { app, s, db, worker, token, conversation, agenda };
