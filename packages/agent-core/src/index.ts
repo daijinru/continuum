@@ -78,11 +78,12 @@ export type Context = {
 export interface AgentAdapter {
   processRoots?(): Map<number, string>;
   start(context: Context): Promise<void>;
+  canApproveForSession?(run: string, request: string): boolean;
   reviewCommand?(run: string, request: string, version: number): { command: string; cwd: string; reviewKey: string } | undefined;
   respond(
     id: string,
     request: string,
-    decision: "approve" | "deny",
+    decision: "approve" | "approve_session" | "deny",
     allowMaskedCommand?: boolean,
   ): Promise<void>;
   answer?(

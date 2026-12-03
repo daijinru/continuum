@@ -136,6 +136,7 @@ function Decision({ i }: { i: Data }) {
   };
   const copy = decisionCopy(i);
   const open = ["pending", "deferred"].includes(i.status);
+  const allowSession = data?.version === i.version && data?.allow_for_session;
   const approvalDisabled = busy || i.risk?.includes("仅可拒绝") || (!!i.masked_command && !review);
   const reason = i.reason !== "此操作需要本次授权" && i.reason;
   return (
@@ -192,7 +193,12 @@ function Decision({ i }: { i: Data }) {
       </details>
       {open && !!i.masked_command && (
         <div>
-          <p>{msg("The full command may contain sensitive information. It is shown only on this device. ")}{i.single_use ? msg("After reviewing it, allow it once or deny it.") : msg("An assignment grant automatically approves routine actions across runs, including commands with redacted previews.")}</p>
+          <p>
+            {msg("The full command may contain sensitive information. It is shown only on this device. ")}
+            {i.single_use
+              ? msg("Review the full command before approving it.")
+              : msg("An assignment grant automatically approves routine actions across runs, including commands with redacted previews.")}
+          </p>
           {review && (
             <>
               <p>{msg("Working directory: ")}{review.cwd}</p>
@@ -201,6 +207,9 @@ function Decision({ i }: { i: Data }) {
             </>
           )}
         </div>
+      )}
+      {open && allowSession && (
+        <p className="muted">{msg("Allowing future requests lets Codex reuse this decision for matching requests in the current session.")}</p>
       )}
       {open && !!i.allow_for_run && (
         <p className="muted">{msg("A run grant lasts until the run ends or disconnects. An assignment grant also covers future runs and can be revoked in the assignment details. Both allow routine commands and file changes, including deletion. Extra permissions still require approval.")}</p>
@@ -224,6 +233,11 @@ function Decision({ i }: { i: Data }) {
                   disabled={approvalDisabled}
                   run={() => decide("approve", review ? { reviewKey: review.reviewKey } : {})}
                 >{msg("Allow once")}</Action>
+              )}
+              {allowSession && (
+                <Action disabled={approvalDisabled} run={() => decide("approve_session", review ? { reviewKey: review.reviewKey } : {})}>
+                  {msg("Allow future requests")}
+                </Action>
               )}
               {!!i.allow_for_run && (
                 <Action disabled={approvalDisabled} run={() => decide("approve_run")}>{msg("Allow for this run")}</Action>
@@ -315,6 +329,7 @@ function Decision({ i }: { i: Data }) {
                 a.actor === "goal_grant" ? msg("Approved under assignment grant") : a.actor === "run_grant" ? msg("Approved under run grant") : (
                   {
                     approve: msg("Approve"),
+                    approve_session: msg("Approved this and matching future requests in the current session"),
                     approve_run: msg("Approved for this and subsequent actions in this run"),
                     approve_goal: msg("Approved for this and subsequent actions in this assignment"),
                     revoke_goal: msg("Assignment grant revoked"),

@@ -721,7 +721,7 @@ export class Service {
     )
       throw new Problem(say("Approval state changed. Refresh the page."), 409);
     const choices: Record<string, string[]> = {
-      approval: ["approve", "approve_run", "approve_goal", "deny", "defer"],
+      approval: ["approve", "approve_session", "approve_run", "approve_goal", "deny", "defer"],
       input: ["answer", "defer"],
       decision: ["record", "defer"],
     };
@@ -746,7 +746,8 @@ export class Service {
       throw new Problem(say("Request expired. Check the linked run."), 409);
     }
     const newRunGrant = d.decision === "approve_run";
-    const approving = d.decision === "approve" || d.decision === "approve_run" || d.decision === "approve_goal";
+    const sessionApproval = d.decision === "approve_session";
+    const approving = d.decision === "approve" || sessionApproval || newRunGrant || d.decision === "approve_goal";
     if (approving) {
       const goal = this.goal(run.goal_id);
       const workspaceId = db.runWorkspace(run.id);
@@ -762,9 +763,12 @@ export class Service {
           throw new Problem(say("Review the full command locally first."), 409);
       }
       if (d.decision !== "approve" || grant) {
+        const eligible = sessionApproval
+          ? !!item.single_use && workspaceId === goal.workspace_id &&
+            this.adapters[run.provider].canApproveForSession?.(run.id, item.request_id)
+          : !item.single_use && (item.allow_for_run || item.masked_command);
         if (
-          item.single_use ||
-          !(item.allow_for_run || item.masked_command) ||
+          !eligible ||
           item.scope !== workspace ||
           goal.state !== "active" ||
           run.finished ||
@@ -815,7 +819,7 @@ export class Service {
             await adapter.respond(
               run.id,
               item.request_id,
-              approving ? "approve" : "deny",
+              sessionApproval ? "approve_session" : approving ? "approve" : "deny",
               !!item.masked_command && approving,
             );
         } catch (error) {
@@ -839,6 +843,7 @@ export class Service {
           (
             {
               approve: "approved",
+              approve_session: "approved",
               approve_run: "approved",
               approve_goal: "approved",
               deny: "denied",
@@ -887,6 +892,7 @@ export class Service {
           d.decision === "defer" ? "approval.deferred" : "approval.resolved",
         title: {
           approve: grant?.actor === "goal_grant" ? "已按委托授权允许操作" : grant ? "已按本轮授权允许操作" : "已批准本次操作",
+          approve_session: "已允许本次及当前会话中匹配的后续请求",
           approve_run: "已允许本轮后续命令和文件修改",
           approve_goal: "已批准本次操作并选择委托授权",
           deny: "已拒绝本次操作",

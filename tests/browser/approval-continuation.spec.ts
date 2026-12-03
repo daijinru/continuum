@@ -7,6 +7,7 @@ import { createServer } from "../../apps/api/src/server.ts";
 
 for (const [button, expected] of [
   ["仅允许这一次", "accept"],
+  ["允许后续请求", "acceptForSession"],
   ["拒绝", "decline"],
 ]) {
   test(
@@ -66,7 +67,9 @@ require("node:readline").createInterface({input:process.stdin}).on("line", line 
         await expect(
           page.getByRole("button", { name: "仅允许这一次" }),
         ).toHaveCount(0);
-        if (expected === "accept")
+        const sessionApproval = page.getByRole("button", { name: "允许后续请求", exact: true });
+        await expect(sessionApproval).toBeDisabled();
+        if (expected !== "decline")
           await page
             .getByRole("button", { name: "在本机查看完整命令" })
             .click();
@@ -74,8 +77,13 @@ require("node:readline").createInterface({input:process.stdin}).on("line", line 
         await expect.poll(() => s.run(run.id).status).toBe("succeeded");
         expect(db.must("SELECT count(*) n FROM agent_runs").n).toBe(1);
         expect(db.must("SELECT status FROM inbox_items").status).toBe(
-          expected === "accept" ? "approved" : "denied",
+          expected === "decline" ? "denied" : "approved",
         );
+        if (expected === "acceptForSession") {
+          await page.goto(url + "/#inbox/" + db.must("SELECT id FROM inbox_items").id);
+          await expect(page.getByText("已允许本次及当前会话中匹配的后续请求", { exact: false })).toBeVisible();
+          expect(s.goalGrant(goal.id)).toBeNull();
+        }
         await page.goto(url + "/#chat");
         await expect(
           page.getByText("审批后已继续完成核对", { exact: true }).first(),
