@@ -47,6 +47,7 @@ On a Mac of the target architecture, install dependencies, run `pnpm desktop:pac
 Closing the last window leaves reminders running. Reopen main chat from the menu bar. **Quit Continuum** (⌘Q) stops the service. Enable **Start Continuum at login** for a menu-bar-only launch at login. After quitting manually, scheduling resumes when you reopen the app. If the service crashes, the app restarts it. Three failures in a minute prompt a configuration check.
 
 The Mac app sends a system notification when an assignment run finishes, fails, or is interrupted. Click it to open that run, even with the window closed. You can manage banners in **System Settings → Notifications → Continuum**.
+When a run needs approval, additional information, or a decision about a disconnected run, the notification opens its inbox card. Requests covered by a prior grant stay quiet.
 
 Before switching an existing workspace, run `pnpm desktop:test` against the packaged app. It uses temporary data to check background reminders, crash recovery, and quitting. Wait for active assignments to finish, disable the old launcher, confirm the port is available, and back up the data directory. In `~/Library/Application Support/Continuum/workbench.json`, set `dataDirectory` to the existing absolute path. Set `codexBinDirectory` if you need a particular Codex CLI. Reusing the directory preserves paths referenced by historical records. To roll back, quit the desktop app and restore the old launcher. The default local port is 4317.
 
