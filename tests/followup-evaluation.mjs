@@ -91,11 +91,31 @@ async function waitingChat(
   };
 }
 
+const lampAssignment = "Compare the gallery lamps for a glass display case.";
+const lampReport = "Gallery lighting measurements. ".repeat(25) +
+  "Lark and Finch have equal brightness. In the display-case test only Finch prevented glare.";
+
+test("A quoted comparison from an older worker can be discussed without restarting it", async t => {
+  const f = await waitingChat(t, lampAssignment, lampReport, "legacy");
+  await f.api("/conversation/messages", {
+    key: randomUUID(), text: "哪盏灯更适合玻璃展柜？请说明原因。", replyTo: f.original.id,
+  }, "en");
+  const recommendation = await f.latest();
+  assert.match(recommendation.body, /Finch/i);
+  await f.send("这个判断有什么依据？", recommendation.id);
+  assert.match((await f.latest()).body, /眩光|反光|炫光|眩目|刺眼/);
+  await f.tick();
+  assert.equal(f.starts.length, 1);
+  assert.equal((await f.api("/goals")).length, 1);
+  await f.send("Open a separate task to draft a checklist for packing the exhibits.", f.original.id);
+  await f.tick();
+  assert.equal((await f.api("/goals")).length, 2);
+  assert.equal(f.starts.length, 2);
+  assert.ok(!f.starts[1].thread);
+});
+
 test("Quoted answers follow the user's language across interface settings and repeated replies", async (t) => {
-  const report =
-    "Gallery lighting measurements. ".repeat(25) +
-    "Lark and Finch have equal brightness. In the display-case test only Finch prevented glare.";
-  const f = await waitingChat(t, "Compare the gallery lamps for a glass display case.", report, "result");
+  const f = await waitingChat(t, lampAssignment, lampReport, "result");
   let selected = f.original;
   const ask = async (text, locale) => {
     await f.api("/conversation/messages", { key: randomUUID(), text, replyTo: selected.id }, locale);
