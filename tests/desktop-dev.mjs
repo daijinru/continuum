@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import {
   appendFile,
@@ -64,6 +64,7 @@ try {
     import { BrowserWindow, dialog } from "electron";
     import assert from "node:assert/strict";
     import { existsSync, readFileSync, unlinkSync } from "node:fs";
+    console.log("TEST desktop pid", process.pid);
     app.on("web-contents-created", (_event, contents) => {
       contents.on("did-finish-load", async () => console.log("TEST page", await contents.executeJavaScript('document.documentElement.dataset.build || document.title'), contents.getURL()));
     });
@@ -144,6 +145,14 @@ try {
     "本机服务就绪",
   );
   await logged("TEST page Continuum");
+  if (process.platform === "darwin") {
+    const pid = /TEST desktop pid (\d+)/.exec(log)[1];
+    const identity = execFileSync("/usr/bin/lsappinfo",
+      ["info", "-only", "name", "-only", "bundleID", "#" + pid], { encoding: "utf8" });
+    assert.match(identity, /"Continuum Dev"/);
+    assert.match(identity, /"dev\.continuum\.workbench\.dev"/);
+    console.log("macOS 将运行中的开发客户端识别为 Continuum Dev。");
+  }
   const api = async (route, options) => {
     const res = await fetch(url + "/api/v1/" + route, options);
     assert.equal(res.status, 200, route);
