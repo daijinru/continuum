@@ -27,6 +27,12 @@ test("Select a chat project by name or path and continue a result with only a pr
     await expect(page.getByRole("listbox")).toHaveCount(0);
     await editor.fill("调查 sample@example.test @example logs");
     await expect(page.getByRole("option")).toHaveCount(1);
+    const option = page.getByRole("option");
+    const iconOffset = await option.locator("svg").evaluate(icon => {
+      const row = icon.parentElement!;
+      return icon.getBoundingClientRect().left - row.getBoundingClientRect().left - row.clientLeft;
+    });
+    expect(iconOffset).toBeCloseTo(await option.evaluate(row => parseFloat(getComputedStyle(row).paddingLeft)));
     await editor.press("Enter");
     await expect(page.getByRole("listbox")).toHaveCount(0);
     await expect(editor).toHaveValue("调查 sample@example.test ");
