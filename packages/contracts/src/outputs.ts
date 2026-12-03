@@ -206,7 +206,7 @@ export const outputs: Record<string, ZodTypeAny> = {
     reviewed: str.nullable(),
   }),
   "GET /inbox": z.array(item),
-  "GET /inbox/:id": item,
+  "GET /inbox/:id": item.extend({ allow_for_session: z.boolean() }),
   "POST /inbox/:id/review": z.object({ command: str, cwd: str, reviewKey: id }),
   "POST /inbox/:id/decision": item,
   "GET /activity": z.array(event),

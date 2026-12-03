@@ -546,13 +546,15 @@ export async function createServer(
       offset(q),
     ),
   );
-  get("/inbox/:id", ({ id }) => ({
-    ...db.must("SELECT i.*,g.title goal,r.provider FROM inbox_items i JOIN goals g ON g.id=i.goal_id JOIN agent_runs r ON r.id=i.run_id WHERE i.id=?", id),
-    audit: db.all(
-      "SELECT * FROM audit_log WHERE target=? ORDER BY id DESC",
-      id,
-    ),
-  }));
+  get("/inbox/:id", ({ id }) => {
+    const item = db.must("SELECT i.*,g.title goal,r.provider FROM inbox_items i JOIN goals g ON g.id=i.goal_id JOIN agent_runs r ON r.id=i.run_id WHERE i.id=?", id);
+    return {
+      ...item,
+      allow_for_session: !!item.single_use && ["pending", "deferred"].includes(item.status) &&
+        !!s.adapters[item.provider].canApproveForSession?.(item.run_id, item.request_id),
+      audit: db.all("SELECT * FROM audit_log WHERE target=? ORDER BY id DESC", id),
+    };
+  });
   post("/inbox/:id/decision", ({ id, body }) => s.decide(id, body));
   post("/inbox/:id/review", ({ id, body }) =>
     s.reviewCommand(id, z.object({ version: z.number().int().positive() }).strict().parse(body).version));

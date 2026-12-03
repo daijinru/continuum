@@ -71,7 +71,7 @@ type Session = {
   items: Map<string, ThreadItem>;
   requests: Map<
     string,
-    { id: string | number; canApprove?: () => boolean; questions?: string[];
+    { id: string | number; canApprove?: () => boolean; allowSession?: boolean; questions?: string[];
       review?: { command: string; cwd: string; receipt?: { version: number; key: string } } }
   >;
 };
@@ -400,6 +400,8 @@ export class CodexAdapter implements AgentAdapter {
         s.requests.set(key, {
           id: p.id!,
           canApprove: () => (allowed || masked) && inScope(),
+          allowSession: ordinary && (!a.environmentId || a.environmentId === "local") &&
+            (a.availableDecisions == null || a.availableDecisions.includes("acceptForSession")),
           review: masked
             ? { command: a.command, cwd: a.cwd || c.workspace }
             : undefined,
@@ -420,7 +422,7 @@ export class CodexAdapter implements AgentAdapter {
               : allowed
                 ? "需审查"
                 : "范围无法完整核验，仅可拒绝",
-            // Under on-request, every provider callback asks for a fresh decision.
+            // Only a user decision may answer these callbacks, never a stored grant.
             singleUse: true,
             maskedCommand: masked,
           },
@@ -620,23 +622,29 @@ export class CodexAdapter implements AgentAdapter {
       reviewKey: review.receipt.key,
     };
   }
+  canApproveForSession(id: string, request: string) {
+    const session = this.sessions.get(id);
+    const entry = session?.requests.get(request);
+    return !!(session && !session.ended && !session.rpc.closed && entry?.allowSession && entry.canApprove?.());
+  }
   async respond(
     id: string,
     request: string,
-    decision: "approve" | "deny",
+    decision: "approve" | "approve_session" | "deny",
     allowMaskedCommand = false,
   ) {
     const s = this.sessions.get(id),
       entry = s?.requests.get(request);
     if (!s || s.rpc.closed || !entry) throw Error("请求已过期");
     if (
-      decision === "approve" &&
-      (!entry.canApprove?.() || (entry.review && !allowMaskedCommand))
+      decision !== "deny" &&
+      (!entry.canApprove?.() || (entry.review && !allowMaskedCommand) ||
+        (decision === "approve_session" && (!entry.allowSession || s.ended)))
     )
       throw new ApprovalScopeChanged("操作范围已改变，仅可拒绝");
     s.requests.delete(request);
     const result: CommandExecutionRequestApprovalResponse = {
-      decision: decision === "approve" ? "accept" : "decline",
+      decision: decision === "approve_session" ? "acceptForSession" : decision === "approve" ? "accept" : "decline",
     };
     await s.rpc.send({ id: entry.id, result });
   }

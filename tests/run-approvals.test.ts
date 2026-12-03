@@ -47,6 +47,8 @@ require("node:readline").createInterface({input:process.stdin}).on("line", line 
       command(106,{additionalPermissions:{network:{enabled:true}}});
       command(107,{cwd:"/"});
       send({id:108,method:"item/tool/requestUserInput",params:{...base,questions:[{id:"q",header:"格式",question:"哪种格式？"}]}});
+      command(109,{availableDecisions:["accept","decline"]});
+      command(110,{environmentId:"remote"});
     }
   } else if (method === "turn/start") {
     const turn={id:"turn",status:"inProgress"};
@@ -71,7 +73,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line", line 
   );
 }
 
-test("已有项目新建和继续都在沙箱内按需审批，执行器索取额外权限时只允许单次决定", async () => {
+test("已有项目按需审批，用户可将匹配的请求授权给当前会话", async () => {
   const root = mkdtempSync(join(tmpdir(), "continuum-on-request-"));
   const project = join(root, "project"), oldPath = process.env.PATH;
   mkdirSync(project);
@@ -88,11 +90,29 @@ test("已有项目新建和继续都在沙箱内按需审批，执行器索取�
     const request = item(first.id, 101)!;
     for (const decision of ["approve_run", "approve_goal"])
       await assert.rejects(s.decide(request.id, { decision, key: uid(), version: 1 }));
-    await s.decide(request.id, { decision: "approve", key: uid(), version: 1 });
-    await until(() => !!item(first.id, 108));
+    const sessionDecision = { decision: "approve_session", key: uid(), version: 1 };
+    const allowsSession = async (id: string) =>
+      (await app.inject("/api/v1/inbox/" + id)).json().data.allow_for_session;
+    assert.equal(await allowsSession(request.id), true);
+    await s.decide(request.id, sessionDecision);
+    await s.decide(request.id, sessionDecision);
+    await until(() => !!item(first.id, 110));
+    assert.equal(await allowsSession(request.id), false);
     await worker.tick();
-    assert.equal(item(first.id, 106)!.status, "pending");
-    assert.equal(item(first.id, 104)!.allow_for_run, 0);
+    assert.equal(item(first.id, 103)!.status, "pending");
+    const file = item(first.id, 104)!;
+    assert.equal(await allowsSession(file.id), true);
+    await s.decide(file.id, { ...sessionDecision, key: uid() });
+    await until(() => readFileSync(join(project, "responses"), "utf8").includes("104 "));
+    assert.deepEqual(readFileSync(join(project, "responses"), "utf8").trim().split("\n"),
+      ["101 acceptForSession", "104 acceptForSession"]);
+    assert.equal(s.goalGrant(goal.id), null);
+    for (const excluded of [106, 107, 108, 109, 110]) {
+      const pending = item(first.id, excluded)!;
+      assert.equal(await allowsSession(pending.id), false);
+      await assert.rejects(s.decide(pending.id, { ...sessionDecision, key: uid() }));
+      assert.equal(s.inbox(pending.id).status, "pending");
+    }
     s.event(first.id, {key: "done", type: "run.completed", title: "完成"});
     await s.start(goal.id, uid(), undefined, true);
     const policies = readFileSync(join(project, "policies"), "utf8").trim().split("\n").map(line => JSON.parse(line));
@@ -246,6 +266,7 @@ test("兼容历史脱敏授权，新的额外权限始终需要本机单次核�
     assert.equal(api.s.inbox(later.rows[1].id).status, "pending");
     assert.equal(api.s.inbox(other.rows[2].id).status, "pending");
     const fresh = later.rows[2].id;
+    assert.equal((await decide(fresh, "approve_session")).statusCode, 409);
     const reviewed = (await review(fresh)).json().data;
     assert.equal((await decide(fresh, "approve_goal", reviewed.reviewKey)).statusCode, 409);
     assert.equal((await decide(fresh, "approve", reviewed.reviewKey)).statusCode, 200);
