@@ -52,13 +52,7 @@ pnpm dev
 
 ### 发布 Mac 版
 
-标签格式为 `v年.月.当月发布序号`，每月从 1 开始计数。例如，要把 `origin/main` 最新提交作为 2026 年 12 月的第二版发布，可以运行以下命令。
-
-```sh
-git fetch origin main
-git tag v2026.12.2 origin/main
-git push origin refs/tags/v2026.12.2
-```
+对仓库中的 AI 说“发版”，或运行 `pnpm harness release`。命令会选择日期标签，跟进 GitHub Actions，并验证公开的 Mac 下载包。[发版与续跑说明](docs/harness.zh-CN.md#发版)。
 
 GitHub Actions 会在 Apple 芯片 Mac 上构建标签对应的提交，解压并测试应用，再把 ZIP 发布到 [GitHub Releases](https://github.com/daijinru/continuum/releases)。应用版本号与标签一致。安装包使用本机签名，未经 Apple 公证，macOS 首次打开时可能拦截。如果流程失败，可在 Actions 页面重新运行同一次发布。
 

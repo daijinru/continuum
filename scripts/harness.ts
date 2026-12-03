@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { watchFields, watchPr } from "./pr-watch.ts";
 
 const repo = "daijinru/continuum";
@@ -18,6 +19,7 @@ const help = `Continuum repository harness · pnpm harness <command>
   commit push                          Verify all task commits belong to one issue, then push
   pr submit --issue N                  Submit, watch for merge, sync main, and clean up
   pr watch N [--finish]                Watch a PR, or resume local cleanup with --finish
+  release [--resume TAG]               Publish remote main or finish a tag and verify its public Mac ZIP
   branch cleanup [--dry-run]           Check and remove eligible merged local branches
   branch auto on|off|status            Manage automatic cleanup for this checkout on macOS
 Write commit messages, issue titles, bodies, and delivery comments primarily in English.
@@ -119,6 +121,20 @@ async function main(args: string[]) {
   const git = (...a: string[]) => run("git", a, root);
   checkRemote(git("remote", "get-url", "--all", "origin"));
   const [area, op, ...rest] = args;
+  if (area === "release") {
+    requireArgs(args.length === 1 || (op === "--resume" && rest.length === 1));
+    checkRemote(git("remote", "get-url", "--push", "--all", "origin"));
+    const child = spawnSync("python3", [
+      fileURLToPath(new URL("./release.py", import.meta.url)), repo, ...rest,
+    ], {
+      cwd: root,
+      stdio: "inherit",
+      env: { ...process.env, GH_PROMPT_DISABLED: "1", GIT_TERMINAL_PROMPT: "0" },
+    });
+    if (child.error) throw child.error;
+    process.exitCode = child.status ?? 1;
+    return;
+  }
   const branchCommand = (operation: string, ...args: string[]) =>
     JSON.parse(
       run(

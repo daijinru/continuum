@@ -50,13 +50,7 @@ Before switching an existing workspace, run `pnpm desktop:test` against the pack
 
 ### Publish a Mac release
 
-Choose a tag in the form `vYEAR.MONTH.NUMBER`. Start the number at 1 each month and increment it for each release. For example, to release the latest commit on `origin/main` as the second release of December 2026, run the following commands.
-
-```sh
-git fetch origin main
-git tag v2026.12.2 origin/main
-git push origin refs/tags/v2026.12.2
-```
+Ask the repository agent to release, or run `pnpm harness release`. It selects the next date tag, follows the GitHub Actions run and checks the public Mac download. See the [harness release guide](docs/harness.md#publish-a-release).
 
 GitHub Actions builds the tagged commit on an Apple silicon Mac, then unzips and tests the app before publishing the ZIP to [GitHub Releases](https://github.com/daijinru/continuum/releases). The app version matches the tag. It uses an ad hoc signature and has not been notarized by Apple, so macOS may block the first launch. If the workflow fails, rerun it from the Actions tab using the same tag.
 

@@ -57,6 +57,15 @@ function fixture(t: import("node:test").TestContext) {
     ]);
   return { git, file, dir, harness, exec };
 }
+test("release verifies its origin and publishes a verified Mac ZIP", (t) => {
+  const { git, harness, exec } = fixture(t);
+  assert.match(harness("release", "--resume").stderr, /Invalid arguments/);
+  git("remote", "set-url", "--push", "origin", "https://github.com/someone/else.git");
+  assert.match(harness("release").stderr, /origin points to daijinru\/continuum/);
+  const suite = fileURLToPath(new URL("./test_release.py", import.meta.url));
+  const result = exec("python3", ["-B", suite]);
+  assert.equal(result.status, 0, result.stderr);
+});
 test("提交严格匹配暂存范围；保留同文件的未暂存修改；按 Issue 回查", (t) => {
   const { git, file, harness } = fixture(t);
   file("a.txt", "staged\n");
