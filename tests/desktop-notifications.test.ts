@@ -8,6 +8,42 @@ import { uid } from "../apps/api/src/db.ts";
 import type { DesktopNotice } from "../apps/api/src/desktop-notifications.ts";
 import { createServer } from "../apps/api/src/server.ts";
 
+test("scheduled reminders notify once per due occurrence, including catch-up after restart", async (t) => {
+  const home = mkdtempSync(join(tmpdir(), "continuum-reminder-notices-"));
+  const notices: DesktopNotice[] = [];
+  const open = () => createServer({ home, seed: false, worker: false, desktopNotice: n => notices.push(n) });
+  let server = await open();
+  t.after(async () => {
+    await server.app.close();
+    rmSync(home, { recursive: true, force: true });
+  });
+  server.conversation.route = async () => [{
+    type: "reminder", text: "Review notes", at: "2099-03-20T09:00", cadence: "daily", notify: "always", target: "",
+  }];
+  await server.conversation.send({ key: uid(), text: "Remind me to review notes every day." });
+  const reminder = server.db.must("SELECT goal_id,next_at FROM main_tasks WHERE mode='reminder'");
+  const expected = { kind: "reminder", target: reminder.goal_id, assignment: "Review notes" };
+  server.agenda.tick(new Date(Date.parse(reminder.next_at) - 1));
+  await nextTurn();
+  assert.deepEqual(notices, []);
+  const due = new Date(reminder.next_at);
+  server.agenda.tick(due);
+  server.agenda.tick(due);
+  await nextTurn();
+  assert.deepEqual(notices.splice(0), [expected]);
+
+  await server.app.close();
+  server = await open();
+  server.agenda.tick(due);
+  await nextTurn();
+  assert.deepEqual(notices, []);
+  const next = server.db.must("SELECT next_at FROM main_tasks WHERE goal_id=?", reminder.goal_id);
+  server.agenda.tick(new Date(Date.parse(next.next_at) + 120_000));
+  await nextTurn();
+  assert.deepEqual(notices, [expected]);
+  assert.equal(server.db.all("SELECT id FROM main_messages WHERE kind='reminder'").length, 2);
+});
+
 test("only inbox cards that need a decision notify, once per request", async (t) => {
   const home = mkdtempSync(join(tmpdir(), "continuum-inbox-notices-"));
   const notices: DesktopNotice[] = [];

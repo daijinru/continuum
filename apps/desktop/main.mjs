@@ -124,6 +124,7 @@ const noticeTypes = {
   approval: ["Approval needed", "委托等待审批", "inbox"],
   input: ["More information needed", "委托需要补充信息", "inbox"],
   decision: ["Verify the run outcome", "请核对委托运行结果", "inbox"],
+  reminder: ["Scheduled reminder", "定时提醒", "goal"],
 };
 
 function notify({ kind, target, assignment }) {

@@ -1,7 +1,7 @@
 import type { Store } from "./db.ts";
 
 export type DesktopNotice = {
-  kind: "succeeded" | "failed" | "interrupted" | "approval" | "input" | "decision";
+  kind: "succeeded" | "failed" | "interrupted" | "approval" | "input" | "decision" | "reminder";
   target: string;
   assignment: string;
 };
@@ -26,6 +26,10 @@ export function watchDesktopNotices(db: Store, deliver: (notice: DesktopNotice) 
     CREATE TEMP TRIGGER desktop_run_finished AFTER UPDATE OF finished ON agent_runs
     WHEN OLD.finished IS NULL AND NEW.finished IS NOT NULL BEGIN
       INSERT INTO desktop_notices VALUES(NEW.status, NEW.id, NEW.goal_id);
+    END;
+    CREATE TEMP TRIGGER desktop_reminder AFTER INSERT ON main_refs
+    WHEN (SELECT kind FROM main_messages WHERE id=NEW.message_id)='reminder' BEGIN
+      INSERT INTO desktop_notices VALUES('reminder', NEW.goal_id, NEW.goal_id);
     END;
     -- The service posts an inbox question only if explicit input is required.
     -- A previously authorized command can have an inbox row without a question.
