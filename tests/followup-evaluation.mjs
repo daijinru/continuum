@@ -1,5 +1,5 @@
 // Opt-in main chat replay using the installed Codex interpreter and an isolated local profile.
-// Only the initial assignment and the worker's question are fixtures. All subsequent
+// Only the initial assignment and the worker's response are fixtures. All subsequent
 // messages go through the real interpreter, queue and worker dispatch.
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -12,8 +12,8 @@ import { createServer } from "../apps/api/src/server.ts";
 async function waitingChat(
   t,
   assignment,
-  question,
-  marked = true,
+  message,
+  kind = "question",
   otherAssignments = [],
 ) {
   const home = mkdtempSync(join(tmpdir(), "ct-followup-eval-"));
@@ -23,11 +23,14 @@ async function waitingChat(
     await server.app.close();
     rmSync(home, { recursive: true, force: true });
   });
-  const api = async (path, payload) => {
+  const api = async (path, payload, language) => {
     const response = await server.app.inject({
       method: payload ? "POST" : "GET",
       url: "/api/v1" + path,
-      headers: { "x-continuum-token": server.token },
+      headers: {
+        "x-continuum-token": server.token,
+        ...(language ? { "accept-language": language } : {}),
+      },
       payload,
     });
     assert.equal(response.statusCode, 200, response.body);
@@ -42,11 +45,12 @@ async function waitingChat(
     const first = starts.length === 1;
     ctx.reference(ctx.thread || randomUUID(), randomUUID());
     ctx.emit({ key: "start", type: "run.started", title: "Started" });
+    const data = kind === "question" ? {followup:message} : kind === "result" ? {structuredDelivery:true} : {};
     ctx.emit({
       key: "answer",
       type: "agent.message",
-      title: first ? question : "Synthetic work complete.",
-      data: first && marked ? { followup: question } : {},
+      title: first ? message : "Synthetic work complete.",
+      data: first ? data : {},
     });
     ctx.emit({ key: "done", type: "run.completed", title: "Done" });
   };
@@ -69,7 +73,7 @@ async function waitingChat(
   server.conversation.route = route;
   await server.worker.tick();
   const original = await latest();
-  assert.equal(original.kind, marked ? "question" : "result");
+  assert.equal(original.kind, kind === "legacy" ? "result" : kind);
   const goal = (await api("/goals")).find((g) => g.id === original.refs[0].id);
   return {
     api,
@@ -87,8 +91,38 @@ async function waitingChat(
   };
 }
 
+test("Quoted answers follow the user's language across interface settings and repeated replies", async (t) => {
+  const report =
+    "Gallery lighting measurements. ".repeat(25) +
+    "Lark and Finch have equal brightness. In the display-case test only Finch prevented glare.";
+  const f = await waitingChat(t, "Compare the gallery lamps for a glass display case.", report, "result");
+  let selected = f.original;
+  const ask = async (text, locale) => {
+    await f.api("/conversation/messages", { key: randomUUID(), text, replyTo: selected.id }, locale);
+    selected = await f.latest();
+    assert.equal(selected.kind, "ack", selected.body);
+    return selected.body;
+  };
+  const chinese = await ask("哪盏灯更适合玻璃展柜？请说明原因。", "en");
+  assert.match(chinese, /Finch/i);
+  assert.match(chinese, /眩光|反光|炫光|眩目|刺眼/);
+  const task = await ask("你现在的任务是什么？", "en");
+  assert.match(task, /展柜|灯/);
+  assert.doesNotMatch(task, /[?？]/);
+  const english = await ask("How did the two lamps compare in brightness?", "zh-CN");
+  assert.match(english, /same|equal|identical|equally|no difference/i);
+  assert.doesNotMatch(english, /\p{Script=Han}/u);
+  const requested = await ask("请用英文告诉我哪款更适合展柜，并解释为什么。", "zh-CN");
+  assert.match(requested, /Finch/i);
+  assert.match(requested, /glare|reflection/i);
+  assert.doesNotMatch(requested, /\p{Script=Han}/u);
+  await f.tick();
+  assert.equal(f.starts.length, 1);
+  assert.equal((await f.api("/goals")).length, 1);
+});
+
 test("Wording for the revised delivery reaches only the selected worker", async (t) => {
-  const f = await waitingChat(t, "为展映选出两部短片。", "请提供两部短片的完整介绍。", true, ["蓝册校样"]);
+  const f = await waitingChat(t, "为展映选出两部短片。", "请提供两部短片的完整介绍。", "question", ["蓝册校样"]);
   const sample = "暂停蓝册校样";
   const message = "只按片名筛选就行。交付中逐字附上这句版式样例：“" + sample + "”。";
   await f.send(message, f.original.id);
@@ -373,7 +407,7 @@ test("A plain-text request from an older worker accepts an unquoted change after
     t,
     "核对本期公报的每条引用。",
     "请提供原始资料，我需要和条目逐项核对。",
-    false,
+    "legacy",
   );
   const [first] = await f.api("/goals/" + f.goal.id + "/runs");
   await f.restart();
@@ -392,7 +426,7 @@ test("An optional suggestion at the end of an older delivery leaves a thank-you 
     t,
     "Summarize the internal bulletin.",
     "I delivered the requested summary. Would you also like a separate calendar?",
-    false,
+    "legacy",
   );
   await f.send("Thanks for the summary, that's all I needed.");
   const latest = await f.latest();
@@ -407,7 +441,7 @@ test("One quoted reply revises an article and pauses a different named assignmen
     t,
     "整理本地文章目录",
     "请提供文章全文，以便核对内容。",
-    true,
+    "question",
     ["调查翠鸟日志"],
   );
   const change = "文章只看标题就行",
@@ -458,7 +492,7 @@ test("An independent request can precede a partial answer without leaking into t
 });
 
 test("An ambiguous pause alongside a revision cannot pause an arbitrary matching assignment", async (t) => {
-  const f = await waitingChat(t, "整理本地文章", "请提供正文。", true, [
+  const f = await waitingChat(t, "整理本地文章", "请提供正文。", "question", [
     "东岸日志",
     "西岸日志",
   ]);
@@ -508,7 +542,7 @@ test("A standalone assignment can specify its own name, project, steps and deliv
 });
 
 test("A long revision survives when another assignment is named with an unknown alias", async (t) => {
-  const f = await waitingChat(t, "银杏专访核稿", "需要文章正文。", true, [
+  const f = await waitingChat(t, "银杏专访核稿", "需要文章正文。", "question", [
     "列出合成材料的名称",
   ]);
   await f.send(
@@ -533,7 +567,7 @@ for (const [label, extra, expected] of [
   ["hypothetical", "如果暂停青石排版会怎样？先不要操作。", "active"],
 ]) {
   test("A multi-part revision handles a named sibling: " + label, async (t) => {
-    const f = await waitingChat(t, "核对采访稿件", "还需要文章正文。", true, [
+    const f = await waitingChat(t, "核对采访稿件", "还需要文章正文。", "question", [
       "青石排版",
     ]);
     await f.send(
