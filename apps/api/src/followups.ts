@@ -86,6 +86,7 @@ export function followupFor(db: Store, message: Row) {
     run: String(run.id),
     goal: String(run.goal_id),
     assignment: String(run.assignment),
+    ...(!saved && !live ? { unmarkedResult: true as const } : {}),
     currentRevision: threadRevision(db, run.goal_id, run.thread_id),
     clarification,
     message: String(pending?.message_id ?? message.id),
