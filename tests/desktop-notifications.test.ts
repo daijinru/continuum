@@ -8,6 +8,46 @@ import { uid } from "../apps/api/src/db.ts";
 import type { DesktopNotice } from "../apps/api/src/desktop-notifications.ts";
 import { createServer } from "../apps/api/src/server.ts";
 
+test("only inbox cards that need a decision notify, once per request", async (t) => {
+  const home = mkdtempSync(join(tmpdir(), "continuum-inbox-notices-"));
+  const notices: DesktopNotice[] = [];
+  const { app, s, db } = await createServer({ home, seed: false, worker: false, desktopNotice: n => notices.push(n) });
+  t.after(async () => {
+    await app.close();
+    rmSync(home, { recursive: true, force: true });
+  });
+  const goal = s.createCommission("Check the draft", uid(), undefined, false);
+  const run = s.reserve(goal, uid(), "Check the draft", null);
+  const scope = db.allowed(goal.workspace_id);
+  s.adapters.codex.respond = async () => {};
+  s.event(run.id, { key: "start", type: "run.started", title: "Started" });
+  function request(id: string, kind: "approval" | "input") {
+    const event = {
+      key: id, type: kind + ".requested", title: "Request details",
+      approval: { id, kind, scope, reason: "Review", risk: "Local", action: "private contents", allowForRun: true },
+    };
+    s.event(run.id, event);
+    s.event(run.id, { ...event, key: id + "-replay" });
+    return db.must("SELECT * FROM inbox_items WHERE run_id=? AND request_id=?", run.id, id);
+  }
+  const approval = request("first", "approval");
+  await nextTurn();
+  assert.deepEqual(notices.splice(0), [{ kind: "approval", target: approval.id, assignment: goal.title }]);
+  await s.decide(approval.id, { decision: "approve_run", key: uid(), version: approval.version });
+  const authorized = request("authorized", "approval");
+  const input = request("question", "input");
+  request("withdrawn", "input");
+  s.event(run.id, { key: "withdrawn-close", type: "provider.request_closed", title: "Closed", data: { request: "withdrawn" } });
+  await s.applyApprovalGrants();
+  await nextTurn();
+  assert.equal(s.inbox(authorized.id).status, "approved");
+  assert.deepEqual(notices.splice(0), [{ kind: "input", target: input.id, assignment: goal.title }]);
+  s.event(run.id, { key: "lost", type: "system.disconnected", title: "Disconnected" });
+  const verify = db.must("SELECT id FROM inbox_items WHERE kind='decision'");
+  await nextTurn();
+  assert.deepEqual(notices, [{ kind: "decision", target: verify.id, assignment: goal.title }]);
+});
+
 test("only newly committed terminal transitions notify the desktop", async (t) => {
   const home = mkdtempSync(join(tmpdir(), "continuum-notices-"));
   const notices: DesktopNotice[] = [];

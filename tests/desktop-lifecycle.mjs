@@ -11,8 +11,11 @@ import { MainConversation } from "../apps/api/src/main-conversation.ts";
 
 const temporary = await mkdtemp(join(tmpdir(), "continuum-desktop-test-"));
 const data = join(temporary, "data");
-const fixture = await createServer({ home: data, worker: false, seed: true });
-const demoApproval = fixture.db.must("SELECT * FROM inbox_items");
+const fixture = await createServer({ home: data, worker: false, seed: false });
+const demo = fixture.s.createGoal({
+  title: "Preview draft", description: "Prepare a demo preview", criteria: ["Review preview"], constraints: [],
+  priority: 3, provider: "demo", workspaceId: fixture.db.workspace(data).id,
+});
 const due = Date.now() + 30000;
 try {
   const conversation = new MainConversation(fixture.s, async () => [
@@ -97,6 +100,18 @@ try {
   const url = new URL(page.url()).origin;
   const monitor = await (await fetch(url + "/api/v1/system/monitor")).json();
   const pid = monitor.data.processes.find((p) => p.role === "service").pid;
+  const { data: { token } } = await (await fetch(url + "/api/v1/session")).json();
+  const headers = { "Content-Type": "application/json", "X-Continuum-Token": token };
+  const start = await fetch(url + "/api/v1/goals/" + demo.id + "/start", {
+    method: "POST", headers, body: JSON.stringify({ key: crypto.randomUUID() }),
+  });
+  assert.equal(start.status, 200);
+  await until(() => desktop.evaluate(() => globalThis.testNotices.some(n => /Approval needed|等待审批/.test(n.title))));
+  const { data: [demoApproval] } = await (await fetch(url + "/api/v1/inbox")).json();
+  assert.equal(demoApproval.status, "pending");
+  await desktop.evaluate(() => globalThis.testNotices.find(n => /Approval needed|等待审批/.test(n.title)).emit("click"));
+  await page.waitForURL("**/#inbox/" + demoApproval.id);
+  await page.getByRole("link", { name: demo.title }).first().waitFor();
   await desktop.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()[0].close(),
   );
@@ -117,10 +132,9 @@ try {
     assert.ok(Date.parse(delivered()[0].created) >= due);
     assert.equal(await windows(), 0);
     console.log("关窗后，定时委托在后台完成，并只交付一次。");
-    const { data: { token } } = await (await fetch(url + "/api/v1/session")).json();
     const decision = await fetch(url + "/api/v1/inbox/" + demoApproval.id + "/decision", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Continuum-Token": token },
+      headers,
       body: JSON.stringify({ decision: "approve", key: crypto.randomUUID(), version: demoApproval.version }),
     });
     assert.equal(decision.status, 200);
