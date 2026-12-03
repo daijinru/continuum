@@ -134,6 +134,10 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
       (SELECT json_group_array(id ORDER BY position) FROM conversation_images WHERE message_id=m.id) images,
       h.resolved_at directoryResolvedAt,
       w.path directoryPath, (g.state='active' AND w.enabled=1) canRecover,
+      CASE WHEN source.id IS NOT NULL THEN json_object(
+        'refs',(SELECT json_group_array(json_object('id',g.id,'title',g.title)) FROM main_refs r JOIN goals g ON g.id=r.goal_id WHERE r.message_id=source.id),
+        'run',CASE WHEN source.origin GLOB 'run:*' THEN substr(source.origin,5) END
+      ) END quotedRecords,
       coalesce((SELECT json_group_array(json_object('id',g.id,'title',g.title)) FROM goals g JOIN main_refs r ON r.goal_id=g.id WHERE r.message_id=m.id),'[]') refs
     FROM main_messages m LEFT JOIN workspaces picked ON picked.id=m.project_id LEFT JOIN main_project_questions q ON q.message_id=m.id
     LEFT JOIN chat_memory_requests mr ON mr.message_id=m.id
@@ -141,6 +145,7 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
     LEFT JOIN main_messages original ON m.role='user' AND original.id=m.reply_to
     LEFT JOIN workspaces quotedProject ON quotedProject.id=original.project_id
     LEFT JOIN goals selected ON selected.id=m.reply_goal
+    LEFT JOIN main_messages source ON source.id=(SELECT source_id FROM chat_quoted_record_sources WHERE message_id=m.id)
     LEFT JOIN directory_holds h ON h.notice_id=m.id LEFT JOIN workspaces w ON w.id=h.workspace_id
     LEFT JOIN goals g ON g.id=h.goal_id
     LEFT JOIN notices n ON n.seq=m.seq LEFT JOIN groups a ON a.goal_id=n.goal_id
@@ -157,7 +162,8 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
     .map(m => {
       const quote = m.quote && JSON.parse(m.quote);
       if (quote?.type === "message") quote.text = readableMessage(quote.role, quote.kind, quote.text);
-      return {...m, body:readableMessage(m.role,m.kind,m.body), images:JSON.parse(m.images), quote, refs:JSON.parse(m.refs)};
+      return {...m, body:readableMessage(m.role,m.kind,m.body), images:JSON.parse(m.images), quote,
+        refs:JSON.parse(m.refs), quotedRecords:m.quotedRecords && JSON.parse(m.quotedRecords)};
     });
 }
 function currentRunScope(db: Store, r: Row, checkPreferences: boolean) {

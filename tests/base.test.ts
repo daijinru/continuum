@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Store } from "../apps/api/src/db.ts";
+import { timeline } from "../apps/api/src/main-conversation.ts";
 import { canMove, redact } from "../packages/agent-core/src/index.ts";
 test("数据库迁移可重复打开，同时只允许一个服务持有数据目录", () => {
   const path = mkdtempSync(join(tmpdir(), "continuum-"));
@@ -12,7 +13,7 @@ test("数据库迁移可重复打开，同时只允许一个服务持有数据�
   assert.throws(() => new Store(path));
   db.close();
   const reopened = new Store(path);
-  assert.equal(reopened.all("SELECT * FROM schema_migrations").length, 35);
+  assert.equal(reopened.all("SELECT * FROM schema_migrations").length, 36);
   reopened.close();
 });
 for (const branch of ["answer text", "run withdrawals"]) {
@@ -37,6 +38,10 @@ for (const branch of ["answer text", "run withdrawals"]) {
       INSERT INTO agent_runs VALUES('r','g','demo','thread','turn','succeeded','','key','then','then','then');
       INSERT INTO main_messages(id,role,kind,body,created) VALUES
         ('q','assistant','question','Question','then'), ('a','user','text','Reply','then');
+      INSERT INTO main_messages(id,role,kind,body,origin,created) VALUES('report','assistant','result','Report','run:r','then');
+      INSERT INTO main_refs VALUES('report','g');
+      INSERT INTO main_messages(id,role,kind,body,reply_to,created) VALUES
+        ('ask','user','message','Explain','report','then'), ('explanation','assistant','ack','Details','ask','then');
       INSERT INTO followup_questions(message_id,run_id,question,answer_id) VALUES('q','r','Question','a');
     `);
     if (hasAnswer) legacy.exec("UPDATE followup_questions SET answer_text='kept reply'");
@@ -52,6 +57,8 @@ for (const branch of ["answer text", "run withdrawals"]) {
         assert.equal(store.one("SELECT attempted FROM codex_turn_dispatch WHERE run_id='r'")?.attempted,
           hasAnswer ? undefined : 1);
         assert.equal(store.must("SELECT count(*) AS n FROM main_intake_answers").n, 0);
+        assert.deepEqual(timeline(store, undefined, ["explanation"])[0].quotedRecords,
+          { refs: [{ id: "g", title: "Test" }], run: "r" });
         assert.equal(store.must("SELECT count(*) AS n FROM schema_migrations WHERE version BETWEEN 30 AND 33").n, 4);
         assert.deepEqual(store.all("PRAGMA foreign_key_check"), []);
       } finally {
