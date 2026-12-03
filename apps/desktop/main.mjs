@@ -5,6 +5,7 @@ import {
   ipcMain,
   Menu,
   nativeImage,
+  Notification,
   shell,
   Tray,
 } from "electron";
@@ -34,6 +35,8 @@ let child, win, tray, address, retry;
 let wantWindow = true,
   quitting = false,
   checkingQuit = false;
+let notificationHash = "";
+const activeNotifications = new Set();
 let crashes = [];
 let serviceEnv;
 let restartRequested = false;
@@ -71,6 +74,8 @@ function environment() {
 function showWindow() {
   wantWindow = true;
   if (!address || quitting) return;
+  const hash = notificationHash;
+  notificationHash = "";
   if (!win) {
     win = new BrowserWindow({
       title: "Continuum",
@@ -99,15 +104,47 @@ function showWindow() {
       win = undefined;
       wantWindow = false;
     });
-    const initialHash = supervised ? process.env.CONTINUUM_DEV_HASH || "" : "";
+    const initialHash = hash || (supervised ? process.env.CONTINUUM_DEV_HASH || "" : "");
     if (supervised) delete process.env.CONTINUUM_DEV_HASH;
     void win
       .loadURL(address + (initialHash.startsWith("#") ? initialHash : ""))
       .catch(console.error);
+  } else if (hash) {
+    void win.loadURL(address + "/" + hash).catch(console.error);
   }
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
+}
+
+const noticeTypes = {
+  succeeded: ["Assignment run completed", "本轮委托已完成", "run"],
+  failed: ["Assignment run failed", "本轮委托失败", "run"],
+  interrupted: ["Assignment run interrupted", "本轮委托已中断", "run"],
+};
+
+function notify({ kind, target, assignment }) {
+  if (!Object.hasOwn(noticeTypes, kind) || !Notification.isSupported()) return;
+  const [english, chinese, page] = noticeTypes[kind];
+  try {
+    const notice = new Notification({ title: nativeText(english, chinese), body: assignment });
+    // Keep the click handler alive while the notification is in Notification Center.
+    // Some systems can discard a banner without delivering its close event.
+    if (activeNotifications.size >= 128)
+      activeNotifications.delete(activeNotifications.values().next().value);
+    activeNotifications.add(notice);
+    const forget = () => activeNotifications.delete(notice);
+    notice.once("close", forget);
+    notice.once("failed", forget);
+    notice.once("click", () => {
+      forget();
+      notificationHash = "#" + page + "/" + encodeURIComponent(target);
+      showWindow();
+    });
+    notice.show();
+  } catch (error) {
+    console.warn("Desktop notification could not be displayed.", error.message);
+  }
 }
 
 function startService() {
@@ -127,7 +164,9 @@ function startService() {
   child = proc;
   proc.on("error", (err) => console.error("服务进程错误", err.message));
   proc.on("message", (message) => {
-    if (quitting || typeof message?.ready !== "string") return;
+    if (quitting || child !== proc) return;
+    if (message?.desktopNotice) return notify(message.desktopNotice);
+    if (typeof message?.ready !== "string") return;
     const url = new URL(message.ready);
     if (url.protocol !== "http:" || url.hostname !== "127.0.0.1") return;
     address = url.origin;

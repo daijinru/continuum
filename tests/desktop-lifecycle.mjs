@@ -11,7 +11,8 @@ import { MainConversation } from "../apps/api/src/main-conversation.ts";
 
 const temporary = await mkdtemp(join(tmpdir(), "continuum-desktop-test-"));
 const data = join(temporary, "data");
-const fixture = await createServer({ home: data, worker: false, seed: false });
+const fixture = await createServer({ home: data, worker: false, seed: true });
+const demoApproval = fixture.db.must("SELECT * FROM inbox_items");
 const due = Date.now() + 30000;
 try {
   const conversation = new MainConversation(fixture.s, async () => [
@@ -69,6 +70,12 @@ const desktop = await _electron.launch({
 });
 try {
   const page = await desktop.firstWindow();
+  // Exercise Electron's notification and click wiring without depending on the
+  // host Mac's permission or Focus settings.
+  await desktop.evaluate(({ Notification }) => {
+    globalThis.testNotices = [];
+    Notification.prototype.show = function () { globalThis.testNotices.push(this); };
+  });
   await page.locator("textarea").first().waitFor();
   assert.equal(
     await page.evaluate(() => "continuumDevUpdate" in window),
@@ -110,6 +117,21 @@ try {
     assert.ok(Date.parse(delivered()[0].created) >= due);
     assert.equal(await windows(), 0);
     console.log("关窗后，定时委托在后台完成，并只交付一次。");
+    const { data: { token } } = await (await fetch(url + "/api/v1/session")).json();
+    const decision = await fetch(url + "/api/v1/inbox/" + demoApproval.id + "/decision", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Continuum-Token": token },
+      body: JSON.stringify({ decision: "approve", key: crypto.randomUUID(), version: demoApproval.version }),
+    });
+    assert.equal(decision.status, 200);
+    await until(() => desktop.evaluate(() => globalThis.testNotices.some(n => /completed|已完成/.test(n.title))));
+    assert.equal(await windows(), 0);
+    const resultWindow = desktop.waitForEvent("window");
+    await desktop.evaluate(() => globalThis.testNotices.find(n => /completed|已完成/.test(n.title)).emit("click"));
+    const result = await resultWindow;
+    await result.waitForURL("**/#run/" + demoApproval.run_id);
+    await result.close();
+    await until(async () => (await windows()) === 0);
     process.kill(pid, "SIGKILL");
     await until(async () => {
       try {

@@ -46,6 +46,12 @@ const devWebDist = process.send
 const { app, db, agenda, worker, s } = await createServer({
   webDist: devWebDist,
   seed: process.env.CONTINUUM_SEED !== "0",
+  desktopNotice: process.send ? (notice) => {
+    if (!closing && process.connected)
+      process.send?.({ desktopNotice: notice }, undefined, undefined, (error) => {
+        if (error && !closing) console.warn("Desktop notification could not be sent.");
+      });
+  } : undefined,
   restart:
     process.send || (execve && process.platform !== "win32")
       ? () => void shutdown(true)
