@@ -75,7 +75,9 @@ push 仅向目标仓库推送当前非 main/master 工作分支，不强推。�
 
 新 PR 用 `Closes #N` 关联任务。复用 PR 时保留已有描述，缺少关联就补上。启用自动合并前，harness 核对 GitHub 实际标记为随 PR 关闭的 Issue，要求只有本项。总 Issue、前置任务和讨论背景均可用普通链接引用。用户要求仅评审时不执行 `pr submit`。
 
-仓库启用 GitHub 原生 auto-merge。`main` 要求通过 PR 和 GitHub Actions（应用 ID `15368`）的五项检查：`lint`、`typecheck`、`approvals`（审批）、`restart-recovery`（重启恢复）、`duplicate-execution`（防重复执行）。[PR 工作流](../.github/workflows/pr-lint.yml) 检出预期的合并结果，按锁文件安装依赖，分别执行各项检查。新提交会重新检查。harness 核对 main 的五个必过项及其来源，校验已推送的 HEAD，再为当前 PR 申请自动合并。其他 PR 也会自动运行检查。若分支落后且规则要求同步，请先更新分支再验证。
+仓库启用 GitHub 原生 auto-merge。`main` 要求通过 PR 和 GitHub Actions（应用 ID `15368`）的六项检查：`lint`、`typecheck`、`approvals`（审批）、`restart-recovery`（重启恢复）、`duplicate-execution`（防重复执行）、`doc-links`（文档引用）。[PR 工作流](../.github/workflows/pr-lint.yml) 检出预期的合并结果，分别执行各项检查。新提交会重新检查。harness 核对 main 的六个必过项及其来源，校验已推送的 HEAD，再为当前 PR 申请自动合并。其他 PR 也会自动运行检查。若分支落后且规则要求同步，请先更新分支再验证。
+
+每个 PR 都会检查 Git 跟踪的 Markdown 中的本地路径和标题引用，只改代码也会触发。要在本地复现，把 lychee 0.24.2 放到 PATH 中，在仓库根目录运行 `bash scripts/check-doc-links.sh`。报错会指出文档、行号和目标。
 
 `pr submit` 启用自动合并后保持运行。每 15 秒查询该 PR 当前 HEAD 的状态；检查尚未登记、正在排队或已绿但尚未合并时都会继续等。状态变化写入 stderr；最终回执写入 stdout。只有 GitHub 确认此 PR `MERGED` 到 `main` 且返回 `mergeCommit.oid` 才以 0 退出。请按当次改动补充对应的功能验收。
 

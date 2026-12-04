@@ -96,7 +96,7 @@ pnpm harness status
 pnpm lint
 ```
 
-PRs into main must pass lint, TypeScript checking, and regressions for approvals, restart recovery, and duplicate execution. The [PR workflow](.github/workflows/pr-lint.yml) lists the exact commands. Run the full `pnpm test` suite, `pnpm build`, or the post-build `pnpm test:e2e` as appropriate to the change. Browser tests use a temporary database on port 4389 and accept `CHROME_PATH`. `pnpm test:codex` uses a real signed-in model and consumes quota. On macOS, build first and run `node tests/desktop-resume.mjs` for a live approval, quit, restart, and original-thread continuation test.
+PRs into main must pass the documentation link check, lint, TypeScript checking, and regressions for approvals, restart recovery, and duplicate execution. The [PR workflow](.github/workflows/pr-lint.yml) lists the exact commands. Run the full `pnpm test` suite, `pnpm build`, or the post-build `pnpm test:e2e` as appropriate to the change. Browser tests use a temporary database on port 4389 and accept `CHROME_PATH`. `pnpm test:codex` uses a real signed-in model and consumes quota. On macOS, build first and run `node tests/desktop-resume.mjs` for a live approval, quit, restart, and original-thread continuation test.
 
 On macOS, run `pnpm desktop:package` and then `pnpm desktop:test:approvals` to test the packaged app with the signed-in Codex executor. It uses a fresh profile for each of four quit points on a redacted command card. It checks what happens before a decision, after preview, immediately after allowing once, and immediately after denial. Each case resumes from the old progress message and verifies one delivery after reopening.
 

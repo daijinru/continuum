@@ -323,7 +323,7 @@ const pr=JSON.parse(fs.readFileSync("pr.json"));
 const write=op=>fs.appendFileSync("writes",op+"\\n");
 let output;
 if(args.includes("repos/daijinru/continuum/rules/branches/main")) output=[{type:"required_status_checks",parameters:{
-  required_status_checks:pr.checks ?? ["lint","typecheck","approvals","restart-recovery","duplicate-execution"].map(context=>({context,integration_id:15368}))
+  required_status_checks:pr.checks ?? ["lint","typecheck","approvals","restart-recovery","duplicate-execution","doc-links"].map(context=>({context,integration_id:15368}))
 }}];
 else if(args[0]==="repo" && args[1]==="view") output={defaultBranchRef:{name:"main"}};
 else if(args[1]==="list" && args.includes("merged")){
@@ -418,7 +418,7 @@ test("PR submission requires every core check from GitHub Actions", (t) => {
   file("pr.json", JSON.stringify({ checks }));
   const result = submit();
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /missing required GitHub Actions checks on main: typecheck, restart-recovery, duplicate-execution/i);
+  assert.match(result.stderr, /missing required GitHub Actions checks on main: typecheck, restart-recovery, duplicate-execution, doc-links/i);
   assert.equal(writes(), "");
 });
 

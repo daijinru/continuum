@@ -13,6 +13,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  doc-links:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install lychee 0.24.2
+        working-directory: ${{ runner.temp }}
+        run: |
+          asset=lychee-x86_64-unknown-linux-musl
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/$asset.tar.gz" -o "$asset.tar.gz"
+          echo "73657a111819a30c47c08352896796f23d64e4eb2b3ed39b6d32149241566fc5  $asset.tar.gz" | sha256sum --check --strict
+          tar -xzf "$asset.tar.gz" "$asset/lychee"
+          echo "$RUNNER_TEMP/$asset" >> "$GITHUB_PATH"
+      - run: bash scripts/check-doc-links.sh
+      - name: Verify diagnostics for a renamed file and heading
+        run: bash tests/doc-links.sh
+
   check:
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
