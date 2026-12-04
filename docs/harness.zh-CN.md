@@ -73,9 +73,9 @@ push 仅向目标仓库推送当前非 main/master 工作分支，不强推。�
 
 新 PR 用 `Closes #N` 关联任务。复用 PR 时保留已有描述，缺少关联就补上。启用自动合并前，harness 核对 GitHub 实际标记为随 PR 关闭的 Issue，要求只有本项。总 Issue、前置任务和讨论背景均可用普通链接引用。用户要求仅评审时不执行 `pr submit`。
 
-仓库启用 GitHub 原生 auto-merge，`main` 的活动规则集要求通过 PR 和 GitHub Actions 的 `lint` 检查（应用 ID `15368`）。GitHub 检出 PR 合并候选、按锁文件安装依赖、运行 `pnpm lint`。新提交触发新检查。harness 只为当前工作分支的 PR 申请自动合并，校验已推送的 HEAD，不使用管理员绕过；普通 PR 只自动验证，不自动申请合并。若分支落后且规则要求同步，请先更新分支再验证。
+仓库启用 GitHub 原生 auto-merge。`main` 要求通过 PR 和 GitHub Actions（应用 ID `15368`）的五项检查：`lint`、`typecheck`、`approvals`（审批）、`restart-recovery`（重启恢复）、`duplicate-execution`（防重复执行）。[PR 工作流](../.github/workflows/pr-lint.yml) 检出预期的合并结果，按锁文件安装依赖，分别执行各项检查。新提交会重新检查。harness 核对 main 的五个必过项及其来源，校验已推送的 HEAD，再为当前 PR 申请自动合并。其他 PR 也会自动运行检查。若分支落后且规则要求同步，请先更新分支再验证。
 
-`pr submit` 启用自动合并后保持运行。每 15 秒查询该 PR 当前 HEAD 的状态；检查尚未登记、正在排队或已绿但尚未合并时都会继续等。状态变化写入 stderr；最终回执写入 stdout。只有 GitHub 确认此 PR `MERGED` 到 `main` 且返回 `mergeCommit.oid` 才以 0 退出。本仓库要求的 lint 只代表静态规则通过，仍应按改动验证功能。
+`pr submit` 启用自动合并后保持运行。每 15 秒查询该 PR 当前 HEAD 的状态；检查尚未登记、正在排队或已绿但尚未合并时都会继续等。状态变化写入 stderr；最终回执写入 stdout。只有 GitHub 确认此 PR `MERGED` 到 `main` 且返回 `mergeCommit.oid` 才以 0 退出。请按当次改动补充对应的功能验收。
 
 **由提交 PR 的开发会话负责修复和接续。** `pnpm harness pr watch N` 可从仓库的任何工作树只读跟进同一 PR；`N` 是 PR 编号，不是 Issue 编号。负责交付的会话用 `pnpm harness pr watch N --finish` 接续监听和本地收尾。
 
