@@ -1,6 +1,6 @@
-# Verification report
+# Verification report · 2026-11-20
 
-**English** | [简体中文](test-report.zh-CN.md)
+**English** | [简体中文](2026-11-20-test-report.zh-CN.md)
 
 Recorded on **2026-11-20** on macOS with Node.js 24.21.0, pnpm 10.4.1, Codex CLI 0.169.1, and local Chrome for Playwright.
 
@@ -30,10 +30,10 @@ Recorded on **2026-11-20** on macOS with Node.js 24.21.0, pnpm 10.4.1, Codex CLI
 
 | Page | Captures |
 | --- | --- |
-| Daily briefing | [New results](screenshots/today.png) · [Quiet after reading](screenshots/today-quiet.png) |
-| Goal details | [Goal and criteria](screenshots/goal.png) |
-| Inbox | [Awaiting approval](screenshots/inbox-pending.png) · [Approval completed](screenshots/inbox-completed.png) |
-| Activity | [Expanded raw event](screenshots/activity.png) |
-| Settings | [Codex unavailable](screenshots/disconnected.png) |
+| Daily briefing | [New results](../screenshots/today.png) · [Quiet after reading](../screenshots/today-quiet.png) |
+| Goal details | [Goal and criteria](../screenshots/goal.png) |
+| Inbox | [Awaiting approval](../screenshots/inbox-pending.png) · [Approval completed](../screenshots/inbox-completed.png) |
+| Activity | [Expanded raw event](../screenshots/activity.png) |
+| Settings | [Codex unavailable](../screenshots/disconnected.png) |
 
 For the disconnected screenshot, the test service used an isolated PATH so it could not find Codex. The live connection test used the normal local environment. Dependency installation, live model access, local test ports, and headless Chrome ran with approval outside the restricted sandbox.

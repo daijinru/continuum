@@ -1,6 +1,6 @@
-# 验证报告
+# 2026-11-20 验证报告
 
-[English](test-report.md) | **简体中文**
+[English](2026-11-20-test-report.md) | **简体中文**
 
 验证日期为 2026-11-20。环境为 macOS、Node.js 24.21.0、pnpm 10.4.1、Codex CLI 0.169.1。Playwright 使用本机 Chrome。
 
@@ -30,10 +30,10 @@
 
 | 页面 | 截图 |
 | --- | --- |
-| 今日简报 | [有变化](screenshots/today.png) · [已读后无变化](screenshots/today-quiet.png) |
-| 目标详情 | [目标与验收条件](screenshots/goal.png) |
-| 收件箱 | [等待审批](screenshots/inbox-pending.png) · [完成审批](screenshots/inbox-completed.png) |
-| 活动 | [展开原始事件](screenshots/activity.png) |
-| 设置 | [Codex 不可用](screenshots/disconnected.png) |
+| 今日简报 | [有变化](../screenshots/today.png) · [已读后无变化](../screenshots/today-quiet.png) |
+| 目标详情 | [目标与验收条件](../screenshots/goal.png) |
+| 收件箱 | [等待审批](../screenshots/inbox-pending.png) · [完成审批](../screenshots/inbox-completed.png) |
+| 活动 | [展开原始事件](../screenshots/activity.png) |
+| 设置 | [Codex 不可用](../screenshots/disconnected.png) |
 
 断连截图使用测试服务的隔离 PATH，确保该服务找不到 Codex；正式连接测试使用正常的本机环境。安装依赖、真实模型访问、绑定本机测试端口和无头 Chrome 在受限沙箱外获准后执行。
