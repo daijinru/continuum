@@ -1,8 +1,10 @@
-# Continuum V1.0 acceptance assessment
+# Continuum V1.0 acceptance assessment · 2026-11-23
 
-**English** | [简体中文](spec-assessment-2026-11-23.zh-CN.md)
+**English** | [简体中文](2026-11-23-spec-assessment.zh-CN.md)
 
 **Assessment date: 2026-11-23.** Against `continuum-implementation-spec.md` (2026-11-20), especially §1.3 and §13, the demo worked with a fresh data directory. Startup from the default data directory failed and the browser acceptance run was intermittent. Overall acceptance did not pass on that date.
+
+The original specification cited in this assessment is unavailable in this checkout.
 
 ## Results by requirement
 
@@ -18,9 +20,9 @@
 
 ## Findings in priority order
 
-1. **Blocking: a stale workspace path prevented API startup (§1.3 C, §10, §13.5).** The default database contained one `waiting_approval` run and one pending request pointing to the missing pre-move `…/kl-fa/outputs/continuum/.local/demo-project`. A consistent backup exited with code 1 before listening. The message read “目录不存在或无法访问” (directory missing or inaccessible). The call chain in `apps/api/src/` was `server.ts:38 → service.ts:490 → service.ts:78 → db.ts:130`. The assessment called for per-run recovery isolation, continued settings access, explicit reauthorization, and tests for moving a pending run. Old approvals should expire before dispatch can use the new path.
-2. **High: a reconciled failure did not create a risk story (§7, §10).** A temporary database received `run.started → system.disconnected → system.reconciled(status=failed)`. The final run state was failed, while its only story was `change / reported`. The connection story key was reused and classification ignored the reconciled terminal state (`packages/briefing/src/index.ts:36–41,54–89`). The recommended checks extended from run state to briefing and goal health.
-3. **Pending: live Codex acceptance in the target environment (§5, §13.2).** `pnpm test:codex` reported `installed:false, ready:false` and ran no model task. The November 20 report documented a file write and same-thread continuation on CLI 0.169.1. The assessment requested fresh protocol and live validation once the target CLI and login were available. [Earlier test report](test-report.md)
+1. **Blocking: a stale workspace path prevented API startup (§1.3 C, §10, §13.5).** The default database contained one `waiting_approval` run and one pending request pointing to the missing pre-move `…/kl-fa/outputs/continuum/.local/demo-project`. A consistent backup exited with code 1 before listening. The message read “目录不存在或无法访问” (directory missing or inaccessible). The call chain in `apps/api/src/` was `server.ts:38 → service.ts:490 → service.ts:78 → db.ts:130`. The assessment called for per-run recovery isolation, continued settings access, explicit reauthorization, and tests for moving a pending run. Old approvals should expire before dispatch can use the new path. Follow-up verified on 2026-12-04 using a temporary database: after the project moves, the API serves history, expires the old approval and keeps a single run. [Recovery regression](../../tests/recovery.test.ts)
+2. **High: a reconciled failure did not create a risk story (§7, §10).** A temporary database received `run.started → system.disconnected → system.reconciled(status=failed)`. The final run state was failed, while its only story was `change / reported`. The connection story key was reused and classification ignored the reconciled terminal state (`packages/briefing/src/index.ts:36–41,54–89`). The recommended checks extended from run state to briefing and goal health. The [recovery regression](../../tests/recovery.test.ts) now checks that a reconciled failure appears as a disputed risk in the briefing.
+3. **Pending: live Codex acceptance in the target environment (§5, §13.2).** `pnpm test:codex` reported `installed:false, ready:false` and ran no model task. The November 20 report documented a file write and same-thread continuation on CLI 0.169.1. The assessment requested fresh protocol and live validation once the target CLI and login were available. [Earlier test report](2026-11-20-test-report.md)
 4. **Lower priority: importance and presentation (§7, §12).** Novelty was constant despite the specified weights (`packages/briefing/src/index.ts:91–97`). The cursor filtered read events but could not distinguish a new story from a new development in an existing story. The proposed work was a cross-cursor ordering test and milestone grouping in goal details.
 
 ## Commands and observations
@@ -33,7 +35,7 @@ The checks ran on macOS, Node v24.21.0, and pnpm 10.4.1 in an isolated copy with
 | pnpm db:migrate | Migrations 1–5 succeeded on an empty database. |
 | pnpm typecheck, pnpm lint, pnpm build | All passed. |
 | pnpm test | 13/13 passed. |
-| pnpm test:e2e | 2/2 passed in the isolated copy, producing seven images. [Captures](screenshots/) |
+| pnpm test:e2e | 2/2 passed in the isolated copy, producing seven images. [Captures](../screenshots/) |
 | PORT=4396 pnpm dev with new data | Home page returned HTTP 200. /api/v1/health returned ready:true. The service was stopped afterward. |
 | CONTINUUM_DATA=&lt;backup directory&gt; node apps/api/src/main.ts | Startup exited with code 1 because of the stale path. |
 | codex --version, codex login status, pnpm test:codex | The CLI was absent from PATH. The live acceptance script exited 1. |

@@ -1,8 +1,10 @@
-# Continuum V1.0 规格验收评估
+# 2026-11-23 Continuum V1.0 规格验收评估
 
-[English](spec-assessment-2026-11-23.md) | **简体中文**
+[English](2026-11-23-spec-assessment.md) | **简体中文**
 
 依据：`continuum-implementation-spec.md`（2026-11-20），重点为 §1.3 的使用流程和 §13 的完成标准。评估日期：2026-11-23。**结论：全新数据目录可以跑通 Demo，但当前默认数据目录启动失败，且浏览器验收存在间歇性失败，未通过整体验收。**
+
+本仓库未收录下文引用的原始规格文件。
 
 ## 验收结果
 
@@ -18,9 +20,9 @@
 
 ## 按优先级处理
 
-1. **阻塞：旧工作区路径导致整个 API 不能启动（§1.3 C、§10、§13.5）。** 当前 `.local/continuum.sqlite` 含一条 `waiting_approval` 运行和一条待处理审批。工作区指向移动前的 `…/kl-fa/outputs/continuum/.local/demo-project`，该路径已不存在。在数据库一致性备份上启动，进程在监听前以状态 1 退出，错误为「目录不存在或无法访问」。调用链是 `server.ts:38 → service.ts:490 → service.ts:78 → db.ts:130`（均在 `apps/api/src/`）。建议逐运行隔离恢复失败，让用户仍能打开设置，重新授权目录；旧审批不能因为路径重新绑定而自动生效。补测：移动含待审批运行的数据库后能查看历史、处理失效请求，并在明确授权后开启新运行。
-2. **高：核对出的失败不会形成风险故事（§7、§10）。** 在临时数据库注入 `run.started → system.disconnected → system.reconciled(status=failed)`，最终运行正确为 `failed`，但该目标唯一故事是 `change / reported`。`packages/briefing/src/index.ts:36–41,54–89` 使用同一连接故事键，失败判断未检查核对事件的终态。建议按核对结果分类，并测试到简报及 Goal 健康状态；不能仅断言运行表正确。
-3. **验收待补：目标环境真实 Codex（§5、§13.2）。** `pnpm test:codex` 显示 `installed:false, ready:false`，未执行模型任务。`docs/test-report.md` 记录 11 月 20 日在 CLI 0.169.1 上通过临时仓库写文件和同线程续跑。这是历史证据，不是本次通过。目标环境 CLI 和登录就绪后，再按已安装版本核对生成协议并运行该验收。
+1. **阻塞：旧工作区路径导致整个 API 不能启动（§1.3 C、§10、§13.5）。** 当前 `.local/continuum.sqlite` 含一条 `waiting_approval` 运行和一条待处理审批。工作区指向移动前的 `…/kl-fa/outputs/continuum/.local/demo-project`，该路径已不存在。在数据库一致性备份上启动，进程在监听前以状态 1 退出，错误为「目录不存在或无法访问」。调用链是 `server.ts:38 → service.ts:490 → service.ts:78 → db.ts:130`（均在 `apps/api/src/`）。建议逐运行隔离恢复失败，让用户仍能打开设置，重新授权目录；旧审批不能因为路径重新绑定而自动生效。补测：移动含待审批运行的数据库后能查看历史、处理失效请求，并在明确授权后开启新运行。 后续验证（2026-12-04，临时数据库）：移动项目后 API 可访问、历史保留、旧审批失效，运行记录仍只有一条。[恢复回归测试](../../tests/recovery.test.ts)
+2. **高：核对出的失败不会形成风险故事（§7、§10）。** 在临时数据库注入 `run.started → system.disconnected → system.reconciled(status=failed)`，最终运行正确为 `failed`，但该目标唯一故事是 `change / reported`。`packages/briefing/src/index.ts:36–41,54–89` 使用同一连接故事键，失败判断未检查核对事件的终态。建议按核对结果分类，并测试到简报及 Goal 健康状态；不能仅断言运行表正确。 [恢复回归测试](../../tests/recovery.test.ts)已覆盖核对失败后简报展示风险并标记为有争议的场景。
+3. **验收待补：目标环境真实 Codex（§5、§13.2）。** `pnpm test:codex` 显示 `installed:false, ready:false`，未执行模型任务。[同期验证报告](2026-11-20-test-report.zh-CN.md)记录 11 月 20 日在 CLI 0.169.1 上通过临时仓库写文件和同线程续跑。这是历史证据，不是本次通过。目标环境 CLI 和登录就绪后，再按已安装版本核对生成协议并运行该验收。
 4. **较低：重要度与展示（§7、§12）。** `packages/briefing/src/index.ts:91–97` 虽采用规格权重，但传入的新颖度恒定；游标能筛掉已读事件，却不能区分新故事和已知故事的新进展。补上跨游标排序用例，再补目标详情的里程碑分组。
 
 ## 本次执行证据
@@ -33,7 +35,7 @@ macOS，Node v24.21.0，pnpm 10.4.1。工程检查在含现有依赖的隔离副
 | `pnpm db:migrate` | 空库迁移 1–5 成功。 |
 | `pnpm typecheck`、`pnpm lint`、`pnpm build` | 均通过。 |
 | `pnpm test` | 13/13 通过。 |
-| `pnpm test:e2e` | 2/2 通过；隔离副本生成七张截图。仓库已有截图见 [screenshots/](screenshots/)。 |
+| `pnpm test:e2e` | 2/2 通过；隔离副本生成七张截图。仓库已有截图见 [screenshots/](../screenshots/)。 |
 | `PORT=4396 pnpm dev`，全新数据 | 首页 HTTP 200，`/api/v1/health` 返回 `ready:true`；验证后停止服务。 |
 | `CONTINUUM_DATA=<现库备份目录> node apps/api/src/main.ts` | 启动失败，退出码 1，原因见阻塞项。 |
 | `codex --version`、`codex login status`、`pnpm test:codex` | 当前 PATH 无 `codex`；真实验收脚本退出码 1。 |
