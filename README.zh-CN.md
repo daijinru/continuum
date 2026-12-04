@@ -98,7 +98,7 @@ pnpm harness status
 pnpm lint
 ```
 
-合入 main 的 PR 必须通过 lint、TypeScript 类型检查，以及审批、重启恢复、防重复执行三组回归测试。每组的本地运行命令见 [PR 工作流](.github/workflows/pr-lint.yml)。按改动补跑全量 `pnpm test`、`pnpm build` 或构建后的 `pnpm test:e2e`。浏览器测试使用临时数据库和 4389 端口，可设置 `CHROME_PATH`。`pnpm test:codex` 是独立的真实模型验收，需要有效登录并消耗模型配额。 在 macOS 上，构建后运行 `node tests/desktop-resume.mjs` 可用独立桌面实例和真实 Codex 验证批准、退出、重启及原线程续跑。
+合入 main 的 PR 必须通过文档引用检查、lint、TypeScript 类型检查，以及审批、重启恢复、防重复执行三组回归测试。每组的本地运行命令见 [PR 工作流](.github/workflows/pr-lint.yml)。按改动补跑全量 `pnpm test`、`pnpm build` 或构建后的 `pnpm test:e2e`。浏览器测试使用临时数据库和 4389 端口，可设置 `CHROME_PATH`。`pnpm test:codex` 是独立的真实模型验收，需要有效登录并消耗模型配额。 在 macOS 上，构建后运行 `node tests/desktop-resume.mjs` 可用独立桌面实例和真实 Codex 验证批准、退出、重启及原线程续跑。
 
 在 macOS 上，先运行 `pnpm desktop:package` 打包，再运行 `pnpm desktop:test:approvals`。测试使用已登录的 Codex 和独立的临时项目，分别在等待审批、仅查看完整命令、刚允许一次、刚拒绝时退出。每种情况都会在重启后从原进度消息继续，并在再次打开时核对只交付了一次。
 
