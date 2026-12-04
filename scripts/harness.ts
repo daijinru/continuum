@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { watchFields, watchPr } from "./pr-watch.ts";
 
 const repo = "daijinru/continuum";
+const requiredChecks = ["lint", "typecheck", "approvals", "restart-recovery", "duplicate-execution"];
 const help = `Continuum repository harness · pnpm harness <command>
   status                               Show the branch, working changes, and staged paths
   issue list [open|closed|all]         List up to 50 recently updated issues
@@ -412,16 +413,16 @@ async function main(args: string[]) {
     if (git("ls-remote", "origin", `refs/heads/${b}`).split("\t")[0] !== sha)
       throw Error("The remote branch differs from HEAD. Check it and run commit push first.");
     const rules = JSON.parse(gh("api", `repos/${repo}/rules/branches/main`));
-    if (
-      !rules.some(
-        (r: any) =>
-          r.type === "required_status_checks" &&
-          r.parameters?.required_status_checks?.some(
-            (c: any) => c.context === "lint" && c.integration_id === 15368,
-          ),
-      )
-    )
-      throw Error("The required GitHub Actions lint rule is missing on main. Auto-merge is disabled.");
+    const enforced = new Set<string>();
+    for (const rule of rules) {
+      if (rule.type !== "required_status_checks") continue;
+      for (const check of rule.parameters.required_status_checks) {
+        if (check.integration_id === 15368) enforced.add(check.context);
+      }
+    }
+    const missing = requiredChecks.filter(name => !enforced.has(name));
+    if (missing.length)
+      throw Error(`Missing required GitHub Actions checks on main: ${missing.join(", ")}. Auto-merge is disabled.`);
     const found = JSON.parse(
       gh(
         "pr",

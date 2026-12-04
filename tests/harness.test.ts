@@ -322,7 +322,9 @@ const fs = require("node:fs"), args = process.argv.slice(2), url = ${JSON.string
 const pr=JSON.parse(fs.readFileSync("pr.json"));
 const write=op=>fs.appendFileSync("writes",op+"\\n");
 let output;
-if(args.includes("repos/daijinru/continuum/rules/branches/main")) output=[{type:"required_status_checks",parameters:{required_status_checks:[{context:"lint",integration_id:15368}]}}];
+if(args.includes("repos/daijinru/continuum/rules/branches/main")) output=[{type:"required_status_checks",parameters:{
+  required_status_checks:pr.checks ?? ["lint","typecheck","approvals","restart-recovery","duplicate-execution"].map(context=>({context,integration_id:15368}))
+}}];
 else if(args[0]==="repo" && args[1]==="view") output={defaultBranchRef:{name:"main"}};
 else if(args[1]==="list" && args.includes("merged")){
   if(pr.cleanupOffline) process.exit(1);
@@ -403,6 +405,21 @@ test("发布前检查全部任务提交，包括合入的侧分支，允许同�
   assert.equal(pushed.status, 0, pushed.stderr);
   assert.equal(JSON.parse(pushed.stdout).issue, 42);
   assert.equal(writes(), "push\n");
+});
+
+test("PR submission requires every core check from GitHub Actions", (t) => {
+  const { git, file, writes, submit } = publicationFixture(t);
+  git("commit", "--allow-empty", "-qm", "task", "-m", "Refs: #42");
+  const checks = [
+    { context: "lint", integration_id: 15368 },
+    { context: "approvals", integration_id: 15368 },
+    { context: "typecheck", integration_id: 999 },
+  ];
+  file("pr.json", JSON.stringify({ checks }));
+  const result = submit();
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /missing required GitHub Actions checks on main: typecheck, restart-recovery, duplicate-execution/i);
+  assert.equal(writes(), "");
 });
 
 test("发布使用同一真实 Issue，核对 GitHub 关联后才开启合并", (t) => {
