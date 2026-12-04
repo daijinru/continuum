@@ -31,6 +31,9 @@ Each long-term assignment in chat is a `Goal`. An `AgentRun` is an execution att
 | Reminders, watches, retry, and quiet delivery | `MainAgenda` stores source snapshots and distinguishes observed from delivered items. Recheck validity before delivery. Notify once after three consecutive failures. [Agenda](../apps/api/src/main-agenda.ts) |
 | Ordinary work, existing projects, and recovery | The service manages runs and transactions. The worker dispatches queued work, handles legacy schedules, and reconciles lost runs. Keep one scheduler per assignment. [Service](../apps/api/src/service.ts) · [Worker](../apps/worker/src/index.ts) · [Codex adapter](../packages/codex-adapter/src/) |
 | Missing folders and approval grants | A folder hold preserves undispatched work. Project selection determines where work runs. Approval determines allowed actions. Assignment grants bind to the current project across runs. [Folder recovery](../apps/api/src/directory-recovery.ts) · [Local API](api.md) |
+| Approval scope and expiry | Start at `Service.decide` in the [service](../apps/api/src/service.ts). Run the [run approval](../tests/run-approvals.test.ts) and [assignment approval](../tests/goal-approvals.test.ts) tests to check which decisions can be reused. |
+| Restart after a project folder moves | Follow `Service.recover` in the [service](../apps/api/src/service.ts). The [recovery test](../tests/recovery.test.ts) moves a demo project while approval is pending, reopens the database, then checks API access, the old decision and the number of runs. [Original startup failure](history/2026-11-23-spec-assessment.md#findings-in-priority-order) |
+| Duplicate execution | Follow the dispatch key and lease in the [worker](../apps/worker/src/index.ts). The [commission test](../tests/commission.test.ts) submits the same request twice. The [restart test](../tests/recovery.test.ts) checks an already dispatched time slot after its lease expires. |
 | Messages, memory, and persistence | `main_messages` and `main_refs` link one stream to assignments. `main_tasks` stores schedules and last attempt/success. `main_observations` stores observations and `main_notified` tracks delivered repositories. The read cursor is separate. [Initial chat schema](../migrations/007_main_conversation.sql) |
 | Sending, synchronization, and paging | The outbox keeps the send key and reply target. The conversation merges pages and deltas. The history list maintains reading position. [Outbox](../apps/web/src/conversation-outbox.ts) · [Conversation](../apps/web/src/Conversation.tsx) · [History](../apps/web/src/ChatHistory.tsx) · [Synchronization API](api.md#main-chat-synchronization) |
 | Assignment details, briefings, and historical evidence | Inspect grants and delivery history in the assignment view. The briefing view and generator handle immutable snapshots. [Assignment details](../apps/web/src/Goals.tsx) · [Briefing view](../apps/web/src/Feed.tsx) · [Generator](../packages/briefing/src/index.ts) |
@@ -38,6 +41,8 @@ Each long-term assignment in chat is a `Goal`. An `AgentRun` is an execution att
 One local API instance owns the SQLite writer. For execution changes, verify retries, concurrent submissions, pauses, and restarts of the same instruction. [Architecture and data flow](architecture.md)
 
 ## Verify with isolated data
+
+Run a linked Node regression from the repository root, for example `node --test tests/recovery.test.ts`.
 
 Follow the [local setup](../README.md#run-locally). To check readiness, run `curl -fsS http://127.0.0.1:4317/api/v1/health` and inspect `data.ready`. For a separate empty workspace on macOS, install dependencies and run `CONTINUUM_DATA="$(mktemp -d)" CONTINUUM_SEED=0 PORT=4396 pnpm dev`.
 

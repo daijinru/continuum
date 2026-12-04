@@ -31,6 +31,9 @@ Continuum 是一个面向单用户、优先支持 macOS 的本地委托工作台
 | 提醒、长期关注、重试和静默 | [`apps/api/src/main-agenda.ts`](../apps/api/src/main-agenda.ts)：`MainAgenda`。保存来源快照；先区分已观察与已通知，再决定是否发回主对话。连续三次失败提示一次；投递前检查委托是否仍有效。 |
 | 普通任务、已有项目和恢复 | [`apps/api/src/service.ts`](../apps/api/src/service.ts) 管理运行和事务；[`apps/worker/src/index.ts`](../apps/worker/src/index.ts) 派发普通工作队列、处理旧排期和失联核对；[`packages/codex-adapter/src/`](../packages/codex-adapter/src/) 对接 Codex App Server。不要给同一委托接两套排期。 |
 | 项目目录丢失、审批和撤销 | [目录恢复](../apps/api/src/directory-recovery.ts)保留待派发工作。项目决定工作在哪个目录执行，操作审批决定哪些动作可以执行。委托授权绑定当前委托和项目，可跨轮次。具体批准条件见[本机 API](api.zh-CN.md)。 |
+| 审批范围和失效 | 从[服务](../apps/api/src/service.ts)的 `Service.decide` 开始。用[本轮审批](../tests/run-approvals.test.ts)和[委托授权](../tests/goal-approvals.test.ts)测试验证哪些决定可以沿用。 |
+| 项目目录移动后重启 | 查看[服务](../apps/api/src/service.ts)的 `Service.recover`。[恢复测试](../tests/recovery.test.ts)在 Demo 等待审批时移动项目，重新打开数据库，再检查 API、旧审批和运行次数。[当时的启动故障](history/2026-11-23-spec-assessment.zh-CN.md#按优先级处理) |
+| 防止重复执行 | 查看[调度器](../apps/worker/src/index.ts)如何认领租约、生成执行键。[委托测试](../tests/commission.test.ts)重复提交同一请求，[重启测试](../tests/recovery.test.ts)复现已派发的时段在租约过期后再次被检查。 |
 | 消息、记忆与持久化 | [`migrations/007_main_conversation.sql`](../migrations/007_main_conversation.sql)：`main_messages` / `main_refs` 是单一消息流及委托关联；`main_tasks` 保存排期、最近尝试与最近成功；`main_observations` 是观察快照；`main_notified` 是已推荐记录。**已观察、已通知、用户已读是三件不同的事。** |
 | 消息发送、同步和翻历史 | [发送队列](../apps/web/src/conversation-outbox.ts)保留发送键和回复对象。[主对话](../apps/web/src/Conversation.tsx)合并分页和增量数据，[历史列表](../apps/web/src/ChatHistory.tsx)维护阅读位置。[同步接口](api.zh-CN.md#主对话同步)说明旧审批的状态变化如何回到已打开的页面。 |
 | 委托详情、简报与历史依据 | [委托详情](../apps/web/src/Goals.tsx)展示授权和交付记录。[今日简报](../apps/web/src/Feed.tsx)和[简报生成](../packages/briefing/src/index.ts)负责简报与历史快照。 |
@@ -38,6 +41,8 @@ Continuum 是一个面向单用户、优先支持 macOS 的本地委托工作台
 SQLite 由本机 API 单实例持有写连接。改执行链路时，核对同一条指令重试、并发到达、暂停或重启后的结果。各进程的职责和恢复时序见[架构与数据流](architecture.zh-CN.md)。
 
 ## 在隔离数据上验证
+
+从仓库根目录运行表中链接的 Node 回归测试。例如，运行 `node --test tests/recovery.test.ts` 可核对目录移动后的行为。
 
 新检出按 [README](../README.zh-CN.md#在本机启动) 安装依赖并启动。若要确认默认端口上的工作台是否就绪，运行 `curl -fsS http://127.0.0.1:4317/api/v1/health` 并查看 `data.ready`。在 macOS 上独立试验时，可在安装依赖后运行 `CONTINUUM_DATA="$(mktemp -d)" CONTINUUM_SEED=0 PORT=4396 pnpm dev`，用临时空库和另一个端口验证。
 

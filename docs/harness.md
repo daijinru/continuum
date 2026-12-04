@@ -18,6 +18,8 @@ Write one acceptance condition per outcome before opening issues. If an outcome 
 
 Find or create one issue per outcome. Use an existing umbrella issue to link and track the individual issues. Give each PR its own `Closes #N`. Use ordinary links for dependencies. Close the umbrella issue after checking all outcomes.
 
+For work that needs a handoff across PRs, keep a short plan under [docs/plans/](plans/). Record the decisions, open questions, and issue links. Keep each outcome’s delivery status on its issue, and link final evidence when the plan is complete.
+
 Deliver sequentially in the current checkout. Merge prerequisites before branching from the updated `origin/main`. Add newly discovered independent outcomes within the request to the delivery list. Before committing, check how every change supports the current issue.
 
 ## From issue to delivery
