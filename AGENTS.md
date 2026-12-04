@@ -2,7 +2,7 @@
 
 **English** | [简体中文](AGENTS.zh-CN.md)
 
-Start with `pnpm harness status`. For commands, task splitting, recovery, and branch cleanup, see the [repository harness](docs/harness.md).
+Start with `pnpm harness status`. To understand or change product behavior, follow the [developer handoff](docs/development-handoff.md). To deliver a change, follow the [repository harness](docs/harness.md).
 
 **Release requests.** When the user asks to publish a version (for example, “发版”), run `pnpm harness release` and report the verified tag and public Mac download from its receipt. See [release and recovery](docs/harness.md#publish-a-release).
 

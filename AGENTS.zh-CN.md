@@ -2,7 +2,7 @@
 
 [English](AGENTS.md) | **简体中文**
 
-维护本仓库时，从 `pnpm harness status` 开始。命令和示例见 [docs/harness.md](docs/harness.zh-CN.md)。这是仓库开发工具，不是产品里的委托或审批页面。
+维护本仓库时，从 `pnpm harness status` 开始。了解或修改产品行为时，读[开发交接](docs/development-handoff.zh-CN.md)。交付改动时，按[仓库开发流程](docs/harness.zh-CN.md)操作。
 
 **发版。** 用户要求发布新版本（例如直接说“发版”）时，运行 `pnpm harness release`，根据校验成功的回执报告版本标签和 Mac 下载链接。续跑方式见[发版说明](docs/harness.zh-CN.md#发版)。
 
