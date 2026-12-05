@@ -67,6 +67,7 @@ GitHub Actions builds the tagged commit on an Apple silicon Mac, then unzips and
 - **Run monitor** shows active, scheduled, paused, and decision-blocked assignments, plus CPU and resident memory for the service and its children. Open a linked run from the process details. Sampling runs while the monitor is visible.
 - Press ⌘K to focus the composer and ⌘↵ to send.
 - Under **Settings → Appearance**, choose **Follow system** (the default), **Light mode**, or **Dark mode**. The toolbar theme button switches to a fixed theme. Choose **Follow system** again to resume automatic switching.
+- Use the font preview in **Appearance** to compare typefaces for the interface, chat messages and composer, and code. Each choice is saved on this device. Choose **Other installed font…** to enter a local font name. If it is unavailable, Continuum uses the default font for that part of the workspace.
 
 The built-in watch source is GitHub Trending’s daily list. Schedules support one-time, daily, and weekday delivery in local time. Reminders arrive in main chat and as system notifications in the Mac app. Click a reminder notification to open its assignment. If the machine is asleep or the service is stopped, the catch-up message in chat includes its originally scheduled time.
 
