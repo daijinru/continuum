@@ -6,6 +6,8 @@
 
 | 资源 | 主要操作 |
 | --- | --- |
+| 连接器 | `GET /connectors` 查看平台清单、连接健康状态和订阅。向 `POST /connectors` 提交平台、来源和可选令牌，验证连接或更新凭据。`POST /connectors/:id/sync` 立即检查；出现历史缺口时传 `resetGap: true` 接受新起点。`POST /connectors/:id/disconnect` 停止读取并清除凭据。 |
+| 订阅 | `GET /connectors/drafts/:id` 读取主对话建议的预览。`POST /connector-subscriptions` 提交请求键、连接、事件、条件、项目和指令；编辑时附上订阅编号和版本。`POST /connector-subscriptions/:id` 按版本暂停或恢复。`GET /connectors/:id/history?search=…` 读取最近 100 个事件，或按事件编号、资源全名精确查找，同时返回订阅判定和委托编号。 |
 | 系统 | GET /health、/system/status、/settings、/agent-connections；POST /agent-connections/check |
 | 运行监测 | GET /system/monitor：`sampledAt`、`processes`（采样失败为 null）、`tasks`；仅在读取时采样，3 秒内复用进程快照。 |
 | 服务重启 | `GET /settings` 的 `service` 提供 `instance` 和 `canRestart`。同源 `POST /system/restart` 需会话令牌和 `{ "instance": "当前实例 UUID" }`。收到 `accepted` 仅表示已受理；以 `GET /health` 返回不同的 `instance` 且 `ready: true` 为准。 |

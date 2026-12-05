@@ -109,6 +109,7 @@ export class Store {
       "034_run_projects.sql",
       "035_chat_project_selection.sql",
       "036_quoted_records.sql",
+      "037_connectors.sql",
     ].entries()) {
       const version = index + 1;
       const migrated =

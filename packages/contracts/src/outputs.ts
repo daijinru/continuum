@@ -1,4 +1,5 @@
 import { replyQuote } from "./reply-quote.ts";
+import { connectorHistory, connectorView } from "./connectors.ts";
 import { conversationLogEntry } from "./conversation-log.ts";
 import { z, type ZodTypeAny } from "zod";
 import { monitor, runProgress, workStatus } from "./monitor.ts";
@@ -126,6 +127,14 @@ const conversationRows = z.array(
 import { memoryRow } from "./chat-memory.ts";
 
 export const outputs: Record<string, ZodTypeAny> = {
+  "GET /connectors": connectorView,
+  "GET /connectors/:id/history": connectorHistory,
+  "GET /connectors/drafts/:id": z.object({ text: str, connection: str, project: str, filter: str, instruction: str, source: str }),
+  "POST /connectors": id,
+  "POST /connectors/:id/sync": z.boolean(),
+  "POST /connectors/:id/disconnect": z.boolean(),
+  "POST /connector-subscriptions": id,
+  "POST /connector-subscriptions/:id": z.boolean(),
   "POST /conversation/memory/:id": row({id}),
   "GET /memory": z.array(memoryRow),
   "POST /memory/:id": row({ id }),

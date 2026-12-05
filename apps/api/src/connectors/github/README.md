@@ -1,0 +1,7 @@
+# GitHub issue events
+
+The Mac reads repository metadata to verify the stable repository ID, then pages through `GET /repos/{owner}/{repo}/issues/events`. A fine-grained token needs Issues read permission for the selected repository. The provider emits label additions on issues. The [sample payload](issue-labeled.json) uses synthetic values and the same shape as the [GitHub labeled event](https://docs.github.com/en/rest/using-the-rest-api/issue-event-types#labeled).
+
+A null cursor establishes a baseline from the newest event. An empty cursor denotes a previously empty repository. On subsequent reads, compare source event IDs and read through the saved boundary. Return matching events oldest first, together with the new head. A missing boundary or a backlog beyond 100 pages raises a visible gap. A rate limit schedules a later read. Changed repository identity or lost access requires user attention.
+
+To add another event, extend the metadata and decoder in [the provider](index.ts), add a sanitized fixture here, then run the [intake regression](../../../../../tests/connectors.test.ts). The [subscription intake](../intake.ts) owns decisions and commits the ordinary commission. [User setup](../../../../../README.md#start-an-investigation-from-a-github-label)

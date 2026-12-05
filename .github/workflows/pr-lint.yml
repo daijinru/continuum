@@ -50,7 +50,7 @@ jobs:
           - name: restart-recovery
             command: node --test tests/recovery.test.ts tests/directory-recovery.test.ts
           - name: duplicate-execution
-            command: node --test tests/commission.test.ts tests/domain.test.ts
+            command: node --test tests/commission.test.ts tests/domain.test.ts tests/connectors.test.ts
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:

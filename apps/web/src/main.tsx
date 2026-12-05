@@ -237,8 +237,8 @@ function App() {
             ) : page === "run" ? (
               <Run id={id} />
             ) : page === "settings" ? (
-              <Settings>
-                <AppearanceSettings theme={preference} chooseTheme={chooseTheme} {...fontSettings} />
+              <Settings connectorPage={id}>
+                {!id && <AppearanceSettings theme={preference} chooseTheme={chooseTheme} {...fontSettings} />}
               </Settings>
             ) : (
               <a href="#today">{msg("Back to daily briefing")}</a>

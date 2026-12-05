@@ -32,6 +32,7 @@ import { TokenUsage } from "./TokenUsage.tsx";
 import { RestartService } from "./RestartService.tsx";
 import { ConversationLogViewer } from "./ConversationLogViewer.tsx";
 import { decisionCopy } from "./decision-copy.ts";
+const ConnectorSettings = React.lazy(() => import("./Connectors.tsx").then(m => ({ default: m.ConnectorSettings })));
 export function Inbox({ id }: { id?: string }) {
   const { data, error } = useData("/inbox"),
     [tab, set] = useState("pending");
@@ -542,20 +543,23 @@ export function Run({ id }: { id: string }) {
     </>
   );
 }
-export function Settings({ children }: { children: React.ReactNode }) {
+export function Settings({ children, connectorPage }: { children: React.ReactNode; connectorPage?: string }) {
   return (
     <>
       <Head title={msg("Workspace settings")} sub={msg("Manage local connections, authorized projects, and run limits.")} />
       {children}
-      <ServiceSettings />
+      <ServiceSettings connectorPage={connectorPage} />
     </>
   );
 }
 
-function ServiceSettings() {
+function ServiceSettings({ connectorPage }: { connectorPage?: string }) {
   const { data: d, error } = useData<Data>("/settings"),
     { notice } = useApp();
   if (!d) return <Status error={error} />;
+  if (connectorPage) return <React.Suspense fallback={<Status />}><ConnectorSettings key={connectorPage} projects={d.workspaces}
+    draftId={/^[0-9a-f-]{36}$/.test(connectorPage) ? connectorPage : undefined}
+    subscriptionId={connectorPage.startsWith("subscription:") ? connectorPage.slice(13) : undefined} /></React.Suspense>;
   return (
     <>
       <section className="panel pad">
@@ -641,6 +645,7 @@ function ServiceSettings() {
         </dl>
         {d.service && <RestartService instance={d.service.instance} canRestart={d.service.canRestart} />}
       </section>
+      <React.Suspense fallback={<Status />}><ConnectorSettings projects={d.workspaces} /></React.Suspense>
       <ChatMemory projects={d.workspaces} mode={d.memoryMode} />
       <ConversationLogViewer directory={d.db} />
     </>

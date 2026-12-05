@@ -1,0 +1,7 @@
+{
+  "id": 4002,
+  "event": "labeled",
+  "created_at": "2026-01-02T10:00:00Z",
+  "label": { "name": "bug", "color": "d73a4a" },
+  "issue": { "number": 42, "title": "Export loses the selected date", "body": "The exported report contains yesterday's date." }
+}

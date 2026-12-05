@@ -261,6 +261,8 @@ export function Goal({ id }: { id: string }) {
   return (
     <>
       <header className="goal-header">
+        {g.connectorSource && <p><a href={"#settings/subscription:" + g.connectorSource.subscription_id}>{msg("Triggered by subscription")} {g.connectorSource.subscription_id.slice(0,8)}</a> · {" "}
+          <a href={g.connectorSource.link} target="_blank" rel="noreferrer">{g.connectorSource.resource}</a></p>}
         <div className="goal-topline">
           <a className="back" href="#goals">
             <ChevronLeft size={15} />{msg("My assignments")}</a>

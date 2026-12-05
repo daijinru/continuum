@@ -991,6 +991,13 @@ dd {
 .panel + .panel {
   margin-top: 14px;
 }
+.connector-source {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.connector-source details { margin: 12px 0; }
+.connector-source summary, #connector-settings > details > summary { cursor: pointer; }
 .split .panel {
   margin: 0;
 }
