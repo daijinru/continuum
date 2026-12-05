@@ -70,6 +70,10 @@ GitHub Actions builds the tagged commit on an Apple silicon Mac, then unzips and
 
 The built-in watch source is GitHub Trending’s daily list. Schedules support one-time, daily, and weekday delivery in local time. Reminders arrive in main chat and as system notifications in the Mac app. Click a reminder notification to open its assignment. If the machine is asleep or the service is stopped, the catch-up message in chat includes its originally scheduled time.
 
+### How assignments start
+
+[![Task flow from main chat. Immediate work goes into the Codex work queue. When a schedule is due, ordinary work joins the same queue, reminders go straight to chat, and watches check GitHub Trending.](docs/diagrams/task-triggers.svg)](docs/diagrams/task-triggers.svg)
+
 ## Continue in main chat
 
 **Send and read history.** A sent message appears immediately. You can start typing the next one while it is in flight. If it shows **Delivery unconfirmed**, use **Retry sending** on the message to retain its original reply target. Chat opens on recent messages. **Earlier messages** pages back without moving the passage you are reading. Reconnecting catches up on messages and approval changes.
