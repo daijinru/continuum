@@ -24,14 +24,15 @@ Deliver sequentially in the current checkout. Merge prerequisites before branchi
 
 ## From issue to delivery
 
-Replace the sample number, branch, paths, and text with the actual values.
+For a clear change request, check open issues as soon as `status` returns. Reuse a match or open an issue describing the requested outcome and how to verify it. Once you have its number, investigate the implementation, choose an approach, and start work on the issue’s branch. For multiple independent outcomes, [split the request](#split-a-request) first. Answer read-only questions directly.
 
 ```sh
 pnpm harness status
 pnpm harness issue list open
-pnpm harness issue show 42
-# If there is no matching issue, save the number returned by this command.
+# Only if no open issue matches:
 pnpm harness issue create "Show the next reminder time in main chat" < issue-body.md
+# Read the issue you reused or created (42 in this example).
+pnpm harness issue show 42
 ```
 
 An issue can be plain prose. For example, “When I ask about a reminder, show its next scheduled local time. Verify a weekday reminder from main chat without starting a new run.” `issue show` returns its body, the first 100 comments, the total comment count, and matching local commits with `Refs: #N`. Lists contain up to 50 issues and exclude PRs. Reads use the public GitHub REST API and fall back to local `gh` for rate limits. Creating, commenting, closing, and reopening require authenticated `gh` with the corresponding repository permissions. For authentication failures, run `gh auth login -h github.com` locally. Keep tokens out of the repository.

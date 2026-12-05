@@ -2,7 +2,7 @@
 
 [English](development-handoff.md) | **简体中文**
 
-第一次接手 Continuum 时，可以沿着下面的例子了解产品，再按手头的问题查实现和测试。开始维护前先运行 `pnpm harness status` 核对当前分支、暂存区和工作区。提交与 PR 的交付流程见[仓库协作约定](../AGENTS.zh-CN.md)。
+收到改动需求时，先运行 `pnpm harness status`，查找并复用或创建对应的 Issue，再用这份交接说明查实现和测试。完整流程见[仓库协作约定](../AGENTS.zh-CN.md)。
 
 ## 用户为什么需要 Continuum
 

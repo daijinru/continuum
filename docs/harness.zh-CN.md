@@ -32,14 +32,15 @@ commit message、Issue 标题、正文及交付评论以英文为主。为了核
 
 ## 从问题到交付
 
-以下 `42`、分支、路径和正文都是示例，不会自动执行。
+收到明确的改动需求，查看 `status` 后就查找尚未关闭的同题 Issue。找到就复用，没有就根据用户想得到的结果和验收方式建单。拿到编号后，再查实现、定方案，到对应分支上修改。若包含多项可独立交付的结果，先[拆分需求](#如何拆分一次请求)。纯咨询和只读调查直接答复。
 
 ```sh
 pnpm harness status
 pnpm harness issue list open
-pnpm harness issue show 42
-# 改动仓库且没有同题 Issue 时，先创建并记下返回的编号：
+# 仅在没有找到同题 Issue 时创建。
 pnpm harness issue create "Show the next reminder time in main chat" < issue-body.md
+# 查看刚复用或创建的 Issue，此处以 42 为例。
+pnpm harness issue show 42
 ```
 
 Issue 可以是一段自然语言，不要求用户填表。`issue show` 返回正文、前 100 条评论、评论总数，以及当前分支带对应 `Refs: #N` 的本地提交。列表最多返回 50 条 Issue，不含 PR。读取使用 GitHub 公开 REST API，遇到限流尝试通过本机 `gh` 读取；创建、评论、关单、重开使用已登录的 `gh`，需要该仓库相应权限。遇到验证失败时在自己的终端运行 `gh auth login -h github.com`，不要把 token 写入项目。
