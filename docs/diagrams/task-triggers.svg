@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1260 722" width="1260" height="722" role="img" aria-labelledby="diagram-title diagram-description" font-family="Arial, Helvetica, sans-serif" xml:lang="en">
+  <title id="diagram-title">How does Continuum start an assignment?</title>
+  <desc id="diagram-description">Immediate work goes into a queue for the worker to dispatch to Codex. When a schedule is due, ordinary work joins the same queue, reminders go straight to chat, and watches read GitHub Trending. During a run, events carry approval requests and results back to the user.</desc>
+  <defs>
+    <marker id="a-cyan" orient="auto" markerWidth="8" markerHeight="8" refX="6.2" refY="4" markerUnits="userSpaceOnUse">
+      <path d="M0 0L8 4L0 8Z" fill="#5de0ed" />
+    </marker>
+    <marker id="a-violet" orient="auto" markerWidth="8" markerHeight="8" refX="6.2" refY="4" markerUnits="userSpaceOnUse">
+      <path d="M0 0L8 4L0 8Z" fill="#bc9bff" />
+    </marker>
+    <marker id="a-green" orient="auto" markerWidth="8" markerHeight="8" refX="6.2" refY="4" markerUnits="userSpaceOnUse">
+      <path d="M0 0L8 4L0 8Z" fill="#6cdeb8" />
+    </marker>
+    <marker id="a-orange" orient="auto" markerWidth="8" markerHeight="8" refX="6.2" refY="4" markerUnits="userSpaceOnUse">
+      <path d="M0 0L8 4L0 8Z" fill="#ffad72" />
+    </marker>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#243448" stroke-width=".65" />
+    </pattern>
+  </defs>
+  <rect width="1260" height="722" rx="16" fill="#0b1423" />
+  <rect x="20" y="115" width="1220" height="538" rx="16" fill="url(#grid)" />
+  <text x="40" y="48" fill="#f4f8ff" font-size="34" font-weight="700">How does Continuum start an assignment?</text>
+  <text x="41" y="84" fill="#afc1d5" font-size="20" font-weight="400">Give an assignment in main chat to start work now or schedule it for later.</text>
+  <path d="M40 110H1217" stroke="#2b4157" />
+  <path d="M265 197 H357" fill="none" stroke="#5de0ed" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a-cyan)" />
+  <path d="M601 197 H675" fill="none" stroke="#bc9bff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a-violet)" />
+  <path d="M880 197 H960" fill="none" stroke="#6cdeb8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a-green)" />
+  <path d="M152 254 V330" fill="none" stroke="#5de0ed" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a-cyan)" />
+  <path d="M265 389 H357" fill="none" stroke="#bc9bff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a-violet)" />
+  <path d="M481 334 V258" fill="none" stroke="#6cdeb8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a-green)" />
+  <path d="M481 444 V474 H287 V509" fill="none" stroke="#6cdeb8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a-green)" />
+  <path d="M481 474 H679 V509" fill="none" stroke="#6cdeb8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a-green)" />
+  <path d="M1091 254 V330" fill="none" stroke="#ffad72" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a-orange)" />
+  <path d="M1091 444 V509" fill="none" stroke="#ffad72" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a-orange)" />
+  <circle cx="481" cy="474" r="3.2" fill="#6cdeb8" />
+  <text x="279" y="181" fill="#5de0ed" font-size="16" font-weight="400">Run now</text>
+  <text x="162" y="299" fill="#5de0ed" font-size="16" font-weight="400">Schedule</text>
+  <text x="494" y="300" fill="#6cdeb8" font-size="16" font-weight="400">Queue due work</text>
+  <text x="1104" y="299" fill="#ffad72" font-size="16" font-weight="400">Run events</text>
+  <g>
+    <rect x="40" y="145" width="224" height="108" rx="11" fill="#101c30" />
+    <rect x="40" y="145" width="224" height="108" rx="11" fill="#5de0ed" fill-opacity=".055" stroke="#5de0ed" stroke-opacity=".78" stroke-width="1.4" />
+    <text x="58" y="170" fill="#5de0ed" font-size="13" font-weight="600">Main chat</text>
+    <text x="58" y="202" fill="#f2f7ff" font-size="23" font-weight="650">Assign work</text>
+    <text x="58" y="229" fill="#c7d5e6" font-size="16" font-weight="400">Run now or pick a time</text>
+  </g>
+  <g>
+    <rect x="362" y="145" width="238" height="108" rx="11" fill="#101c30" />
+    <rect x="362" y="145" width="238" height="108" rx="11" fill="#bc9bff" fill-opacity=".055" stroke="#bc9bff" stroke-opacity=".78" stroke-width="1.4" />
+    <text x="380" y="170" fill="#bc9bff" font-size="13" font-weight="600">SQLite · user_messages</text>
+    <text x="380" y="202" fill="#f2f7ff" font-size="23" font-weight="650">Work queue</text>
+    <text x="380" y="229" fill="#c7d5e6" font-size="16" font-weight="400">Task and assignment ID</text>
+  </g>
+  <g>
+    <rect x="680" y="145" width="199" height="108" rx="11" fill="#101c30" />
+    <rect x="680" y="145" width="199" height="108" rx="11" fill="#6cdeb8" fill-opacity=".055" stroke="#6cdeb8" stroke-opacity=".78" stroke-width="1.4" />
+    <text x="698" y="170" fill="#6cdeb8" font-size="13" font-weight="600">Worker</text>
+    <text x="698" y="202" fill="#f2f7ff" font-size="23" font-weight="650">Dispatch work</text>
+    <text x="698" y="229" fill="#c7d5e6" font-size="16" font-weight="400">Poll every second</text>
+  </g>
+  <g>
+    <rect x="965" y="145" width="252" height="108" rx="11" fill="#101c30" />
+    <rect x="965" y="145" width="252" height="108" rx="11" fill="#6cdeb8" fill-opacity=".055" stroke="#6cdeb8" stroke-opacity=".78" stroke-width="1.4" />
+    <text x="983" y="170" fill="#6cdeb8" font-size="13" font-weight="600">Codex executor</text>
+    <text x="983" y="202" fill="#f2f7ff" font-size="23" font-weight="650">Start a run</text>
+    <text x="983" y="229" fill="#c7d5e6" font-size="16" font-weight="400">Work in the assigned project</text>
+  </g>
+  <g>
+    <rect x="40" y="335" width="224" height="108" rx="11" fill="#101c30" />
+    <rect x="40" y="335" width="224" height="108" rx="11" fill="#bc9bff" fill-opacity=".055" stroke="#bc9bff" stroke-opacity=".78" stroke-width="1.4" />
+    <text x="58" y="360" fill="#bc9bff" font-size="13" font-weight="600">SQLite · main_tasks</text>
+    <text x="58" y="392" fill="#f2f7ff" font-size="23" font-weight="650">Save schedule</text>
+    <text x="58" y="419" fill="#c7d5e6" font-size="16" font-weight="400">Next time and reporting rule</text>
+  </g>
+  <g>
+    <rect x="362" y="335" width="238" height="108" rx="11" fill="#101c30" />
+    <rect x="362" y="335" width="238" height="108" rx="11" fill="#6cdeb8" fill-opacity=".055" stroke="#6cdeb8" stroke-opacity=".78" stroke-width="1.4" />
+    <text x="380" y="360" fill="#6cdeb8" font-size="13" font-weight="600">MainAgenda</text>
+    <text x="380" y="392" fill="#f2f7ff" font-size="23" font-weight="650">Find due tasks</text>
+    <text x="380" y="419" fill="#c7d5e6" font-size="16" font-weight="400">Check every second</text>
+  </g>
+  <g>
+    <rect x="965" y="335" width="252" height="108" rx="11" fill="#101c30" />
+    <rect x="965" y="335" width="252" height="108" rx="11" fill="#ffad72" fill-opacity=".055" stroke="#ffad72" stroke-opacity=".78" stroke-width="1.4" />
+    <text x="983" y="360" fill="#ffad72" font-size="13" font-weight="600">During a run</text>
+    <text x="983" y="392" fill="#f2f7ff" font-size="23" font-weight="650">Handle run events</text>
+    <text x="983" y="419" fill="#c7d5e6" font-size="16" font-weight="400">Approval, completion or failure</text>
+  </g>
+  <g>
+    <rect x="135" y="514" width="305" height="112" rx="11" fill="#101c30" />
+    <rect x="135" y="514" width="305" height="112" rx="11" fill="#5de0ed" fill-opacity=".055" stroke="#5de0ed" stroke-opacity=".78" stroke-width="1.4" />
+    <text x="153" y="539" fill="#5de0ed" font-size="13" font-weight="600">Reminder due</text>
+    <text x="153" y="571" fill="#f2f7ff" font-size="23" font-weight="650">Send the reminder</text>
+    <text x="153" y="598" fill="#c7d5e6" font-size="16" font-weight="400">Post in chat and notify on Mac</text>
+  </g>
+  <g>
+    <rect x="515" y="514" width="328" height="112" rx="11" fill="#101c30" />
+    <rect x="515" y="514" width="328" height="112" rx="11" fill="#ffca77" fill-opacity=".055" stroke="#ffca77" stroke-opacity=".78" stroke-width="1.4" />
+    <text x="533" y="539" fill="#ffca77" font-size="13" font-weight="600">Watch due</text>
+    <text x="533" y="571" fill="#f2f7ff" font-size="23" font-weight="650">Read GitHub Trending</text>
+    <text x="533" y="598" fill="#c7d5e6" font-size="16" font-weight="400">Filter results and apply the reporting rule</text>
+  </g>
+  <g>
+    <rect x="965" y="514" width="252" height="112" rx="11" fill="#101c30" />
+    <rect x="965" y="514" width="252" height="112" rx="11" fill="#5de0ed" fill-opacity=".055" stroke="#5de0ed" stroke-opacity=".78" stroke-width="1.4" />
+    <text x="983" y="539" fill="#5de0ed" font-size="13" font-weight="600">Main chat / Inbox</text>
+    <text x="983" y="571" fill="#f2f7ff" font-size="23" font-weight="650">Report back</text>
+    <text x="983" y="598" fill="#c7d5e6" font-size="16" font-weight="400">Ask for input or share results</text>
+  </g>
+  <path d="M40 657H1217" stroke="#2b4157" />
+  <circle cx="49" cy="685" r="4" fill="#ffca77" />
+  <text x="62" y="691" fill="#ffca77" font-size="17" font-weight="650">Timing</text>
+  <text x="153" y="691" fill="#cbd6e6" font-size="18" font-weight="400">The one-second checks are local. A watch fetches GitHub Trending when its schedule is due.</text>
+</svg>
