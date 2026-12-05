@@ -2,7 +2,7 @@
 
 **English** | [简体中文](development-handoff.zh-CN.md)
 
-Run `pnpm harness status` to check the branch, index, and checkout before starting maintenance. [Repository collaboration rules](../AGENTS.md)
+For a change request, run `pnpm harness status` and reuse or create an issue before using this guide to trace product behavior. [Repository collaboration rules](../AGENTS.md)
 
 ## Why Continuum exists
 

@@ -2,7 +2,7 @@
 
 **English** | [简体中文](AGENTS.zh-CN.md)
 
-Start with `pnpm harness status`. To understand or change product behavior, follow the [developer handoff](docs/development-handoff.md). To deliver a change, follow the [repository harness](docs/harness.md).
+Start with `pnpm harness status`. For repository changes, follow the steps below and the [repository harness](docs/harness.md). For questions about product behavior, consult the [developer handoff](docs/development-handoff.md).
 
 **Release requests.** When the user asks to publish a version (for example, “发版”), run `pnpm harness release` and report the verified tag and public Mac download from its receipt. See [release and recovery](docs/harness.md#publish-a-release).
 
@@ -10,8 +10,8 @@ Start with `pnpm harness status`. To understand or change product behavior, foll
 
 **Write commit messages and GitHub issues primarily in English**, including issue titles, bodies, and delivery comments. Preserve original quotations, UI labels, and error text when they help identify or verify the issue.
 
-1. **Split before opening issues.** Identify results that can ship and be tested independently. For multiple requests or a broad improvement, tell the user the outcomes, acceptance checks, and delivery order, then proceed. Give each result one issue, branch, and PR. Keep its frontend, backend, tests, and instructions together. For umbrella issues, dependencies, or separate results discovered later, follow the [splitting examples](docs/harness.md#split-a-request).
-2. **Claim each result.** Work within the user's request. Look for a matching issue and reuse it, or create one. Name the intended outcome in the title and describe the background and acceptance checks in the body. Read the issue and recent commits to confirm the scope.
+1. **Record the request first.** For a clear change request, check open issues immediately after `status`. Reuse a match or create an issue from the request. Give it an outcome-based title and describe the background and how to verify the result. If the request contains independently shippable results, first tell the user the outcomes, acceptance checks, and delivery order, then claim one issue per result. See the [splitting examples](docs/harness.md#split-a-request) for umbrella issues, dependencies, and results discovered later.
+2. **Investigate once you have the issue number.** Read the issue and recent commits to confirm scope. For product changes, use the developer handoff to locate the implementation and tests. Decide how to implement the change and keep each result’s frontend, backend, tests, and instructions in one branch and PR.
 3. **Work on one result at a time.** Inspect the checkout. Branch from the latest `origin/main`, or resume the issue’s existing branch and PR. Stage only changes for this issue. Use `git add -p` for mixed files. Avoid `git add .`, resetting the checkout, or clearing someone else’s index.
 4. **Verify before committing.** Run the relevant checks and inspect `git diff --cached`. Run `pnpm harness commit create --issue N "English subject" -- paths…` and confirm the receipt contains the new SHA and the commit has `Refs: #N`. Report actual evidence. Keep local databases, credentials, and real assignment content off GitHub.
    When product behavior, usage, or the development workflow changes, review and update the affected documentation in the same PR. When a design trade-off needs explaining, record the reason and link to the relevant implementation or tests.

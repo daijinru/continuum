@@ -7,6 +7,9 @@ import { watchFields, watchPr } from "./pr-watch.ts";
 const repo = "daijinru/continuum";
 const requiredChecks = ["lint", "typecheck", "approvals", "restart-recovery", "duplicate-execution", "doc-links"];
 const help = `Continuum repository harness · pnpm harness <command>
+For change requests, run status, then issue list open. Reuse or create an issue for each
+independent outcome before investigating the implementation, branching, or editing.
+
   status                               Show the branch, working changes, and staged paths
   issue list [open|closed|all]         List up to 50 recently updated issues
   issue show N                         Read the body, comments, and related local commits
