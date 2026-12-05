@@ -1,5 +1,4 @@
 import { msg, serviceLabel, connectionDetail } from "./i18n.ts";
-import type { ThemePreference } from "./theme.ts";
 import { ChatMemory } from "./ChatMemory.tsx";
 import { ProjectFolder } from "./ProjectFolder.tsx";
 import React, { useState } from "react";
@@ -543,28 +542,11 @@ export function Run({ id }: { id: string }) {
     </>
   );
 }
-export function Settings({
-  theme,
-  onThemeChange,
-}: {
-  theme: ThemePreference;
-  onThemeChange: (theme: ThemePreference) => void;
-}) {
+export function Settings({ children }: { children: React.ReactNode }) {
   return (
     <>
       <Head title={msg("Workspace settings")} sub={msg("Manage local connections, authorized projects, and run limits.")} />
-      <section className="panel pad">
-        <h2 id="appearance-heading">{msg("Appearance")}</h2>
-        <select
-          aria-labelledby="appearance-heading"
-          value={theme}
-          onChange={e => onThemeChange(e.currentTarget.value as ThemePreference)}
-        >
-          <option value="system">{msg("Follow system")}</option>
-          <option value="light">{msg("Light mode")}</option>
-          <option value="dark">{msg("Dark mode")}</option>
-        </select>
-      </section>
+      {children}
       <ServiceSettings />
     </>
   );

@@ -1,5 +1,7 @@
 import { msg, useLanguage, setLanguage } from "./i18n.ts";
 import { useTheme } from "./theme.ts";
+import { useFonts } from "./fonts.ts";
+import { AppearanceSettings } from "./AppearanceSettings.tsx";
 import { logPage, pageId } from "./conversation-log.ts";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -41,6 +43,7 @@ function App() {
     [live, setLive] = useState(false),
     [menu, setMenu] = useState(false);
   const { preference, dark, chooseTheme } = useTheme();
+  const fontSettings = useFonts();
   useEffect(() => {
     const esc = (e: KeyboardEvent) => {
       if (e.key === "Escape") setMenu(false);
@@ -234,7 +237,9 @@ function App() {
             ) : page === "run" ? (
               <Run id={id} />
             ) : page === "settings" ? (
-              <Settings theme={preference} onThemeChange={chooseTheme} />
+              <Settings>
+                <AppearanceSettings theme={preference} chooseTheme={chooseTheme} {...fontSettings} />
+              </Settings>
             ) : (
               <a href="#today">{msg("Back to daily briefing")}</a>
             )}
