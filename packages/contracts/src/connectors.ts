@@ -1,0 +1,85 @@
+import { z } from "zod";
+
+const id = z.string().uuid();
+const label = z.object({ en: z.string(), zh: z.string() });
+export const providerInfo = z.object({
+  id: z.string(),
+  name: z.string(),
+  permission: z.string(),
+  sourceLabel: label,
+  sourceExample: z.string(),
+  events: z.array(
+    z.object({ type: z.string(), name: label, field: z.string(), fieldLabel: label, example: z.string() }),
+  ),
+});
+export const connectInput = z
+  .object({
+    provider: z.string(),
+    source: z.string().trim().min(1).max(200),
+    token: z
+      .string()
+      .regex(/^[A-Za-z0-9_]{1,512}$/)
+      .optional(),
+  })
+  .strict();
+export const ruleInput = z
+  .object({
+    connection: id,
+    event: z.string().min(1).max(80),
+    filter: z.string().trim().min(1).max(100),
+    project: id,
+    instruction: z.string().trim().min(1).max(1200),
+    key: id,
+    id: id.optional(),
+    revision: z.number().int().positive().optional(),
+  })
+  .strict();
+export const ruleToggle = z.object({ revision: z.number().int().positive(), enabled: z.boolean() }).strict();
+export type RuleInput = z.infer<typeof ruleInput>;
+const str = z.string();
+export const connectorHistory = z.array(
+  z.object({
+    connection_id: id,
+    event_id: str,
+    filter: str,
+    resource: str,
+    link: str,
+    occurred: str,
+    decisions: z.array(
+      z.object({
+        subscription_id: id,
+        revision: z.number(),
+        expected_filter: str,
+        outcome: str,
+        goal_id: id.nullable(),
+      }),
+    ),
+  }),
+);
+export type ConnectorHistory = z.infer<typeof connectorHistory>;
+export const connectorView = z.object({
+  providers: providerInfo.array(),
+  connections: z.array(
+    z.object({
+      id,
+      provider: str,
+      source: str,
+      state: str,
+      last_success: str.nullable(),
+      next_check: str,
+    }),
+  ),
+  subscriptions: z.array(
+    z.object({
+      id,
+      connection_id: id,
+      event_type: str,
+      filter: str,
+      project_id: id,
+      instruction: str,
+      enabled: z.number(),
+      revision: z.number(),
+    }),
+  ),
+});
+export type ConnectorView = z.infer<typeof connectorView>;

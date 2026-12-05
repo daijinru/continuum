@@ -6,6 +6,8 @@ All routes use the `/api/v1` prefix. Success returns `{"data": ...}`. Errors ret
 
 | Resource | Operations |
 | --- | --- |
+| Connectors | `GET /connectors` lists registered providers, connection health and rules. `POST /connectors` verifies or renews a source with `provider`, `source` and optional `token`. `POST /connectors/:id/sync` checks now; `resetGap: true` explicitly accepts a new starting point after a gap. `POST /connectors/:id/disconnect` stops reads and clears the credential. |
+| Subscriptions | Preview from `GET /connectors/drafts/:id` for a chat proposal. `POST /connector-subscriptions` accepts a request key, connection, event, filter, project and instruction; editing also takes the subscription ID and revision. `POST /connector-subscriptions/:id` toggles enabled with a revision. `GET /connectors/:id/history?search=…` returns up to 100 recent events or exact event/resource matches, with decisions and goal IDs. |
 | System | GET /health, /system/status, /settings, /agent-connections. POST /agent-connections/check. |
 | Run monitor | GET /system/monitor returns `sampledAt`, `processes` (null if sampling fails), and `tasks`. Sampling is on demand. Process snapshots are reused for three seconds. |
 | Restart | GET /settings exposes `service.instance` and `service.canRestart`. Same-origin POST /system/restart requires the token and `{"instance":"current UUID"}`. After acceptance, wait for GET /health to return a different instance with `ready: true`. |

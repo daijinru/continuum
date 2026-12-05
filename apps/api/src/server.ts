@@ -14,6 +14,10 @@ import { join, resolve } from "node:path";
 import { Store, Problem, now, uid } from "./db.ts";
 import { watchDesktopNotices, type DesktopNotice } from "./desktop-notifications.ts";
 import { Service } from "./service.ts";
+import { Connectors, type ConnectorOptions } from "./connectors/index.ts";
+import { decisionsForGoal, eventHistory } from "./connectors/intake.ts";
+import { draftFromChat } from "./connectors/conversation.ts";
+import { connectInput, ruleInput, ruleToggle } from "../../../packages/contracts/src/connectors.ts";
 import { Worker } from "../../worker/src/index.ts";
 import { conversationRunProgress, conversationWorkStatus, monitorTasks, processSampler } from "./monitor.ts";
 import { MainConversation, projectDecision, sendInput, timeline } from "./main-conversation.ts";
@@ -48,6 +52,7 @@ export async function createServer(
     seed?: boolean;
     delay?: number;
     worker?: boolean;
+    connectors?: ConnectorOptions;
     restart?: () => void;
     desktopNotice?: (notice: DesktopNotice) => void;
     openDocument?: (path: string) => Promise<void>;
@@ -57,7 +62,8 @@ export async function createServer(
     s = new Service(db, options.delay),
     worker = new Worker(s),
     conversation = new MainConversation(s),
-    agenda = new MainAgenda(s);
+    agenda = new MainAgenda(s),
+    connectors = new Connectors(s, options.connectors);
   const stopNotices = options.desktopNotice && watchDesktopNotices(db, options.desktopNotice);
   await s.recover();
   if (options.seed !== false) s.seed();
@@ -135,6 +141,26 @@ export async function createServer(
   const offset = (q: Req["q"]) =>
     z.coerce.number().int().nonnegative().default(0).parse(q.offset);
   get("/session", () => ({ token }));
+  get("/connectors", () => connectors.view());
+  get("/connectors/:id/history", ({ id, q }) => eventHistory(db, id, z.string().trim().max(240).parse(q.search ?? "")));
+  get("/connectors/drafts/:id", ({ id }) => draftFromChat(db, id));
+  post("/connectors", ({ body }) => {
+    const input = connectInput.parse(body);
+    return connectors.connect(input.provider, input.source, input.token);
+  });
+  post("/connectors/:id/sync", ({ id, body }) => {
+    const input = z.object({ resetGap: z.boolean().optional() }).strict().parse(body);
+    return connectors.sync(id, input.resetGap);
+  });
+  post("/connectors/:id/disconnect", ({ id, body }) => {
+    z.object({}).strict().parse(body);
+    return connectors.disconnect(id);
+  });
+  post("/connector-subscriptions", ({ body }) => connectors.rule(ruleInput.parse(body)));
+  post("/connector-subscriptions/:id", ({ id, body }) => {
+    const input = ruleToggle.parse(body);
+    return connectors.toggle(id, input.revision, input.enabled);
+  });
   get("/health", () => ({ ready: !restarting, instance }));
   post("/system/restart", ({ body }) => {
     if (!options.restart) throw new Problem(say("This launch method does not support restarting from the page."), 409);
@@ -369,6 +395,7 @@ export async function createServer(
   });
   get("/goals/:id", ({ id }) => ({
     ...s.goal(id),
+    connectorSource: decisionsForGoal(db, id),
     approvalGrant: s.goalGrant(id),
     maskedCommandGrant: s.maskedCommandGrant(id),
     usage: goalUsage(db, id),
@@ -792,12 +819,13 @@ export async function createServer(
   if (options.worker !== false) {
     worker.start();
     agenda.start();
+    connectors.start();
   }
   app.addHook("onClose", async () => {
-    await Promise.all([worker.stop(), agenda.stop(), conversation.drain()]);
+    await Promise.all([worker.stop(), agenda.stop(), connectors.stop(), conversation.drain()]);
     if (chatWake) clearImmediate(chatWake);
     stopNotices?.();
     s.close();
   });
-  return { app, s, db, worker, token, conversation, agenda };
+  return { app, s, db, worker, token, conversation, agenda, connectors };
 }

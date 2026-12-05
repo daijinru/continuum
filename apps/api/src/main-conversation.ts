@@ -1,4 +1,5 @@
 import { declaredAssignmentProject, projectSourceForAction, readsLocalRecords, requestsNextRecordBatch } from "./assignment-source.ts";
+import { connectorMessage } from "./connectors/conversation.ts";
 import { directStatus, statusTargets } from "./progress-request.ts";
 import { routingCatalog, routingProjects, resolveCatalogTarget, directedActions, matchingGoalNames } from "./routing-catalog.ts";
 import { describesSelectedRun, directRestore, explicitResumeScope, isLifecycleOperation, namedLifecycleRequest, requestedControl, selectedAssignmentName } from "./assignment-controls.ts";
@@ -705,6 +706,8 @@ export class MainConversation {
       : undefined;
     const selectedProject = b.workspaceId ? db.projects().find(p => p.id === b.workspaceId && p.enabled) : undefined;
     if (b.workspaceId && !selectedProject) throw new Problem(say("Choose an authorized project."));
+    const connectorReply = connectorMessage(db, b, text, reply);
+    if (connectorReply) return connectorReply;
     if (selectedProject && mayRequestProjectDefault(text)) {
       const plan = await this.parseMemory(text,execMeter(db,null),undefined,selectedProject.name);
       if (plan.op === "save" && plan.kind === "project")

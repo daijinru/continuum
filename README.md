@@ -75,6 +75,14 @@ The built-in watch source is GitHub Trending’s daily list. Schedules support o
 
 [![Task flow from main chat. Immediate work goes into the Codex work queue. When a schedule is due, ordinary work joins the same queue, reminders go straight to chat, and watches check GitHub Trending.](docs/diagrams/task-triggers.svg)](docs/diagrams/task-triggers.svg)
 
+### Start an investigation from a GitHub label
+
+In **Settings → Connectors**, enter a GitHub repository as `owner/name`. Public repositories support anonymous reads within GitHub's rate limit. For a private repository, supply a fine-grained token with **Issues: read** on that repository. The Mac stores the token in Keychain. Authorize the investigation's local project in Settings.
+
+Choose **New subscription**, or tell main chat “When an issue in example/sample is labeled bug, investigate the cause in Amber.” Review the label, project and instruction, then enable. The Mac checks about every five minutes while Continuum is running. **Check now** requests an earlier read. The first check establishes a starting point. After a disconnection the Mac catches up from its saved position. A missing history interval needs an explicit new starting point.
+
+Open **Recent source events** to see which subscription matched and follow it to the ordinary assignment. Pause, edit or disconnect in Settings; historical assignments retain their source links. [Connector lifecycle](docs/architecture.md#connector-lifecycle)
+
 ## Continue in main chat
 
 **Send and read history.** A sent message appears immediately. You can start typing the next one while it is in flight. If it shows **Delivery unconfirmed**, use **Retry sending** on the message to retain its original reply target. Chat opens on recent messages. **Earlier messages** pages back without moving the passage you are reading. Reconnecting catches up on messages and approval changes.

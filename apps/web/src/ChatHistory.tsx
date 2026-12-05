@@ -281,6 +281,8 @@ function Message({
           ) : (
             <Markdown text={m.body} messageId={fileMessageId} />
           )}
+          {m.kind === "connector_rule" && <a href={"#settings/" + m.id}>{msg("Preview subscription")}</a>}
+          {m.kind === "connector_settings" && <a href="#settings/connectors">{msg("Manage subscriptions")}</a>}
           {!!m.images?.length && <div className="chat-image-list">{m.images.map((id: string, index: number) =>
             <ImagePreview key={id} src={chatImageUrl(id)} alt={msg("Sent image {0}", index + 1)} />)}</div>}
           {m.delivery === "failed" && (

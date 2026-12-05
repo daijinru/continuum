@@ -26,6 +26,7 @@ Each long-term assignment in chat is a `Goal`. An `AgentRun` is an execution att
 
 | Behavior | Where to start |
 | --- | --- |
+| Add an external event source or diagnose a missing subscription trigger | Start with the [provider interface](../apps/api/src/connectors/provider.ts) and register the provider in [Connectors](../apps/api/src/connectors/index.ts). The [GitHub module](../apps/api/src/connectors/github/) and its [sanitized example](../apps/api/src/connectors/github/issue-labeled.json) show the first implementation. Verify `node --test tests/connectors.test.ts` and `pnpm build && pnpm test:e2e connectors.spec.ts`. |
 | Input, reply association, progress, preferences, pause and resume | `MainConversation.handle`, `progress`, and `post`. Resolve explicit targets and common read-only queries locally. Validate model-proposed actions before writing. [Main conversation](../apps/api/src/main-conversation.ts) |
 | Natural-language routing and trending selection | `interpret` and `chooseRepos` propose actions and candidate projects. The service owns database writes and authorization. [Main model](../apps/api/src/main-model.ts) |
 | Reminders, watches, retry, and quiet delivery | `MainAgenda` stores source snapshots and distinguishes observed from delivered items. Recheck validity before delivery. Notify once after three consecutive failures. [Agenda](../apps/api/src/main-agenda.ts) |
