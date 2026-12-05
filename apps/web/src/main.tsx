@@ -1,4 +1,5 @@
 import { msg, useLanguage, setLanguage } from "./i18n.ts";
+import { useTheme } from "./theme.ts";
 import { logPage, pageId } from "./conversation-log.ts";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -39,29 +40,13 @@ function App() {
     [notice, setNotice] = useState(""),
     [live, setLive] = useState(false),
     [menu, setMenu] = useState(false);
-  const [dark, setDark] = useState(() => {
-    const saved = localStorage.getItem("continuum-theme");
-    return saved
-      ? saved === "dark"
-      : matchMedia("(prefers-color-scheme: dark)").matches;
-  });
+  const { preference, dark, chooseTheme } = useTheme();
   useEffect(() => {
-    document.documentElement.dataset.theme = dark ? "dark" : "light";
-  }, [dark]);
-  useEffect(() => {
-    const mq = matchMedia("(prefers-color-scheme: dark)");
-    const sync = () => {
-      if (!localStorage.getItem("continuum-theme")) setDark(mq.matches);
-    };
-    mq.addEventListener("change", sync);
     const esc = (e: KeyboardEvent) => {
       if (e.key === "Escape") setMenu(false);
     };
     window.addEventListener("keydown", esc);
-    return () => {
-      mq.removeEventListener("change", sync);
-      window.removeEventListener("keydown", esc);
-    };
+    return () => window.removeEventListener("keydown", esc);
   }, []);
   useEffect(() => {
     const change = () => {
@@ -224,13 +209,7 @@ function App() {
               <button
                 aria-label={msg("Toggle light and dark theme")}
                 title={msg("Toggle light and dark theme")}
-                onClick={() => {
-                  localStorage.setItem(
-                    "continuum-theme",
-                    dark ? "light" : "dark",
-                  );
-                  setDark(!dark);
-                }}
+                onClick={() => chooseTheme(dark ? "light" : "dark")}
               >
                 {dark ? <Sun size={17} /> : <Moon size={17} />}
               </button>
@@ -255,7 +234,7 @@ function App() {
             ) : page === "run" ? (
               <Run id={id} />
             ) : page === "settings" ? (
-              <Settings />
+              <Settings theme={preference} onThemeChange={chooseTheme} />
             ) : (
               <a href="#today">{msg("Back to daily briefing")}</a>
             )}
