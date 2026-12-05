@@ -52,6 +52,27 @@ Message positions use `seq`; earlier pages have smaller sequence numbers. Change
 
 The UI opens on the latest page and fetches older pages on demand. It retains loaded rows in memory and renders the rows near the viewport. Prepending anchors the passage being read. Incoming replies follow automatically when the reader is at the bottom. Intent routing builds a separate context from the input, assignment summaries, project names and authorization, the quoted excerpt, and up to eight recent relevant messages of up to 400 characters each. [History list](../apps/web/src/ChatHistory.tsx) · [Intent routing](../apps/api/src/main-conversation.ts)
 
+## Connector lifecycle
+
+A **connector** is a built-in integration shipped with Continuum. A **connection** is one authorized source, such as a particular GitHub repository and credential. A **subscription** belongs to a connection and selects an event, its filters, an enabled local project, and the action the user permits. Multiple subscriptions can share one source read.
+
+```mermaid
+flowchart LR
+    source["GitHub issue history"] --> adapter["GitHub connector on the Mac"]
+    adapter --> intake["Shared event intake in SQLite"]
+    rule["User subscription"] --> intake
+    intake --> queue["Ordinary commission queue"]
+    queue --> result["Worker, approval and main chat"]
+```
+
+**Add a connector.** Register its name, supported events, filter fields and permission requirements. Keep authorization, source verification, event decoding and provider-specific cursor handling with the provider. Return a stable source event ID, type, occurrence time, resource and origin link. The common intake owns subscription matching, recovery and task creation. Add a sanitized provider example and exercise the same intake tests used by the other connectors. Ship updates with the application. A later messaging connector may receive events over a persistent connection while GitHub pulls from the Mac.
+
+**Use a connection.** In Settings, choose a provider, verify access to the intended source, then preview the event condition, target project and action before enabling a subscription. Main chat can lead the user to this preview. For GitHub the first use case is investigating an issue when a particular label is added. Establish a baseline on initial setup. Subsequent reads cover the period since the last successful check, including time offline. Treat event text as source material. The subscription supplies the instruction and the existing project and approval checks govern execution.
+
+**Maintain it.** Save credentials in the operating system credential store and keep only a reference in the database. Show last success, access failures, retries and history gaps per connection. Reauthorizing the same source preserves subscriptions and progress. Pausing a rule suppresses triggers while paused. Disconnecting stops intake and removes its stored credential while preserving historical links. A user investigating a missed trigger can follow source event → subscription decision → commission. A retry of one source event may create at most one commission per matching subscription. Commit the trigger and queue entry together, and advance the read position only after the covered events are durable. Exercise these guarantees against saved older state when changing the provider or database.
+
+Follow the [GitHub first implementation](https://github.com/daijinru/continuum/issues/301) for delivery and verification.
+
 ## Processes and source layout
 
 React assets, Fastify routes, and SSE share a port. The API owns a single SQLite writer and runs the scheduler in-process. A separate exclusive SQLite lock prevents a second service from taking over the data directory. The OS releases that lock when the process exits.
