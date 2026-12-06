@@ -20,7 +20,7 @@ export const chinese = {
   "Find events": "查找事件",
   "No matching source events.": "没有符合条件的源事件。",
   "Connectors": "连接器",
-  "Connect {0}": "连接 {0}",
+  "Watch issue labels in selected repositories.": "监听所选仓库的 Issue 标签变更。",
   "Connected": "已连接",
   "Waiting to retry": "等待重试",
   "Reconnect to restore access": "需要重新授权",
