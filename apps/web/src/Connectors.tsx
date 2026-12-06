@@ -253,7 +253,7 @@ function History({ connection }: { connection: string }) {
                   <a href={"#settings/subscription:" + d.subscription_id}>
                     {msg("Subscription")} {d.subscription_id.slice(0, 8)}
                   </a>{" "}
-                  · {d.expected_filter} · {msg(states[d.outcome])}{" "}
+                  · {d.expected_filter && d.expected_filter + " · "}{msg(states[d.outcome])}{" "}
                   {d.goal_id && <a href={"#goal/" + d.goal_id}>{msg("Open assignment")}</a>}
                 </p>
               ))

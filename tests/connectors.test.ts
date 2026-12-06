@@ -55,6 +55,31 @@ function client(server: Awaited<ReturnType<typeof createServer>>) {
   };
 }
 
+test("early connections discover their Keychain credential on the first successful sync", async () => {
+  const env = source();
+  const server = await createServer({
+    home: temp(), seed: false, worker: false,
+    connectors: { providers: [env.provider], credentials: env.credentials },
+  });
+  const api = client(server);
+  try {
+    const id = await api("/connectors", { provider: "github", source: "example/sample" });
+    const sync = "/connectors/" + id + "/sync";
+    for (const bearer of ["", "fixture_token"]) {
+      server.db.run("UPDATE connector_connections SET has_secret=-1 WHERE id=?", id);
+      env.state.bearer = bearer;
+      if (bearer) env.secrets.set(id, bearer);
+      await api(sync, {});
+      assert.equal(server.connectors.connection(id).has_secret, Number(!!bearer));
+    }
+    env.secrets.delete(id);
+    await api(sync, {}, 503);
+    assert.equal(server.connectors.connection(id).state, "access");
+  } finally {
+    await server.app.close();
+  }
+});
+
 test("two subscriptions share one read, keep independent projects and retain their historical filter", async () => {
   const env = source();
   const server = await createServer({
