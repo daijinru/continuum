@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, CircleCheck } from "lucide-react";
 import { api, useApp } from "./lib.tsx";
 import { msg, type Message } from "./i18n.ts";
+import { GitHubRepositoryPicker } from "./GitHubRepositoryPicker.tsx";
 
 const verification = "https://github.com/login/device";
 type Session = { id: string; userCode: string; expiresAt: number; interval: number };
@@ -57,7 +58,10 @@ export function GitHubAuthorization({ installUrl, target, startLabel }: {
         .map((r) => r.name)
         .filter((n) => !target || n.toLowerCase() === target.toLowerCase());
       setRepos(names);
-      select(names.length === 1 ? names[0] : "");
+      select(previous => {
+        if (names.includes(previous)) return previous;
+        return names.length === 1 ? names[0] : "";
+      });
       setError("");
     } catch (e) {
       if (current.current === id) setError((e as Error).message);
@@ -178,15 +182,8 @@ export function GitHubAuthorization({ installUrl, target, startLabel }: {
           <p className="github-authorized" role="status">
             <CircleCheck size={16} aria-hidden="true" />{msg("Authorized")}
           </p>
-          <label>
-            {msg("Select a repository to watch")}
-            <select disabled={loadingRepos || !repos?.length || phase === "saving"} value={selected} onChange={(e) => select(e.target.value)}>
-              <option value="">{msg("Choose a repository")}</option>
-              {repos?.map((n) => (
-                <option key={n}>{n}</option>
-              ))}
-            </select>
-          </label>
+          <GitHubRepositoryPicker repositories={repos ?? []} selected={selected} onSelect={select}
+            disabled={loadingRepos || !repos?.length || phase === "saving"} />
           {repos?.length === 0 && (
             <p>{msg("No authorized repository is available. Check the installation, then reload.")}</p>
           )}

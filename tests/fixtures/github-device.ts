@@ -5,6 +5,7 @@ import { DeviceAuthorization } from "../../apps/api/src/connectors/github/device
 export function githubDeviceFixture(clock: () => number = Date.now) {
   const app = { clientId: "fixture_client", slug: "fixture-app" };
   const state = { installed: false, decision: "authorized", exchanges: 0, rotations: 0, repositoryReads: 0 };
+  const repositories = [{ id: 99, full_name: "example/sample" }];
   const secrets = new Map<string, string>();
   const credentials = {
     async read(id: string) {
@@ -63,7 +64,7 @@ export function githubDeviceFixture(clock: () => number = Date.now) {
     }
     if (url.pathname === "/user/installations/9/repositories")
       return Response.json({
-        repositories: state.installed ? [{ id: 99, full_name: "example/sample" }] : [],
+        repositories: state.installed ? repositories : [],
       });
     state.repositoryReads++;
     if (url.pathname === "/repos/example/sample") return Response.json({ id: 99 });
@@ -75,5 +76,5 @@ export function githubDeviceFixture(clock: () => number = Date.now) {
     providers: [github(request)],
     credentials,
   };
-  return { state, secrets, connectors };
+  return { state, repositories, secrets, connectors };
 }
