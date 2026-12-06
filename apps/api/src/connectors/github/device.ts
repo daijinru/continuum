@@ -29,9 +29,9 @@ const storedGrant = z.object({
   expires: z.number().nullable(),
   refresh: token.optional(),
   refreshExpires: z.number().optional(),
-  installation: z.number().int().positive(),
+  installation: z.number().int().positive().optional(),
 });
-type Grant = Omit<z.infer<typeof storedGrant>, "installation">;
+export type Grant = Omit<z.infer<typeof storedGrant>, "installation">;
 const prefix = "device1_";
 type Repo = { id: number; name: string; installation: number };
 type Attempt = {
@@ -43,6 +43,7 @@ type Attempt = {
   grant?: Grant;
   saving?: boolean;
   saved?: { name: string; id: string };
+  account?: string;
 };
 const repo = z.object({ id: z.number().int().positive(), full_name: z.string() });
 const installation = z.object({ id: z.number().int().positive(), app_slug: z.string() });
@@ -177,14 +178,34 @@ export class DeviceAuthorization {
         yield { id: r.id, name: r.full_name, installation: installationId };
   }
   async list(id: string) {
-    const { grant } = this.ready(id),
-      list: Repo[] = [];
-    for await (const page of this.pages("user/installations", grant.access))
+    return this.available(this.ready(id).grant.access);
+  }
+  async available(access: string) {
+    const list: Repo[] = [];
+    for await (const page of this.pages("user/installations", access))
       for (const inst of z.array(installation).parse(page.installations)) {
         if (inst.app_slug !== this.app!.slug) continue;
-        for await (const r of this.repositories(grant.access, inst.id)) list.push(r);
+        for await (const r of this.repositories(access, inst.id)) list.push(r);
       }
     return list;
+  }
+  async userId(access: string) {
+    const { data } = await getGitHub(this.request, "user", access);
+    return String(z.number().int().positive().parse(data.id));
+  }
+  async saveAccount(id: string, persist: (grant: Grant) => Promise<string>) {
+    const previous = this.attempts.get(id);
+    if (previous?.account && previous.deadline > this.clock()) return previous.account;
+    const { attempt, grant } = this.ready(id);
+    if (attempt.saving) throw new Problem(say("The connection is being saved."), 409);
+    attempt.saving = true;
+    try {
+      attempt.account = await persist(grant);
+      attempt.grant = undefined;
+      return attempt.account;
+    } finally {
+      attempt.saving = false;
+    }
   }
   async finish(
     id: string,
@@ -208,10 +229,10 @@ export class DeviceAuthorization {
       attempt.saving = false;
     }
   }
-  private encode(grant: Grant, installation: number) {
+  encode(grant: Grant, installation?: number) {
     return prefix + Buffer.from(JSON.stringify({ ...grant, installation })).toString("base64url");
   }
-  async credential(id: string, identity: string, credentials: Credentials) {
+  async loadGrant(id: string, credentials: Credentials) {
     const value = await credentials.read(id);
     if (!value?.startsWith(prefix)) return value;
     let bundle: unknown;
@@ -240,8 +261,17 @@ export class DeviceAuthorization {
       grant = this.toGrant(r, grant.clientId);
       await credentials.save(id, this.encode(grant, parsed.data.installation));
     }
-    for await (const r of this.repositories(grant.access, parsed.data.installation))
-      if (String(r.id) === identity) return grant.access;
+    return { ...grant, installation: parsed.data.installation };
+  }
+  async verifyInstallation(access: string, installationId: number, identity: string) {
+    for await (const r of this.repositories(access, installationId))
+      if (String(r.id) === identity) return access;
     throw new ReadFailure("access");
+  }
+  async credential(id: string, identity: string, credentials: Credentials) {
+    const grant = await this.loadGrant(id, credentials);
+    if (!grant || typeof grant === "string") return grant;
+    if (!grant.installation) throw new ReadFailure("access");
+    return this.verifyInstallation(grant.access, grant.installation, identity);
   }
 }

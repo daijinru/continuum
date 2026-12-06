@@ -1,25 +1,28 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, CircleCheck } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import { api, useApp } from "./lib.tsx";
-import { msg, type Message } from "./i18n.ts";
-import { GitHubRepositoryPicker } from "./GitHubRepositoryPicker.tsx";
+import { msg } from "./i18n.ts";
+import { GitHubWatchManager } from "./GitHubWatchManager.tsx";
+import type { ConnectorView } from "../../../packages/contracts/src/connectors.ts";
 
 const verification = "https://github.com/login/device";
 type Session = { id: string; userCode: string; expiresAt: number; interval: number };
-export function GitHubAuthorization({ installUrl, target, startLabel }: {
+export function GitHubAuthorization({ installUrl, target, canManage, connections, reauthorize }: {
   installUrl: string;
   target?: string;
-  startLabel: Message;
+  canManage: boolean;
+  connections: ConnectorView["connections"];
+  reauthorize: boolean;
 }) {
   const [session, setSession] = useState<Session>();
-  const [phase, setPhase] = useState<"idle" | "starting" | "pending" | "choose" | "saving">("idle");
+  const [phase, setPhase] = useState<"idle" | "starting" | "pending" | "loading" | "choose">("idle");
   const [error, setError] = useState("");
-  const [repos, setRepos] = useState<string[]>();
-  const [loadingRepos, setLoadingRepos] = useState(false);
-  const [selected, select] = useState("");
+  const [account, setAccount] = useState("");
+  const [needsLogin, setNeedsLogin] = useState(false);
+  const [fresh, setFresh] = useState(false);
   const current = useRef<string | undefined>(undefined);
   const mounted = useRef(true);
-  const { update, notice } = useApp();
+  const { update } = useApp();
   const url = (id: string) => "/connectors/github/device/" + id;
   useEffect(() => {
     mounted.current = true;
@@ -49,24 +52,21 @@ export function GitHubAuthorization({ installUrl, target, startLabel }: {
       }
     }
   }
-  async function list(id: string) {
-    setLoadingRepos(true);
+  async function manage() {
+    setPhase("loading");
+    setError("");
     try {
-      const items: { name: string }[] = await api(url(id) + "/repositories", {});
-      if (current.current !== id) return;
-      const names = items
-        .map((r) => r.name)
-        .filter((n) => !target || n.toLowerCase() === target.toLowerCase());
-      setRepos(names);
-      select(previous => {
-        if (names.includes(previous)) return previous;
-        return names.length === 1 ? names[0] : "";
-      });
-      setError("");
+      const id: string | null = await api("/connectors/github/manager", {});
+      if (!mounted.current) return;
+      setAccount(id ?? "");
+      setFresh(false);
+      setNeedsLogin(!id);
+      setPhase(id ? "choose" : "idle");
     } catch (e) {
-      if (current.current === id) setError((e as Error).message);
-    } finally {
-      if (current.current === id) setLoadingRepos(false);
+      if (mounted.current) {
+        setError((e as Error).message);
+        setPhase("idle");
+      }
     }
   }
   useEffect(() => {
@@ -79,9 +79,17 @@ export function GitHubAuthorization({ installUrl, target, startLabel }: {
         const r = await api(url(session.id) + "/poll", {});
         if (!active) return;
         if (r.phase === "choose") {
-          setPhase("choose");
+          const id: string = await api(url(session.id) + "/account", {});
+          if (!active) return;
+          current.current = undefined;
+          setAccount(id);
+          setFresh(true);
+          setNeedsLogin(false);
+          setSession(undefined);
           setError("");
-          void list(session.id);
+          setPhase("choose");
+          void api(url(session.id) + "/cancel", {}).catch(() => {});
+          update();
           return;
         }
         if (r.phase === "denied" || r.phase === "expired") {
@@ -116,41 +124,22 @@ export function GitHubAuthorization({ installUrl, target, startLabel }: {
       clearTimeout(timer);
     };
   }, [session, phase]);
-  async function cancel() {
-    if (!session) return;
-    const id = session.id;
+  function close() {
+    const id = current.current;
     current.current = undefined;
     setSession(undefined);
-    setRepos(undefined);
-    select("");
+    setAccount("");
     setError("");
     setPhase("idle");
-    await api(url(id) + "/cancel", {}).catch(() => {});
+    if (id) void api(url(id) + "/cancel", {}).catch(() => {});
   }
-  async function save() {
-    if (!session || !selected) return;
-    setPhase("saving");
-    setError("");
-    try {
-      await api(url(session.id) + "/connect", { source: selected });
-      if (!mounted.current) return;
-      current.current = undefined;
-      setPhase("idle");
-      setSession(undefined);
-      setRepos(undefined);
-      select("");
-      notice(msg("Now watching {0}", selected));
-      update();
-    } catch (e) {
-      if (mounted.current) {
-        setPhase("choose");
-        setError((e as Error).message);
-      }
-    }
-  }
+  const useSaved = canManage && !needsLogin && !reauthorize;
   return (
     <div className="github-authorization" data-phase={phase}>
-      {phase === "idle" && (
+      {phase === "idle" && useSaved && (
+        <button className="primary" onClick={() => void manage()}>{msg("Manage watched repositories")}</button>
+      )}
+      {phase === "idle" && !useSaved && (
         <a
           className="btn primary"
           href={verification}
@@ -158,7 +147,7 @@ export function GitHubAuthorization({ installUrl, target, startLabel }: {
           rel="noreferrer"
           onClick={() => void start()}
         >
-          {msg(startLabel)}
+          {msg("Authorize with GitHub")}
           <ArrowUpRight size={15} aria-hidden="true" />
         </a>
       )}
@@ -177,30 +166,14 @@ export function GitHubAuthorization({ installUrl, target, startLabel }: {
           <span role="status">{msg("Waiting for GitHub authorization…")}</span>
         </>
       )}
-      {(phase === "choose" || phase === "saving") && session && (
-        <>
-          <p className="github-authorized" role="status">
-            <CircleCheck size={16} aria-hidden="true" />{msg("Authorized")}
-          </p>
-          <GitHubRepositoryPicker repositories={repos ?? []} selected={selected} onSelect={select}
-            disabled={loadingRepos || !repos?.length || phase === "saving"} />
-          {repos?.length === 0 && (
-            <p>{msg("No authorized repository is available. Check the installation, then reload.")}</p>
-          )}
-          <button className="primary" disabled={!selected || phase === "saving" || loadingRepos} onClick={() => void save()}>
-            {msg("Watch this repository")}
-          </button>
-          <button disabled={phase === "saving"} onClick={() => void cancel()}>{msg("Cancel")}</button>
-          <div className="actions github-repository-access">
-            <a href={installUrl} target="_blank" rel="noreferrer">{msg("Manage GitHub installation")}</a>
-            <button disabled={phase === "saving" || loadingRepos} onClick={() => void list(session.id)}>
-              {msg("Reload authorized repositories")}
-            </button>
-          </div>
-        </>
+      {phase === "loading" && <p role="status">{msg("Loading repositories…")}</p>}
+      {phase === "choose" && account && (
+        <GitHubWatchManager account={account} installUrl={installUrl} target={target}
+          connections={connections} fresh={fresh} reauthorize={reauthorize} close={close}
+          authorize={() => { close(); setNeedsLogin(true); void start(); }} />
       )}
       {phase === "pending" && (
-        <button onClick={() => void cancel()}>{msg("Cancel")}</button>
+        <button onClick={close}>{msg("Cancel")}</button>
       )}
       {error && (
         <p className="error" role="alert">

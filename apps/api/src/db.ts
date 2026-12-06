@@ -111,6 +111,7 @@ export class Store {
       "036_quoted_records.sql",
       "037_connectors.sql",
       "038_connector_storage.sql",
+      "039_github_accounts.sql",
     ].entries()) {
       const version = index + 1;
       const migrated =

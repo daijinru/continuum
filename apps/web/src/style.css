@@ -1068,14 +1068,13 @@ dd {
 }
 .github-authorization > p, .repository-picker { flex-basis: 100%; }
 .repository-picker { position: relative; min-width: 0; margin: 4px 0; }
-.repository-picker label { margin: 0 0 5px; }
+.repository-picker-heading { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 5px; }
+.repository-picker-heading label { margin: 0; }
 .repository-input { position: relative; }
 .repository-input input { padding-inline-end: 2.3rem; }
 .repository-input svg { position: absolute; inset: 50% 10px auto auto; transform: translateY(-50%); pointer-events: none; }
 .repository-dropdown {
-  position: absolute;
-  z-index: 2;
-  inset: calc(100% + 4px) 0 auto;
+  margin-top: 4px;
   max-height: min(40vh, 18rem);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -1087,8 +1086,10 @@ dd {
 }
 .repository-dropdown ul { list-style: none; padding: 0; margin: 0; }
 .repository-dropdown :is(li, p) { padding: 7px 10px; overflow-wrap: anywhere; }
-.repository-dropdown li { cursor: pointer; border-radius: 4px; }
-.repository-dropdown li:hover, .repository-dropdown [aria-selected="true"] { background: var(--soft); }
+.repository-dropdown li { display: flex; align-items: center; gap: 8px; cursor: pointer; border-radius: 4px; }
+.repository-check { display: inline-grid; place-items: center; width: 16px; height: 16px; flex: none; border: 1px solid var(--line); border-radius: 4px; }
+.repository-dropdown [aria-selected="true"] .repository-check { background: var(--ink); color: var(--paper); }
+.repository-dropdown li:hover, .repository-dropdown [data-active="true"] { background: var(--soft); }
 .github-authorization a:not(.btn) { text-decoration: underline; text-underline-offset: .18em; }
 .github-authorization .btn { min-height: 38px; }
 .github-authorization .connector-device-code { display: grid; gap: 5px; }

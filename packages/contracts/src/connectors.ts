@@ -54,6 +54,7 @@ export const connectorHistory = z.array(
 );
 export type ConnectorHistory = z.infer<typeof connectorHistory>;
 export const connectorView = z.object({
+  githubCanManage: z.boolean(),
   githubInstallUrl: z.string().url().nullable(),
   providers: providerInfo.array(),
   connections: z.array(

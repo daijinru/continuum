@@ -58,8 +58,8 @@ export function ConnectorSettings({
           provider={p}
           initial={draft.data?.source}
           installUrl={data.githubInstallUrl}
-          startLabel={data.connections.some(c => c.provider === p.id && c.state === "ready")
-            ? "Watch another repository" : "Authorize with GitHub"}
+          canManage={data.githubCanManage}
+          connections={data.connections}
         />
       ))}
       {data.connections
@@ -92,13 +92,15 @@ function Credentials({
   source,
   initial,
   installUrl,
-  startLabel,
+  canManage,
+  connections,
 }: {
   provider: Provider;
   source?: string;
   initial?: string;
   installUrl?: string | null;
-  startLabel: Message;
+  canManage: boolean;
+  connections: Connection[];
 }) {
   const Icon = provider.id === "github" ? Github : Plug;
   return (
@@ -113,7 +115,8 @@ function Credentials({
         </div>
       )}
       {provider.id === "github" && installUrl ? (
-        <GitHubAuthorization installUrl={installUrl} target={source ?? initial} startLabel={startLabel} />
+        <GitHubAuthorization installUrl={installUrl} target={source ?? initial} canManage={canManage}
+          reauthorize={!!source} connections={connections} />
       ) : (
         <p role="status">{msg("Authorization is unavailable for this connector.")}</p>
       )}
@@ -180,7 +183,7 @@ function ConnectionPanel({
       )}
       <details>
         <summary>{msg("Reauthorize connection")}</summary>
-        <Credentials provider={provider} source={c.source} installUrl={view.githubInstallUrl} startLabel="Authorize with GitHub" />
+        <Credentials provider={provider} source={c.source} installUrl={view.githubInstallUrl} canManage={view.githubCanManage} connections={view.connections} />
       </details>
       {rules.map((r) => (
         <div className="listrow" key={r.id}>

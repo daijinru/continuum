@@ -5,6 +5,7 @@ import type { RuleInput } from "../../../../packages/contracts/src/connectors.ts
 import { acceptEvents, after, connectionView } from "./intake.ts";
 import { github } from "./github/index.ts";
 import { DeviceAuthorization } from "./github/device.ts";
+import { GitHubAccounts } from "./github/accounts.ts";
 import { keychain, type Credentials } from "./keychain.ts";
 import { ReadFailure, type Connector } from "./provider.ts";
 
@@ -21,6 +22,7 @@ export class Connectors {
   providers: Map<string, Connector>;
   credentials: Credentials;
   device: DeviceAuthorization;
+  accounts: GitHubAccounts;
   pending = new Map<string, Promise<unknown>>();
   timer?: ReturnType<typeof setInterval>;
   constructor(service: Service, options: ConnectorOptions = {}) {
@@ -28,6 +30,7 @@ export class Connectors {
     this.providers = new Map((options.providers ?? [github()]).map((p) => [p.info.id, p]));
     this.credentials = options.credentials ?? keychain;
     this.device = options.device ?? new DeviceAuthorization();
+    this.accounts = new GitHubAccounts(this.db, this.device, this.credentials);
   }
   get db() {
     return this.service.db;
@@ -36,6 +39,7 @@ export class Connectors {
     return {
       providers: [...this.providers.values()].map((p) => p.info),
       ...connectionView(this.db),
+      githubCanManage: !!this.accounts.current() || !!this.legacyGitHubConnections().length,
       githubInstallUrl: this.device.app ? "https://github.com/apps/" + this.device.app.slug + "/installations/new" : null,
     };
   }
@@ -84,7 +88,60 @@ export class Connectors {
     await Promise.allSettled(this.pending.values());
   }
 
-  async connect(provider: string, input: string, device?: { access: string; secret: string; repository: number }) {
+  private legacyGitHubConnections() {
+    return this.db.all(`SELECT * FROM connector_connections WHERE provider='github' AND github_account IS NULL
+      AND has_secret!=0 AND state NOT IN ('disconnected','disconnecting') ORDER BY last_success DESC`);
+  }
+  // A shared watch has no per-repository secret. Keep the old marker until Keychain
+  // confirms deletion so an interrupted upgrade can finish cleanup on its next sync.
+  private async clearReplacedSecret(id: string) {
+    await this.credentials.remove(id);
+    this.db.run("UPDATE connector_connections SET has_secret=0 WHERE id=?", id);
+  }
+  async managementAccount() {
+    const current = this.accounts.current();
+    if (current) return current;
+    for (const candidate of this.legacyGitHubConnections()) {
+      const account = await this.serial(this.key(candidate), async () => {
+        const saved = this.accounts.current();
+        if (saved) return saved;
+        const c = this.connection(candidate.id);
+        if (c.github_account || ["disconnected","disconnecting"].includes(c.state)) return;
+        try {
+          const grant = await this.device.loadGrant(c.id, this.credentials);
+          if (!grant || typeof grant === "string" || !grant.installation || grant.clientId !== this.device.app?.clientId) return;
+          const id = await this.accounts.remember(grant);
+          this.db.run("UPDATE connector_connections SET github_account=?,github_installation=?,has_secret=1 WHERE id=?", id, grant.installation, c.id);
+          await this.clearReplacedSecret(c.id);
+          return id;
+        } catch (error) {
+          if (!(error instanceof ReadFailure) || error.state !== "access") throw error;
+        }
+      });
+      if (account) return account;
+    }
+    return this.accounts.current() ?? null;
+  }
+  async watchRepositories(account: string, sources: string[]) {
+    const { access, repositories } = await this.accounts.catalog(account);
+    const allowed = new Map(repositories.map(r => [r.name.toLowerCase(), r]));
+    const results = [];
+    for (const source of new Set(sources.map(name => name.toLowerCase()))) {
+      try {
+        const repo = allowed.get(source);
+        if (!repo) throw new Problem(say("Choose a repository granted to the Continuum GitHub App."), 403);
+        const id = await this.connect("github", source, { access, account, installation: repo.installation, repository: repo.id });
+        results.push({ source, id });
+      } catch (error) {
+        results.push({ source, error: error instanceof Problem ? error.message : say("The service could not process this request.") });
+      }
+    }
+    return results;
+  }
+
+  async connect(provider: string, input: string, device?: { access: string; repository: number } & (
+    { secret: string } | { account: string; installation: number }
+  )) {
     const adapter = this.provider(provider),
       source = adapter.normalize(input);
     return this.serial(provider + "/" + source, async () => {
@@ -128,19 +185,24 @@ export class Connectors {
           cursor,
           now(),
         );
-      if (device) await this.credentials.save(id, device.secret);
-      else if (old && (old.has_secret || old.state === "disconnecting")) await this.credentials.remove(id);
+      const shared = device && "account" in device ? device : undefined;
+      const replacedSecret = !!(old?.has_secret || (old && !old.github_account && old.state === "disconnecting"));
+      if (device && "secret" in device) await this.credentials.save(id, device.secret);
+      else if (!device && old && (old.has_secret || old.state === "disconnecting")) await this.credentials.remove(id);
       const state = old?.state === "gap" ? "gap" : "ready";
       this.db.run(
-        `UPDATE connector_connections SET cursor=?,has_secret=?,state=?,failures=0,next_check=?,
+        `UPDATE connector_connections SET github_account=?,github_installation=?,cursor=?,has_secret=?,state=?,failures=0,next_check=?,
         last_success=CASE WHEN last_success IS NULL OR state='disconnected' THEN ? ELSE last_success END WHERE id=?`,
+        shared?.account ?? null,
+        shared?.installation ?? null,
         cursor,
-        Number(!!device),
+        Number(shared ? replacedSecret : !!device),
         state,
         now(),
         now(),
         id,
       );
+      if (shared && replacedSecret) await this.clearReplacedSecret(id);
       return id as string;
     });
   }
@@ -152,7 +214,11 @@ export class Connectors {
     try {
       const adapter = this.provider(c.provider);
       let token: string | undefined;
-      if (c.has_secret) {
+      if (c.github_account) {
+        if (c.has_secret) await this.clearReplacedSecret(c.id);
+        const access = await this.accounts.access(c.github_account);
+        token = await this.device.verifyInstallation(access, c.github_installation, c.identity);
+      } else if (c.has_secret) {
         token = c.provider === "github"
           ? await this.device.credential(c.id, c.identity, this.credentials)
           : await this.credentials.read(c.id);
@@ -166,7 +232,7 @@ export class Connectors {
         this.db.run(
           "UPDATE connector_connections SET cursor=?,has_secret=?,state='ready',last_success=?,next_check=?,failures=0 WHERE id=?",
           batch.cursor,
-          Number(!!token),
+          Number(!c.github_account && !!token),
           now(),
           after(interval),
           c.id,
@@ -206,7 +272,7 @@ export class Connectors {
         );
       });
       await this.credentials.remove(id);
-      this.db.run("UPDATE connector_connections SET state='disconnected',has_secret=0 WHERE id=?", id);
+      this.db.run("UPDATE connector_connections SET state='disconnected',has_secret=0,github_account=NULL,github_installation=NULL WHERE id=?", id);
       return true;
     });
   }

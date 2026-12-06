@@ -146,6 +146,15 @@ export async function createServer(
   post("/connectors/github/device/:id/poll", ({ id }) => connectors.device.poll(id));
   post("/connectors/github/device/:id/repositories", ({ id }) => connectors.device.list(id));
   post("/connectors/github/device/:id/cancel", ({ id }) => connectors.device.cancel(id));
+  post("/connectors/github/device/:id/account", ({ id }) =>
+    connectors.device.saveAccount(id, grant => connectors.accounts.remember(grant)));
+  post("/connectors/github/manager", () => connectors.managementAccount());
+  post("/connectors/github/accounts/:id/repositories", async ({ id }) =>
+    (await connectors.accounts.catalog(id)).repositories);
+  post("/connectors/github/accounts/:id/watch", ({ id, body }) => {
+    const { sources } = z.object({ sources: z.array(z.string().trim().min(1).max(200)).min(1) }).strict().parse(body);
+    return connectors.watchRepositories(id, sources);
+  });
   post("/connectors/github/device/:id/connect", ({ id, body }) => {
     const { source } = z.object({ source: z.string().trim().min(1).max(200) }).strict().parse(body);
     return connectors.device.finish(id, source, (repo, access, secret) =>

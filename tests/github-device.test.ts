@@ -128,6 +128,7 @@ test("an authorized repository can be watched after reopening an early version-3
     DROP TABLE connector_events;
     DROP TABLE connector_subscriptions;
     DROP TABLE connector_connections;
+    DROP TABLE github_accounts;
     DELETE FROM schema_migrations WHERE version > 37;
   `);
   previous.db.exec(readFileSync(new URL("./fixtures/connectors-v37-preview.sql", import.meta.url), "utf8"));
@@ -187,6 +188,68 @@ test("an authorized repository can be watched after reopening an early version-3
         .map((row) => row.expected_filter),
       ["", "bug"],
     );
+    assert.deepEqual(server.db.all("PRAGMA foreign_key_check"), []);
+  } finally {
+    await server.app.close();
+  }
+});
+
+test("one saved GitHub approval manages independent watches after restart and after removing the last repository", async () => {
+  let now = Date.now();
+  const env = githubDeviceFixture(() => now);
+  env.state.installed = true;
+  env.repositories.push({ id: 100, full_name: "example/second" });
+  const home = mkdtempSync(join(tmpdir(), "continuum-github-manager-"));
+  const open = () => createServer({ home, worker: false, seed: false, connectors: env.connectors });
+  let server = await open();
+  async function post(path: string, payload: object = {}, status = 200) {
+    const res = await server.app.inject({ method: "POST", url: "/api/v1/connectors/" + path,
+      headers: { "x-continuum-token": server.token }, payload });
+    assert.equal(res.statusCode, status, res.body);
+    assert.doesNotMatch(res.body, /ghu_fixture|ghr_fixture|device1_/);
+    return res.json().data;
+  }
+  try {
+    const device = await post("github/device");
+    now += 1000;
+    const session = "github/device/" + device.id;
+    await post(session + "/poll");
+    // An existing single-repository grant can be promoted without opening GitHub again.
+    const first = await post(session + "/connect", { source: "example/sample" });
+    const old = server.connectors.connection(first);
+    const account = await post("github/manager");
+    assert.notEqual(account, first);
+    assert.equal(env.secrets.has(first), false);
+    assert.equal(env.secrets.has(account), true);
+    assert.equal(server.connectors.connection(first).cursor, old.cursor);
+    const path = "github/accounts/" + account;
+    const watch = (sources: string[]) => post(path + "/watch", { sources });
+    const results = await watch(["example/second", "EXAMPLE/SECOND", "example/unauthorized"]);
+    assert.equal(results.length, 2);
+    const second = results[0].id;
+    assert.ok(second);
+    assert.ok(results[1].error);
+    assert.equal(server.db.all("SELECT id FROM connector_connections").length, 2);
+
+    await server.app.close();
+    server = await open();
+    assert.equal(await post("github/manager"), account);
+    now += 7200000;
+    await Promise.all([post(first + "/sync"), post(second + "/sync"), post(path + "/repositories")]);
+    assert.equal(env.state.rotations, 1);
+    assert.equal(env.secrets.size, 1);
+    env.repositories.pop();
+    await post(second + "/sync", {}, 503);
+    await post(first + "/sync");
+    assert.equal(server.connectors.connection(first).state, "ready");
+    assert.equal(server.connectors.connection(second).state, "access");
+    await post(second + "/disconnect");
+    await post(first + "/sync");
+    await post(first + "/disconnect");
+    assert.equal(await post("github/manager"), account);
+    assert.equal((await watch(["example/sample"]))[0].id, first);
+    assert.equal(server.connectors.connection(first).state, "ready");
+    assert.equal(env.state.exchanges, 1);
     assert.deepEqual(server.db.all("PRAGMA foreign_key_check"), []);
   } finally {
     await server.app.close();

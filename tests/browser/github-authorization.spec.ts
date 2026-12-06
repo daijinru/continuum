@@ -24,7 +24,7 @@ test("authorize in the browser, install on a selected repository and connect it"
     const base = await server.app.listen({ port: 0, host: "127.0.0.1" });
     await page.goto(base + "/#settings/connectors");
     const authorized = page.getByText("已授权", { exact: true });
-    const watch = page.getByRole("button", { name: "监听此仓库", exact: true });
+    const watch = page.getByRole("button", { name: "保存监听设置", exact: true });
     const repository = page.getByRole("combobox", { name: "选择要监听的仓库", exact: true });
     await expect(page.locator("#connector-settings input[type=password]")).toHaveCount(0);
     const opened = context.waitForEvent("page");
@@ -49,7 +49,7 @@ test("authorize in the browser, install on a selected repository and connect it"
     await watch.click();
     await expect(page.getByRole("heading", { name: "example/sample" })).toBeVisible();
     expect(env.secrets.size).toBe(1);
-    await expect(page.getByRole("link", { name: "添加监听仓库" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "管理监听仓库" })).toBeVisible();
     await page.getByText("重新授权连接", { exact: true }).click();
     await page.getByRole("link", { name: "使用 GitHub 授权" }).click();
     await expect(authorized).toBeVisible();
@@ -63,7 +63,7 @@ test("authorize in the browser, install on a selected repository and connect it"
   }
 });
 
-test("search and choose only authorized repositories by keyboard or pointer", async ({ page, context }) => {
+test("search, add, remove and retry repository watches with one saved GitHub approval", async ({ page, context }) => {
   const env = githubDeviceFixture();
   env.state.installed = true;
   env.repositories.push(
@@ -82,13 +82,14 @@ test("search and choose only authorized repositories by keyboard or pointer", as
     await page.getByRole("link", { name: "使用 GitHub 授权" }).click();
     const picker = page.getByRole("combobox", { name: "选择要监听的仓库" });
     const options = page.getByRole("option");
-    const watch = page.getByRole("button", { name: "监听此仓库", exact: true });
+    const watch = page.getByRole("button", { name: "保存监听设置", exact: true });
     const refresh = page.getByRole("button", { name: "刷新已授权的仓库" });
 
+    const manage = page.getByRole("button", { name: "管理监听仓库" });
+    const stateOf = (name: string) => server.db.one("SELECT state FROM connector_connections WHERE source=?", name)?.state;
     await picker.click();
     await expect(options).toHaveCount(3);
     await picker.press("ArrowUp");
-    await expect(page.getByRole("option", { selected: true })).toHaveText("example/handbook");
     await picker.press("Tab");
     await expect(picker).toHaveAttribute("aria-expanded", "false");
     await expect(watch).toBeDisabled();
@@ -96,29 +97,61 @@ test("search and choose only authorized repositories by keyboard or pointer", as
     await expect(options).toHaveText(["example/sample", "sample-org/tools"]);
     await picker.press("ArrowDown");
     await picker.press("Enter");
-    await expect(picker).toHaveValue("sample-org/tools");
-    await expect(watch).toBeEnabled();
-    await refresh.click();
-    await expect(picker).toBeEnabled();
-    await expect(picker).toHaveValue("sample-org/tools");
-    env.repositories.splice(1, 1);
-    await refresh.click();
-    await expect(picker).toHaveValue("");
-    await expect(watch).toBeDisabled();
-
-    await picker.fill("unknown/repository");
+    await expect(page.getByRole("option", { selected: true })).toHaveText("sample-org/tools");
+    await picker.fill("missing/repository");
     await expect(page.getByText("没有匹配的仓库")).toBeVisible();
     await picker.press("Enter");
-    await expect(watch).toBeDisabled();
-    await picker.press("Escape");
-    await expect(picker).toHaveAttribute("aria-expanded", "false");
     await picker.fill("EXAMPLE/SA");
-    await expect(options).toHaveText(["example/sample"]);
     await options.click();
-    await expect(picker).toHaveValue("example/sample");
-    await expect(page.getByRole("listbox")).toHaveCount(0);
+    await picker.press("Escape");
+    await expect(picker).toHaveValue("已选择 2 个仓库");
+    await refresh.click();
+    await expect(picker).toHaveValue("已选择 2 个仓库");
+    env.state.failSource = "sample-org/tools";
     await watch.click();
-    await expect(page.getByRole("heading", { name: "example/sample" })).toBeVisible();
+    await expect(page.getByRole("alert")).toContainText("sample-org/tools");
+    expect(stateOf("example/sample")).toBe("ready");
+    env.state.failSource = "";
+    const readsBeforeRetry = env.state.repositoryReads;
+    await watch.click();
+    await expect(manage).toBeVisible();
+    expect(env.state.repositoryReads - readsBeforeRetry).toBe(2);
+    expect(stateOf("sample-org/tools")).toBe("ready");
+
+    await page.reload();
+    await manage.click();
+    await picker.click();
+    await expect(page.getByRole("option", { selected: true })).toHaveCount(2);
+    await page.getByRole("option", { name: "sample-org/tools" }).click();
+    await page.getByRole("option", { name: "example/handbook" }).click();
+    await watch.click();
+    await expect(manage).toBeVisible();
+    expect(stateOf("example/sample")).toBe("ready");
+    expect(stateOf("sample-org/tools")).toBe("disconnected");
+    expect(stateOf("example/handbook")).toBe("ready");
+
+    await manage.click();
+    await picker.fill("tools");
+    await options.click();
+    await picker.press("Escape");
+    env.repositories.splice(1, 1);
+    await refresh.click();
+    await expect(picker).toHaveValue("已选择 2 个仓库");
+    await expect(watch).toBeDisabled();
+    await picker.fill("EXAMPLE");
+    await page.getByRole("option", { name: "example/sample" }).click();
+    await page.getByRole("option", { name: "example/handbook" }).click();
+    await watch.click();
+    await expect(manage).toBeVisible();
+    expect(stateOf("example/handbook")).toBe("disconnected");
+    expect(stateOf("example/sample")).toBe("disconnected");
+    await manage.click();
+    await picker.fill("handbook");
+    await options.click();
+    await watch.click();
+    await expect(manage).toBeVisible();
+    expect(stateOf("example/handbook")).toBe("ready");
+    expect(env.state.exchanges).toBe(1);
     expect(env.secrets.size).toBe(1);
   } finally {
     await server.app.close();

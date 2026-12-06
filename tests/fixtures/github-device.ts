@@ -4,7 +4,7 @@ import { DeviceAuthorization } from "../../apps/api/src/connectors/github/device
 
 export function githubDeviceFixture(clock: () => number = Date.now) {
   const app = { clientId: "fixture_client", slug: "fixture-app" };
-  const state = { installed: false, decision: "authorized", exchanges: 0, rotations: 0, repositoryReads: 0 };
+  const state = { installed: false, decision: "authorized", exchanges: 0, rotations: 0, repositoryReads: 0, failSource: "" };
   const repositories = [{ id: 99, full_name: "example/sample" }];
   const secrets = new Map<string, string>();
   const credentials = {
@@ -54,6 +54,7 @@ export function githubDeviceFixture(clock: () => number = Date.now) {
     }
     assert.equal(url.origin, "https://api.github.com");
     assert.equal(new Headers(init?.headers).get("authorization"), "Bearer ghu_fixture_" + state.rotations);
+    if (url.pathname === "/user") return Response.json({ id: 7 });
     if (url.pathname === "/user/installations") {
       if (url.searchParams.get("page") === "1")
         return Response.json(
@@ -67,8 +68,10 @@ export function githubDeviceFixture(clock: () => number = Date.now) {
         repositories: state.installed ? repositories : [],
       });
     state.repositoryReads++;
-    if (url.pathname === "/repos/example/sample") return Response.json({ id: 99 });
-    assert.equal(url.pathname, "/repos/example/sample/issues/events");
+    const item = repositories.find(r => ["/repos/" + r.full_name, "/repos/" + r.full_name + "/issues/events"].includes(url.pathname));
+    if (!item) return new Response(null, { status: 404 });
+    if (item.full_name === state.failSource) return new Response(null, { status: 503 });
+    if (!url.pathname.endsWith("/issues/events")) return Response.json({ id: item.id });
     return Response.json([]);
   };
   const connectors = {
