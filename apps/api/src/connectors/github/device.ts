@@ -6,9 +6,12 @@ import { ReadFailure } from "../provider.ts";
 import type { Credentials } from "../keychain.ts";
 
 export type GithubApp = { clientId: string; slug: string };
-export function githubApp(): GithubApp | undefined {
-  const clientId = process.env.CONTINUUM_GITHUB_CLIENT_ID ?? "";
-  const slug = process.env.CONTINUUM_GITHUB_APP_SLUG ?? "";
+export function githubApp(env = process.env): GithubApp | undefined {
+  const clientId = env.CONTINUUM_GITHUB_CLIENT_ID;
+  const slug = env.CONTINUUM_GITHUB_APP_SLUG;
+  if (clientId === undefined && slug === undefined)
+    return { clientId: "Iv23lixlaDQksrhdAh8K", slug: "continuum-workbench" };
+  if (!clientId || !slug) return;
   if (/^[a-zA-Z0-9_.-]{8,80}$/.test(clientId) && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug))
     return { clientId, slug };
 }

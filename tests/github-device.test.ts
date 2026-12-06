@@ -4,7 +4,18 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "../apps/api/src/server.ts";
+import { githubApp } from "../apps/api/src/connectors/github/device.ts";
 import { githubDeviceFixture } from "./fixtures/github-device.ts";
+
+test("the desktop defaults to Continuum Workbench and uses fork credentials only as a pair", () => {
+  assert.equal(githubApp({})?.slug, "continuum-workbench");
+  assert.equal(githubApp({ CONTINUUM_GITHUB_APP_SLUG: "fork-app" }), undefined);
+  assert.equal(githubApp({ CONTINUUM_GITHUB_CLIENT_ID: "fixture_client" }), undefined);
+  assert.deepEqual(githubApp({ CONTINUUM_GITHUB_CLIENT_ID: "fixture_client", CONTINUUM_GITHUB_APP_SLUG: "fork-app" }), {
+    clientId: "fixture_client",
+    slug: "fork-app",
+  });
+});
 
 test("device polling honors GitHub's interval, slowdown, denial, cancellation and expiry", async () => {
   let now = 10000;
