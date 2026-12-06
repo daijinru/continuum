@@ -136,6 +136,12 @@ export const outputs: Record<string, ZodTypeAny> = {
   "POST /connectors/github/device/:id/repositories": z.array(z.object({ name: str })),
   "POST /connectors/github/device/:id/cancel": z.boolean(),
   "POST /connectors/github/device/:id/connect": id,
+  "POST /connectors/github/device/:id/account": id,
+  "POST /connectors/github/manager": id.nullable(),
+  "POST /connectors/github/accounts/:id/repositories": z.array(z.object({ name: str })),
+  "POST /connectors/github/accounts/:id/watch": z.array(z.union([
+    z.object({ source: str, id }), z.object({ source: str, error: str }),
+  ])),
   "GET /connectors/:id/history": connectorHistory,
   "GET /connectors/drafts/:id": z.object({ text: str, connection: str, project: str, filter: str, instruction: str, source: str }),
   "POST /connectors": id,

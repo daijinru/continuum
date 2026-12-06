@@ -13,7 +13,7 @@ test("数据库迁移可重复打开，同时只允许一个服务持有数据�
   assert.throws(() => new Store(path));
   db.close();
   const reopened = new Store(path);
-  assert.equal(reopened.all("SELECT * FROM schema_migrations").length, 38);
+  assert.equal(reopened.all("SELECT * FROM schema_migrations").length, 39);
   reopened.close();
 });
 for (const branch of ["answer text", "run withdrawals"]) {

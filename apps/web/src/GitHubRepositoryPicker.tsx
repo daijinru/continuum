@@ -1,62 +1,71 @@
 import React, { useEffect, useId, useRef, useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 import { msg } from "./i18n.ts";
 
-export function GitHubRepositoryPicker({ repositories, selected, onSelect, disabled }: {
+export function GitHubRepositoryPicker({ repositories, selected, onToggle, disabled }: {
   repositories: string[];
-  selected: string;
-  onSelect: (name: string) => void;
+  selected: string[];
+  onToggle: (name: string) => void;
   disabled: boolean;
 }) {
   const id = useId();
   const listId = id + "-options";
-  const input = useRef<HTMLInputElement>(null);
+  const picker = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const [query, setQuery] = useState<string | null>(null);
   const [active, setActive] = useState(-1);
   const open = query !== null && !disabled;
   const needle = query?.trim().toLowerCase();
   const matches = needle ? repositories.filter(name => name.toLowerCase().includes(needle)) : repositories;
+  const checked = new Set(selected);
   const optionId = (index: number) => listId + "-" + index;
 
   useEffect(() => {
     if (open && active >= 0) list.current?.children[active]?.scrollIntoView({ block: "nearest" });
   }, [open, query, active]);
+  useEffect(() => {
+    if (!open) return;
+    // Closing this in-flow list on pointer blur would move the Save button before its click.
+    function outside(event: MouseEvent) {
+      if (!picker.current?.contains(event.target as Node)) closeList();
+    }
+    document.addEventListener("click", outside);
+    return () => document.removeEventListener("click", outside);
+  }, [open]);
 
   function openList() {
     if (open) return;
     setQuery("");
-    setActive(repositories.indexOf(selected));
+    setActive(-1);
   }
   function closeList() {
     setQuery(null);
     setActive(-1);
   }
-  function choose(name: string) {
-    onSelect(name);
-    closeList();
-    requestAnimationFrame(() => {
-      if (document.activeElement === input.current) input.current?.select();
-    });
-  }
-
+  const summary = selected.length === 1 ? selected[0] : selected.length ? msg("{0} repositories selected", selected.length) : "";
   return (
-    <div className="repository-picker">
-      <label id={id + "-label"} htmlFor={id}>{msg("Select a repository to watch")}</label>
+    <div className="repository-picker" ref={picker}>
+      <div className="repository-picker-heading">
+        <label id={id + "-label"} htmlFor={id}>{msg("Select a repository to watch")}</label>
+        {open && <small aria-live="polite">{msg("{0} repositories selected", selected.length)}</small>}
+      </div>
       <div className="repository-input">
-        <input ref={input} id={id} role="combobox" autoComplete="off" spellCheck={false}
+        <input id={id} role="combobox" autoComplete="off" spellCheck={false}
           aria-autocomplete="list" aria-expanded={open} aria-controls={open ? listId : undefined}
           aria-activedescendant={open && matches[active] ? optionId(active) : undefined}
-          disabled={disabled} value={open ? query : selected}
+          disabled={disabled} value={open ? query : summary}
           placeholder={msg("Search by owner or repository name")}
-          onClick={openList} onFocus={openList} onBlur={closeList}
+          onClick={openList} onFocus={openList}
           onChange={event => {
             setQuery(event.target.value);
             setActive(0);
-            onSelect("");
           }}
           onKeyDown={event => {
             if (event.nativeEvent.isComposing) return;
+            if (event.key === "Tab") {
+              closeList();
+              return;
+            }
             if (event.key === "Escape" && open) {
               event.preventDefault();
               closeList();
@@ -64,13 +73,13 @@ export function GitHubRepositoryPicker({ repositories, selected, onSelect, disab
             }
             if (event.key === "Enter" && open) {
               event.preventDefault();
-              if (matches[active]) choose(matches[active]);
+              if (matches[active]) onToggle(matches[active]);
               return;
             }
             if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
             event.preventDefault();
             openList();
-            const index = open ? active : repositories.indexOf(selected);
+            const index = open ? active : -1;
             const last = matches.length - 1;
             if (event.key === "ArrowDown") setActive(Math.min(index + 1, last));
             else setActive(index < 0 ? last : Math.max(0, index - 1));
@@ -80,11 +89,11 @@ export function GitHubRepositoryPicker({ repositories, selected, onSelect, disab
       </div>
       {open && (
         <div className="repository-dropdown">
-          <ul ref={list} id={listId} role="listbox" aria-labelledby={id + "-label"}>
+          <ul ref={list} id={listId} role="listbox" aria-multiselectable="true" aria-labelledby={id + "-label"}>
             {matches.map((name, index) => (
-              <li key={name} id={optionId(index)} role="option" aria-selected={index === active}
-                onMouseDown={event => event.preventDefault()} onClick={() => choose(name)}>
-                {name}
+              <li key={name} id={optionId(index)} role="option" aria-selected={checked.has(name)} data-active={index === active}
+                onMouseDown={event => event.preventDefault()} onClick={() => onToggle(name)}>
+                <span className="repository-check" aria-hidden="true">{checked.has(name) && <Check size={13} />}</span>{name}
               </li>
             ))}
           </ul>
