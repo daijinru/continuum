@@ -270,6 +270,12 @@ nav i {
   align-items: center;
   justify-content: space-between;
 }
+.settings-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--bg);
+}
 .topbar > div,
 .actions,
 .meta,
