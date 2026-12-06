@@ -31,6 +31,7 @@ import { ModelRouting, Selection } from "./ModelRouting.tsx";
 import { TokenUsage } from "./TokenUsage.tsx";
 import { RestartService } from "./RestartService.tsx";
 import { ConversationLogViewer } from "./ConversationLogViewer.tsx";
+import { SettingsLayout, type SettingsSection } from "./SettingsLayout.tsx";
 import { decisionCopy } from "./decision-copy.ts";
 const ConnectorSettings = React.lazy(() => import("./Connectors.tsx").then(m => ({ default: m.ConnectorSettings })));
 export function Inbox({ id }: { id?: string }) {
@@ -547,107 +548,108 @@ export function Settings({ children, connectorPage }: { children: React.ReactNod
   return (
     <>
       <Head title={msg("Workspace settings")} sub={msg("Manage local connections, authorized projects, and run limits.")} />
-      {children}
-      <ServiceSettings connectorPage={connectorPage} />
+      <SettingsContent connectorPage={connectorPage}>{children}</SettingsContent>
     </>
   );
 }
 
-function ServiceSettings({ connectorPage }: { connectorPage?: string }) {
-  const { data: d, error } = useData<Data>("/settings"),
-    { notice } = useApp();
-  if (!d) return <Status error={error} />;
-  if (connectorPage) return <React.Suspense fallback={<Status />}><ConnectorSettings key={connectorPage} projects={d.workspaces}
-    draftId={/^[0-9a-f-]{36}$/.test(connectorPage) ? connectorPage : undefined}
-    subscriptionId={connectorPage.startsWith("subscription:") ? connectorPage.slice(13) : undefined} /></React.Suspense>;
+function SettingsContent({ children, connectorPage }: { children: React.ReactNode; connectorPage?: string }) {
+  const { data, error } = useData<Data>("/settings");
+  const { notice } = useApp();
+  if (connectorPage) {
+    if (!data) return <Status error={error} />;
+    return (
+      <React.Suspense fallback={<Status />}>
+        <ConnectorSettings key={connectorPage} projects={data.workspaces}
+          draftId={/^[0-9a-f-]{36}$/.test(connectorPage) ? connectorPage : undefined}
+          subscriptionId={connectorPage.startsWith("subscription:") ? connectorPage.slice(13) : undefined} />
+      </React.Suspense>
+    );
+  }
   return (
     <>
-      <section className="panel pad">
-        <h2>{msg("Token usage")}</h2>
-        <TokenUsage label={msg("Workspace total")} usage={d.usage.all} />
-        <TokenUsage label={msg("Main chat · Message interpretation")} usage={d.usage.conversation} />
-        <TokenUsage label={msg("All assignments · Execution and filtering")} usage={d.usage.goals} />
-        <p className="muted">{msg("Totals cover usage reported by Codex. Missing records may still have incurred usage. Reminders and quick progress checks do not call a model.")}</p>
-        <ModelRouting />
-      </section>
-      <section className="panel pad">
-        <h2>
-          <Plug size={20} />{msg("Executor connections")}</h2>
-        {d.connections.map((c: Data) => (
-          <div className="listrow" key={c.id}>
-            <div className="grow">
-              <strong>
-                {c.id === "demo" ? msg("Demo adapter") : "Codex App Server"}
-              </strong>
-              <p>{connectionDetail(c.detail)}</p>
-            </div>
-            <Badge value={c.state} />
-            {c.id === "codex" && (
-              <Action
-                run={async () => {
-                  const c = await api("/agent-connections/check", {});
-                  notice(connectionDetail(c.detail));
-                }}
-              >{msg("Check connection")}</Action>
-            )}
-          </div>
-        ))}
-      </section>
-      <section className="panel pad">
-        <h2>
-          <FolderPlus size={20} />{msg("Authorized projects")}</h2>
-        <p>{msg("Add a local project, then mention its name in chat to work on it.")}</p>
-        {d.workspaces.map((w: Data) => (
-          <div className="listrow" key={w.id}>
-            <div className="grow"><strong>{w.name}</strong><div><code>{w.path}</code></div>
-              <small>{w.enabled ? msg("Assignments affected by disabling: {0}", w.affected) : msg("Disabled. Linked assignments are retained.")}</small></div>
-            <Action
-              run={() =>
-                api("/workspaces/" + w.id, { enabled: !w.enabled }, "PATCH")
-              }
-            >
-              {w.enabled ? msg("Disable") : msg("Enable")}
-            </Action>
-          </div>
-        ))}
-        <Form
-          onSubmit={async (f) => {
-            await api("/workspaces", { path: field(f, "path"), name: field(f, "name") || undefined });
-            notice(msg("Project authorized"));
-          }}
-        >
-          <label>{msg("Project name (optional)")}<input name="name" maxLength={160} placeholder={msg("For example, work notes")} />
-          </label>
-          <ProjectFolder canChoose={d.service.canChooseFolder} />
-          <button>{msg("Authorize project")}</button>
-        </Form>
-      </section>
-      <section className="panel pad">
-        <h2>
-          <Clock3 size={19} />{msg("Runs and briefings")}</h2>
-        <Limits url="/settings" data={d} settings />
-      </section>
-      <section className="panel pad">
-        <h2>
-          <CircleCheck size={19} />{msg("Local service")}</h2>
-        <a href="#monitor">{msg("View process usage and assignment status →")}</a>
-        <dl>
-          <dt>{msg("Scheduler")}</dt>
-          <dd>{d.worker ? msg("Running · ") + dt(d.worker) : msg("Awaiting first check")}</dd>
-          <dt>{msg("Execution scope")}</dt>
-          <dd>{msg("New independent assignments use their own directory without privilege escalation. Existing projects use their authorized policy.")}</dd>
-          <dt>{msg("Briefing generation")}</dt>
-          <dd>{msg("Based on saved events and evidence")}</dd>
-          <dt>{msg("Data directory")}</dt>
-          <dd>
-            <code>{d.db}</code>
-          </dd>
-        </dl>
-        {d.service && <RestartService instance={d.service.instance} canRestart={d.service.canRestart} />}
-      </section>
-      <React.Suspense fallback={<Status />}><ConnectorSettings projects={d.workspaces} /></React.Suspense>
-      <ChatMemory projects={d.workspaces} mode={d.memoryMode} />
-      <ConversationLogViewer directory={d.db} />
+      <SettingsLayout sections={[["Appearance", children], ...(data ? serviceSections(data, notice) : [])]} />
+      {!data && <Status error={error} />}
     </>
   );
+}
+
+function serviceSections(d: Data, notice: (message: string) => void): SettingsSection[] {
+  const panel = (title: SettingsSection[0], content: React.ReactNode, icon?: React.ReactNode): SettingsSection =>
+    [title, <section className="panel pad"><h2>{icon}{msg(title)}</h2>{content}</section>];
+  return [
+    panel("Token usage", <>
+      <TokenUsage label={msg("Workspace total")} usage={d.usage.all} />
+      <TokenUsage label={msg("Main chat · Message interpretation")} usage={d.usage.conversation} />
+      <TokenUsage label={msg("All assignments · Execution and filtering")} usage={d.usage.goals} />
+      <p className="muted">{msg("Totals cover usage reported by Codex. Missing records may still have incurred usage. Reminders and quick progress checks do not call a model.")}</p>
+      <ModelRouting />
+    </>),
+    panel("Executor connections", d.connections.map((c: Data) => (
+      <div className="listrow" key={c.id}>
+        <div className="grow">
+          <strong>
+            {c.id === "demo" ? msg("Demo adapter") : "Codex App Server"}
+          </strong>
+          <p>{connectionDetail(c.detail)}</p>
+        </div>
+        <Badge value={c.state} />
+        {c.id === "codex" && (
+          <Action
+            run={async () => {
+              const c = await api("/agent-connections/check", {});
+              notice(connectionDetail(c.detail));
+            }}
+          >{msg("Check connection")}</Action>
+        )}
+      </div>
+    )), <Plug size={20} />),
+    panel("Authorized projects", <>
+      <p>{msg("Add a local project, then mention its name in chat to work on it.")}</p>
+      {d.workspaces.map((w: Data) => (
+        <div className="listrow" key={w.id}>
+          <div className="grow"><strong>{w.name}</strong><div><code>{w.path}</code></div>
+            <small>{w.enabled ? msg("Assignments affected by disabling: {0}", w.affected) : msg("Disabled. Linked assignments are retained.")}</small></div>
+          <Action
+            run={() =>
+              api("/workspaces/" + w.id, { enabled: !w.enabled }, "PATCH")
+            }
+          >
+            {w.enabled ? msg("Disable") : msg("Enable")}
+          </Action>
+        </div>
+      ))}
+      <Form
+        onSubmit={async (f) => {
+          await api("/workspaces", { path: field(f, "path"), name: field(f, "name") || undefined });
+          notice(msg("Project authorized"));
+        }}
+      >
+        <label>{msg("Project name (optional)")}<input name="name" maxLength={160} placeholder={msg("For example, work notes")} />
+        </label>
+        <ProjectFolder canChoose={d.service.canChooseFolder} />
+        <button>{msg("Authorize project")}</button>
+      </Form>
+    </>, <FolderPlus size={20} />),
+    panel("Runs and briefings", <Limits url="/settings" data={d} settings />, <Clock3 size={19} />),
+    panel("Local service", <>
+      <a href="#monitor">{msg("View process usage and assignment status →")}</a>
+      <dl>
+        <dt>{msg("Scheduler")}</dt>
+        <dd>{d.worker ? msg("Running · ") + dt(d.worker) : msg("Awaiting first check")}</dd>
+        <dt>{msg("Execution scope")}</dt>
+        <dd>{msg("New independent assignments use their own directory without privilege escalation. Existing projects use their authorized policy.")}</dd>
+        <dt>{msg("Briefing generation")}</dt>
+        <dd>{msg("Based on saved events and evidence")}</dd>
+        <dt>{msg("Data directory")}</dt>
+        <dd>
+          <code>{d.db}</code>
+        </dd>
+      </dl>
+      {d.service && <RestartService instance={d.service.instance} canRestart={d.service.canRestart} />}
+    </>, <CircleCheck size={19} />),
+    ["Connectors", <React.Suspense fallback={<Status />}><ConnectorSettings projects={d.workspaces} /></React.Suspense>],
+    ["Main chat memory", <ChatMemory projects={d.workspaces} mode={d.memoryMode} />],
+    ["Main chat log", <ConversationLogViewer directory={d.db} />],
+  ];
 }

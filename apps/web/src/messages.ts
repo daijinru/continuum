@@ -459,6 +459,7 @@ export const chinese = {
   "Verified file · ": "已核对文件 · ",
   "Event timeline": "事件时间线",
   "Workspace settings": "工作台设置",
+  "Settings sections": "设置目录",
   "Appearance": "外观",
   "Color theme": "颜色主题",
   "Interface font": "界面字体",
