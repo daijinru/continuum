@@ -32,6 +32,7 @@ test("connect, preview a chat rule, inspect the triggering issue and disconnect"
     const project = server.db.workspace(mkdtempSync(join(tmpdir(), "connector-project-")), "Amber");
     const base = await server.app.listen({ host: "127.0.0.1", port: 0 });
     await page.goto(base + "/#settings/connectors");
+    if (server.connectors.device.app) await page.getByText("公开仓库或手动令牌", {exact:true}).click();
     await page.getByLabel("仓库（owner/name）").fill("example/sample");
     await page.getByRole("button", { name: "验证并连接" }).click();
     await expect(page.getByRole("heading", { name: "example/sample" })).toBeVisible();

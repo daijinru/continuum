@@ -128,6 +128,14 @@ import { memoryRow } from "./chat-memory.ts";
 
 export const outputs: Record<string, ZodTypeAny> = {
   "GET /connectors": connectorView,
+  "POST /connectors/github/device": z.object({ id, userCode: str, expiresAt: z.number(), interval: z.number() }),
+  "POST /connectors/github/device/:id/poll": z.object({
+    phase: z.enum(["pending", "choose", "denied", "expired"]),
+    interval: z.number(),
+  }),
+  "POST /connectors/github/device/:id/repositories": z.array(z.object({ name: str })),
+  "POST /connectors/github/device/:id/cancel": z.boolean(),
+  "POST /connectors/github/device/:id/connect": id,
   "GET /connectors/:id/history": connectorHistory,
   "GET /connectors/drafts/:id": z.object({ text: str, connection: str, project: str, filter: str, instruction: str, source: str }),
   "POST /connectors": id,

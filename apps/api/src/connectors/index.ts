@@ -4,10 +4,11 @@ import type { Service } from "../service.ts";
 import type { RuleInput } from "../../../../packages/contracts/src/connectors.ts";
 import { acceptEvents, after, connectionView } from "./intake.ts";
 import { github } from "./github/index.ts";
+import { DeviceAuthorization } from "./github/device.ts";
 import { keychain, type Credentials } from "./keychain.ts";
 import { ReadFailure, type Connector } from "./provider.ts";
 
-export type ConnectorOptions = { providers?: Connector[]; credentials?: Credentials };
+export type ConnectorOptions = { providers?: Connector[]; credentials?: Credentials; device?: DeviceAuthorization };
 const interval = 5 * 60_000;
 function failureMessage(state: string) {
   if (state === "gap") return say("Event history has a gap. Review it before choosing a new starting point.");
@@ -19,18 +20,24 @@ export class Connectors {
   service: Service;
   providers: Map<string, Connector>;
   credentials: Credentials;
+  device: DeviceAuthorization;
   pending = new Map<string, Promise<unknown>>();
   timer?: ReturnType<typeof setInterval>;
   constructor(service: Service, options: ConnectorOptions = {}) {
     this.service = service;
     this.providers = new Map((options.providers ?? [github()]).map((p) => [p.info.id, p]));
     this.credentials = options.credentials ?? keychain;
+    this.device = options.device ?? new DeviceAuthorization();
   }
   get db() {
     return this.service.db;
   }
   view() {
-    return { providers: [...this.providers.values()].map((p) => p.info), ...connectionView(this.db) };
+    return {
+      providers: [...this.providers.values()].map((p) => p.info),
+      ...connectionView(this.db),
+      githubInstallUrl: this.device.app ? "https://github.com/apps/" + this.device.app.slug + "/installations/new" : null,
+    };
   }
   connection(id: string) {
     return this.db.must("SELECT * FROM connector_connections WHERE id=?", id);
@@ -55,6 +62,7 @@ export class Connectors {
   }
   start() {
     const tick = () => {
+      this.device.discardExpired();
       const due = this.db.all(
         `SELECT * FROM connector_connections WHERE state IN ('ready','retry','disconnecting')
         AND next_check<=? ORDER BY next_check LIMIT 8`,
@@ -72,10 +80,11 @@ export class Connectors {
   }
   async stop() {
     clearInterval(this.timer);
+    this.device.attempts.clear();
     await Promise.allSettled(this.pending.values());
   }
 
-  async connect(provider: string, input: string, token?: string) {
+  async connect(provider: string, input: string, token?: string, device?: { secret: string; repository: number }) {
     const adapter = this.provider(provider),
       source = adapter.normalize(input);
     return this.serial(provider + "/" + source, async () => {
@@ -87,6 +96,7 @@ export class Connectors {
       let identity: string, cursor: string;
       try {
         identity = await adapter.identify(source, token);
+        if (device && identity !== String(device.repository)) throw new ReadFailure("access");
         if (old && identity !== old.identity) throw new ReadFailure("access");
         old ??= this.db.one(
           "SELECT * FROM connector_connections WHERE provider=? AND source=? AND identity=?",
@@ -118,7 +128,7 @@ export class Connectors {
           cursor,
           now(),
         );
-      if (token) await this.credentials.save(id, token);
+      if (token) await this.credentials.save(id, device?.secret ?? token);
       else if (old && (old.has_secret || old.state === "disconnecting")) await this.credentials.remove(id);
       const state = old?.state === "gap" ? "gap" : "ready";
       this.db.run(
@@ -141,7 +151,12 @@ export class Connectors {
     if (c.state === "retry" && c.next_check > now()) throw new Problem(failureMessage("retry"), 429);
     try {
       const adapter = this.provider(c.provider);
-      const token = c.has_secret ? await this.credentials.read(c.id) : undefined;
+      let token: string | undefined;
+      if (c.has_secret) {
+        token = c.provider === "github"
+          ? await this.device.credential(c.id, c.identity, this.credentials)
+          : await this.credentials.read(c.id);
+      }
       if ((c.has_secret && !token) || (await adapter.identify(c.source, token)) !== c.identity)
         throw new ReadFailure("access");
       const batch = await adapter.read(c.source, token, baseline ? null : c.cursor);

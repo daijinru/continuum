@@ -6,6 +6,7 @@ import type {
 } from "../../../packages/contracts/src/connectors.ts";
 import { api, Action, dt, field, Form, Status, useApp, useData, useLoad, type Data } from "./lib.tsx";
 import { locale, msg, type Message } from "./i18n.ts";
+import { GitHubAuthorization } from "./GitHubAuthorization.tsx";
 
 type Rule = ConnectorView["subscriptions"][number];
 type Connection = ConnectorView["connections"][number];
@@ -53,7 +54,7 @@ export function ConnectorSettings({
       {data.providers.map((p) => (
         <details key={p.id} open={!data.connections.length || undefined}>
           <summary>{msg("Connect {0}", p.name)}</summary>
-          <Credentials provider={p} initial={draft.data?.source} />
+          <Credentials provider={p} initial={draft.data?.source} installUrl={data.githubInstallUrl} />
         </details>
       ))}
       {data.connections
@@ -85,14 +86,16 @@ function Credentials({
   provider,
   source,
   initial,
+  installUrl,
 }: {
   provider: Provider;
   source?: string;
   initial?: string;
+  installUrl?: string | null;
 }) {
   const [version, setVersion] = useState(0);
   const { notice } = useApp();
-  return (
+  const manual = (
     <Form
       key={version}
       onSubmit={async (f) => {
@@ -120,6 +123,16 @@ function Credentials({
       </small>
       <button>{msg("Verify and connect")}</button>
     </Form>
+  );
+  if (provider.id !== "github" || !installUrl) return manual;
+  return (
+    <>
+      <GitHubAuthorization installUrl={installUrl} target={source ?? initial} />
+      <details>
+        <summary>{msg("Public repository or manual token")}</summary>
+        {manual}
+      </details>
+    </>
   );
 }
 
@@ -182,7 +195,7 @@ function ConnectionPanel({
       )}
       <details>
         <summary>{msg("Reconnect or replace credential")}</summary>
-        <Credentials provider={provider} source={c.source} />
+        <Credentials provider={provider} source={c.source} installUrl={view.githubInstallUrl} />
       </details>
       {rules.map((r) => (
         <div className="listrow" key={r.id}>

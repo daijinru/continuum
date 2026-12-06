@@ -77,7 +77,9 @@ The built-in watch source is GitHub Trending’s daily list. Schedules support o
 
 ### Start an investigation from a GitHub label
 
-In **Settings → Connectors**, enter a GitHub repository as `owner/name`. Public repositories support anonymous reads within GitHub's rate limit. For a private repository, supply a fine-grained token with **Issues: read** on that repository. The Mac stores the token in Keychain. Authorize the investigation's local project in Settings.
+In **Settings → Connectors**, choose **Authorize with GitHub**. Enter the one-time code shown by Continuum in the GitHub page that opens, then approve. On first use, follow **Manage GitHub installation** and select the repositories the app may read. An organization owner may need to approve installation. Return to Continuum, reload the list, choose a repository and connect it. Authorize the investigation's local project in Settings.
+
+The app requests read access to issues and repository metadata. Your Mac keeps the credential in Keychain and renews it while connected. If GitHub access is revoked, restore the repository's installation access and reconnect. **Public repository or manual token** also accepts an anonymous public repository or a fine-grained token with Issues read permission.
 
 Choose **New subscription**, or tell main chat “When an issue in example/sample is labeled bug, investigate the cause in Amber.” Review the label, project and instruction, then enable. The Mac checks about every five minutes while Continuum is running. **Check now** requests an earlier read. The first check establishes a starting point. After a disconnection the Mac catches up from its saved position. A missing history interval needs an explicit new starting point.
 
