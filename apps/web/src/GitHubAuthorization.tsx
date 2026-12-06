@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { ArrowUpRight } from "lucide-react";
 import { api, useApp } from "./lib.tsx";
 import { msg } from "./i18n.ts";
 
@@ -140,22 +141,23 @@ export function GitHubAuthorization({ installUrl, target }: { installUrl: string
     }
   }
   return (
-    <div className="github-authorization">
+    <div className="github-authorization" data-phase={phase}>
       {phase === "idle" && (
         <a
-          className="toolbar-link"
+          className="btn primary"
           href={verification}
           target="_blank"
           rel="noreferrer"
           onClick={() => void start()}
         >
           {msg("Authorize with GitHub")}
+          <ArrowUpRight size={15} aria-hidden="true" />
         </a>
       )}
       {phase === "starting" && <p role="status">{msg("Requesting a device code…")}</p>}
       {phase === "pending" && session && (
         <>
-          <p>
+          <p className="connector-device-code">
             {msg("Enter this one-time code on GitHub:")}{" "}
             <strong>
               <code>{session.userCode}</code>
@@ -192,7 +194,7 @@ export function GitHubAuthorization({ installUrl, target }: { installUrl: string
               ))}
             </select>
           </label>
-          <button disabled={!selected || phase === "saving" || loadingRepos} onClick={() => void save()}>
+          <button className="primary" disabled={!selected || phase === "saving" || loadingRepos} onClick={() => void save()}>
             {msg("Connect repository")}
           </button>
         </>

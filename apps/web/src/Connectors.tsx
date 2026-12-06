@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { ChevronRight, Github, Plug, ShieldCheck } from "lucide-react";
 import type {
   ConnectorView,
   ConnectorHistory,
@@ -52,10 +53,7 @@ export function ConnectorSettings({
       </div>
       {draft.data && <blockquote>{draft.data.text}</blockquote>}
       {data.providers.map((p) => (
-        <details key={p.id} open={!data.connections.length || undefined}>
-          <summary>{msg("Connect {0}", p.name)}</summary>
-          <Credentials provider={p} initial={draft.data?.source} installUrl={data.githubInstallUrl} />
-        </details>
+        <Credentials key={p.id} provider={p} initial={draft.data?.source} installUrl={data.githubInstallUrl} />
       ))}
       {data.connections
         .filter(
@@ -108,31 +106,53 @@ function Credentials({
         notice(msg("Source verified"));
       }}
     >
-      {!source && (
+      <div className="connector-fields">
+        {!source && (
+          <label>
+            {local(provider.sourceLabel)}
+            <input name="source" defaultValue={initial} required placeholder={provider.sourceExample} />
+          </label>
+        )}
         <label>
-          {local(provider.sourceLabel)}
-          <input name="source" defaultValue={initial} required placeholder={provider.sourceExample} />
+          {msg("{0} read token (optional for public repositories)", provider.name)}
+          <input type="password" autoComplete="new-password" name="token" maxLength={512} />
         </label>
-      )}
-      <label>
-        {msg("{0} read token (optional for public repositories)", provider.name)}
-        <input type="password" autoComplete="new-password" name="token" maxLength={512} />
-      </label>
-      <small>
-        {msg("Required permission: {0}. Tokens are saved in the macOS Keychain.", provider.permission)}
-      </small>
-      <button>{msg("Verify and connect")}</button>
+      </div>
+      <div className="connector-form-footer">
+        <small className="connector-permission">
+          <ShieldCheck size={15} aria-hidden="true" />
+          {msg("Required permission: {0}. Tokens are saved in the macOS Keychain.", provider.permission)}
+        </small>
+        <button>{msg("Verify and connect")}</button>
+      </div>
     </Form>
   );
-  if (provider.id !== "github" || !installUrl) return manual;
+  const browserAuth = provider.id === "github" && installUrl;
+  const Icon = provider.id === "github" ? Github : Plug;
   return (
-    <>
-      <GitHubAuthorization installUrl={installUrl} target={source ?? initial} />
-      <details>
-        <summary>{msg("Public repository or manual token")}</summary>
-        {manual}
-      </details>
-    </>
+    <div className="connector-credentials">
+      {!source && (
+        <div className="connector-identity">
+          <span className="tile"><Icon size={21} aria-hidden="true" /></span>
+          <div>
+            <h3>{provider.name}</h3>
+            {provider.id === "github" && <p>{msg("Watch issue labels in selected repositories.")}</p>}
+          </div>
+        </div>
+      )}
+      {browserAuth ? (
+        <>
+          <GitHubAuthorization installUrl={browserAuth} target={source ?? initial} />
+          <details className="connector-manual">
+            <summary>
+              <ChevronRight size={15} aria-hidden="true" />
+              {msg("Public repository or manual token")}
+            </summary>
+            {manual}
+          </details>
+        </>
+      ) : manual}
+    </div>
   );
 }
 

@@ -997,7 +997,95 @@ dd {
   border-top: 1px solid var(--line);
 }
 .connector-source details { margin: 12px 0; }
-.connector-source summary, #connector-settings > details > summary { cursor: pointer; }
+.connector-source summary { cursor: pointer; }
+#connector-settings .section-head h2 { margin-bottom: 0; }
+.connector-credentials {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px 20px;
+  padding-top: 6px;
+}
+.connector-identity, .connector-permission, .connector-form-footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.connector-identity .tile { background: var(--ink); color: var(--paper); }
+.connector-identity h3 { margin: 0; line-height: 1.3; }
+.connector-identity p, .github-authorization { font-size: .88rem; }
+.connector-identity p { margin-top: 2px; }
+.connector-manual, .connector-credentials > form, .github-authorization:not([data-phase="idle"]), .github-authorization:has([role="alert"]) {
+  grid-column: 1 / -1;
+}
+.connector-credentials .connector-manual {
+  border-top: 1px solid var(--rule);
+  padding-top: 4px;
+  margin: 0;
+}
+.connector-manual summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  min-height: 36px;
+  cursor: pointer;
+  font-size: .86rem;
+  color: var(--muted);
+}
+.connector-manual summary:hover, .connector-manual[open] > summary { color: var(--ink); }
+.connector-manual summary::-webkit-details-marker { display: none; }
+.connector-manual[open] > summary svg { transform: rotate(90deg); }
+#connector-settings .connector-credentials form {
+  max-width: none;
+  background: var(--bg);
+  border: 1px solid var(--rule);
+  padding: 16px;
+  border-radius: 8px;
+}
+.connector-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  align-items: end;
+  gap: 14px;
+}
+.connector-fields label, .github-authorization label { min-width: 0; margin: 0; }
+.connector-fields input { font-weight: 400; min-height: 38px; }
+.connector-form-footer {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+.connector-permission { gap: 6px; font-size: .8rem; }
+.connector-form-footer button { margin: 0; }
+.github-authorization {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.github-authorization > :is(p, label) { flex-basis: 100%; }
+.github-authorization > label { margin-block: 4px; }
+.github-authorization a:not(.btn) { text-decoration: underline; text-underline-offset: .18em; }
+.github-authorization .btn { min-height: 38px; }
+.github-authorization .connector-device-code { display: grid; gap: 5px; }
+.connector-device-code code {
+  display: inline-block;
+  padding: 4px 10px;
+  background: var(--side);
+  border-radius: 5px;
+  color: var(--ink);
+  letter-spacing: .08em;
+  font-size: 1.15rem;
+}
+.github-authorization [role="alert"] { overflow-wrap: anywhere; }
+@container (max-width: 32rem) {
+  .github-authorization { grid-column: 1 / -1; }
+  .connector-fields { grid-template-columns: minmax(0, 1fr); }
+  .connector-manual summary, .github-authorization .btn, .connector-form-footer button { min-height: 44px; }
+}
 .split .panel {
   margin: 0;
 }
