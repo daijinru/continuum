@@ -14,9 +14,11 @@ test("the shared header stays at the top of each scrolling workspace page", asyn
       await page.goto("/#" + route);
       await expect(page.getByRole("main").getByRole("heading").first()).toBeVisible();
       // Even routes with little demo data must support a full page of scrolling.
-      await page.addStyleTag({ content: "main { min-height: 200vh; }" });
-      await page.evaluate(() => window.scrollTo(0, 240));
-      await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(200);
+      const inbox = route.split("/")[0] === "inbox";
+      const scroller = page.locator(inbox ? ".inbox-scroll" : "html");
+      await page.addStyleTag({ content: (inbox ? ".inbox-scroll > div" : "main") + " { min-height: 200vh; }" });
+      await scroller.evaluate(node => node.scrollTo(0, 240));
+      await expect.poll(() => scroller.evaluate(node => node.scrollTop)).toBeGreaterThan(200);
       expect((await header.boundingBox())!.y).toBe(0);
       await expect(header.getByRole("button", { name: "切换到英文" })).toBeInViewport({ ratio: 1 });
       await expect(header.getByRole("button", { name: "切换明暗主题" })).toBeInViewport({ ratio: 1 });

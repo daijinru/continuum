@@ -1,7 +1,7 @@
 import { msg, serviceLabel, connectionDetail } from "./i18n.ts";
 import { ChatMemory } from "./ChatMemory.tsx";
 import { ProjectFolder } from "./ProjectFolder.tsx";
-import React, { useState } from "react";
+import React, { useLayoutEffect, useRef, useState } from "react";
 import {
   Inbox as Tray,
   ShieldCheck,
@@ -49,6 +49,17 @@ export function Inbox({ id }: { id?: string }) {
       currentTab === "pending" ? pending(i) : !pending(i),
     ) || [];
   const active = id ? selected : visible[0];
+  let content;
+  if (!data || (missing && !selected)) {
+    content = <Status error={error || detail.error} />;
+  } else if (visible.length > 1 && active) {
+    content = <DecisionQueue rows={visible} active={active} requestedId={id} />;
+  } else {
+    content = <div className="decision-single">
+      {active ? <Decision key={active.id + ":" + active.version} i={active} /> :
+        <div className="panel empty"><Tray />{msg(" This queue is empty")}</div>}
+    </div>;
+  }
   return (
     <>
       <Head
@@ -71,6 +82,7 @@ export function Inbox({ id }: { id?: string }) {
             aria-pressed={k === currentTab}
             key={k}
             onClick={() => {
+              if (k === currentTab) return;
               set(k);
               location.hash = "inbox";
             }}
@@ -81,36 +93,59 @@ export function Inbox({ id }: { id?: string }) {
           </button>
         ))}
       </div>
-      {!data || (missing && !selected) ? (
-        <Status error={error || detail.error} />
-      ) : (
-        <div className={visible.length > 1 ? "split" : "decision-single"}>
-          {(visible.length > 1 || !active) && (
-            <div className="panel queue">
-              {visible.length ? (
-                visible.map((i) => (
-                  <a
-                    key={i.id}
-                    href={"#inbox/" + i.id}
-                    className={active?.id === i.id ? "picked" : ""}
-                  >
-                    <div className="meta">
-                      <Badge value={i.status} />
-                    </div>
-                    <h3>{i.goal}</h3>
-                    <small>{decisionCopy(i).title}</small>
-                  </a>
-                ))
-              ) : (
-                <div className="empty">
-                  <Tray />{msg(" This queue is empty")}</div>
-              )}
-            </div>
-          )}
-          {active && <Decision key={active.id + ":" + active.version} i={active} />}
-        </div>
-      )}
+      <div className="inbox-scroll" key={currentTab}>{content}</div>
     </>
+  );
+}
+
+function DecisionQueue({ rows, active, requestedId }: { rows: Data[]; active: Data; requestedId?: string }) {
+  const picked = useRef<HTMLAnchorElement>(null);
+  const clicked = useRef<{ id: string; top: number } | null>(null);
+
+  useLayoutEffect(() => {
+    const row = picked.current;
+    const scroller = row?.closest(".inbox-scroll");
+    if (!row || !scroller || !requestedId) return;
+    const rect = row.getBoundingClientRect();
+    const bounds = scroller.getBoundingClientRect();
+    if (clicked.current?.id === requestedId) {
+      // In a single column, removing the previous card may shift the new row.
+      scroller.scrollTop += rect.top - clicked.current.top;
+    } else if (rect.top < bounds.top || rect.bottom > bounds.bottom) {
+      // Direct links and browser history can select a row outside the viewport.
+      scroller.scrollTop += rect.top - bounds.top;
+    }
+    clicked.current = null;
+  }, [requestedId, active.id]);
+
+  // The card spans the remaining rows. A final flexible track lets a long card
+  // extend beyond the queue without stretching the links beside it.
+  return (
+    <div className="decision-queue" style={{ gridTemplateRows: `repeat(${rows.length}, max-content) 1fr` }}>
+      {rows.map((item, index) => {
+        const selected = item.id === active.id;
+        return (
+          <React.Fragment key={item.id}>
+            <a className="decision-row" href={"#inbox/" + item.id} ref={selected ? picked : undefined}
+              aria-current={selected ? "true" : undefined}
+              onClick={event => {
+                if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+                  clicked.current = { id: item.id, top: event.currentTarget.getBoundingClientRect().top };
+                }
+              }}>
+              <div className="meta"><Badge value={item.status} /></div>
+              <h3>{item.goal}</h3>
+              <small>{decisionCopy(item).title}</small>
+            </a>
+            {selected && (
+              <div className="decision-detail" style={{ gridRow: `${index + 1} / -1` }}>
+                <Decision key={item.version} i={item} />
+              </div>
+            )}
+          </React.Fragment>
+        );
+      })}
+    </div>
   );
 }
 function Decision({ i }: { i: Data }) {

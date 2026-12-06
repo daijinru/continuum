@@ -946,29 +946,61 @@ time {
 .muted {
   font-size: 0.88rem;
 }
-.split {
+.inbox-surface {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+.inbox-surface > .topbar, .inbox-surface :is(.head, .tabs) { flex: none; }
+.inbox-surface > main {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  margin: 0 auto;
+  padding-bottom: 0;
+  display: flex;
+  flex-direction: column;
+}
+.inbox-scroll {
+  overflow: auto;
+  overflow-anchor: none;
+  scrollbar-gutter: stable;
+  flex: 1;
+  padding: 2px 3px 24px;
+}
+.decision-queue {
   display: grid;
   grid-template-columns: minmax(190px, 0.7fr) minmax(0, 1.5fr);
-  gap: 15px;
+  column-gap: 15px;
   align-items: start;
 }
-.queue a {
+.decision-detail {
+  grid-column: 2;
+  min-width: 0;
+}
+.decision-row {
+  grid-column: 1;
   display: block;
   padding: 16px;
+  border-inline: 1px solid var(--line);
   border-bottom: 1px solid var(--rule);
+  background: var(--paper);
   color: inherit;
   overflow-wrap: anywhere;
 }
-.queue a:first-child { border-start-start-radius: inherit; border-start-end-radius: inherit; }
-.queue a:last-child { border-end-start-radius: inherit; border-end-end-radius: inherit; }
-.queue a:last-child {
-  border: 0;
+.decision-row:first-of-type {
+  border-top: 1px solid var(--line);
+  border-radius: 10px 10px 0 0;
 }
-.queue .picked {
+.decision-row:last-of-type {
+  border-bottom-color: var(--line);
+  border-radius: 0 0 10px 10px;
+}
+.decision-row[aria-current] {
   box-shadow: inset 3px 0 var(--accent);
   background: var(--soft);
 }
-.queue h3 {
+.decision-row h3 {
   margin: 7px 0;
 }
 .decision h2 {
@@ -1191,9 +1223,6 @@ dd {
   .github-authorization { grid-column: 1 / -1; }
   .github-authorization :is(button, .btn, input, [role="option"]) { min-height: 44px; }
 }
-.split .panel {
-  margin: 0;
-}
 .scope {
   padding: 8px 12px;
   border-radius: 5px;
@@ -1296,12 +1325,9 @@ dialog::backdrop {
   .stats > div {
     padding: 0 11px;
   }
-  .split {
-    grid-template-columns: 1fr;
-  }
-  .queue a {
-    padding: 12px;
-  }
+  .decision-queue { display: block; }
+  .decision-row { padding: 12px; }
+  .decision-detail { margin-block: 8px; }
   .urgent {
     flex-wrap: wrap;
   }
