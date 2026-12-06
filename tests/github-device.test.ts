@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Store } from "../apps/api/src/db.ts";
 import { createServer } from "../apps/api/src/server.ts";
 import { githubApp } from "../apps/api/src/connectors/github/device.ts";
 import { githubDeviceFixture } from "./fixtures/github-device.ts";
@@ -111,6 +112,82 @@ test("browser authorization connects only installed repositories, renews after r
     assert.equal(view.connections[0].state, "ready");
     await call("/connectors/" + saved + "/disconnect", {});
     assert.equal(env.secrets.size, 0);
+  } finally {
+    await server.app.close();
+  }
+});
+
+test("an authorized repository can be watched after reopening an early version-37 profile", async () => {
+  const home = mkdtempSync(join(tmpdir(), "continuum-watch-upgrade-"));
+  const previous = new Store(home);
+  const connection = crypto.randomUUID(),
+    subscription = crypto.randomUUID();
+  const project = previous.workspace(home, "Fixture").id;
+  previous.db.exec(`
+    DROP TABLE connector_decisions;
+    DROP TABLE connector_events;
+    DROP TABLE connector_subscriptions;
+    DROP TABLE connector_connections;
+    DELETE FROM schema_migrations WHERE version > 37;
+  `);
+  previous.db.exec(readFileSync(new URL("./fixtures/connectors-v37-preview.sql", import.meta.url), "utf8"));
+  previous.run(
+    "INSERT INTO connector_connections VALUES(?, 'github','example/sample','99','disconnecting','','then','then',0)",
+    connection,
+  );
+  previous.run(
+    "INSERT INTO connector_subscriptions VALUES(?,?,'issue.labeled','bug',?,'Investigate','en',1,2)",
+    subscription,
+    connection,
+    project,
+  );
+  for (const revision of [1, 2]) {
+    previous.run(
+      "INSERT INTO connector_events VALUES(?,?,'issue.labeled','fix','example/sample#1','https://github.com/example/sample/issues/1','then')",
+      connection,
+      String(revision),
+    );
+    previous.run(
+      "INSERT INTO connector_decisions VALUES(?,?,?,?,'filtered',NULL)",
+      connection,
+      String(revision),
+      subscription,
+      revision,
+    );
+  }
+  previous.close();
+
+  let now = Date.now();
+  const env = githubDeviceFixture(() => now);
+  env.state.installed = true;
+  const server = await createServer({ home, worker: false, seed: false, connectors: env.connectors });
+  async function post(path: string, payload = {}) {
+    const response = await server.app.inject({
+      method: "POST",
+      url: "/api/v1/connectors/github/device" + path,
+      headers: { "x-continuum-token": server.token, "accept-language": "zh-CN" },
+      payload,
+    });
+    assert.equal(response.statusCode, 200, response.json().error);
+    return response.json().data;
+  }
+  try {
+    const session = await post("");
+    const path = "/" + session.id;
+    now += session.interval * 1000;
+    assert.equal((await post(path + "/poll")).phase, "choose");
+    assert.deepEqual(await post(path + "/repositories"), [{ name: "example/sample" }]);
+    assert.equal(await post(path + "/connect", { source: "example/sample" }), connection);
+    assert.equal(server.connectors.connection(connection).has_secret, 1);
+    assert.equal(server.connectors.connection(connection).state, "ready");
+    assert.equal(server.db.must("SELECT id FROM connector_subscriptions").id, subscription);
+    assert.deepEqual(
+      server.db
+        .all("SELECT expected_filter FROM connector_decisions ORDER BY revision")
+        .map((row) => row.expected_filter),
+      ["", "bug"],
+    );
+    assert.deepEqual(server.db.all("PRAGMA foreign_key_check"), []);
   } finally {
     await server.app.close();
   }

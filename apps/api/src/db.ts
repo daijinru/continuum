@@ -110,6 +110,7 @@ export class Store {
       "035_chat_project_selection.sql",
       "036_quoted_records.sql",
       "037_connectors.sql",
+      "038_connector_storage.sql",
     ].entries()) {
       const version = index + 1;
       const migrated =
@@ -127,15 +128,41 @@ export class Store {
               SELECT 1 FROM sqlite_schema WHERE name IN ('run_withdrawals','codex_turn_dispatch')
             )`);
         const pendingFile = legacyAnswerColumn ? "030_run_withdrawals.sql" : file;
-        this.db.exec(
-          readFileSync(
-            new URL("../../../migrations/" + pendingFile, import.meta.url),
-            "utf8",
-          ),
-        );
+        if (file === "038_connector_storage.sql") this.upgradeConnectorStorage();
+        else this.applyMigration(pendingFile);
         this.run("INSERT INTO schema_migrations VALUES(?,?)", version, now());
       });
     }
+  }
+  private applyMigration(file: string) {
+    this.db.exec(readFileSync(new URL("../../../migrations/" + file, import.meta.url), "utf8"));
+  }
+  private upgradeConnectorStorage() {
+    // Two layouts shipped with the v37 stamp. Only rebuild the earlier layout.
+    const hasSecret = this.one("SELECT 1 FROM pragma_table_info('connector_connections') WHERE name='has_secret'");
+    const hasFilter = this.one("SELECT 1 FROM pragma_table_info('connector_decisions') WHERE name='expected_filter'");
+    if (hasSecret && hasFilter && this.one("SELECT 1 FROM sqlite_schema WHERE name='connector_live_source'")) return;
+
+    if (!hasSecret) this.db.exec(`
+      ALTER TABLE connector_connections ADD COLUMN has_secret INTEGER NOT NULL DEFAULT 0;
+      UPDATE connector_connections SET has_secret=-1 WHERE state!='disconnected';
+    `);
+    if (!hasFilter) this.db.exec(`
+      ALTER TABLE connector_decisions ADD COLUMN expected_filter TEXT NOT NULL DEFAULT '';
+      UPDATE connector_decisions AS d SET expected_filter=COALESCE((
+        SELECT filter FROM connector_subscriptions WHERE id=d.subscription_id AND revision=d.revision
+      ), '');
+    `);
+    this.db.exec(`
+      ALTER TABLE connector_connections RENAME TO connections_v37;
+      ALTER TABLE connector_subscriptions RENAME TO subscriptions_v37;
+      ALTER TABLE connector_events RENAME TO events_v37;
+      ALTER TABLE connector_decisions RENAME TO decisions_v37;
+      DROP INDEX IF EXISTS connector_rules;
+      DROP INDEX IF EXISTS connector_live_source;
+    `);
+    this.applyMigration("037_connectors.sql");
+    this.applyMigration("038_connector_storage.sql");
   }
   run(sql: string, ...args: SQLInputValue[]) {
     return this.db.prepare(sql).run(...args);

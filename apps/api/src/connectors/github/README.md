@@ -10,6 +10,8 @@ For a separately distributed build, register a GitHub App under the maintainer's
 
 ## Event reads
 
+On startup, Continuum upgrades early version-37 profiles before reading sources. It keeps the connection IDs used by Keychain, saved cursors, subscriptions and event decisions. Older decisions show the expected label only when their original rule revision is still available.
+
 The Mac reads repository metadata to verify the stable repository ID, then pages through `GET /repos/{owner}/{repo}/issues/events`. Existing Keychain entries from earlier releases remain readable. Reauthorizing the same repository through the app replaces its credential while preserving its subscriptions and cursor. The provider emits label additions on issues. The [sample payload](issue-labeled.json) uses synthetic values and the same shape as the [GitHub labeled event](https://docs.github.com/en/rest/using-the-rest-api/issue-event-types#labeled).
 
 A null cursor establishes a baseline from the newest event. An empty cursor denotes a previously empty repository. On subsequent reads, compare source event IDs and read through the saved boundary. Return matching events oldest first, together with the new head. A missing boundary or a backlog beyond 100 pages raises a visible gap. A rate limit schedules a later read. Changed repository identity or lost access requires user attention.

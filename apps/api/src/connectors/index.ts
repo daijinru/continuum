@@ -157,14 +157,16 @@ export class Connectors {
           ? await this.device.credential(c.id, c.identity, this.credentials)
           : await this.credentials.read(c.id);
       }
-      if ((c.has_secret && !token) || (await adapter.identify(c.source, token)) !== c.identity)
+      // Early profiles did not record credential presence (-1). Resolve it on a successful read.
+      if ((c.has_secret === 1 && !token) || (await adapter.identify(c.source, token)) !== c.identity)
         throw new ReadFailure("access");
       const batch = await adapter.read(c.source, token, baseline ? null : c.cursor);
       this.db.tx(() => {
         acceptEvents(this.service, c.id, batch.events);
         this.db.run(
-          "UPDATE connector_connections SET cursor=?,state='ready',last_success=?,next_check=?,failures=0 WHERE id=?",
+          "UPDATE connector_connections SET cursor=?,has_secret=?,state='ready',last_success=?,next_check=?,failures=0 WHERE id=?",
           batch.cursor,
+          Number(!!token),
           now(),
           after(interval),
           c.id,
