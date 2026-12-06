@@ -177,7 +177,7 @@ function App() {
           />
         )}
         <div className={"surface" + (page === "chat" ? " chat-surface" : "")}>
-          <div className={page === "settings" ? "topbar settings-topbar" : "topbar"}>
+          <header className="topbar">
             <div>
               <button
                 className="mobile"
@@ -217,7 +217,7 @@ function App() {
                 {dark ? <Sun size={17} /> : <Moon size={17} />}
               </button>
             </div>
-          </div>
+          </header>
           {import.meta.env.MODE === "desktop-dev" && <DevUpdateNotice />}
           <main key={page}>
             {page === "chat" ? (

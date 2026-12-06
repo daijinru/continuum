@@ -12,7 +12,8 @@ export function SettingsLayout({ sections }: { sections: SettingsSection[] }) {
     const panels = Array.from(content.current!.children);
     const update = () => {
       // The same inset positions a jump and determines when a new section is current.
-      const inset = parseFloat(getComputedStyle(panels[0]).scrollMarginTop) + 1;
+      const header = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop);
+      const inset = header + parseFloat(getComputedStyle(panels[0]).scrollMarginTop) + 1;
       const next = panels.findLastIndex(panel => panel.getBoundingClientRect().top <= inset);
       setCurrent(Math.max(0, next));
     };
