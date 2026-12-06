@@ -62,3 +62,65 @@ test("authorize in the browser, install on a selected repository and connect it"
     await server.app.close();
   }
 });
+
+test("search and choose only authorized repositories by keyboard or pointer", async ({ page, context }) => {
+  const env = githubDeviceFixture();
+  env.state.installed = true;
+  env.repositories.push(
+    { id: 100, full_name: "sample-org/tools" },
+    { id: 101, full_name: "example/handbook" },
+  );
+  const server = await createServer({
+    home: mkdtempSync(join(tmpdir(), "browser-repo-search-")),
+    seed: false, worker: false, connectors: env.connectors,
+  });
+  try {
+    await context.route("https://github.com/login/device", route => route.fulfill({ body: "GitHub" }));
+    const base = await server.app.listen({ port: 0, host: "127.0.0.1" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(base + "/#settings/connectors");
+    await page.getByRole("link", { name: "使用 GitHub 授权" }).click();
+    const picker = page.getByRole("combobox", { name: "选择要监听的仓库" });
+    const options = page.getByRole("option");
+    const watch = page.getByRole("button", { name: "监听此仓库", exact: true });
+    const refresh = page.getByRole("button", { name: "刷新已授权的仓库" });
+
+    await picker.click();
+    await expect(options).toHaveCount(3);
+    await picker.press("ArrowUp");
+    await expect(page.getByRole("option", { selected: true })).toHaveText("example/handbook");
+    await picker.press("Tab");
+    await expect(picker).toHaveAttribute("aria-expanded", "false");
+    await expect(watch).toBeDisabled();
+    await picker.fill("SAMPLE");
+    await expect(options).toHaveText(["example/sample", "sample-org/tools"]);
+    await picker.press("ArrowDown");
+    await picker.press("Enter");
+    await expect(picker).toHaveValue("sample-org/tools");
+    await expect(watch).toBeEnabled();
+    await refresh.click();
+    await expect(picker).toBeEnabled();
+    await expect(picker).toHaveValue("sample-org/tools");
+    env.repositories.splice(1, 1);
+    await refresh.click();
+    await expect(picker).toHaveValue("");
+    await expect(watch).toBeDisabled();
+
+    await picker.fill("unknown/repository");
+    await expect(page.getByText("没有匹配的仓库")).toBeVisible();
+    await picker.press("Enter");
+    await expect(watch).toBeDisabled();
+    await picker.press("Escape");
+    await expect(picker).toHaveAttribute("aria-expanded", "false");
+    await picker.fill("EXAMPLE/SA");
+    await expect(options).toHaveText(["example/sample"]);
+    await options.click();
+    await expect(picker).toHaveValue("example/sample");
+    await expect(page.getByRole("listbox")).toHaveCount(0);
+    await watch.click();
+    await expect(page.getByRole("heading", { name: "example/sample" })).toBeVisible();
+    expect(env.secrets.size).toBe(1);
+  } finally {
+    await server.app.close();
+  }
+});

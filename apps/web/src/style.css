@@ -1066,8 +1066,29 @@ dd {
   gap: 10px;
   min-width: 0;
 }
-.github-authorization > :is(p, label) { flex-basis: 100%; }
-.github-authorization > label { min-width: 0; margin: 4px 0; }
+.github-authorization > p, .repository-picker { flex-basis: 100%; }
+.repository-picker { position: relative; min-width: 0; margin: 4px 0; }
+.repository-picker label { margin: 0 0 5px; }
+.repository-input { position: relative; }
+.repository-input input { padding-inline-end: 2.3rem; }
+.repository-input svg { position: absolute; inset: 50% 10px auto auto; transform: translateY(-50%); pointer-events: none; }
+.repository-dropdown {
+  position: absolute;
+  z-index: 2;
+  inset: calc(100% + 4px) 0 auto;
+  max-height: min(40vh, 18rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  box-shadow: 0 5px 16px #0002;
+}
+.repository-dropdown ul { list-style: none; padding: 0; margin: 0; }
+.repository-dropdown :is(li, p) { padding: 7px 10px; overflow-wrap: anywhere; }
+.repository-dropdown li { cursor: pointer; border-radius: 4px; }
+.repository-dropdown li:hover, .repository-dropdown [aria-selected="true"] { background: var(--soft); }
 .github-authorization a:not(.btn) { text-decoration: underline; text-underline-offset: .18em; }
 .github-authorization .btn { min-height: 38px; }
 .github-authorization .connector-device-code { display: grid; gap: 5px; }
@@ -1083,7 +1104,7 @@ dd {
 .github-authorization [role="alert"] { overflow-wrap: anywhere; }
 @container (max-width: 32rem) {
   .github-authorization { grid-column: 1 / -1; }
-  .github-authorization :is(button, .btn, select) { min-height: 44px; }
+  .github-authorization :is(button, .btn, input, [role="option"]) { min-height: 44px; }
 }
 .split .panel {
   margin: 0;

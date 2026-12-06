@@ -77,7 +77,7 @@ The built-in watch source is GitHub Trending’s daily list. Schedules support o
 
 ### Start an investigation from a GitHub label
 
-In **Settings → Connectors**, choose **Authorize with GitHub**. Enter the one-time code shown by Continuum in the GitHub page that opens, then approve. When Continuum shows **Authorized**, use **Select a repository to watch**, then choose **Watch this repository**. If the repository is missing, follow **Manage GitHub installation** and select the repositories the app may read. An organization owner may need to approve installation. Return to Continuum and reload the list. Authorize the investigation's local project in Settings.
+In **Settings → Connectors**, choose **Authorize with GitHub**. Enter the one-time code shown by Continuum in the GitHub page that opens, then approve. When Continuum shows **Authorized**, open **Select a repository to watch** and type part of the owner or repository name. Click a match or use the arrow keys and Enter, then choose **Watch this repository**. If the repository is missing, follow **Manage GitHub installation** and select the repositories the app may read. An organization owner may need to approve installation. Return to Continuum and reload the list. Authorize the investigation's local project in Settings.
 
 The app requests read access to issues and repository metadata. Your Mac keeps the credential in Keychain and renews it while connected. If GitHub access is revoked, restore the repository's installation access and reconnect. Existing connections and subscriptions continue to work. Choose **Reauthorize connection** to replace an older credential.
 
