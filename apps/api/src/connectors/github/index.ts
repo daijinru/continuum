@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { getGitHub } from "./http.ts";
 import { Problem } from "../../db.ts";
 import { say } from "../../language.ts";
 import { ReadFailure, type Connector, type SourceEvent } from "../provider.ts";
@@ -17,29 +18,6 @@ const labeled = z.object({
 });
 
 export function github(request: typeof fetch = fetch): Connector {
-  async function get(path: string, token?: string) {
-    const headers: Record<string, string> = { Accept: "application/vnd.github+json" };
-    if (token) headers.Authorization = "Bearer " + token;
-    const res = await request("https://api.github.com/repos/" + path, {
-      headers,
-      redirect: "manual",
-      signal: AbortSignal.timeout(12000),
-    });
-    if (
-      res.status === 429 ||
-      (res.status === 403 &&
-        (res.headers.get("x-ratelimit-remaining") === "0" || res.headers.has("retry-after")))
-    ) {
-      const delay = Math.max(
-        Number(res.headers.get("retry-after")) * 1000,
-        Number(res.headers.get("x-ratelimit-reset")) * 1000 - Date.now(),
-      );
-      throw new ReadFailure("retry", Number.isFinite(delay) ? Math.max(60000, delay) : 60000);
-    }
-    if ([301, 401, 403, 404].includes(res.status)) throw new ReadFailure("access");
-    if (!res.ok) throw new ReadFailure("retry");
-    return { data: await res.json(), more: /rel="next"/.test(res.headers.get("link") ?? "") };
-  }
   return {
     info: {
       id: "github",
@@ -67,14 +45,18 @@ export function github(request: typeof fetch = fetch): Connector {
       return source;
     },
     async identify(source, token) {
-      return identifier.parse((await get(source, token)).data.id);
+      return identifier.parse((await getGitHub(request, "repos/" + source, token)).data.id);
     },
     async read(source, token, cursor) {
       const events: SourceEvent[] = [];
       let head = "",
         previousPage = "";
       for (let page = 1; page <= 100; page++) {
-        const { data, more } = await get(source + "/issues/events?per_page=100&page=" + page, token);
+        const { data, more } = await getGitHub(
+          request,
+          "repos/" + source + "/issues/events?per_page=100&page=" + page,
+          token,
+        );
         const entries = z.array(z.unknown()).parse(data);
         if (page === 1 && entries.length) head = record.parse(entries[0]).id;
         if (cursor === null) return { cursor: head, events: [] };

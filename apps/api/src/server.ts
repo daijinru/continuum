@@ -142,6 +142,16 @@ export async function createServer(
     z.coerce.number().int().nonnegative().default(0).parse(q.offset);
   get("/session", () => ({ token }));
   get("/connectors", () => connectors.view());
+  post("/connectors/github/device", () => connectors.device.start());
+  post("/connectors/github/device/:id/poll", ({ id }) => connectors.device.poll(id));
+  post("/connectors/github/device/:id/repositories", ({ id }) => connectors.device.list(id));
+  post("/connectors/github/device/:id/cancel", ({ id }) => connectors.device.cancel(id));
+  post("/connectors/github/device/:id/connect", ({ id, body }) => {
+    const { source } = z.object({ source: z.string().trim().min(1).max(200) }).strict().parse(body);
+    return connectors.device.finish(id, source, (repo, access, secret) =>
+      connectors.connect("github", repo.name, access, { secret, repository: repo.id }),
+    );
+  });
   get("/connectors/:id/history", ({ id, q }) => eventHistory(db, id, z.string().trim().max(240).parse(q.search ?? "")));
   get("/connectors/drafts/:id", ({ id }) => draftFromChat(db, id));
   post("/connectors", ({ body }) => {

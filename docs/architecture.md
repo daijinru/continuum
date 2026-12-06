@@ -71,7 +71,7 @@ flowchart LR
 
 **Maintain it.** Save credentials in the operating system credential store and keep only a reference in the database. Show last success, access failures, retries and history gaps per connection. Reauthorizing the same source preserves subscriptions and progress. Pausing a rule suppresses triggers while paused. Disconnecting stops intake and removes its stored credential while preserving historical links. A user investigating a missed trigger can follow source event → subscription decision → commission. A retry of one source event may create at most one commission per matching subscription. Commit the trigger and queue entry together, and advance the read position only after the covered events are durable. Exercise these guarantees against saved older state when changing the provider or database.
 
-The [GitHub reader](../apps/api/src/connectors/github/index.ts) and [shared intake](../apps/api/src/connectors/intake.ts) implement this path. The [connector regression](../tests/connectors.test.ts) reopens a real SQLite profile and follows an event through ordinary worker delivery.
+The [GitHub authorization module](../apps/api/src/connectors/github/device.ts) exchanges a one-time code and lists repositories available to both the user and the installation. The Mac renews the credential and checks installation membership before reading issue events. The [GitHub reader](../apps/api/src/connectors/github/index.ts) passes events to the [shared intake](../apps/api/src/connectors/intake.ts). The [connector regression](../tests/connectors.test.ts) reopens a real SQLite profile and follows an event through ordinary worker delivery.
 
 ## Processes and source layout
 

@@ -1,4 +1,11 @@
 export const chinese = {
+  "GitHub browser authorization has not been configured.": "尚未配置 GitHub 浏览器授权。",
+  "Too many pending authorizations. Try again later.": "进行中的授权过多，请稍后再试。",
+  "GitHub could not start device authorization. Check the app registration.": "GitHub 未能启动设备授权，请检查应用注册配置。",
+  "GitHub could not complete authorization. Start again.": "GitHub 未能完成授权，请重新开始。",
+  "The connection is being saved.": "正在保存连接。",
+  "GitHub authorization expired. Start again.": "GitHub 授权已过期，请重新开始。",
+  "Choose a repository granted to the Continuum GitHub App.": "请选择已授权给 Continuum GitHub App 的仓库。",
   "Could not verify this source. Check connectivity or API limits and try again.": "无法验证来源，请检查网络或 API 限额后重试。",
   "Enter a GitHub repository as owner/name.": "请按 owner/name 填写 GitHub 仓库。",
   "Could not access the macOS Keychain.": "无法访问 macOS 钥匙串。",

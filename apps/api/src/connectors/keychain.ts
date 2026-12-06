@@ -29,7 +29,7 @@ export const keychain: Credentials = {
     }
   },
   async save(id, token) {
-    if (process.platform !== "darwin" || !/^[a-f0-9-]{36}$/.test(id) || !/^[A-Za-z0-9_]{1,512}$/.test(token))
+    if (process.platform !== "darwin" || !/^[a-f0-9-]{36}$/.test(id) || !/^[A-Za-z0-9_-]{1,4096}$/.test(token))
       throw unavailable();
     // Interactive command input keeps the credential out of the process argument list.
     await new Promise<void>((resolve, reject) => {
