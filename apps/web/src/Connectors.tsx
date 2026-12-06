@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { ChevronRight, Github, Plug, ShieldCheck } from "lucide-react";
+import { Github, Plug } from "lucide-react";
 import type {
   ConnectorView,
   ConnectorHistory,
@@ -18,7 +18,7 @@ type Draft = Pick<RuleInput, "connection" | "project" | "instruction" | "filter"
   source: string;
 };
 const states: Record<string, Message> = {
-  ready: "Connected",
+  ready: "Watching",
   retry: "Waiting to retry",
   access: "Reconnect to restore access",
   gap: "Event history gap",
@@ -53,7 +53,14 @@ export function ConnectorSettings({
       </div>
       {draft.data && <blockquote>{draft.data.text}</blockquote>}
       {data.providers.map((p) => (
-        <Credentials key={p.id} provider={p} initial={draft.data?.source} installUrl={data.githubInstallUrl} />
+        <Credentials
+          key={p.id}
+          provider={p}
+          initial={draft.data?.source}
+          installUrl={data.githubInstallUrl}
+          startLabel={data.connections.some(c => c.provider === p.id && c.state === "ready")
+            ? "Watch another repository" : "Authorize with GitHub"}
+        />
       ))}
       {data.connections
         .filter(
@@ -85,49 +92,14 @@ function Credentials({
   source,
   initial,
   installUrl,
+  startLabel,
 }: {
   provider: Provider;
   source?: string;
   initial?: string;
   installUrl?: string | null;
+  startLabel: Message;
 }) {
-  const [version, setVersion] = useState(0);
-  const { notice } = useApp();
-  const manual = (
-    <Form
-      key={version}
-      onSubmit={async (f) => {
-        await api("/connectors", {
-          provider: provider.id,
-          source: source ?? field(f, "source"),
-          token: field(f, "token") || undefined,
-        });
-        setVersion((v) => v + 1);
-        notice(msg("Source verified"));
-      }}
-    >
-      <div className="connector-fields">
-        {!source && (
-          <label>
-            {local(provider.sourceLabel)}
-            <input name="source" defaultValue={initial} required placeholder={provider.sourceExample} />
-          </label>
-        )}
-        <label>
-          {msg("{0} read token (optional for public repositories)", provider.name)}
-          <input type="password" autoComplete="new-password" name="token" maxLength={512} />
-        </label>
-      </div>
-      <div className="connector-form-footer">
-        <small className="connector-permission">
-          <ShieldCheck size={15} aria-hidden="true" />
-          {msg("Required permission: {0}. Tokens are saved in the macOS Keychain.", provider.permission)}
-        </small>
-        <button>{msg("Verify and connect")}</button>
-      </div>
-    </Form>
-  );
-  const browserAuth = provider.id === "github" && installUrl;
   const Icon = provider.id === "github" ? Github : Plug;
   return (
     <div className="connector-credentials">
@@ -140,18 +112,11 @@ function Credentials({
           </div>
         </div>
       )}
-      {browserAuth ? (
-        <>
-          <GitHubAuthorization installUrl={browserAuth} target={source ?? initial} />
-          <details className="connector-manual">
-            <summary>
-              <ChevronRight size={15} aria-hidden="true" />
-              {msg("Public repository or manual token")}
-            </summary>
-            {manual}
-          </details>
-        </>
-      ) : manual}
+      {provider.id === "github" && installUrl ? (
+        <GitHubAuthorization installUrl={installUrl} target={source ?? initial} startLabel={startLabel} />
+      ) : (
+        <p role="status">{msg("Authorization is unavailable for this connector.")}</p>
+      )}
     </div>
   );
 }
@@ -214,8 +179,8 @@ function ConnectionPanel({
         </p>
       )}
       <details>
-        <summary>{msg("Reconnect or replace credential")}</summary>
-        <Credentials provider={provider} source={c.source} installUrl={view.githubInstallUrl} />
+        <summary>{msg("Reauthorize connection")}</summary>
+        <Credentials provider={provider} source={c.source} installUrl={view.githubInstallUrl} startLabel="Authorize with GitHub" />
       </details>
       {rules.map((r) => (
         <div className="listrow" key={r.id}>

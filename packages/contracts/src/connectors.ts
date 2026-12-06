@@ -16,10 +16,6 @@ export const connectInput = z
   .object({
     provider: z.string(),
     source: z.string().trim().min(1).max(200),
-    token: z
-      .string()
-      .regex(/^[A-Za-z0-9_]{1,512}$/)
-      .optional(),
   })
   .strict();
 export const ruleInput = z

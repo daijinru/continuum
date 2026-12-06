@@ -84,7 +84,7 @@ export class Connectors {
     await Promise.allSettled(this.pending.values());
   }
 
-  async connect(provider: string, input: string, token?: string, device?: { secret: string; repository: number }) {
+  async connect(provider: string, input: string, device?: { access: string; secret: string; repository: number }) {
     const adapter = this.provider(provider),
       source = adapter.normalize(input);
     return this.serial(provider + "/" + source, async () => {
@@ -95,7 +95,7 @@ export class Connectors {
       );
       let identity: string, cursor: string;
       try {
-        identity = await adapter.identify(source, token);
+        identity = await adapter.identify(source, device?.access);
         if (device && identity !== String(device.repository)) throw new ReadFailure("access");
         if (old && identity !== old.identity) throw new ReadFailure("access");
         old ??= this.db.one(
@@ -105,7 +105,7 @@ export class Connectors {
           identity,
         );
         // Validate issue read permission even when reusing a saved cursor.
-        const head = (await adapter.read(source, token, null)).cursor;
+        const head = (await adapter.read(source, device?.access, null)).cursor;
         cursor = !old || old.state === "disconnected" || old.state === "disconnecting" ? head : old.cursor;
       } catch (error) {
         if (error instanceof ReadFailure && error.state === "access")
@@ -128,14 +128,14 @@ export class Connectors {
           cursor,
           now(),
         );
-      if (token) await this.credentials.save(id, device?.secret ?? token);
+      if (device) await this.credentials.save(id, device.secret);
       else if (old && (old.has_secret || old.state === "disconnecting")) await this.credentials.remove(id);
       const state = old?.state === "gap" ? "gap" : "ready";
       this.db.run(
         `UPDATE connector_connections SET cursor=?,has_secret=?,state=?,failures=0,next_check=?,
         last_success=CASE WHEN last_success IS NULL OR state='disconnected' THEN ? ELSE last_success END WHERE id=?`,
         cursor,
-        Number(!!token),
+        Number(!!device),
         state,
         now(),
         now(),

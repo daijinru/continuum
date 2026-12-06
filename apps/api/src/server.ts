@@ -149,14 +149,14 @@ export async function createServer(
   post("/connectors/github/device/:id/connect", ({ id, body }) => {
     const { source } = z.object({ source: z.string().trim().min(1).max(200) }).strict().parse(body);
     return connectors.device.finish(id, source, (repo, access, secret) =>
-      connectors.connect("github", repo.name, access, { secret, repository: repo.id }),
+      connectors.connect("github", repo.name, { access, secret, repository: repo.id }),
     );
   });
   get("/connectors/:id/history", ({ id, q }) => eventHistory(db, id, z.string().trim().max(240).parse(q.search ?? "")));
   get("/connectors/drafts/:id", ({ id }) => draftFromChat(db, id));
   post("/connectors", ({ body }) => {
     const input = connectInput.parse(body);
-    return connectors.connect(input.provider, input.source, input.token);
+    return connectors.connect(input.provider, input.source);
   });
   post("/connectors/:id/sync", ({ id, body }) => {
     const input = z.object({ resetGap: z.boolean().optional() }).strict().parse(body);

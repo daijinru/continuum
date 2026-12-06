@@ -7,7 +7,7 @@
 | 资源 | 主要操作 |
 | --- | --- |
 | GitHub 网页授权 | `POST /connectors/github/device` 返回本机会话编号、显示给用户的短码、到期时间戳（毫秒）和轮询间隔（秒）。在 `/connectors/github/device/:id` 下，向 `poll` 发 POST 请求，直到状态变为 `choose`、`denied` 或 `expired`。向 `repositories` 发 POST 请求可查看或刷新已授权仓库。向 `connect` 提交 `{ "source": "owner/name" }` 保存连接，或向 `cancel` 发 POST 请求取消。安装应用的入口由 `GET /connectors` 返回。 |
-| 连接器 | `GET /connectors` 查看平台清单、连接健康状态和订阅。向 `POST /connectors` 提交平台、来源和可选令牌，验证连接或更新凭据。`POST /connectors/:id/sync` 立即检查；出现历史缺口时传 `resetGap: true` 接受新起点。`POST /connectors/:id/disconnect` 停止读取并清除凭据。 |
+| 连接器 | `GET /connectors` 查看平台清单、连接健康状态和订阅。向 `POST /connectors` 提交平台和来源可验证匿名公开仓库。需要身份授权的连接使用 GitHub 网页授权流程。`POST /connectors/:id/sync` 立即检查；出现历史缺口时传 `resetGap: true` 接受新起点。`POST /connectors/:id/disconnect` 停止读取并清除凭据。 |
 | 订阅 | `GET /connectors/drafts/:id` 读取主对话建议的预览。`POST /connector-subscriptions` 提交请求键、连接、事件、条件、项目和指令；编辑时附上订阅编号和版本。`POST /connector-subscriptions/:id` 按版本暂停或恢复。`GET /connectors/:id/history?search=…` 读取最近 100 个事件，或按事件编号、资源全名精确查找，同时返回订阅判定和委托编号。 |
 | 系统 | GET /health、/system/status、/settings、/agent-connections；POST /agent-connections/check |
 | 运行监测 | GET /system/monitor：`sampledAt`、`processes`（采样失败为 null）、`tasks`；仅在读取时采样，3 秒内复用进程快照。 |
