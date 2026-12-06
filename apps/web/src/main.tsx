@@ -176,7 +176,7 @@ function App() {
             aria-label={msg("Close navigation")}
           />
         )}
-        <div className={"surface" + (page === "chat" ? " chat-surface" : "")}>
+        <div className={"surface" + (page === "chat" ? " chat-surface" : page === "inbox" ? " inbox-surface" : "")}>
           <header className="topbar">
             <div>
               <button
