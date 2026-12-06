@@ -8,6 +8,7 @@
   --rule: #e5e6e6;
   --panel-pad: clamp(15px, 2vw, 24px);
   --topbar-height: 46px;
+  scroll-padding-top: var(--topbar-height);
   --accent: #303030;
   --soft: #e8e8e8;
   --amber: var(--ink);
@@ -264,18 +265,16 @@ nav i {
   font-size: 0.9rem;
 }
 .topbar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--bg);
   height: var(--topbar-height);
   border-bottom: 1px solid var(--line);
   padding: 0 clamp(20px, 3.5vw, 50px);
   display: flex;
   align-items: center;
   justify-content: space-between;
-}
-.settings-topbar {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  background: var(--bg);
 }
 .settings-layout {
   --section-inset: calc(var(--topbar-height) + 16px);
@@ -286,7 +285,7 @@ nav i {
   align-items: start;
 }
 .settings-sections { grid-area: sections; min-width: 0; }
-.settings-section { scroll-margin-top: var(--section-inset); }
+.settings-section { scroll-margin-top: calc(var(--section-inset) - var(--topbar-height)); }
 .settings-section + .settings-section { margin-top: 14px; }
 /* Give the final heading room to reach the same reading position as the others. */
 .settings-section:last-child:not(:only-child) { min-height: calc(100dvh - var(--section-inset)); }
@@ -1326,8 +1325,8 @@ dialog::backdrop {
   }
   aside.open {
     transform: translateX(0);
-    top: 51px;
-    height: calc(100dvh - 51px);
+    top: var(--topbar-height);
+    height: calc(100dvh - var(--topbar-height));
     box-shadow: 12px 10px 26px #0002;
   }
   .topbar {
@@ -1523,6 +1522,7 @@ dialog::backdrop {
 }
 .chat-surface > .topbar {
   flex: none;
+  background: var(--paper);
 }
 .chat-surface > main {
   width: 100%;
@@ -1845,7 +1845,7 @@ dialog::backdrop {
   .nav-scrim {
     display: block;
     position: fixed;
-    inset: 51px 0 0;
+    inset: var(--topbar-height) 0 0;
     background: #0004;
     border: 0;
     border-radius: 0;

@@ -88,6 +88,9 @@ test("长会话只挂载阅读附近的行，向上加载和收到新消息时�
     expect(await page.locator(".chat-row").count()).toBeLessThan(50);
   }
   const anchor = total - 79 - 9 * 80;
+  await expect(page.getByRole("banner")).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("textbox", { name: "发到主对话" })).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
   const y = await top(anchor);
   const sync = page.waitForResponse((r) =>
     r.url().includes("conversation/changes?"),
