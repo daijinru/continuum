@@ -177,7 +177,7 @@ function App() {
           />
         )}
         <div className={"surface" + (page === "chat" ? " chat-surface" : "")}>
-          <div className="topbar">
+          <div className={page === "settings" ? "topbar settings-topbar" : "topbar"}>
             <div>
               <button
                 className="mobile"
