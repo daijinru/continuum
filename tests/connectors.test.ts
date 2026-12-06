@@ -5,13 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "../apps/api/src/server.ts";
 import { github } from "../apps/api/src/connectors/github/index.ts";
+import { githubDeviceFixture } from "./fixtures/github-device.ts";
 import type { SourceEvent } from "../apps/api/src/connectors/provider.ts";
 
 const fixture = JSON.parse(
   readFileSync(new URL("../apps/api/src/connectors/github/issue-labeled.json", import.meta.url), "utf8"),
 );
 function source() {
-  const state = { events: [fixture], code: 200, identity: 11, pages: [] as number[] };
+  const state = { events: [fixture], code: 200, identity: 99, pages: [] as number[], bearer: "" };
   const secrets = new Map<string, string>();
   const request: typeof fetch = async (url, init) => {
     const path = new URL(String(url));
@@ -20,10 +21,7 @@ function source() {
     if (state.code !== 200)
       return new Response(null, { status: state.code, headers: { "Retry-After": "60" } });
     if (!path.pathname.endsWith("/events")) return Response.json({ id: state.identity });
-    assert.match(
-      (init?.headers as Record<string, string>).Authorization,
-      /^Bearer fixture_(?:token|replacement)$/,
-    );
+    assert.equal(new Headers(init?.headers).get("authorization"), state.bearer ? "Bearer " + state.bearer : null);
     const page = Number(path.searchParams.get("page"));
     state.pages.push(page);
     return Response.json(state.events.slice((page - 1) * 2, page * 2), {
@@ -67,7 +65,9 @@ test("two subscriptions share one read, keep independent projects and retain the
   });
   const api = client(server);
   try {
-    const source = { provider: "github", source: "example/sample", token: "fixture_token" };
+    const source = { provider: "github", source: "example/sample" };
+    await api("/connectors", { ...source, token: "fixture_token" }, 422);
+    assert.equal(env.secrets.size, 0);
     const connection = await api("/connectors", source);
     const rule = {
       key: crypto.randomUUID(),
@@ -125,8 +125,11 @@ test("local GitHub pull → subscription → one ordinary commission → deliver
     const connection = await api("/connectors", {
       provider: "github",
       source: "Example/Sample",
-      token: "fixture_token",
     });
+    // Reopen a profile whose earlier release stored a personal token in Keychain.
+    env.state.bearer = "fixture_token";
+    env.secrets.set(connection, env.state.bearer);
+    server.db.run("UPDATE connector_connections SET has_secret=1 WHERE id=?", connection);
     const rule = {
       key: crypto.randomUUID(),
       connection,
@@ -227,25 +230,35 @@ test("local GitHub pull → subscription → one ordinary commission → deliver
 });
 
 test("access recovery retains the cursor; an unbridgeable gap requires an explicit reset", async () => {
+  let clock = Date.now();
+  const grant = githubDeviceFixture(() => clock);
+  grant.state.installed = true;
   const env = source(),
     server = await createServer({
       home: temp(),
       seed: false,
       worker: false,
-      connectors: { providers: [env.provider], credentials: env.credentials },
+      connectors: { providers: [env.provider], credentials: env.credentials, device: grant.connectors.device },
     });
   const api = client(server);
   try {
-    const payload = { provider: "github", source: "example/sample", token: "fixture_token" };
+    const payload = { provider: "github", source: "example/sample" };
     const id = await api("/connectors", payload);
+    env.secrets.set(id, "fixture_token");
+    server.db.run("UPDATE connector_connections SET has_secret=1 WHERE id=?", id);
     const url = "/connectors/" + id + "/sync";
     env.state.code = 401;
     await api(url, {}, 503);
     assert.equal((await api("/connectors")).connections[0].state, "access");
     env.state.code = 200;
     env.state.events.unshift({ ...fixture, id: 4010 });
-    assert.equal(await api("/connectors", { ...payload, token: "fixture_replacement" }), id);
-    assert.equal(env.secrets.get(id), "fixture_replacement");
+    const session = await api("/connectors/github/device", {});
+    const device = "/connectors/github/device/" + session.id;
+    clock += session.interval * 1000;
+    assert.equal((await api(device + "/poll", {})).phase, "choose");
+    env.state.bearer = "ghu_fixture_0";
+    assert.equal(await api(device + "/connect", { source: payload.source }), id);
+    assert.match(env.secrets.get(id)!, /^device1_/);
     await api(url, {});
     assert.equal((await api("/connectors/" + id + "/history"))[0].event_id, "4010");
     env.state.events = [{ ...fixture, id: 5000 }];

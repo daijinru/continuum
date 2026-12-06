@@ -1,11 +1,15 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, CircleCheck } from "lucide-react";
 import { api, useApp } from "./lib.tsx";
-import { msg } from "./i18n.ts";
+import { msg, type Message } from "./i18n.ts";
 
 const verification = "https://github.com/login/device";
 type Session = { id: string; userCode: string; expiresAt: number; interval: number };
-export function GitHubAuthorization({ installUrl, target }: { installUrl: string; target?: string }) {
+export function GitHubAuthorization({ installUrl, target, startLabel }: {
+  installUrl: string;
+  target?: string;
+  startLabel: Message;
+}) {
   const [session, setSession] = useState<Session>();
   const [phase, setPhase] = useState<"idle" | "starting" | "pending" | "choose" | "saving">("idle");
   const [error, setError] = useState("");
@@ -131,7 +135,7 @@ export function GitHubAuthorization({ installUrl, target }: { installUrl: string
       setSession(undefined);
       setRepos(undefined);
       select("");
-      notice(msg("Source verified"));
+      notice(msg("Now watching {0}", selected));
       update();
     } catch (e) {
       if (mounted.current) {
@@ -150,7 +154,7 @@ export function GitHubAuthorization({ installUrl, target }: { installUrl: string
           rel="noreferrer"
           onClick={() => void start()}
         >
-          {msg("Authorize with GitHub")}
+          {msg(startLabel)}
           <ArrowUpRight size={15} aria-hidden="true" />
         </a>
       )}
@@ -171,35 +175,34 @@ export function GitHubAuthorization({ installUrl, target }: { installUrl: string
       )}
       {(phase === "choose" || phase === "saving") && session && (
         <>
-          <p>
-            {msg(
-              "Install the app on your GitHub account or organization and select the repositories it may read.",
-            )}{" "}
-            <a href={installUrl} target="_blank" rel="noreferrer">
-              {msg("Manage GitHub installation")}
-            </a>
+          <p className="github-authorized" role="status">
+            <CircleCheck size={16} aria-hidden="true" />{msg("Authorized")}
           </p>
-          {repos?.length === 0 && (
-            <p role="status">{msg("No authorized repository is available. Check the installation, then reload.")}</p>
-          )}
-          <button disabled={phase === "saving" || loadingRepos} onClick={() => void list(session.id)}>
-            {msg("Reload authorized repositories")}
-          </button>
           <label>
-            {msg("Authorized repository")}
-            <select disabled={phase === "saving"} value={selected} onChange={(e) => select(e.target.value)}>
+            {msg("Select a repository to watch")}
+            <select disabled={loadingRepos || !repos?.length || phase === "saving"} value={selected} onChange={(e) => select(e.target.value)}>
               <option value="">{msg("Choose a repository")}</option>
               {repos?.map((n) => (
                 <option key={n}>{n}</option>
               ))}
             </select>
           </label>
+          {repos?.length === 0 && (
+            <p>{msg("No authorized repository is available. Check the installation, then reload.")}</p>
+          )}
           <button className="primary" disabled={!selected || phase === "saving" || loadingRepos} onClick={() => void save()}>
-            {msg("Connect repository")}
+            {msg("Watch this repository")}
           </button>
+          <button disabled={phase === "saving"} onClick={() => void cancel()}>{msg("Cancel")}</button>
+          <div className="actions github-repository-access">
+            <a href={installUrl} target="_blank" rel="noreferrer">{msg("Manage GitHub installation")}</a>
+            <button disabled={phase === "saving" || loadingRepos} onClick={() => void list(session.id)}>
+              {msg("Reload authorized repositories")}
+            </button>
+          </div>
         </>
       )}
-      {(phase === "pending" || phase === "choose") && (
+      {phase === "pending" && (
         <button onClick={() => void cancel()}>{msg("Cancel")}</button>
       )}
       {error && (

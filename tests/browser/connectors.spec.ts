@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { createServer } from "../../apps/api/src/server.ts";
 import { github } from "../../apps/api/src/connectors/github/index.ts";
 
-test("connect, preview a chat rule, inspect the triggering issue and disconnect", async ({ page }) => {
+test("preview a chat rule on an existing connection, inspect the triggering issue and disconnect", async ({ page }) => {
   const sample = JSON.parse(
     readFileSync(new URL("../../apps/api/src/connectors/github/issue-labeled.json", import.meta.url), "utf8"),
   );
@@ -31,10 +31,12 @@ test("connect, preview a chat rule, inspect the triggering issue and disconnect"
   try {
     const project = server.db.workspace(mkdtempSync(join(tmpdir(), "connector-project-")), "Amber");
     const base = await server.app.listen({ host: "127.0.0.1", port: 0 });
+    const existing = await page.request.post(base + "/api/v1/connectors", {
+      headers: { "x-continuum-token": server.token },
+      data: { provider: "github", source: "example/sample" },
+    });
+    expect(existing.ok()).toBeTruthy();
     await page.goto(base + "/#settings/connectors");
-    if (server.connectors.device.app) await page.getByText("公开仓库或手动令牌", {exact:true}).click();
-    await page.getByLabel("仓库（owner/name）").fill("example/sample");
-    await page.getByRole("button", { name: "验证并连接" }).click();
     await expect(page.getByRole("heading", { name: "example/sample" })).toBeVisible();
 
     await page.goto(base + "/#chat");
