@@ -37,7 +37,7 @@ test("preview a chat rule on an existing connection, inspect the triggering issu
     });
     expect(existing.ok()).toBeTruthy();
     await page.goto(base + "/#settings/connectors");
-    await expect(page.getByText("启用订阅后，当监听的仓库或项目中的 Issue 被加上指定标签时，Continuum 会启动相应任务。")).toBeVisible();
+    await expect(page.getByText("启用订阅后，在监听的仓库或项目中给 Issue 加上指定的 GitHub 标签或 GitLab 标记，即可触发任务。")).toBeVisible();
     await expect(page.getByRole("heading", { name: "example/sample" })).toBeVisible();
 
     const group = page.getByRole("button", { name: /GitHub.*监听 1 个仓库/ });

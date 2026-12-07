@@ -7,8 +7,8 @@ export function connectorMessage(db: Store, b: ChatInput, text: string, reply?: 
   if (b.images?.length) return;
   const pause = /^(?:请)?暂停.{0,60}订阅|^pause\b.{0,60}\bsubscription/i.test(text);
   const setup =
-    /(?:连接器|connector|issue.*(?:标签|label)|(?:标签|label).*issue)/i.test(text) &&
-    /(?:订阅|监听|每当|每次|当.{0,100}标签|(?:when|whenever|subscribe|watch)\b.{0,150}(?:label|issue)|设置.{0,20}连接器)/i.test(
+    (/(?:连接器|connector)/i.test(text) || (/issue/i.test(text) && /标签|label|标记(?!为|成)/i.test(text))) &&
+    /(?:订阅|监听|每当|每次|当.{0,100}(?:标签|标记(?!为|成))|(?:when|whenever|subscribe|watch)\b.{0,150}(?:label|issue)|设置.{0,20}连接器)/i.test(
       text,
     );
   if (!setup && !pause) return;
@@ -67,8 +67,8 @@ export function draftFromChat(db: Store, id: string) {
     .projects()
     .filter((p) => p.enabled && text.toLowerCase().includes(String(p.name).toLowerCase()));
   const filter =
-    text.match(/(?:加上?|新增|打上|添加)\s*[\x60“"'「]?([\w.-]+)[\x60”"'」]?\s*标签/i)?.[1] ??
-    text.match(/(?:label(?:ed)?|标签)\s*[:为是]?\s*[\x60“"'「]?([\w.-]+)/i)?.[1];
+    text.match(/(?:加上?|新增|打上|添加)\s*[\x60“"'「]?([\w.-]+)[\x60”"'」]?\s*(?:标签|标记)/i)?.[1] ??
+    text.match(/(?:label(?:ed)?|标签|标记)\s*[:为是]?\s*[\x60“"'「]?([\w.-]+)/i)?.[1];
   const instruction = text
     .split(/[，,；;]/)
     .slice(1)

@@ -1,13 +1,15 @@
 import type { z } from "zod";
 import type { providerInfo } from "../../../../packages/contracts/src/connectors.ts";
 
-export const issueLabelAdded = {
-  type: "issue.labeled",
-  name: { en: "Specified label added to an issue", zh: "Issue 被添加指定标签" },
-  field: "label",
-  fieldLabel: { en: "Label", zh: "标签" },
-  example: "bug",
-};
+export function issueLabelAdded(chineseTerm: "标签" | "标记") {
+  return {
+    type: "issue.labeled",
+    name: { en: "Specified label added to an issue", zh: "Issue 被添加指定" + chineseTerm },
+    field: "label",
+    fieldLabel: { en: "Label", zh: chineseTerm },
+    example: "bug",
+  };
+}
 
 export interface SourceEvent {
   id: string;
