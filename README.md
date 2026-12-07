@@ -63,6 +63,7 @@ GitHub Actions builds the tagged commit on an Apple silicon Mac, then unzips and
 
 - Main chat confirms both arrangements. A watch reports new matches, while a daily report arrives on schedule even if there are none. Failed reads are recorded separately.
 - **Check progress** reads existing records and preserves the composer draft. Use **Reply** under a delivery to change that assignment’s instructions. Replies quote the original message. Starting from an assignment quotes its title. Follow the quote to revisit the source, including after a reload.
+- Open **Inbox** directly from the sidebar between **Main chat** and **My assignments** to review pending requests.
 - **My assignments** shows schedules and history. **Daily briefing** collects deliveries and pending decisions. Expand **Related records** to trace a result.
 - **Run monitor** shows active, scheduled, paused, and decision-blocked assignments, plus CPU and resident memory for the service and its children. Open a linked run from the process details. Sampling runs while the monitor is visible.
 - Press ⌘K to focus the composer and ⌘↵ to send.

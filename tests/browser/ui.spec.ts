@@ -103,6 +103,25 @@ test("工作台流程、主题、移动端、七个验收截图与控制台", as
   ).toBe(true);
   expect(errors).toEqual([]);
 });
+for (const width of [1440, 390]) {
+  test(`收件箱可从工作台主菜单直接打开（${width}px）`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/#chat");
+    const menu = page.getByRole("button", { name: "切换导航" });
+    if (width === 390) await menu.click();
+    const sidebar = page.locator("#navigation");
+    const links = sidebar.getByRole("navigation").first().getByRole("link");
+    await expect(links).toHaveText(["主对话", "收件箱", "我的委托"]);
+    const inbox = sidebar.getByRole("link", { name: "收件箱" });
+    await inbox.click();
+    await expect(page).toHaveURL(/#inbox$/);
+    if (width === 390) await menu.click();
+    await expect(inbox).toHaveAttribute("aria-current", "page");
+    await sidebar.getByText("更多工具", { exact: true }).click();
+    await expect(sidebar.locator("details").getByRole("link")).toHaveText(["今天", "活动记录"]);
+  });
+}
+
 test("实时流断开后从 Last-Event-ID 重放持久化事件", async ({ request }) => {
   const activity = (
     await (await request.get("/api/v1/activity?cursor=0")).json()

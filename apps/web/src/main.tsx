@@ -27,9 +27,9 @@ import { Activity, Inbox, Run, Settings } from "./Inspect.tsx";
 import "./style.css";
 const routes = [
   ["chat", "Main chat", MessageCircle],
-  ["today", "Today", PanelTop],
-  ["goals", "My assignments", Target],
   ["inbox", "Inbox", Tray],
+  ["goals", "My assignments", Target],
+  ["today", "Today", PanelTop],
   ["activity", "Activity", Pulse],
   ["monitor", "Run monitor", Pulse],
   ["settings", "Settings", Gear],
@@ -121,7 +121,7 @@ function App() {
           </div>
           <nav>
             {routes
-              .filter(([key]) => key === "chat" || key === "goals")
+              .filter(([key]) => key === "chat" || key === "inbox" || key === "goals")
               .map(([key, title, Icon]) => (
                 <a
                   className={section === key ? "active" : ""}
@@ -143,11 +143,6 @@ function App() {
                   aria-current={section === "today" ? "page" : undefined}
                 >
                   <PanelTop size={16} />{msg("Today")}</a>
-                <a
-                  href="#inbox"
-                  aria-current={section === "inbox" ? "page" : undefined}
-                >
-                  <Tray size={16} />{msg("Inbox")}</a>
                 <a
                   href="#activity"
                   aria-current={section === "activity" ? "page" : undefined}
