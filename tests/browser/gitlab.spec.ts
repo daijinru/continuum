@@ -25,8 +25,11 @@ test("register a self-hosted GitLab, approve in the browser and change watched p
   try {
     const base = await server.app.listen({ host: "127.0.0.1", port: 0 });
     await page.goto(base + "/#settings/connectors");
-    await page.getByRole("button", { name: "添加 GitLab 服务" }).click();
-    await page.getByLabel("GitLab 服务地址").fill(privateBase);
+    const platform = page.getByRole("region", { name: "GitLab", exact: true });
+    const add = platform.getByRole("button", { name: "添加服务", exact: true });
+    await expect(platform.getByText(/GitLab.com 或自建服务/)).toBeVisible();
+    await add.click();
+    await platform.getByLabel("GitLab 服务地址").fill(privateBase);
     await page.getByRole("button", { name: "继续", exact: true }).click();
     await page.getByText("首次登记 OAuth 应用").click();
     await expect(page.getByLabel(/Redirect URI/)).toHaveValue(
@@ -60,7 +63,7 @@ test("register a self-hosted GitLab, approve in the browser and change watched p
       client_id: "team-client",
       redirect_uri: callback,
     });
-    await page.getByRole("button", { name: "添加 GitLab 服务" }).click();
+    await add.click();
     await page.getByRole("button", { name: "导入团队配置" }).click();
     await page.getByLabel("团队配置", { exact: true }).fill(config);
     await page.getByRole("button", { name: "保存应用配置" }).click();
@@ -178,10 +181,19 @@ test("keep same-named projects in independent groups and manage watches from a n
     }
     const base = await server.app.listen({ host: "127.0.0.1", port: 0 });
     await page.goto(base + "/#settings/connectors");
-    const company = page.getByRole("region", { name: /GitLab.*gitlab.example.test/ });
-    const cloud = page.getByRole("region", { name: /GitLab.*gitlab\.com/ });
-    await expect(page.getByRole("heading", { name: "GitLab 服务", exact: true })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "添加 GitLab 服务" })).toHaveCount(1);
+    const platform = page.getByRole("region", { name: "GitLab", exact: true });
+    const company = platform.getByRole("region", { name: /gitlab\.example\.test.*@sam/ });
+    const cloud = platform.getByRole("region", { name: /gitlab\.com.*@sam/ });
+    const add = platform.getByRole("button", { name: "添加服务", exact: true });
+    await expect(page.getByRole("button", { name: "添加服务", exact: true })).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "刷新全部状态" })).toBeVisible();
+    await expect(platform.getByRole("button", { name: "刷新全部状态" })).toHaveCount(0);
+    await add.press("Enter");
+    await expect(platform.getByLabel("GitLab 服务地址")).toBeVisible();
+    await expect(company).toBeVisible();
+    await expect(cloud).toBeVisible();
+    await platform.getByRole("button", { name: "取消", exact: true }).click();
+    await expect(add).toBeFocused();
     await expect(page.getByRole("checkbox", { name: "手动授权" })).toHaveCount(0);
     const companyGear = company.getByRole("button", { name: "服务设置" });
     await companyGear.click();
@@ -189,8 +201,8 @@ test("keep same-named projects in independent groups and manage watches from a n
     await expect(company.getByLabel(/Redirect URI/)).toHaveValue(gitlab.pkce.redirect(privateBase));
     await expect(cloud.getByText("应用配置")).toHaveCount(0);
     await companyGear.click();
-    const companyToggle = company.getByRole("button", { name: /GitLab.*@sam/ });
-    const cloudToggle = cloud.getByRole("button", { name: /GitLab.*@sam/ });
+    const companyToggle = company.getByRole("button", { name: /@sam/ });
+    const cloudToggle = cloud.getByRole("button", { name: /@sam/ });
     await expect(companyToggle).toHaveAttribute("aria-expanded", "false");
     await expect(companyToggle).toContainText("1 项需要处理");
     await companyToggle.focus();
@@ -203,6 +215,8 @@ test("keep same-named projects in independent groups and manage watches from a n
     await expect(companyToggle).toHaveAttribute("aria-expanded", "false");
     await expect(cloudToggle).toHaveAttribute("aria-expanded", "true");
     await page.setViewportSize({ width: 390, height: 844 });
+    await expect(add).toBeInViewport();
+    expect(await platform.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     const manage = company.getByRole("button", { name: "管理监听项目" });
     await manage.click();
     const panel = page.getByRole("dialog", { name: "管理监听项目" });
@@ -261,8 +275,8 @@ test("open shared GitLab settings from the right account and resume its reauthor
     }
     const base = await server.app.listen({ host: "127.0.0.1", port: 0 });
     await page.goto(base + "/#settings/connectors");
-    const sam = page.getByRole("region", { name: /GitLab.*@sam/ });
-    const lee = page.getByRole("region", { name: /GitLab.*@lee/ });
+    const sam = page.getByRole("region", { name: /@sam/ });
+    const lee = page.getByRole("region", { name: /@lee/ });
     await expect(page.getByRole("region", { name: /gitlab.example.test/ })).toHaveCount(2);
     await sam.getByRole("button", { name: "服务设置" }).click();
     await lee.getByRole("button", { name: "服务设置" }).click();

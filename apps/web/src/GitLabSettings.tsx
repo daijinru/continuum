@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
+import { Gitlab, Plus } from "lucide-react";
 import type { ConnectorView } from "../../../packages/contracts/src/connectors.ts";
 import { Action, api, field, Form, useApp } from "./lib.tsx";
 import { msg } from "./i18n.ts";
@@ -8,7 +9,55 @@ type Setup = { base: string; redirect: string };
 type Instance = ConnectorView["gitlab"]["instances"][number];
 type Session = { id: string; url: string; card?: string; manualInstance?: string };
 
-export function GitLabRegistration({ close }: { close: () => void }) {
+export function GitLabConnector({
+  hasServices,
+  children,
+}: {
+  hasServices: boolean;
+  children: React.ReactNode;
+}) {
+  const [registering, setRegistering] = useState(false);
+  const title = useId();
+  const formId = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  function close() {
+    setRegistering(false);
+    trigger.current?.focus();
+  }
+  return (
+    <section className="watch-group gitlab-connector" aria-labelledby={title}>
+      <div className="watch-group-header">
+        <div className="watch-group-identity">
+          <span className="tile">
+            <Gitlab size={20} aria-hidden="true" />
+          </span>
+          <div className="watch-group-caption">
+            <h3 id={title}>GitLab</h3>
+            {!hasServices && !registering && (
+              <span className="watch-group-meta">{msg("Connect GitLab.com or a self-hosted service.")}</span>
+            )}
+          </div>
+        </div>
+        <button
+          type="button"
+          ref={trigger}
+          aria-expanded={registering}
+          aria-controls={formId}
+          onClick={() => setRegistering(!registering)}
+        >
+          <Plus size={16} aria-hidden="true" />
+          {msg("Add service")}
+        </button>
+      </div>
+      <div id={formId} className="gitlab-registration" hidden={!registering}>
+        {registering && <GitLabRegistration close={close} />}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function GitLabRegistration({ close }: { close: () => void }) {
   const [base, setBase] = useState("https://gitlab.com");
   const [setup, setSetup] = useState<Setup>();
   const [importing, setImporting] = useState(false);
