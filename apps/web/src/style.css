@@ -2034,12 +2034,10 @@ dialog::backdrop {
 .selected-project button { border: 0; margin: 0; min-height: 24px; padding: 2px; background: transparent; }
 .compose-entry .send-btn.with-project { border-radius: 6px; width: auto; height: auto; padding: 4px 8px; }
 
-.gitlab-settings { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 18px; }
-.gitlab-settings > :is(form, section, .gitlab-pending, .error) { grid-column: 1 / -1; min-width: 0; }
-.gitlab-instance, .gitlab-account { display: grid; gap: 10px; overflow-wrap: anywhere; }
+#connector-settings > .section-head { flex-wrap: wrap; }
+.gitlab-instance { display: grid; gap: 14px; padding: 16px; overflow-wrap: anywhere; border-top: 1px solid var(--rule); }
 .gitlab-instance details > label { margin: 8px 0; }
-.gitlab-settings summary { cursor: pointer; }
-.gitlab-instance > .section-head { flex-wrap: wrap; gap: 8px; }
+.gitlab-instance summary { cursor: pointer; }
 .gitlab-manual-toggle { display: inline-flex; align-items: center; gap: 6px; margin: 0; cursor: pointer; }
 .gitlab-manual-toggle input { width: 16px; height: 16px; padding: 0; margin: 0; accent-color: var(--ink); }
 .gitlab-manual-signin { display: grid; gap: 8px; min-width: 0; }
@@ -2091,7 +2089,6 @@ dialog::backdrop {
 #connector-settings .actions, .watch-drawer .actions { gap: 10px 12px; }
 #connector-settings form .actions { margin-top: 12px; }
 #connector-settings .actions button { margin-top: 0; }
-.gitlab-instance { border-top: 1px solid var(--rule); padding-top: 14px; gap: 14px; }
 
 dialog.watch-drawer {
   position: fixed; inset: 0 0 0 auto; margin: 0; width: min(30rem, 100%); max-width: 100%;
@@ -2125,8 +2122,7 @@ dialog.watch-drawer {
   .watch-source-meta { grid-row: 2; }
   .watch-source-toggle .watch-chevron { grid-column: 2; grid-row: 1 / 3; }
   #connector-settings :is(button, .btn) { min-height: 44px; }
-  .gitlab-settings { grid-template-columns: minmax(0,1fr); }
-  .gitlab-settings > button { justify-self: start; }
+  .watch-group-actions button[aria-expanded] { min-width: 44px; }
 }
 @media (max-width: 540px) {
   dialog.watch-drawer { border-radius: 0; }

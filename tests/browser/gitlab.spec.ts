@@ -180,6 +180,15 @@ test("keep same-named projects in independent groups and manage watches from a n
     await page.goto(base + "/#settings/connectors");
     const company = page.getByRole("region", { name: /GitLab.*gitlab.example.test/ });
     const cloud = page.getByRole("region", { name: /GitLab.*gitlab\.com/ });
+    await expect(page.getByRole("heading", { name: "GitLab 服务", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "添加 GitLab 服务" })).toHaveCount(1);
+    await expect(page.getByRole("checkbox", { name: "手动授权" })).toHaveCount(0);
+    const companyGear = company.getByRole("button", { name: "服务设置" });
+    await companyGear.click();
+    await company.getByText("应用配置", { exact: true }).click();
+    await expect(company.getByLabel(/Redirect URI/)).toHaveValue(gitlab.pkce.redirect(privateBase));
+    await expect(cloud.getByText("应用配置")).toHaveCount(0);
+    await companyGear.click();
     const companyToggle = company.getByRole("button", { name: /GitLab.*@sam/ });
     const cloudToggle = cloud.getByRole("button", { name: /GitLab.*@sam/ });
     await expect(companyToggle).toHaveAttribute("aria-expanded", "false");
@@ -222,6 +231,62 @@ test("keep same-named projects in independent groups and manage watches from a n
     await expect(panel).toHaveCount(0);
     await expect(manage).toBeFocused();
     await expect(companyToggle).toContainText("监听 2 个项目");
+  } finally {
+    await server.app.close();
+  }
+});
+
+test("open shared GitLab settings from the right account and resume its reauthorization after reload", async ({
+  page,
+}) => {
+  const f = await gitlabFixture();
+  const server = await createServer({
+    home: mkdtempSync(join(tmpdir(), "gitlab-card-")),
+    seed: false,
+    worker: false,
+    connectors: f.connectors,
+  });
+  try {
+    const gitlab = server.connectors.gitlab;
+    const instance = gitlab.saveConfiguration({ base: privateBase, client_id: "team" });
+    for (const [id, username] of [
+      [25, "sam"],
+      [26, "lee"],
+    ] as const) {
+      Object.assign(f.user, { id, username });
+      const attempt = await gitlab.start(instance, true);
+      await gitlab.pkce.submitManual(attempt.id, f.callback(attempt.url).href);
+      const account = gitlab.pkce.status(attempt.id).account!;
+      await server.connectors.watchGitLab(account, [firstProject]);
+    }
+    const base = await server.app.listen({ host: "127.0.0.1", port: 0 });
+    await page.goto(base + "/#settings/connectors");
+    const sam = page.getByRole("region", { name: /GitLab.*@sam/ });
+    const lee = page.getByRole("region", { name: /GitLab.*@lee/ });
+    await expect(page.getByRole("region", { name: /gitlab.example.test/ })).toHaveCount(2);
+    await sam.getByRole("button", { name: "服务设置" }).click();
+    await lee.getByRole("button", { name: "服务设置" }).click();
+    await expect(sam.getByRole("checkbox", { name: "手动授权" })).toHaveCount(0);
+    await lee.getByText("应用配置", { exact: true }).click();
+    await lee.getByRole("button", { name: "编辑应用配置" }).click();
+    await lee.getByLabel("Application ID").fill("updated-team");
+    await lee.getByRole("button", { name: "保存应用配置" }).click();
+    await sam.getByRole("button", { name: "前往授权设置" }).click();
+    await sam.getByRole("checkbox", { name: "手动授权" }).check();
+    await sam.getByRole("button", { name: "使用 GitLab 授权" }).click();
+    const link = sam.getByRole("link", { name: "打开 GitLab 授权页" });
+    await expect(link).toBeVisible();
+    await page.reload();
+    await expect(link).toBeVisible();
+    await expect(lee.getByRole("link", { name: "打开 GitLab 授权页" })).toHaveCount(0);
+    Object.assign(f.user, { id: 25, username: "sam" });
+    await sam.getByLabel("粘贴完整回调地址").fill(f.callback((await link.getAttribute("href"))!).href);
+    await sam.getByRole("button", { name: "完成授权" }).click();
+    const panel = page.getByRole("dialog", { name: "管理监听项目" });
+    await expect(panel).toContainText("@sam");
+    await panel.getByRole("button", { name: "关闭" }).click();
+    await expect(sam.getByRole("button", { name: "管理监听项目" })).toBeVisible();
+    await expect(lee.getByRole("button", { name: "前往授权设置" })).toBeVisible();
   } finally {
     await server.app.close();
   }
