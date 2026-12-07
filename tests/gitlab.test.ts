@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtempSync, readFileSync } from "node:fs";
+import { createServer as createSocket } from "node:net";
+import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Store } from "../apps/api/src/db.ts";
@@ -260,4 +262,85 @@ test("edit a migrated GitLab application, retain watches for its issuer and isol
     0,
   );
   assert.notEqual(await approve(await start()), oldAccount);
+});
+
+test("manual GitLab PKCE accepts the matching callback once with the loopback port occupied", async (t) => {
+  const f = await gitlabFixture();
+  const server = await createServer({
+    home: mkdtempSync(join(tmpdir(), "gitlab-manual-")),
+    seed: false,
+    worker: false,
+    connectors: f.connectors,
+  });
+  t.after(() => server.app.close());
+  const occupied = createSocket().listen(f.connectors.gitlab.port, "127.0.0.1");
+  await once(occupied, "listening");
+  t.after(() => {
+    if (occupied.listening) occupied.close();
+  });
+  const root = "/api/v1/connectors/gitlab";
+  const post = (path: string, payload: object) =>
+    server.app.inject({
+      method: "POST",
+      url: root + path,
+      headers: { "x-continuum-token": server.token },
+      payload,
+    });
+  const instance = server.connectors.gitlab.saveConfiguration({ base: privateBase, client_id: "team" });
+  const authorize = "/instances/" + instance + "/authorize";
+  const start = async () => {
+    const res = await post(authorize, { manual: true });
+    assert.equal(res.statusCode, 200, res.body);
+    const { id, url } = res.json().data;
+    const path = "/authorization/" + id;
+    return { id, url, path, paste: (callback: string) => post(path + "/callback", { callback }) };
+  };
+  assert.equal((await post(authorize, {})).statusCode, 409);
+  const session = await start();
+  const redirect = f.callback(session.url);
+  const pending = (await post(session.path + "/status", {})).json().data;
+  assert.deepEqual(pending.manual, { instance, url: session.url });
+  const wrongState = new URL(redirect);
+  wrongState.searchParams.set("state", "different-attempt");
+  const wrongTarget = new URL(redirect);
+  wrongTarget.pathname = "/other-service";
+  for (const input of [
+    wrongState.href,
+    wrongTarget.href,
+    redirect.search,
+    redirect.href + "&code=duplicate",
+  ]) {
+    const invalid = await session.paste(input);
+    assert.equal(invalid.statusCode, 422);
+    assert.ok(!invalid.body.includes(redirect.searchParams.get("code")!));
+  }
+  assert.equal(f.clocks.exchanges, 0);
+  const responses = await Promise.all([session.paste(redirect.href), session.paste(redirect.href)]);
+  assert.deepEqual(responses.map((r) => r.statusCode).sort(), [200, 409]);
+  const result = (await post(session.path + "/status", {})).json().data;
+  assert.equal(result.status, "authorized");
+  assert.equal(result.manual, undefined);
+  assert.equal((await post("/accounts/" + result.account + "/repositories", {})).statusCode, 200);
+
+  const cancelled = await start();
+  await post(cancelled.path + "/cancel", {});
+  assert.equal((await cancelled.paste(f.callback(cancelled.url).href)).statusCode, 409);
+  const expired = await start();
+  f.clocks.now += 300001;
+  assert.equal((await expired.paste(f.callback(expired.url).href)).statusCode, 409);
+  assert.equal((await post(expired.path + "/status", {})).json().data.status, "expired");
+  const denied = await start();
+  const refusal = f.callback(denied.url);
+  refusal.searchParams.delete("code");
+  refusal.searchParams.set("error", "access_denied");
+  assert.equal((await denied.paste(refusal.href)).statusCode, 200);
+  assert.equal((await post(denied.path + "/status", {})).json().data.status, "denied");
+  assert.equal(f.clocks.exchanges, 1);
+  await new Promise<void>((resolve) => occupied.close(() => resolve()));
+  const automatic = (await post(authorize, {})).json().data;
+  assert.equal(
+    (await post("/authorization/" + automatic.id + "/callback", { callback: f.callback(automatic.url).href }))
+      .statusCode,
+    409,
+  );
 });

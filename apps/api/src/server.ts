@@ -156,7 +156,14 @@ export async function createServer(
     await Promise.allSettled(retired.map(a => connectors.removeGitLab(a.id)));
     return id;
   });
-  post("/connectors/gitlab/instances/:id/authorize", ({ id }) => connectors.gitlab.start(id));
+  post("/connectors/gitlab/instances/:id/authorize", ({ id, body }) => {
+    const { manual } = z.object({ manual: z.boolean().default(false) }).strict().parse(body ?? {});
+    return connectors.gitlab.start(id, manual);
+  });
+  post("/connectors/gitlab/authorization/:id/callback", ({ id, body }) => {
+    const { callback } = z.object({ callback: z.string().trim().min(1).max(8192) }).strict().parse(body);
+    return connectors.gitlab.pkce.submitManual(id, callback);
+  });
   post("/connectors/gitlab/authorization/:id/status", ({ id }) => connectors.gitlab.pkce.status(id));
   post("/connectors/gitlab/authorization/:id/cancel", ({ id }) => connectors.gitlab.pkce.cancel(id));
   post("/connectors/gitlab/accounts/:id/repositories", async ({ id }) =>

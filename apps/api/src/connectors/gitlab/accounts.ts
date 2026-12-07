@@ -172,13 +172,13 @@ export class GitLabAccounts {
   private async save(id: string, value: z.infer<typeof stored>) {
     await this.credentials.save(id, Buffer.from(JSON.stringify(value)).toString("base64url"));
   }
-  start(instance: string) {
+  start(instance: string, manual = false) {
     const { base, client_id, redirect_uri } = this.db.must(
       "SELECT base,client_id,redirect_uri FROM gitlab_instances WHERE id=?",
       instance,
     );
     return this.pkce.start(
-      { instance, base, clientId: client_id, redirect: redirect_uri ?? this.pkce.redirect(base) },
+      { instance, base, clientId: client_id, manual, redirect: redirect_uri ?? this.pkce.redirect(base) },
       async (code, verifier, redirect) => {
         const grant = await this.token(base, client_id, {
           grant_type: "authorization_code",
