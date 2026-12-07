@@ -59,10 +59,10 @@ export function draftFromChat(db: Store, id: string) {
     id,
   );
   const text: string = row.body;
-  const repo = text.match(/\b([a-z0-9][a-z0-9-]*\/[a-z0-9_.-]+)\b/i)?.[1]?.toLowerCase();
+  const repo = text.match(/\b([a-z0-9_.-]+(?:\/[a-z0-9_.-]+)+)\b/i)?.[1];
   const sources = db.all("SELECT id,source FROM connector_connections WHERE state!='disconnected'");
-  const source =
-    sources.find((c) => c.source === repo) ?? (!repo && sources.length === 1 ? sources[0] : null);
+  const matches = repo ? sources.filter(c => c.source.toLowerCase() === repo.toLowerCase()) : sources;
+  const source = matches.length === 1 ? matches[0] : undefined;
   const projects = db
     .projects()
     .filter((p) => p.enabled && text.toLowerCase().includes(String(p.name).toLowerCase()));
@@ -80,6 +80,6 @@ export function draftFromChat(db: Store, id: string) {
     project: row.project_id ?? (projects.length === 1 ? projects[0].id : ""),
     filter: filter ?? "",
     instruction,
-    source: repo ?? "",
+    source: source?.source ?? repo ?? "",
   };
 }

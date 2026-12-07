@@ -3,12 +3,13 @@ import { CircleCheck } from "lucide-react";
 import type { ConnectorView } from "../../../packages/contracts/src/connectors.ts";
 import { api, useApp } from "./lib.tsx";
 import { msg } from "./i18n.ts";
-import { GitHubRepositoryPicker } from "./GitHubRepositoryPicker.tsx";
+import { RepositoryPicker } from "./RepositoryPicker.tsx";
 
 type WatchResult = { source: string; id: string } | { source: string; error: string };
 
-export function GitHubWatchManager({
+export function RepositoryWatchManager({
   account,
+  provider = "github",
   installUrl,
   target,
   connections,
@@ -18,15 +19,17 @@ export function GitHubWatchManager({
   authorize,
 }: {
   account: string;
-  installUrl: string;
+  provider?: string;
+  installUrl?: string;
   target?: string;
   connections: ConnectorView["connections"];
   fresh: boolean;
   reauthorize: boolean;
   close: () => void;
-  authorize: () => void;
+  authorize?: () => void;
 }) {
-  const base = "/connectors/github/accounts/" + account;
+  const isGitLab = provider.startsWith("gitlab:");
+  const base = "/connectors/" + (isGitLab ? "gitlab" : "github") + "/accounts/" + account;
   const [watched, setWatched] = useState(
     () =>
       new Map(
@@ -34,7 +37,7 @@ export function GitHubWatchManager({
           .filter(
             (c) =>
               !reauthorize &&
-              c.provider === "github" &&
+              c.provider === provider &&
               !["disconnected", "disconnecting"].includes(c.state) &&
               (!target || c.source === target.toLowerCase()),
           )
@@ -56,7 +59,7 @@ export function GitHubWatchManager({
     try {
       const rows: { name: string }[] = await api(base + "/repositories", {});
       if (!mounted.current) return;
-      const names = [...new Set(rows.map((r) => r.name.toLowerCase()))].filter(
+      const names = [...new Set(rows.map((r) => isGitLab ? r.name : r.name.toLowerCase()))].filter(
         (name) => !target || name === target.toLowerCase(),
       );
       const suggest = initial.current && names.length === 1;
@@ -129,7 +132,7 @@ export function GitHubWatchManager({
           {msg("Authorized")}
         </p>
       )}
-      <GitHubRepositoryPicker
+      <RepositoryPicker isGitLab={isGitLab}
         repositories={choices}
         selected={selected}
         disabled={saving || loading || !choices.length}
@@ -140,7 +143,7 @@ export function GitHubWatchManager({
         }
       />
       {!loading && !listFailed && !choices.length && (
-        <p>{msg("No authorized repository is available. Check the installation, then reload.")}</p>
+        <p>{msg(isGitLab ? "This account has no member projects." : "No authorized repository is available. Check the installation, then reload.")}</p>
       )}
       {removals.length > 0 && (
         <p>{msg("Stopping a watch pauses its subscriptions and keeps its history.")}</p>
@@ -156,13 +159,13 @@ export function GitHubWatchManager({
         {msg("Cancel")}
       </button>
       <div className="actions github-repository-access">
-        <a href={installUrl} target="_blank" rel="noreferrer">
+        {installUrl && <a href={installUrl} target="_blank" rel="noreferrer">
           {msg("Manage GitHub installation")}
-        </a>
+        </a>}
         <button disabled={saving || loading} onClick={() => void reload()}>
           {msg("Reload authorized repositories")}
         </button>
-        {listFailed && !saving && (
+        {authorize && listFailed && !saving && (
           <a href="https://github.com/login/device" target="_blank" rel="noreferrer" onClick={authorize}>
             {msg("Reauthorize with GitHub")}
           </a>

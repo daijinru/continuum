@@ -7,6 +7,7 @@ import type {
 } from "../../../packages/contracts/src/connectors.ts";
 import { api, Action, dt, field, Form, Status, useApp, useData, useLoad, type Data } from "./lib.tsx";
 import { locale, msg, type Message } from "./i18n.ts";
+import { GitLabSettings } from "./GitLabSettings.tsx";
 import { GitHubAuthorization } from "./GitHubAuthorization.tsx";
 
 type Rule = ConnectorView["subscriptions"][number];
@@ -52,7 +53,7 @@ export function ConnectorSettings({
         {data.connections.length > 0 && <button onClick={update}>{msg("Refresh status")}</button>}
       </div>
       {draft.data && <blockquote>{draft.data.text}</blockquote>}
-      {data.providers.map((p) => (
+      {data.providers.filter(p => !p.id.startsWith("gitlab:")).map((p) => (
         <Credentials
           key={p.id}
           provider={p}
@@ -62,6 +63,7 @@ export function ConnectorSettings({
           connections={data.connections}
         />
       ))}
+      <GitLabSettings settings={data.gitlab} connections={data.connections} />
       {data.connections
         .filter(
           (c) =>
@@ -77,7 +79,10 @@ export function ConnectorSettings({
             projects={projects}
             draft={
               draft.data &&
-              (draft.data.connection === c.id || (!draft.data.connection && draft.data.source === c.source))
+              (draft.data.connection === c.id ||
+                (!draft.data.connection && draft.data.source === c.source &&
+                  data.connections.filter(row => row.source === c.source && row.state !== "disconnected").length === 1 &&
+                  c.state !== "disconnected"))
                 ? draft.data
                 : undefined
             }
@@ -145,9 +150,12 @@ function ConnectionPanel({
   );
   const [showHistory, setShowHistory] = useState(false);
   const active = c.state === "ready";
+  const account = view.gitlab.accounts.find(a => c.provider === "gitlab:" + a.id);
+  const instance = view.gitlab.instances.find(i => i.id === account?.instance);
   return (
     <section className="connector-source">
       <h3>{c.source}</h3>
+      {account && <small>{instance?.base} · @{account.username}</small>}
       <p>
         {msg(states[c.state])} · {msg("Last successful check")} {c.last_success ? dt(c.last_success) : "—"}
         {["ready", "retry"].includes(c.state) && (
@@ -181,10 +189,10 @@ function ConnectionPanel({
           </Action>
         </p>
       )}
-      <details>
+      {!account && <details>
         <summary>{msg("Reauthorize connection")}</summary>
         <Credentials provider={provider} source={c.source} installUrl={view.githubInstallUrl} canManage={view.githubCanManage} connections={view.connections} />
-      </details>
+      </details>}
       {rules.map((r) => (
         <div className="listrow" key={r.id}>
           <div className="grow">

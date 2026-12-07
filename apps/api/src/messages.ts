@@ -1,4 +1,10 @@
 export const chinese = {
+  "A GitLab sign-in is already in progress.": "已有 GitLab 授权进行中，请先完成或取消。",
+  "The GitLab callback port is busy. Finish the other sign-in and try again.": "本机的 GitLab 回调端口已被占用，请结束占用后重试。",
+  "Enter the HTTPS base URL of your GitLab service.": "请输入 GitLab 服务的 HTTPS 根地址。",
+  "Choose a project from this GitLab account.": "请选择此 GitLab 账号可访问的成员项目。",
+  "Reconnect this GitLab account.": "请重新授权此 GitLab 账号。",
+  "Could not load GitLab projects. Check network access and try again.": "无法读取 GitLab 项目，请检查网络后重试。",
   "GitHub browser authorization has not been configured.": "尚未配置 GitHub 浏览器授权。",
   "Too many pending authorizations. Try again later.": "进行中的授权过多，请稍后再试。",
   "GitHub could not start device authorization. Check the app registration.": "GitHub 未能启动设备授权，请检查应用注册配置。",

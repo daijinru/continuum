@@ -128,8 +128,22 @@ const conversationRows = z.array(
 );
 import { memoryRow } from "./chat-memory.ts";
 
+const watchResults = z.array(z.union([
+    z.object({ source: str, id }), z.object({ source: str, error: str }),
+  ]));
+
 export const outputs: Record<string, ZodTypeAny> = {
   "GET /connectors": connectorView,
+  "POST /connectors/gitlab/setup": z.object({ base: str, redirect: str }),
+  "POST /connectors/gitlab/instances": id,
+  "POST /connectors/gitlab/instances/:id/authorize": z.object({ id, url: str }),
+  "POST /connectors/gitlab/authorization/:id/status": z.object({
+    status: z.enum(["pending", "exchanging", "authorized", "denied", "failed", "expired"]), account: id.optional(),
+  }),
+  "POST /connectors/gitlab/authorization/:id/cancel": z.boolean(),
+  "POST /connectors/gitlab/accounts/:id/repositories": z.array(z.object({ name: str })),
+  "POST /connectors/gitlab/accounts/:id/watch": watchResults,
+  "POST /connectors/gitlab/accounts/:id/disconnect": z.boolean(),
   "POST /connectors/github/device": z.object({ id, userCode: str, expiresAt: z.number(), interval: z.number() }),
   "POST /connectors/github/device/:id/poll": z.object({
     phase: z.enum(["pending", "choose", "denied", "expired"]),
@@ -141,9 +155,7 @@ export const outputs: Record<string, ZodTypeAny> = {
   "POST /connectors/github/device/:id/account": id,
   "POST /connectors/github/manager": id.nullable(),
   "POST /connectors/github/accounts/:id/repositories": z.array(z.object({ name: str })),
-  "POST /connectors/github/accounts/:id/watch": z.array(z.union([
-    z.object({ source: str, id }), z.object({ source: str, error: str }),
-  ])),
+  "POST /connectors/github/accounts/:id/watch": watchResults,
   "GET /connectors/:id/history": connectorHistory,
   "GET /connectors/drafts/:id": z.object({ text: str, connection: str, project: str, filter: str, instruction: str, source: str }),
   "POST /connectors": id,

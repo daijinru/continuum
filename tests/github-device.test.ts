@@ -129,6 +129,8 @@ test("an authorized repository can be watched after reopening an early version-3
     DROP TABLE connector_subscriptions;
     DROP TABLE connector_connections;
     DROP TABLE github_accounts;
+    DROP TABLE gitlab_accounts;
+    DROP TABLE gitlab_instances;
     DELETE FROM schema_migrations WHERE version > 37;
   `);
   previous.db.exec(readFileSync(new URL("./fixtures/connectors-v37-preview.sql", import.meta.url), "utf8"));

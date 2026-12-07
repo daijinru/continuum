@@ -2,8 +2,9 @@ import React, { useEffect, useId, useRef, useState } from "react";
 import { Check, ChevronDown } from "lucide-react";
 import { msg } from "./i18n.ts";
 
-export function GitHubRepositoryPicker({ repositories, selected, onToggle, disabled }: {
+export function RepositoryPicker({ repositories, selected, onToggle, disabled, isGitLab }: {
   repositories: string[];
+  isGitLab?: boolean;
   selected: string[];
   onToggle: (name: string) => void;
   disabled: boolean;
@@ -46,7 +47,7 @@ export function GitHubRepositoryPicker({ repositories, selected, onToggle, disab
   return (
     <div className="repository-picker" ref={picker}>
       <div className="repository-picker-heading">
-        <label id={id + "-label"} htmlFor={id}>{msg("Select a repository to watch")}</label>
+        <label id={id + "-label"} htmlFor={id}>{msg(isGitLab ? "Select projects to watch" : "Select a repository to watch")}</label>
         {open && <small aria-live="polite">{msg("{0} repositories selected", selected.length)}</small>}
       </div>
       <div className="repository-input">

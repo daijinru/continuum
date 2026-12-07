@@ -53,7 +53,14 @@ export const connectorHistory = z.array(
   }),
 );
 export type ConnectorHistory = z.infer<typeof connectorHistory>;
+export const gitlabSetup = z.object({ base: z.string().trim().min(1).max(2048) }).strict();
+export const gitlabInstanceInput = gitlabSetup.extend({ client_id: z.string().trim().regex(/^[A-Za-z0-9_-]{1,128}$/) });
+export const watchSelection = z.object({ sources: z.array(z.string().trim().min(1).max(500)).min(1) }).strict();
 export const connectorView = z.object({
+  gitlab: z.object({
+    instances: z.array(z.object({ id, base: str, client_id: str })),
+    accounts: z.array(z.object({ id, instance: id, username: str, state: z.enum(["connected","disconnected","removing","unauthorized"]) })),
+  }),
   githubCanManage: z.boolean(),
   githubInstallUrl: z.string().url().nullable(),
   providers: providerInfo.array(),

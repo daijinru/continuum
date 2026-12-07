@@ -6,10 +6,12 @@ import { acceptEvents, after, connectionView } from "./intake.ts";
 import { github } from "./github/index.ts";
 import { DeviceAuthorization } from "./github/device.ts";
 import { GitHubAccounts } from "./github/accounts.ts";
+import { GitLabAccounts, type GitLabOptions } from "./gitlab/accounts.ts";
+import { gitlabProvider } from "./gitlab/api.ts";
 import { keychain, type Credentials } from "./keychain.ts";
 import { ReadFailure, type Connector } from "./provider.ts";
 
-export type ConnectorOptions = { providers?: Connector[]; credentials?: Credentials; device?: DeviceAuthorization };
+export type ConnectorOptions = { providers?: Connector[]; credentials?: Credentials; device?: DeviceAuthorization; gitlab?: GitLabOptions };
 const interval = 5 * 60_000;
 function failureMessage(state: string) {
   if (state === "gap") return say("Event history has a gap. Review it before choosing a new starting point.");
@@ -23,6 +25,7 @@ export class Connectors {
   credentials: Credentials;
   device: DeviceAuthorization;
   accounts: GitHubAccounts;
+  gitlab: GitLabAccounts;
   pending = new Map<string, Promise<unknown>>();
   timer?: ReturnType<typeof setInterval>;
   constructor(service: Service, options: ConnectorOptions = {}) {
@@ -30,14 +33,17 @@ export class Connectors {
     this.providers = new Map((options.providers ?? [github()]).map((p) => [p.info.id, p]));
     this.credentials = options.credentials ?? keychain;
     this.device = options.device ?? new DeviceAuthorization();
+    this.gitlab = new GitLabAccounts(this.db, this.credentials, options.gitlab);
     this.accounts = new GitHubAccounts(this.db, this.device, this.credentials);
   }
   get db() {
     return this.service.db;
   }
   view() {
+    const gitlab = this.gitlab.view();
     return {
-      providers: [...this.providers.values()].map((p) => p.info),
+      gitlab,
+      providers: [...this.providers.values(), ...gitlab.accounts.map(a => this.provider("gitlab:" + a.id))].map(p => p.info),
       ...connectionView(this.db),
       githubCanManage: !!this.accounts.current() || !!this.legacyGitHubConnections().length,
       githubInstallUrl: this.device.app ? "https://github.com/apps/" + this.device.app.slug + "/installations/new" : null,
@@ -47,6 +53,10 @@ export class Connectors {
     return this.db.must("SELECT * FROM connector_connections WHERE id=?", id);
   }
   provider(id: string) {
+    if (id.startsWith("gitlab:")) {
+      const account = this.gitlab.account(id.slice(7));
+      return gitlabProvider(account.id, account.base, this.gitlab.request);
+    }
     const p = this.providers.get(id);
     if (!p) throw new Problem(say("Unknown connector."));
     return p;
@@ -67,6 +77,9 @@ export class Connectors {
   start() {
     const tick = () => {
       this.device.discardExpired();
+      for (const { id } of this.db.all("SELECT id FROM gitlab_accounts WHERE state='removing'")) {
+        if (!this.pending.has("gitlab-management/" + id)) void this.removeGitLab(id).catch(() => {});
+      }
       const due = this.db.all(
         `SELECT * FROM connector_connections WHERE state IN ('ready','retry','disconnecting')
         AND next_check<=? ORDER BY next_check LIMIT 8`,
@@ -85,6 +98,7 @@ export class Connectors {
   async stop() {
     clearInterval(this.timer);
     this.device.attempts.clear();
+    await this.gitlab.pkce.stop();
     await Promise.allSettled(this.pending.values());
   }
 
@@ -125,12 +139,38 @@ export class Connectors {
   async watchRepositories(account: string, sources: string[]) {
     const { access, repositories } = await this.accounts.catalog(account);
     const allowed = new Map(repositories.map(r => [r.name.toLowerCase(), r]));
+    return this.applyWatches(sources.map(s => s.toLowerCase()), async source => {
+      const repo = allowed.get(source);
+      if (!repo) throw new Problem(say("Choose a repository granted to the Continuum GitHub App."), 403);
+      return this.connect("github", source, { access, account, installation: repo.installation, repository: repo.id });
+    });
+  }
+  watchGitLab(account: string, sources: string[]) {
+    return this.serial("gitlab-management/" + account, async () => {
+      const { token, projects } = await this.gitlab.catalog(account);
+      const allowed = new Map(projects.map(p => [p.path_with_namespace, p.id]));
+      return this.applyWatches(sources, async source => {
+        const repository = allowed.get(source);
+        if (!repository) throw new Problem(say("Choose a project from this GitLab account."), 403);
+        return this.connect("gitlab:" + account, source, { access: token, repository, gitlab: true });
+      });
+    });
+  }
+  removeGitLab(account: string) {
+    return this.serial("gitlab-management/" + account, async () => {
+      if (this.gitlab.account(account).state === "disconnected") return true;
+      this.db.run("UPDATE gitlab_accounts SET state='removing' WHERE id=?", account);
+      for (const row of this.db.all("SELECT id FROM connector_connections WHERE provider=? AND state!='disconnected'", "gitlab:" + account))
+        await this.disconnect(row.id);
+      await this.gitlab.remove(account);
+      return true;
+    });
+  }
+  private async applyWatches(sources: string[], connect: (source: string) => Promise<string>) {
     const results = [];
-    for (const source of new Set(sources.map(name => name.toLowerCase()))) {
+    for (const source of new Set(sources)) {
       try {
-        const repo = allowed.get(source);
-        if (!repo) throw new Problem(say("Choose a repository granted to the Continuum GitHub App."), 403);
-        const id = await this.connect("github", source, { access, account, installation: repo.installation, repository: repo.id });
+        const id = await connect(source);
         results.push({ source, id });
       } catch (error) {
         results.push({ source, error: error instanceof Problem ? error.message : say("The service could not process this request.") });
@@ -140,8 +180,10 @@ export class Connectors {
   }
 
   async connect(provider: string, input: string, device?: { access: string; repository: number } & (
-    { secret: string } | { account: string; installation: number }
+    { secret: string } | { account: string; installation: number } | { gitlab: true }
   )) {
+    if (provider.startsWith("gitlab:") && !(device && "gitlab" in device))
+      throw new Problem(say("Choose a project from this GitLab account."), 403);
     const adapter = this.provider(provider),
       source = adapter.normalize(input);
     return this.serial(provider + "/" + source, async () => {
@@ -196,7 +238,7 @@ export class Connectors {
         shared?.account ?? null,
         shared?.installation ?? null,
         cursor,
-        Number(shared ? replacedSecret : !!device),
+        Number(shared ? replacedSecret : !!device && "secret" in device),
         state,
         now(),
         now(),
@@ -214,7 +256,9 @@ export class Connectors {
     try {
       const adapter = this.provider(c.provider);
       let token: string | undefined;
-      if (c.github_account) {
+      if (c.provider.startsWith("gitlab:")) {
+        token = await this.gitlab.access(c.provider.slice(7));
+      } else if (c.github_account) {
         if (c.has_secret) await this.clearReplacedSecret(c.id);
         const access = await this.accounts.access(c.github_account);
         token = await this.device.verifyInstallation(access, c.github_installation, c.identity);
@@ -232,7 +276,7 @@ export class Connectors {
         this.db.run(
           "UPDATE connector_connections SET cursor=?,has_secret=?,state='ready',last_success=?,next_check=?,failures=0 WHERE id=?",
           batch.cursor,
-          Number(!c.github_account && !!token),
+          Number(!c.provider.startsWith("gitlab:") && !c.github_account && !!token),
           now(),
           after(interval),
           c.id,
@@ -271,7 +315,7 @@ export class Connectors {
           id,
         );
       });
-      await this.credentials.remove(id);
+      if (!this.connection(id).provider.startsWith("gitlab:")) await this.credentials.remove(id);
       this.db.run("UPDATE connector_connections SET state='disconnected',has_secret=0,github_account=NULL,github_installation=NULL WHERE id=?", id);
       return true;
     });
