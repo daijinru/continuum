@@ -2031,3 +2031,9 @@ dialog::backdrop {
 }
 .selected-project button { border: 0; margin: 0; min-height: 24px; padding: 2px; background: transparent; }
 .compose-entry .send-btn.with-project { border-radius: 6px; width: auto; height: auto; padding: 4px 8px; }
+
+.gitlab-settings { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 18px; }
+.gitlab-settings > :is(form, section, .gitlab-pending, .error) { grid-column: 1 / -1; min-width: 0; }
+.gitlab-instance, .gitlab-account { display: grid; gap: 10px; overflow-wrap: anywhere; }
+.gitlab-instance details > label { margin: 8px 0; }
+.gitlab-settings summary { cursor: pointer; }

@@ -89,6 +89,13 @@ Choose **New subscription**, or tell main chat “When an issue in example/sampl
 
 Open **Recent source events** to see which subscription matched and follow it to the ordinary assignment. Pause, edit or disconnect in Settings; historical assignments retain their source links. [Connector lifecycle](docs/architecture.md#connector-lifecycle)
 
+### Watch GitLab projects
+
+1. In **Settings → Connectors → GitLab**, choose **Add GitLab service**. Enter `https://gitlab.com` or your team's GitLab HTTPS address, including any custom port and installation path. Your Mac needs network access to that address.
+2. If a teammate has registered Continuum on this service, enter the shared **Application ID**. For first-time setup, expand **Register an OAuth application** and copy the displayed **Redirect URI**. In GitLab, open **Edit profile → Access → Applications** (or use your group's application settings). Register a public application named Continuum, clear **Confidential**, select only **read_api**, and paste that exact URI. Save the resulting **Application ID** in Continuum. Use **Application settings → Copy team configuration** to share the service address and ID. Teammates can choose **Import team configuration** on their Macs. [GitLab application registration](https://docs.gitlab.com/integration/oauth_provider/)
+3. Choose **Authorize with GitLab** and approve in your browser. On return, search and select your member projects, then save the watches. Create a subscription on each project for the issue label, local project and instruction you want. **Manage watched projects** lets you add and remove projects later.
+4. The Mac keeps each account's tokens in Keychain and refreshes them automatically. **Disconnect account** clears this Mac's authorization and pauses that account's subscriptions. To revoke the grant on GitLab as well, open **Authorized applications** in GitLab. If authorization expires, sign in again on the same service.
+
 ## Continue in main chat
 
 **Send and read history.** A sent message appears immediately. You can start typing the next one while it is in flight. If it shows **Delivery unconfirmed**, use **Retry sending** on the message to retain its original reply target. Chat opens on recent messages. **Earlier messages** pages back without moving the passage you are reading. Reconnecting catches up on messages and approval changes.

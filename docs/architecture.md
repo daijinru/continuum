@@ -59,6 +59,8 @@ A **connector** is a built-in integration shipped with Continuum. A **connection
 ```mermaid
 flowchart LR
     source["GitHub issue history"] --> adapter["GitHub connector on the Mac"]
+    gitlab["GitLab issue label history"] --> gl["GitLab connector on the Mac"]
+    gl --> intake
     adapter --> intake["Shared event intake in SQLite"]
     rule["User subscription"] --> intake
     intake --> queue["Ordinary commission queue"]
@@ -72,6 +74,8 @@ flowchart LR
 **Maintain it.** Save credentials in the operating system credential store and keep only a reference in the database. Show last success, access failures, retries and history gaps per connection. Reauthorizing the same source preserves subscriptions and progress. Pausing a rule suppresses triggers while paused. Disconnecting a source stops intake, pauses its rules and preserves historical links. It releases the source’s credential reference. Other sources can continue using a shared account. A user investigating a missed trigger can follow source event → subscription decision → commission. A retry of one source event may create at most one commission per matching subscription. Commit the trigger and queue entry together, and advance the read position only after the covered events are durable. Exercise these guarantees against saved older state when changing the provider or database.
 
 The [GitHub authorization module](../apps/api/src/connectors/github/device.ts) exchanges a one-time code and lists repositories available to both the user and the installation. The [account store](../apps/api/src/connectors/github/accounts.ts) retains authorization across restarts and an empty watch list. Repositories under the same GitHub account share one serialized credential renewal. The Mac checks each repository’s installation membership before reading issue events. The [GitHub reader](../apps/api/src/connectors/github/index.ts) passes events to the [shared intake](../apps/api/src/connectors/intake.ts). The [connector regression](../tests/connectors.test.ts) reopens a real SQLite profile and follows an event through ordinary worker delivery.
+
+Each [GitLab account](../apps/api/src/connectors/gitlab/accounts.ts) belongs to an HTTPS service URL and a registered public OAuth client. The system browser returns to a loopback URI specific to that service. The local [PKCE flow](../apps/api/src/connectors/gitlab/pkce.ts) checks the callback state and redeems the code with its one-time verifier. Each account has its own Keychain entry and independent watches, even when two services use identical project paths and numeric IDs. The [GitLab reader](../apps/api/src/connectors/gitlab/api.ts) finds recently updated issues, reads their label history and sends additions to the shared intake with GitLab’s event ID. The first read establishes a baseline. A page limit reports a history gap, and a revoked grant prompts a new sign-in. [Regression and restart coverage](../tests/gitlab.test.ts)
 
 ## Processes and source layout
 

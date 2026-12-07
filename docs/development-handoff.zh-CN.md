@@ -26,7 +26,7 @@ Continuum 是一个面向单用户、优先支持 macOS 的本地委托工作台
 
 | 要改的行为 | 先读哪里 |
 |---|---|
-| 新增事件来源或追查某条订阅为什么没有触发 | 先读[平台接口](../apps/api/src/connectors/provider.ts)，在[连接器清单](../apps/api/src/connectors/index.ts)登记。首个实现参考 [GitHub 模块](../apps/api/src/connectors/github/)和[脱敏样例](../apps/api/src/connectors/github/issue-labeled.json)。验证入口是 `node --test tests/connectors.test.ts` 和 `pnpm build && pnpm test:e2e connectors.spec.ts`。 |
+| 新增事件来源或追查某条订阅为什么没有触发 | 先读[平台接口](../apps/api/src/connectors/provider.ts)，在[连接器清单](../apps/api/src/connectors/index.ts)登记。首个实现参考 [GitHub 模块](../apps/api/src/connectors/github/)和[脱敏样例](../apps/api/src/connectors/github/issue-labeled.json)。验证入口是 `node --test tests/connectors.test.ts` 和 `pnpm build && pnpm test:e2e connectors.spec.ts`。 自建 GitLab 的入口见[授权与读取模块](../apps/api/src/connectors/gitlab/)、[脱敏事件样例](../apps/api/src/connectors/gitlab/issue-label-added.json)和 [PKCE 与重启回归测试](../tests/gitlab.test.ts)。 |
 | 输入一句话、回复归属、查进度、修改/暂停/恢复 | [`apps/api/src/main-conversation.ts`](../apps/api/src/main-conversation.ts)：`MainConversation.handle`、`progress`、`post`。明确归属和常见只读查询先用程序判断；其余由模型提议动作，再由服务校验和写入。 |
 | 自然语言路由、热榜候选筛选 | [`apps/api/src/main-model.ts`](../apps/api/src/main-model.ts)：`interpret` 与 `chooseRepos`。只读研判与执行工作是不同职责，模型不能直接写库或自行扩大权限。 |
 | 提醒、长期关注、重试和静默 | [`apps/api/src/main-agenda.ts`](../apps/api/src/main-agenda.ts)：`MainAgenda`。保存来源快照；先区分已观察与已通知，再决定是否发回主对话。连续三次失败提示一次；投递前检查委托是否仍有效。 |

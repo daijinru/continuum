@@ -14,10 +14,11 @@ import { join, resolve } from "node:path";
 import { Store, Problem, now, uid } from "./db.ts";
 import { watchDesktopNotices, type DesktopNotice } from "./desktop-notifications.ts";
 import { Service } from "./service.ts";
+import { instanceBase } from "./connectors/gitlab/api.ts";
 import { Connectors, type ConnectorOptions } from "./connectors/index.ts";
 import { decisionsForGoal, eventHistory } from "./connectors/intake.ts";
 import { draftFromChat } from "./connectors/conversation.ts";
-import { connectInput, ruleInput, ruleToggle } from "../../../packages/contracts/src/connectors.ts";
+import { connectInput, gitlabSetup, gitlabInstanceInput, watchSelection, ruleInput, ruleToggle } from "../../../packages/contracts/src/connectors.ts";
 import { Worker } from "../../worker/src/index.ts";
 import { conversationRunProgress, conversationWorkStatus, monitorTasks, processSampler } from "./monitor.ts";
 import { MainConversation, projectDecision, sendInput, timeline } from "./main-conversation.ts";
@@ -142,6 +143,22 @@ export async function createServer(
     z.coerce.number().int().nonnegative().default(0).parse(q.offset);
   get("/session", () => ({ token }));
   get("/connectors", () => connectors.view());
+  post("/connectors/gitlab/setup", ({ body }) => {
+    const base = instanceBase(gitlabSetup.parse(body).base);
+    return { base, redirect: connectors.gitlab.pkce.redirect(base) };
+  });
+  post("/connectors/gitlab/instances", ({ body }) => {
+    const { base, client_id } = gitlabInstanceInput.parse(body);
+    return connectors.gitlab.register(base, client_id);
+  });
+  post("/connectors/gitlab/instances/:id/authorize", ({ id }) => connectors.gitlab.start(id));
+  post("/connectors/gitlab/authorization/:id/status", ({ id }) => connectors.gitlab.pkce.status(id));
+  post("/connectors/gitlab/authorization/:id/cancel", ({ id }) => connectors.gitlab.pkce.cancel(id));
+  post("/connectors/gitlab/accounts/:id/repositories", async ({ id }) =>
+    (await connectors.gitlab.catalog(id)).projects.map(p => ({ name: p.path_with_namespace })));
+  post("/connectors/gitlab/accounts/:id/watch", ({ id, body }) =>
+    connectors.watchGitLab(id, watchSelection.parse(body).sources));
+  post("/connectors/gitlab/accounts/:id/disconnect", ({ id }) => connectors.removeGitLab(id));
   post("/connectors/github/device", () => connectors.device.start());
   post("/connectors/github/device/:id/poll", ({ id }) => connectors.device.poll(id));
   post("/connectors/github/device/:id/repositories", ({ id }) => connectors.device.list(id));

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { ArrowUpRight } from "lucide-react";
 import { api, useApp } from "./lib.tsx";
 import { msg } from "./i18n.ts";
-import { GitHubWatchManager } from "./GitHubWatchManager.tsx";
+import { RepositoryWatchManager } from "./RepositoryWatchManager.tsx";
 import type { ConnectorView } from "../../../packages/contracts/src/connectors.ts";
 
 const verification = "https://github.com/login/device";
@@ -168,7 +168,7 @@ export function GitHubAuthorization({ installUrl, target, canManage, connections
       )}
       {phase === "loading" && <p role="status">{msg("Loading repositories…")}</p>}
       {phase === "choose" && account && (
-        <GitHubWatchManager account={account} installUrl={installUrl} target={target}
+        <RepositoryWatchManager account={account} installUrl={installUrl} target={target}
           connections={connections} fresh={fresh} reauthorize={reauthorize} close={close}
           authorize={() => { close(); setNeedsLogin(true); void start(); }} />
       )}

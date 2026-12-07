@@ -59,6 +59,8 @@ flowchart TD
 ```mermaid
 flowchart LR
     source["GitHub Issue 事件历史"] --> adapter["Mac 上的 GitHub 连接器"]
+    gitlab["GitLab Issue 标签历史"] --> gl["Mac 上的 GitLab 连接器"]
+    gl --> intake
     adapter --> intake["共用事件入口与 SQLite"]
     rule["用户订阅"] --> intake
     intake --> queue["普通委托队列"]
@@ -72,6 +74,8 @@ flowchart LR
 **怎样排障和升级。** 凭据保存在操作系统的凭据存储中，数据库只记录引用。每条连接显示最近成功时间、授权异常、重试和历史缺口。同一来源重新授权后保留订阅与进度。暂停期间停止触发该规则。停止监听会暂停该来源的规则，释放它对凭据的引用，并保留历史。其他来源可以继续使用共享的账号授权。排查漏触发时，能从源事件查到订阅判定和对应委托。同一事件重试时，每条匹配订阅最多创建一份委托。触发记录和委托一起提交，相关事件保存成功后才推进读取位置。修改平台实现或升级数据库时，要用旧状态回归验证这些行为。
 
 [GitHub 授权模块](../apps/api/src/connectors/github/device.ts)通过一次性短码完成授权，只列出用户有权访问且已向应用开放的仓库。[账号授权模块](../apps/api/src/connectors/github/accounts.ts)在重启或清空监听列表后仍保存授权。同一账号的多个仓库共用一次凭据续期，每个仓库在读取前单独检查安装权限。[GitHub 读取模块](../apps/api/src/connectors/github/index.ts)把事件交给[共用事件入口](../apps/api/src/connectors/intake.ts)。[连接器回归测试](../tests/connectors.test.ts)会重新打开 SQLite 数据目录，检查同一事件经过正常的 Worker 派发后只交付一次。
+
+每个 [GitLab 账号](../apps/api/src/connectors/gitlab/accounts.ts)归属于一个 HTTPS 服务地址和一个已登记的 OAuth 应用。系统浏览器回到该服务专用的本机回调地址。[PKCE 授权模块](../apps/api/src/connectors/gitlab/pkce.ts)核对本次请求的随机标识，并凭一次性校验值换取令牌。每个账号有独立的钥匙串凭据和监听列表，即使两个服务的项目名和编号完全相同，也能区分。[GitLab 读取模块](../apps/api/src/connectors/gitlab/api.ts)查找最近更新的 Issue，读取标签历史，按 GitLab 事件编号把新增标签交给共用事件入口。首次读取只记录起点。超出分页上限会报告历史缺口，授权失效后可以重新登录。[回归与重启测试](../tests/gitlab.test.ts)
 
 ## 进程和代码位置
 
