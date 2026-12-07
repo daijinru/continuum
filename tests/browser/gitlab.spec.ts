@@ -120,10 +120,22 @@ test("choose manual GitLab authorization, reload, paste the callback and select 
     await page.goto(base + "/#settings/connectors");
     const toggle = page.getByRole("checkbox", { name: "手动授权" });
     await expect(toggle).not.toBeChecked();
+    const override = page.getByRole("textbox", { name: "本次授权的回调地址（可选）" });
+    await expect(override).toHaveCount(0);
     await toggle.check();
+    await expect(override).toHaveAttribute(
+      "placeholder",
+      server.connectors.gitlab.pkce.redirect(privateBase),
+    );
+    await override.fill("http://signin.example.test/gitlab");
+    await page.getByRole("button", { name: "使用 GitLab 授权" }).click();
+    await expect(page.getByRole("alert")).toContainText("HTTPS");
+    const custom = "https://signin.example.test/team/gitlab?source=desktop";
+    await override.fill(custom);
     await page.getByRole("button", { name: "使用 GitLab 授权" }).click();
     await page.getByRole("button", { name: "复制授权链接" }).click();
     const link = await page.evaluate(() => navigator.clipboard.readText());
+    expect(new URL(link).searchParams.get("redirect_uri")).toBe(custom);
     expect(link).toBe(await page.getByRole("link", { name: "打开 GitLab 授权页" }).getAttribute("href"));
     expect(context.pages()).toHaveLength(1);
     const returned = f.callback(link);

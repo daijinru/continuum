@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Gitlab } from "lucide-react";
 import type { ConnectorView } from "../../../packages/contracts/src/connectors.ts";
-import { Action, api, Form, useApp } from "./lib.tsx";
+import { Action, api, field, Form, useApp } from "./lib.tsx";
 import { msg } from "./i18n.ts";
 import { RepositoryWatchManager } from "./RepositoryWatchManager.tsx";
 
@@ -342,10 +342,13 @@ export function GitLabSettings({
       clearTimeout(timer);
     };
   }, [session]);
-  async function authorize(instance: string) {
+  async function authorize(instance: string, manualRedirect?: string) {
     setError("");
-    const manual = !!manualByInstance[instance];
-    const next: Session = await api(root + "/instances/" + instance + "/authorize", { manual });
+    const manual = manualRedirect !== undefined;
+    const next: Session = await api(root + "/instances/" + instance + "/authorize", {
+      manual,
+      redirect_uri: manualRedirect || undefined,
+    });
     sessionStorage.setItem("gitlab.authorization", next.id);
     setSession({ ...next, manualInstance: manual ? instance : undefined });
     if (!manual) window.open(next.url, "_blank", "noopener,noreferrer");
@@ -386,11 +389,38 @@ export function GitLabSettings({
                 />
                 {msg("Manual authorization")}
               </label>
-              <Action disabled={!!session} run={() => authorize(instance.id)}>
-                {msg("Authorize with GitLab")}
-              </Action>
+              {!manualByInstance[instance.id] && session?.manualInstance !== instance.id && (
+                <Action disabled={!!session} run={() => authorize(instance.id)}>
+                  {msg("Authorize with GitLab")}
+                </Action>
+              )}
             </div>
           </div>
+          {manualByInstance[instance.id] && !session && (
+            <Form onSubmit={(fields) => authorize(instance.id, field(fields, "redirect"))}>
+              <label>
+                {msg("Callback URL for this sign-in (optional)")}
+                <input
+                  type="url"
+                  name="redirect"
+                  maxLength={2048}
+                  placeholder={instance.redirect_uri}
+                  autoComplete="off"
+                  spellCheck={false}
+                  autoCapitalize="none"
+                  aria-describedby={"manual-redirect-" + instance.id}
+                />
+              </label>
+              <p id={"manual-redirect-" + instance.id}>
+                {msg(
+                  "Use an HTTPS or local HTTP address registered with this GitLab application. Leave blank to use the saved callback.",
+                )}
+              </p>
+              <div className="actions">
+                <button>{msg("Authorize with GitLab")}</button>
+              </div>
+            </Form>
+          )}
           {session?.manualInstance === instance.id && <ManualSignIn session={session} cancel={cancel} />}
           <ApplicationSettings
             instance={instance}

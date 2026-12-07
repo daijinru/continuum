@@ -4,6 +4,27 @@ import { Problem } from "../../db.ts";
 import { say } from "../../language.ts";
 
 const hash = (value: string) => createHash("sha256").update(value).digest("base64url");
+const loopback = /^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:\/[^?#\\\s]*)?$/;
+const oauthResponseParams = [
+  "state",
+  "code",
+  "error",
+  "error_description",
+  "error_uri",
+  "iss",
+  "access_token",
+  "id_token",
+];
+
+function matchesRegisteredQuery(expected: URLSearchParams, received: URLSearchParams) {
+  for (const key of new Set(expected.keys())) {
+    const values = expected.getAll(key);
+    const actual = received.getAll(key);
+    if (values.length !== actual.length || values.some((value, index) => value !== actual[index]))
+      return false;
+  }
+  return true;
+}
 type Status = "pending" | "exchanging" | "authorized" | "denied" | "expired" | "failed";
 type Attempt = {
   instance: string;
@@ -48,13 +69,25 @@ export class GitLabPKCE {
   configuredRedirect(base: string, input?: string) {
     if (input === undefined) return this.redirect(base);
     const url = URL.parse(input);
-    if (
-      !url ||
-      !/^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:\/[^?#\\\s]*)?$/.test(input) ||
-      url.port === "0"
-    )
+    if (!url || !loopback.test(input) || url.port === "0")
       throw new Problem(
         say("Enter a local HTTP callback with a path, such as http://127.0.0.1:43891/oauth/gitlab."),
+      );
+    return input;
+  }
+  manualRedirect(input: string) {
+    const url = URL.parse(input);
+    if (
+      !url ||
+      !(/^https:\/\/[^/?#@]+(?:[/?]|$)/i.test(input) || loopback.test(input.split("?")[0])) ||
+      /[#\\\s\p{Cc}]/u.test(input) ||
+      url.port === "0" ||
+      oauthResponseParams.some((key) => url.searchParams.has(key))
+    )
+      throw new Problem(
+        say(
+          "Use a registered HTTPS or local HTTP callback without credentials, a fragment or OAuth response parameters.",
+        ),
       );
     return input;
   }
@@ -73,6 +106,7 @@ export class GitLabPKCE {
       !url ||
       url.origin !== attempt.callback.origin ||
       url.pathname !== attempt.callback.pathname ||
+      !matchesRegisteredQuery(attempt.callback.searchParams, url.searchParams) ||
       url.hash ||
       url.username ||
       url.password ||
