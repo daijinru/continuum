@@ -39,6 +39,10 @@ test("preview a chat rule on an existing connection, inspect the triggering issu
     await page.goto(base + "/#settings/connectors");
     await expect(page.getByRole("heading", { name: "example/sample" })).toBeVisible();
 
+    const group = page.getByRole("button", { name: /GitHub.*监听 1 个仓库/ });
+    await expect(group).toHaveAttribute("aria-expanded", "true");
+    await group.click();
+    await expect(page.getByRole("heading", { name: /example\/sample/ })).toHaveCount(0);
     await page.goto(base + "/#chat");
     const key = crypto.randomUUID();
     // Use the ordinary chat submission endpoint and view its durable reply in the rendered conversation.

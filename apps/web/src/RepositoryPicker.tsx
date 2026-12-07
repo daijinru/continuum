@@ -43,19 +43,20 @@ export function RepositoryPicker({ repositories, selected, onToggle, disabled, i
     setQuery(null);
     setActive(-1);
   }
-  const summary = selected.length === 1 ? selected[0] : selected.length ? msg("{0} repositories selected", selected.length) : "";
+  const count = msg(isGitLab ? "Selected projects · {0}" : "{0} repositories selected", selected.length);
+  const summary = selected.length === 1 ? selected[0] : selected.length ? count : "";
   return (
     <div className="repository-picker" ref={picker}>
       <div className="repository-picker-heading">
         <label id={id + "-label"} htmlFor={id}>{msg(isGitLab ? "Select projects to watch" : "Select a repository to watch")}</label>
-        {open && <small aria-live="polite">{msg("{0} repositories selected", selected.length)}</small>}
+        {open && <small aria-live="polite">{count}</small>}
       </div>
       <div className="repository-input">
         <input id={id} role="combobox" autoComplete="off" spellCheck={false}
           aria-autocomplete="list" aria-expanded={open} aria-controls={open ? listId : undefined}
           aria-activedescendant={open && matches[active] ? optionId(active) : undefined}
           disabled={disabled} value={open ? query : summary}
-          placeholder={msg("Search by owner or repository name")}
+          placeholder={msg(isGitLab ? "Search by project path" : "Search by owner or repository name")}
           onClick={openList} onFocus={openList}
           onChange={event => {
             setQuery(event.target.value);
@@ -98,7 +99,7 @@ export function RepositoryPicker({ repositories, selected, onToggle, disabled, i
               </li>
             ))}
           </ul>
-          {!matches.length && <p role="status">{msg("No matching repositories")}</p>}
+          {!matches.length && <p role="status">{msg(isGitLab ? "No matching projects" : "No matching repositories")}</p>}
         </div>
       )}
     </div>

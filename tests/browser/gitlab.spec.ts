@@ -154,3 +154,75 @@ test("choose manual GitLab authorization, reload, paste the callback and select 
     await server.app.close();
   }
 });
+
+test("keep same-named projects in independent groups and manage watches from a narrow drawer", async ({
+  page,
+}) => {
+  const f = await gitlabFixture();
+  const server = await createServer({
+    home: mkdtempSync(join(tmpdir(), "gitlab-groups-")),
+    seed: false,
+    worker: false,
+    connectors: f.connectors,
+  });
+  try {
+    const gitlab = server.connectors.gitlab;
+    for (const base of [privateBase, "https://gitlab.com"]) {
+      const instance = gitlab.saveConfiguration({ base, client_id: "team" });
+      const attempt = await gitlab.start(instance, true);
+      await gitlab.pkce.submitManual(attempt.id, f.callback(attempt.url).href);
+      const account = gitlab.pkce.status(attempt.id).account!;
+      const [watch] = await server.connectors.watchGitLab(account, [firstProject]);
+      if (watch.id && base === privateBase)
+        server.db.run("UPDATE connector_connections SET state='access' WHERE id=?", watch.id);
+    }
+    const base = await server.app.listen({ host: "127.0.0.1", port: 0 });
+    await page.goto(base + "/#settings/connectors");
+    const company = page.getByRole("region", { name: /GitLab.*gitlab.example.test/ });
+    const cloud = page.getByRole("region", { name: /GitLab.*gitlab\.com/ });
+    const companyToggle = company.getByRole("button", { name: /GitLab.*@sam/ });
+    const cloudToggle = cloud.getByRole("button", { name: /GitLab.*@sam/ });
+    await expect(companyToggle).toHaveAttribute("aria-expanded", "false");
+    await expect(companyToggle).toContainText("1 项需要处理");
+    await companyToggle.focus();
+    await companyToggle.press("Enter");
+    await cloudToggle.click();
+    await expect(company.getByRole("heading", { name: /Group\/Subgroup\/One/ })).toBeVisible();
+    await expect(cloud.getByRole("heading", { name: /Group\/Subgroup\/One/ })).toBeVisible();
+    await companyToggle.click();
+    await page.reload();
+    await expect(companyToggle).toHaveAttribute("aria-expanded", "false");
+    await expect(cloudToggle).toHaveAttribute("aria-expanded", "true");
+    await page.setViewportSize({ width: 390, height: 844 });
+    const manage = company.getByRole("button", { name: "管理监听项目" });
+    await manage.click();
+    const panel = page.getByRole("dialog", { name: "管理监听项目" });
+    await expect(panel).toContainText(privateBase);
+    const picker = panel.getByRole("combobox");
+    await picker.fill("Two");
+    await picker.press("Enter");
+    await picker.press("Escape");
+    await expect(panel).toBeVisible();
+    const save = panel.getByRole("button", { name: "保存监听设置" });
+    const cancel = panel.getByRole("button", { name: "取消" });
+    const saveRect = (await save.boundingBox())!;
+    const cancelRect = (await cancel.boundingBox())!;
+    expect(cancelRect.x - (saveRect.x + saveRect.width)).toBeGreaterThanOrEqual(10);
+    expect(saveRect.height).toBeGreaterThanOrEqual(44);
+    expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await save.click();
+    await expect(panel).toHaveCount(0);
+    await expect(manage).toBeFocused();
+    await expect(companyToggle).toContainText("监听 2 个项目");
+    await expect(cloudToggle).toContainText("监听 1 个项目");
+    await manage.click();
+    await panel.getByRole("button", { name: "从选择中移除 " + secondProject }).click();
+    await expect(save).toBeEnabled();
+    await panel.press("Escape");
+    await expect(panel).toHaveCount(0);
+    await expect(manage).toBeFocused();
+    await expect(companyToggle).toContainText("监听 2 个项目");
+  } finally {
+    await server.app.close();
+  }
+});

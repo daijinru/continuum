@@ -136,8 +136,12 @@ export function GitHubAuthorization({ installUrl, target, canManage, connections
   const useSaved = canManage && !needsLogin && !reauthorize;
   return (
     <div className="github-authorization" data-phase={phase}>
-      {phase === "idle" && useSaved && (
-        <button className="primary" onClick={() => void manage()}>{msg("Manage watched repositories")}</button>
+      {useSaved && ["idle", "loading", "choose"].includes(phase) && (
+        <button aria-disabled={phase !== "idle"} onClick={() => {
+          if (phase === "idle") void manage();
+        }}>
+          {msg("Manage watched repositories")}
+        </button>
       )}
       {phase === "idle" && !useSaved && (
         <a

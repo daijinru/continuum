@@ -50,6 +50,7 @@ test("authorize in the browser, install on a selected repository and connect it"
     await expect(page.getByRole("heading", { name: "example/sample" })).toBeVisible();
     expect(env.secrets.size).toBe(1);
     await expect(page.getByRole("button", { name: "管理监听仓库" })).toBeVisible();
+    await page.getByRole("button", { name: /example\/sample.*正在监听/ }).click();
     await page.getByText("重新授权连接", { exact: true }).click();
     await page.getByRole("link", { name: "使用 GitHub 授权" }).click();
     await expect(authorized).toBeVisible();
@@ -114,6 +115,7 @@ test("search, add, remove and retry repository watches with one saved GitHub app
     env.state.failSource = "";
     const readsBeforeRetry = env.state.repositoryReads;
     await watch.click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(manage).toBeVisible();
     expect(env.state.repositoryReads - readsBeforeRetry).toBe(2);
     expect(stateOf("sample-org/tools")).toBe("ready");
@@ -125,6 +127,7 @@ test("search, add, remove and retry repository watches with one saved GitHub app
     await page.getByRole("option", { name: "sample-org/tools" }).click();
     await page.getByRole("option", { name: "example/handbook" }).click();
     await watch.click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(manage).toBeVisible();
     expect(stateOf("example/sample")).toBe("ready");
     expect(stateOf("sample-org/tools")).toBe("disconnected");
@@ -142,6 +145,7 @@ test("search, add, remove and retry repository watches with one saved GitHub app
     await page.getByRole("option", { name: "example/sample" }).click();
     await page.getByRole("option", { name: "example/handbook" }).click();
     await watch.click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(manage).toBeVisible();
     expect(stateOf("example/handbook")).toBe("disconnected");
     expect(stateOf("example/sample")).toBe("disconnected");
@@ -149,6 +153,7 @@ test("search, add, remove and retry repository watches with one saved GitHub app
     await picker.fill("handbook");
     await options.click();
     await watch.click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(manage).toBeVisible();
     expect(stateOf("example/handbook")).toBe("ready");
     expect(env.state.exchanges).toBe(1);

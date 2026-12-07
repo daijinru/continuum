@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { Github, Plug } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { ChevronRight } from "lucide-react";
 import type {
   ConnectorView,
   ConnectorHistory,
@@ -7,6 +7,8 @@ import type {
 } from "../../../packages/contracts/src/connectors.ts";
 import { api, Action, dt, field, Form, Status, useApp, useData, useLoad, type Data } from "./lib.tsx";
 import { locale, msg, type Message } from "./i18n.ts";
+import { ConnectorWatchGroup } from "./ConnectorWatchGroup.tsx";
+import { RepositoryWatchManager } from "./RepositoryWatchManager.tsx";
 import { GitLabSettings } from "./GitLabSettings.tsx";
 import { GitHubAuthorization } from "./GitHubAuthorization.tsx";
 
@@ -45,7 +47,27 @@ export function ConnectorSettings({
   const draft = useLoad<Draft | null>(draftId ?? "", async () =>
     draftId ? api("/connectors/drafts/" + draftId) : null,
   );
+  const [manager, setManager] = useState("");
+  const [remove, setRemove] = useState("");
   if (!data || (draftId && !draft.data)) return <Status error={error || draft.error} />;
+  const managedAccount = data.gitlab.accounts.find((a) => a.id === manager && a.state === "connected");
+  const accounts = new Map(data.gitlab.accounts.map((account) => ["gitlab:" + account.id, account]));
+  const groups = data.providers
+    .map((provider) => {
+      const account = accounts.get(provider.id);
+      const rows = data.connections.filter((c) => c.provider === provider.id);
+      const connected = account
+        ? account.state === "connected"
+        : provider.id === "github" && data.githubCanManage;
+      return { provider, account, rows, connected };
+    })
+    .filter((g) => !g.account || g.account.state !== "disconnected" || g.rows.length);
+  const configured = groups.filter((g) => g.rows.length || g.connected || g.account).length;
+  const matching = data.connections.filter(
+    (c) => c.source === draft.data?.source && c.state !== "disconnected",
+  );
+  const draftConnection = draft.data?.connection || (matching.length === 1 ? matching[0].id : undefined);
+  const target = data.subscriptions.find((r) => r.id === subscriptionId)?.connection_id ?? draftConnection;
   return (
     <section className="panel pad" id="connector-settings">
       <div className="section-head">
@@ -53,41 +75,102 @@ export function ConnectorSettings({
         {data.connections.length > 0 && <button onClick={update}>{msg("Refresh status")}</button>}
       </div>
       {draft.data && <blockquote>{draft.data.text}</blockquote>}
-      {data.providers.filter(p => !p.id.startsWith("gitlab:")).map((p) => (
-        <Credentials
-          key={p.id}
-          provider={p}
-          initial={draft.data?.source}
-          installUrl={data.githubInstallUrl}
-          canManage={data.githubCanManage}
+      <div className="connector-watch-groups">
+        {groups.map(({ provider, account, rows, connected }) => {
+          const context = account && account.base.replace(/^https:\/\//, "") + " · @" + account.username;
+          const status =
+            account && !connected
+              ? msg(
+                  account.state === "unauthorized"
+                    ? "Reconnect to restore access"
+                    : account.state === "removing"
+                      ? "Disconnecting account…"
+                      : "Disconnected",
+                )
+              : undefined;
+          return (
+            <ConnectorWatchGroup
+              key={provider.id}
+              provider={provider.id}
+              title={account ? "GitLab" : provider.name}
+              context={context}
+              connections={rows}
+              status={status}
+              connected={connected}
+              defaultOpen={configured === 1}
+              target={rows.some((c) => c.id === target) ? target : undefined}
+              actions={
+                account ? (
+                  connected ? (
+                    <button onClick={() => setManager(account.id)}>{msg("Manage watched projects")}</button>
+                  ) : (
+                    account.state === "unauthorized" && (
+                      <button
+                        onClick={() => document.getElementById("gitlab-service-" + account.instance)?.focus()}
+                      >
+                        {msg("Open sign-in settings")}
+                      </button>
+                    )
+                  )
+                ) : (
+                  <Credentials
+                    provider={provider}
+                    initial={draftConnection ? undefined : draft.data?.source}
+                    installUrl={data.githubInstallUrl}
+                    canManage={data.githubCanManage}
+                    connections={data.connections}
+                  />
+                )
+              }
+            >
+              {rows.map((c) => (
+                <ConnectionPanel
+                  key={c.id}
+                  connection={c}
+                  view={data}
+                  projects={projects}
+                  targeted={c.id === target}
+                  subscriptionId={c.id === target ? subscriptionId : undefined}
+                  draft={c.id === draftConnection ? (draft.data ?? undefined) : undefined}
+                />
+              ))}
+              {account && ["connected", "unauthorized"].includes(account.state) && (
+                <div className="watch-account-tools actions">
+                  {remove !== account.id ? (
+                    <button onClick={() => setRemove(account.id)}>{msg("Disconnect account")}</button>
+                  ) : (
+                    <>
+                      <span>{msg("Disconnect this account and pause all its watches?")}</span>
+                      <Action
+                        run={async () => {
+                          await api("/connectors/gitlab/accounts/" + account.id + "/disconnect", {});
+                          setRemove("");
+                        }}
+                      >
+                        {msg("Disconnect account")}
+                      </Action>
+                      <button onClick={() => setRemove("")}>{msg("Cancel")}</button>
+                    </>
+                  )}
+                </div>
+              )}
+            </ConnectorWatchGroup>
+          );
+        })}
+      </div>
+      <GitLabSettings settings={data.gitlab} onAuthorized={setManager} />
+      {managedAccount && (
+        <RepositoryWatchManager
+          key={managedAccount.id}
+          account={managedAccount.id}
+          scope={managedAccount.base + " · @" + managedAccount.username}
+          provider={"gitlab:" + managedAccount.id}
           connections={data.connections}
+          fresh={false}
+          reauthorize={false}
+          close={() => setManager("")}
         />
-      ))}
-      <GitLabSettings settings={data.gitlab} connections={data.connections} />
-      {data.connections
-        .filter(
-          (c) =>
-            !subscriptionId ||
-            data.subscriptions.some((r) => r.id === subscriptionId && r.connection_id === c.id),
-        )
-        .map((c) => (
-          <ConnectionPanel
-            key={c.id}
-            connection={c}
-            subscriptionId={subscriptionId}
-            view={data}
-            projects={projects}
-            draft={
-              draft.data &&
-              (draft.data.connection === c.id ||
-                (!draft.data.connection && draft.data.source === c.source &&
-                  data.connections.filter(row => row.source === c.source && row.state !== "disconnected").length === 1 &&
-                  c.state !== "disconnected"))
-                ? draft.data
-                : undefined
-            }
-          />
-        ))}
+      )}
     </section>
   );
 }
@@ -107,126 +190,151 @@ function Credentials({
   canManage: boolean;
   connections: Connection[];
 }) {
-  const Icon = provider.id === "github" ? Github : Plug;
-  return (
-    <div className="connector-credentials">
-      {!source && (
-        <div className="connector-identity">
-          <span className="tile"><Icon size={21} aria-hidden="true" /></span>
-          <div>
-            <h3>{provider.name}</h3>
-            {provider.id === "github" && <p>{msg("Watch issue labels in selected repositories.")}</p>}
-          </div>
-        </div>
-      )}
-      {provider.id === "github" && installUrl ? (
-        <GitHubAuthorization installUrl={installUrl} target={source ?? initial} canManage={canManage}
-          reauthorize={!!source} connections={connections} />
-      ) : (
-        <p role="status">{msg("Authorization is unavailable for this connector.")}</p>
-      )}
-    </div>
+  return provider.id === "github" && installUrl ? (
+    <GitHubAuthorization
+      installUrl={installUrl}
+      target={source ?? initial}
+      canManage={canManage}
+      reauthorize={!!source}
+      connections={connections}
+    />
+  ) : (
+    <p role="status">{msg("Authorization is unavailable for this connector.")}</p>
   );
 }
 
 function ConnectionPanel({
   connection: c,
+  targeted,
   subscriptionId,
   view,
   projects,
   draft,
 }: {
   connection: Connection;
+  targeted: boolean;
   subscriptionId?: string;
   view: ConnectorView;
   projects: Data[];
   draft?: Draft;
 }) {
   const [edit, setEdit] = useState<Rule | "new" | null>(draft ? "new" : null);
+  const [expanded, setExpanded] = useState(targeted);
+  const row = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!targeted) return;
+    setExpanded(true);
+    const frame = requestAnimationFrame(() => row.current?.scrollIntoView({ block: "nearest" }));
+    return () => cancelAnimationFrame(frame);
+  }, [targeted]);
   const [reset, setReset] = useState(false);
   const provider = view.providers.find((p) => p.id === c.provider)!;
-  const rules = view.subscriptions.filter(
-    (r) => r.connection_id === c.id && (!subscriptionId || r.id === subscriptionId),
-  );
+  const rules = view.subscriptions.filter(r => r.connection_id === c.id);
+  const visibleRules = subscriptionId ? rules.filter(r => r.id === subscriptionId) : rules;
   const [showHistory, setShowHistory] = useState(false);
   const active = c.state === "ready";
-  const account = view.gitlab.accounts.find(a => c.provider === "gitlab:" + a.id);
+  const account = view.gitlab.accounts.find((a) => c.provider === "gitlab:" + a.id);
   return (
-    <section className="connector-source">
-      <h3>{c.source}</h3>
-      {account && <small>{account.base} · @{account.username}</small>}
-      <p>
-        {msg(states[c.state])} · {msg("Last successful check")} {c.last_success ? dt(c.last_success) : "—"}
-        {["ready", "retry"].includes(c.state) && (
-          <>
-            {" "}
-            · {msg("Next check")} {dt(c.next_check)}
-          </>
-        )}
-      </p>
-      <div className="actions">
-        {["ready", "retry"].includes(c.state) && (
-          <Action run={() => api("/connectors/" + c.id + "/sync", {})}>{msg("Check now")}</Action>
-        )}
-        {c.state === "gap" && <button onClick={() => setReset(true)}>{msg("Review history gap")}</button>}
-        {c.state !== "disconnected" && (
-          <Action run={() => api("/connectors/" + c.id + "/disconnect", {})}>
-            {msg("Disconnect source")}
-          </Action>
-        )}
-      </div>
-      {reset && c.state === "gap" && (
+    <section className="connector-source" ref={row}>
+      <h3>
+        <button
+          className="watch-source-toggle"
+          aria-expanded={expanded}
+          aria-controls={"source-" + c.id}
+          onClick={() => setExpanded(!expanded)}
+        >
+          <span className="watch-source-name">{c.source}</span>
+          <span className="watch-source-meta">
+            <span>{msg(states[c.state])}</span>
+            <span>{msg("Rules · {0}", rules.length)}</span>
+          </span>
+          <ChevronRight size={16} className="watch-chevron" aria-hidden="true" />
+        </button>
+      </h3>
+      <div className="watch-source-details" id={"source-" + c.id} hidden={!expanded}>
         <p>
-          {msg("Events in the missing interval cannot be verified. Resume from the latest event?")}{" "}
-          <Action
-            run={async () => {
-              await api("/connectors/" + c.id + "/sync", { resetGap: true });
-              setReset(false);
-            }}
-          >
-            {msg("Use latest event as starting point")}
-          </Action>
+          {msg("Last successful check")} {c.last_success ? dt(c.last_success) : "—"}
+          {["ready", "retry"].includes(c.state) && (
+            <>
+              {" "}
+              · {msg("Next check")} {dt(c.next_check)}
+            </>
+          )}
         </p>
-      )}
-      {!account && <details>
-        <summary>{msg("Reauthorize connection")}</summary>
-        <Credentials provider={provider} source={c.source} installUrl={view.githubInstallUrl} canManage={view.githubCanManage} connections={view.connections} />
-      </details>}
-      {rules.map((r) => (
-        <div className="listrow" key={r.id}>
-          <div className="grow">
-            <strong>
-              {r.filter} → {projects.find((p) => p.id === r.project_id)?.name}
-            </strong>
-            <p>
-              {r.instruction} · {r.enabled ? msg("Active") : msg("Paused")} · {r.id.slice(0, 8)}
-            </p>
-          </div>
-          <button onClick={() => setEdit(r)}>{msg("Edit subscription")}</button>
-          <Action
-            disabled={!r.enabled && !active}
-            run={() => api("/connector-subscriptions/" + r.id, { revision: r.revision, enabled: !r.enabled })}
-          >
-            {r.enabled ? msg("Pause subscription") : msg("Resume subscription")}
-          </Action>
+        <div className="actions">
+          {["ready", "retry"].includes(c.state) && (
+            <Action run={() => api("/connectors/" + c.id + "/sync", {})}>{msg("Check now")}</Action>
+          )}
+          {c.state === "gap" && <button onClick={() => setReset(true)}>{msg("Review history gap")}</button>}
+          {c.state !== "disconnected" && (
+            <Action run={() => api("/connectors/" + c.id + "/disconnect", {})}>
+              {msg("Disconnect source")}
+            </Action>
+          )}
         </div>
-      ))}
-      {active && <button onClick={() => setEdit("new")}>{msg("New subscription")}</button>}
-      {edit && (
-        <RuleEditor
-          key={(edit === "new" ? "new" : edit.id) + (draft?.text ?? "")}
-          connection={c}
-          events={provider.events}
-          projects={projects.filter((p) => p.enabled)}
-          draft={edit === "new" ? draft : undefined}
-          rule={edit === "new" ? undefined : edit}
-          close={() => setEdit(null)}
-        />
-      )}
-      <details onToggle={(e) => setShowHistory(e.currentTarget.open)}>
-        <summary>{msg("Recent source events")}</summary>
-        {showHistory && <History connection={c.id} />}
-      </details>
+        {reset && c.state === "gap" && (
+          <p>
+            {msg("Events in the missing interval cannot be verified. Resume from the latest event?")}{" "}
+            <Action
+              run={async () => {
+                await api("/connectors/" + c.id + "/sync", { resetGap: true });
+                setReset(false);
+              }}
+            >
+              {msg("Use latest event as starting point")}
+            </Action>
+          </p>
+        )}
+        {!account && (
+          <details>
+            <summary>{msg("Reauthorize connection")}</summary>
+            <Credentials
+              provider={provider}
+              source={c.source}
+              installUrl={view.githubInstallUrl}
+              canManage={view.githubCanManage}
+              connections={view.connections}
+            />
+          </details>
+        )}
+        {visibleRules.map((r) => (
+          <div className="listrow" key={r.id}>
+            <div className="grow">
+              <strong>
+                {r.filter} → {projects.find((p) => p.id === r.project_id)?.name}
+              </strong>
+              <p>
+                {r.instruction} · {r.enabled ? msg("Active") : msg("Paused")} · {r.id.slice(0, 8)}
+              </p>
+            </div>
+            <button onClick={() => setEdit(r)}>{msg("Edit subscription")}</button>
+            <Action
+              disabled={!r.enabled && !active}
+              run={() =>
+                api("/connector-subscriptions/" + r.id, { revision: r.revision, enabled: !r.enabled })
+              }
+            >
+              {r.enabled ? msg("Pause subscription") : msg("Resume subscription")}
+            </Action>
+          </div>
+        ))}
+        {active && <button onClick={() => setEdit("new")}>{msg("New subscription")}</button>}
+        {edit && (
+          <RuleEditor
+            key={(edit === "new" ? "new" : edit.id) + (draft?.text ?? "")}
+            connection={c}
+            events={provider.events}
+            projects={projects.filter((p) => p.enabled)}
+            draft={edit === "new" ? draft : undefined}
+            rule={edit === "new" ? undefined : edit}
+            close={() => setEdit(null)}
+          />
+        )}
+        <details onToggle={(e) => setShowHistory(e.currentTarget.open)}>
+          <summary>{msg("Recent source events")}</summary>
+          {showHistory && <History connection={c.id} />}
+        </details>
+      </div>
     </section>
   );
 }
@@ -263,7 +371,8 @@ function History({ connection }: { connection: string }) {
                   <a href={"#settings/subscription:" + d.subscription_id}>
                     {msg("Subscription")} {d.subscription_id.slice(0, 8)}
                   </a>{" "}
-                  · {d.expected_filter && d.expected_filter + " · "}{msg(states[d.outcome])}{" "}
+                  · {d.expected_filter && d.expected_filter + " · "}
+                  {msg(states[d.outcome])}{" "}
                   {d.goal_id && <a href={"#goal/" + d.goal_id}>{msg("Open assignment")}</a>}
                 </p>
               ))
@@ -373,21 +482,25 @@ function RuleEditor({
               instruction,
             )}
           </p>
+        </>
+      )}
+      <div className="actions">
+        {preview && (
           <button type="button" onClick={() => setPreview(false)}>
             {msg("Revise")}
           </button>
-        </>
-      )}
-      <button>
-        {preview
-          ? rule
-            ? msg("Save subscription")
-            : msg("Enable subscription")
-          : msg("Preview subscription")}
-      </button>
-      <button type="button" onClick={close}>
-        {msg("Cancel")}
-      </button>
+        )}
+        <button className="primary">
+          {preview
+            ? rule
+              ? msg("Save subscription")
+              : msg("Enable subscription")
+            : msg("Preview subscription")}
+        </button>
+        <button type="button" onClick={close}>
+          {msg("Cancel")}
+        </button>
+      </div>
     </Form>
   );
 }
