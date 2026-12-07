@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from "react";
-import { Gitlab } from "lucide-react";
 import type { ConnectorView } from "../../../packages/contracts/src/connectors.ts";
 import { Action, api, field, Form, useApp } from "./lib.tsx";
 import { msg } from "./i18n.ts";
@@ -7,9 +6,9 @@ import { msg } from "./i18n.ts";
 const root = "/connectors/gitlab";
 type Setup = { base: string; redirect: string };
 type Instance = ConnectorView["gitlab"]["instances"][number];
-type Session = { id: string; url: string; manualInstance?: string };
+type Session = { id: string; url: string; card?: string; manualInstance?: string };
 
-function Registration({ close }: { close: () => void }) {
+export function GitLabRegistration({ close }: { close: () => void }) {
   const [base, setBase] = useState("https://gitlab.com");
   const [setup, setSetup] = useState<Setup>();
   const [importing, setImporting] = useState(false);
@@ -278,19 +277,13 @@ function ManualSignIn({ session, cancel }: { session: Session; cancel: () => Pro
   );
 }
 
-export function GitLabSettings({
-  settings,
-  onAuthorized,
-}: {
-  settings: ConnectorView["gitlab"];
-  onAuthorized: (account: string) => void;
-}) {
-  const [editing, setEditing] = useState(false);
+export function useGitLabAuthorization(onAuthorized: (account: string) => void) {
   const [session, setSession] = useState<Session | undefined>(() => {
     const id = sessionStorage.getItem("gitlab.authorization");
-    return id ? { id, url: "" } : undefined;
+    return id
+      ? { id, url: "", card: sessionStorage.getItem("gitlab.authorization.card") ?? undefined }
+      : undefined;
   });
-  const [manualByInstance, setManualByInstance] = useState<Record<string, boolean>>({});
   const [error, setError] = useState("");
   const { update } = useApp();
 
@@ -304,12 +297,12 @@ export function GitLabSettings({
         if (!active) return;
         if (["pending", "exchanging"].includes(result.status)) {
           if (result.manual && !session!.manualInstance) {
-            setSession({ id: session!.id, url: result.manual.url, manualInstance: result.manual.instance });
+            setSession({ ...session!, url: result.manual.url, manualInstance: result.manual.instance });
             return;
           }
           timer = setTimeout(poll, 1000);
         } else {
-          sessionStorage.removeItem("gitlab.authorization");
+          forgetSession();
           setSession(undefined);
           if (result.status === "authorized") {
             onAuthorized(result.account);
@@ -339,7 +332,11 @@ export function GitLabSettings({
       clearTimeout(timer);
     };
   }, [session]);
-  async function authorize(instance: string, manualRedirect?: string) {
+  function forgetSession() {
+    sessionStorage.removeItem("gitlab.authorization");
+    sessionStorage.removeItem("gitlab.authorization.card");
+  }
+  async function authorize(instance: string, card: string, manualRedirect?: string) {
     setError("");
     const manual = manualRedirect !== undefined;
     const next: Session = await api(root + "/instances/" + instance + "/authorize", {
@@ -347,102 +344,104 @@ export function GitLabSettings({
       redirect_uri: manualRedirect || undefined,
     });
     sessionStorage.setItem("gitlab.authorization", next.id);
-    setSession({ ...next, manualInstance: manual ? instance : undefined });
+    sessionStorage.setItem("gitlab.authorization.card", card);
+    setSession({ ...next, card, manualInstance: manual ? instance : undefined });
     if (!manual) window.open(next.url, "_blank", "noopener,noreferrer");
   }
   async function cancel() {
     if (!session || !(await api(root + "/authorization/" + session.id + "/cancel", {}))) return;
-    sessionStorage.removeItem("gitlab.authorization");
+    forgetSession();
     setSession(undefined);
     setError("");
   }
 
-  return (
-    <div className="connector-credentials gitlab-settings">
-      <div className="connector-identity">
-        <span className="tile">
-          <Gitlab size={21} aria-hidden="true" />
-        </span>
-        <div>
-          <h3>{msg("GitLab services")}</h3>
-        </div>
-      </div>
-      {!editing && <button onClick={() => setEditing(true)}>{msg("Add GitLab service")}</button>}
-      {editing && <Registration close={() => setEditing(false)} />}
-      {settings.instances.map((instance) => (
-        <section className="gitlab-instance" id={"gitlab-service-" + instance.id} key={instance.id} tabIndex={-1}>
-          <div className="section-head">
-            <strong>{instance.base}</strong>
-            <div className="actions">
-              <label className="gitlab-manual-toggle">
-                <input
-                  type="checkbox"
-                  disabled={!!session}
-                  checked={session?.manualInstance === instance.id || !!manualByInstance[instance.id]}
-                  onChange={(e) =>
-                    setManualByInstance({ ...manualByInstance, [instance.id]: e.target.checked })
-                  }
-                />
-                {msg("Manual authorization")}
-              </label>
-              {!manualByInstance[instance.id] && session?.manualInstance !== instance.id && (
-                <Action disabled={!!session} run={() => authorize(instance.id)}>
-                  {msg("Authorize with GitLab")}
-                </Action>
-              )}
-            </div>
-          </div>
-          {manualByInstance[instance.id] && !session && (
-            <Form onSubmit={(fields) => authorize(instance.id, field(fields, "redirect"))}>
-              <label>
-                {msg("Callback URL for this sign-in (optional)")}
-                <input
-                  type="url"
-                  name="redirect"
-                  maxLength={2048}
-                  placeholder={instance.redirect_uri}
-                  autoComplete="off"
-                  spellCheck={false}
-                  autoCapitalize="none"
-                  aria-describedby={"manual-redirect-" + instance.id}
-                />
-              </label>
-              <p id={"manual-redirect-" + instance.id}>
-                {msg(
-                  "Use an HTTPS or local HTTP address registered with this GitLab application. Leave blank to use the saved callback.",
-                )}
-              </p>
-              <div className="actions">
-                <button>{msg("Authorize with GitLab")}</button>
-              </div>
-            </Form>
-          )}
-          {session?.manualInstance === instance.id && <ManualSignIn session={session} cancel={cancel} />}
-          <ApplicationSettings
-            instance={instance}
-            hasAccounts={settings.accounts.some(
-              (a) => a.instance === instance.id && a.base === instance.base && a.state !== "disconnected",
-            )}
-          />
+  return { session, error, authorize, cancel };
+}
 
-        </section>
-      ))}
-      {session && !session.manualInstance && (
-        <div className="actions gitlab-pending">
-          <span role="status">{msg("Waiting for GitLab authorization…")}</span>
-          {session.url && (
-            <a href={session.url} target="_blank" rel="noreferrer">
-              {msg("Open GitLab sign-in")}
-            </a>
-          )}
-          <Action run={cancel}>{msg("Cancel")}</Action>
-        </div>
+export function GitLabPending({
+  authorization,
+}: {
+  authorization: ReturnType<typeof useGitLabAuthorization>;
+}) {
+  const { session, cancel } = authorization;
+  if (!session) return null;
+  return (
+    <div className="actions">
+      <span role="status">{msg("Waiting for GitLab authorization…")}</span>
+      {session.url && (
+        <a href={session.url} target="_blank" rel="noreferrer">
+          {msg("Open GitLab sign-in")}
+        </a>
       )}
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
+      <Action run={cancel}>{msg("Cancel")}</Action>
+    </div>
+  );
+}
+
+export function GitLabServiceSettings({
+  instance,
+  card,
+  hasAccounts,
+  authorization,
+}: {
+  instance: Instance;
+  card: string;
+  hasAccounts: boolean;
+  authorization: ReturnType<typeof useGitLabAuthorization>;
+}) {
+  const [manual, setManual] = useState(false);
+  const { session, authorize, cancel } = authorization;
+  const pending = session && (session.card ? session.card === card : session.manualInstance === instance.id);
+  return (
+    <div className="gitlab-instance" id={"gitlab-settings-" + card}>
+      <div className="actions">
+        <label className="gitlab-manual-toggle">
+          <input
+            type="checkbox"
+            disabled={!!session}
+            checked={!!(pending && session.manualInstance) || manual}
+            onChange={(e) => setManual(e.target.checked)}
+          />
+          {msg("Manual authorization")}
+        </label>
+        {!manual && !pending && (
+          <Action disabled={!!session} run={() => authorize(instance.id, card)}>
+            {msg("Authorize with GitLab")}
+          </Action>
+        )}
+      </div>
+      {manual && !session && (
+        <Form onSubmit={(fields) => authorize(instance.id, card, field(fields, "redirect"))}>
+          <label>
+            {msg("Callback URL for this sign-in (optional)")}
+            <input
+              type="url"
+              name="redirect"
+              maxLength={2048}
+              placeholder={instance.redirect_uri}
+              autoComplete="off"
+              spellCheck={false}
+              autoCapitalize="none"
+              aria-describedby={"manual-redirect-" + instance.id}
+            />
+          </label>
+          <p id={"manual-redirect-" + instance.id}>
+            {msg(
+              "Use an HTTPS or local HTTP address registered with this GitLab application. Leave blank to use the saved callback.",
+            )}
+          </p>
+          <div className="actions">
+            <button>{msg("Authorize with GitLab")}</button>
+          </div>
+        </Form>
       )}
+      {pending &&
+        (session.manualInstance ? (
+          <ManualSignIn session={session} cancel={cancel} />
+        ) : (
+          <GitLabPending authorization={authorization} />
+        ))}
+      <ApplicationSettings instance={instance} hasAccounts={hasAccounts} />
     </div>
   );
 }

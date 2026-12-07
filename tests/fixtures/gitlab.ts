@@ -30,6 +30,7 @@ export async function gitlabFixture() {
   const keychain = new Map<string, string>();
   const grants = new Map<string, URL>();
   const tokens = new Map<string, string>();
+  const user = { id: 25, username: "sam" };
   const clocks = { now: epoch, refreshes: 0, exchanges: 0, revoke: false };
   const events: Event[] = [];
   function label(id: number, action = "add", name = "bug") {
@@ -92,7 +93,7 @@ export async function gitlabFixture() {
     }
     const bearer = new Headers(init?.headers).get("Authorization")?.slice(7);
     assert.equal(tokens.get(bearer ?? ""), base);
-    if (path === "/api/v4/user") return Response.json({ id: 25, username: "sam" });
+    if (path === "/api/v4/user") return Response.json(user);
     if (path === "/api/v4/projects") {
       assert.equal(url.searchParams.get("membership"), "true");
       const page = Number(url.searchParams.get("page"));
@@ -129,6 +130,7 @@ export async function gitlabFixture() {
     return url;
   }
   return {
+    user,
     clocks,
     callback,
     keychain,

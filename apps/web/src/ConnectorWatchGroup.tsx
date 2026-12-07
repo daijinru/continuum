@@ -13,6 +13,7 @@ export function ConnectorWatchGroup({
   defaultOpen,
   target,
   actions,
+  settings,
   children,
 }: {
   provider: string;
@@ -24,6 +25,7 @@ export function ConnectorWatchGroup({
   defaultOpen: boolean;
   target?: string;
   actions: React.ReactNode;
+  settings?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const contentId = useId();
@@ -84,6 +86,7 @@ export function ConnectorWatchGroup({
         )}
         <div className="watch-group-actions">{actions}</div>
       </div>
+      {settings}
       {expandable && (
         <div id={contentId} className="watch-group-body" hidden={!open}>
           {children}

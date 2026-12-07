@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Gitlab, Plus, Settings } from "lucide-react";
 import type {
   ConnectorView,
   ConnectorHistory,
@@ -9,7 +9,12 @@ import { api, Action, dt, field, Form, Status, useApp, useData, useLoad, type Da
 import { locale, msg, type Message } from "./i18n.ts";
 import { ConnectorWatchGroup } from "./ConnectorWatchGroup.tsx";
 import { RepositoryWatchManager } from "./RepositoryWatchManager.tsx";
-import { GitLabSettings } from "./GitLabSettings.tsx";
+import {
+  GitLabRegistration,
+  GitLabPending,
+  GitLabServiceSettings,
+  useGitLabAuthorization,
+} from "./GitLabSettings.tsx";
 import { GitHubAuthorization } from "./GitHubAuthorization.tsx";
 
 type Rule = ConnectorView["subscriptions"][number];
@@ -49,6 +54,9 @@ export function ConnectorSettings({
   );
   const [manager, setManager] = useState("");
   const [remove, setRemove] = useState("");
+  const [registering, setRegistering] = useState(false);
+  const [settingsCard, setSettingsCard] = useState("");
+  const authorization = useGitLabAuthorization(setManager);
   if (!data || (draftId && !draft.data)) return <Status error={error || draft.error} />;
   const managedAccount = data.gitlab.accounts.find((a) => a.id === manager && a.state === "connected");
   const accounts = new Map(data.gitlab.accounts.map((account) => ["gitlab:" + account.id, account]));
@@ -59,9 +67,18 @@ export function ConnectorSettings({
       const connected = account
         ? account.state === "connected"
         : provider.id === "github" && data.githubCanManage;
-      return { provider, account, rows, connected };
+      const instance =
+        account && data.gitlab.instances.find((i) => i.id === account.instance && i.base === account.base);
+      return { provider, account, rows, connected, instance };
     })
     .filter((g) => !g.account || g.account.state !== "disconnected" || g.rows.length);
+  const setupInstances = data.gitlab.instances.filter((i) => !groups.some((g) => g.instance?.id === i.id));
+  const pending = authorization.session;
+  // Older pending attempts stored only the attempt ID. Manual status still identifies their service.
+  const openCard =
+    pending?.card ??
+    groups.find((g) => pending?.manualInstance && g.instance?.id === pending.manualInstance)?.provider.id ??
+    settingsCard;
   const configured = groups.filter((g) => g.rows.length || g.connected || g.account).length;
   const matching = data.connections.filter(
     (c) => c.source === draft.data?.source && c.state !== "disconnected",
@@ -72,11 +89,26 @@ export function ConnectorSettings({
     <section className="panel pad" id="connector-settings">
       <div className="section-head">
         <h2>{msg("Connectors")}</h2>
-        {data.connections.length > 0 && <button onClick={update}>{msg("Refresh status")}</button>}
+        <div className="actions">
+          {!registering && (
+            <button onClick={() => setRegistering(true)}>
+              <Plus size={16} aria-hidden="true" />
+              {msg("Add GitLab service")}
+            </button>
+          )}
+          {data.connections.length > 0 && <button onClick={update}>{msg("Refresh status")}</button>}
+        </div>
       </div>
+      {registering && <GitLabRegistration close={() => setRegistering(false)} />}
+      {authorization.error && (
+        <p className="error" role="alert">
+          {authorization.error}
+        </p>
+      )}
+      {pending && !pending.card && !pending.manualInstance && <GitLabPending authorization={authorization} />}
       {draft.data && <blockquote>{draft.data.text}</blockquote>}
       <div className="connector-watch-groups">
-        {groups.map(({ provider, account, rows, connected }) => {
+        {groups.map(({ provider, account, rows, connected, instance }) => {
           const context = account && account.base.replace(/^https:\/\//, "") + " · @" + account.username;
           const status =
             account && !connected
@@ -88,6 +120,10 @@ export function ConnectorSettings({
                       : "Disconnected",
                 )
               : undefined;
+          const settingsOpen = !!instance && openCard === provider.id;
+          const settingsLabel = msg(
+            !settingsOpen && account?.state === "unauthorized" ? "Open sign-in settings" : "Service settings",
+          );
           return (
             <ConnectorWatchGroup
               key={provider.id}
@@ -101,17 +137,25 @@ export function ConnectorSettings({
               target={rows.some((c) => c.id === target) ? target : undefined}
               actions={
                 account ? (
-                  connected ? (
-                    <button onClick={() => setManager(account.id)}>{msg("Manage watched projects")}</button>
-                  ) : (
-                    account.state === "unauthorized" && (
+                  <div className="actions">
+                    {connected && (
+                      <button onClick={() => setManager(account.id)}>{msg("Manage watched projects")}</button>
+                    )}
+                    {instance && (
                       <button
-                        onClick={() => document.getElementById("gitlab-service-" + account.instance)?.focus()}
+                        type="button"
+                        aria-label={settingsLabel}
+                        title={settingsLabel}
+                        aria-expanded={settingsOpen}
+                        aria-controls={settingsOpen ? "gitlab-settings-" + provider.id : undefined}
+                        disabled={!!pending}
+                        onClick={() => setSettingsCard(settingsOpen ? "" : provider.id)}
                       >
-                        {msg("Open sign-in settings")}
+                        <Settings size={17} aria-hidden="true" />
+                        {account.state === "unauthorized" && settingsLabel}
                       </button>
-                    )
-                  )
+                    )}
+                  </div>
                 ) : (
                   <Credentials
                     provider={provider}
@@ -119,6 +163,19 @@ export function ConnectorSettings({
                     installUrl={data.githubInstallUrl}
                     canManage={data.githubCanManage}
                     connections={data.connections}
+                  />
+                )
+              }
+              settings={
+                settingsOpen && (
+                  <GitLabServiceSettings
+                    instance={instance}
+                    card={provider.id}
+                    hasAccounts={data.gitlab.accounts.some(
+                      (a) =>
+                        a.instance === instance.id && a.base === instance.base && a.state !== "disconnected",
+                    )}
+                    authorization={authorization}
                   />
                 )
               }
@@ -157,8 +214,31 @@ export function ConnectorSettings({
             </ConnectorWatchGroup>
           );
         })}
+        {setupInstances.map((instance) => (
+          <section key={instance.id} className="watch-group" aria-labelledby={"service-" + instance.id}>
+            <div className="watch-group-header">
+              <div className="watch-group-identity">
+                <span className="tile">
+                  <Gitlab size={20} aria-hidden="true" />
+                </span>
+                <span className="watch-group-caption">
+                  <strong id={"service-" + instance.id}>
+                    GitLab{" "}
+                    <span className="watch-group-context">{instance.base.replace(/^https:\/\//, "")}</span>
+                  </strong>
+                  <span className="watch-group-meta">{msg("Sign in to choose projects to watch.")}</span>
+                </span>
+              </div>
+            </div>
+            <GitLabServiceSettings
+              instance={instance}
+              card={instance.id}
+              hasAccounts={false}
+              authorization={authorization}
+            />
+          </section>
+        ))}
       </div>
-      <GitLabSettings settings={data.gitlab} onAuthorized={setManager} />
       {managedAccount && (
         <RepositoryWatchManager
           key={managedAccount.id}
@@ -229,8 +309,8 @@ function ConnectionPanel({
   }, [targeted]);
   const [reset, setReset] = useState(false);
   const provider = view.providers.find((p) => p.id === c.provider)!;
-  const rules = view.subscriptions.filter(r => r.connection_id === c.id);
-  const visibleRules = subscriptionId ? rules.filter(r => r.id === subscriptionId) : rules;
+  const rules = view.subscriptions.filter((r) => r.connection_id === c.id);
+  const visibleRules = subscriptionId ? rules.filter((r) => r.id === subscriptionId) : rules;
   const [showHistory, setShowHistory] = useState(false);
   const active = c.state === "ready";
   const account = view.gitlab.accounts.find((a) => c.provider === "gitlab:" + a.id);
