@@ -3,7 +3,13 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "../../apps/api/src/server.ts";
-import { gitlabFixture, firstProject, secondProject, privateBase } from "../fixtures/gitlab.ts";
+import {
+  gitlabFixture,
+  freeLoopbackPort,
+  firstProject,
+  secondProject,
+  privateBase,
+} from "../fixtures/gitlab.ts";
 
 test("register a self-hosted GitLab, approve in the browser and change watched projects after reload", async ({
   page,
@@ -32,11 +38,27 @@ test("register a self-hosted GitLab, approve in the browser and change watched p
     await context.grantPermissions(["clipboard-read", "clipboard-write"], {
       origin: base,
     });
+    const saved = page.locator(".gitlab-instance").first();
+    const callback = "http://127.0.0.1:" + (await freeLoopbackPort()) + "/team/return";
+    await saved.getByRole("button", { name: "编辑应用配置" }).click();
+    await saved.getByLabel(/Redirect URI/).fill(callback);
+    await saved.getByRole("button", { name: "取消" }).click();
+    await expect(saved.getByLabel(/Redirect URI/)).toHaveValue(
+      server.connectors.gitlab.pkce.redirect(privateBase),
+    );
+    await saved.getByRole("button", { name: "编辑应用配置" }).click();
+    await saved.getByLabel(/Redirect URI/).fill(callback);
+    await saved.getByLabel("Application ID", { exact: true }).fill("team-client");
+    await saved.getByRole("button", { name: "保存应用配置" }).click();
+    await expect(saved.getByLabel(/Redirect URI/)).toHaveValue(callback);
+    await saved.getByRole("button", { name: "复制回调地址" }).click();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(callback);
     await page.getByRole("button", { name: "复制团队配置" }).click();
     const config = await page.evaluate(() => navigator.clipboard.readText());
     expect(JSON.parse(config)).toEqual({
       base: privateBase,
-      client_id: "test-client",
+      client_id: "team-client",
+      redirect_uri: callback,
     });
     await page.getByRole("button", { name: "添加 GitLab 服务" }).click();
     await page.getByRole("button", { name: "导入团队配置" }).click();
@@ -53,6 +75,7 @@ test("register a self-hosted GitLab, approve in the browser and change watched p
     const gitlab = await popup;
     await gitlab.getByRole("link", { name: "Approve" }).click();
     await expect(gitlab.getByText(/已授权/)).toBeVisible();
+    expect(gitlab.url().split("?")[0]).toBe(callback);
     const picker = page.getByRole("combobox", { name: "选择要监听的项目" });
     async function toggle(query: string, project: string) {
       await picker.fill(query);

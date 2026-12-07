@@ -7,6 +7,7 @@
 | 资源 | 主要操作 |
 | --- | --- |
 | GitLab 应用登记与授权 | 向 `/connectors/gitlab/setup` POST 服务地址 `base` 可取得应登记的本机回调地址。向 `/connectors/gitlab/instances` POST `base` 和 `client_id` 保存应用。向 `/connectors/gitlab/instances/:id/authorize` POST，取得浏览器地址及本次授权编号。在 `/connectors/gitlab/authorization/:id` 下向 `status` 或 `cancel` 发起 POST，授权成功会返回本地账号编号。 |
+| 编辑 GitLab 应用配置 | `GET /connectors` 返回各实例的实际回调地址 `redirect_uri` 和版本 `revision`。向 `/connectors/gitlab/instances/:id` POST `base`、`client_id`、可选的 `redirect_uri` 及当前 `revision`。省略回调地址可恢复默认值。登记和团队导入也支持 `redirect_uri`。版本过期或应用配置冲突会返回 HTTP 409。 |
 | GitLab 项目监听 | 在 `/connectors/gitlab/accounts/:id` 下向 `repositories` POST 列出成员项目，向 `watch` POST `sources` 数组添加监听。向 `disconnect` POST 断开本机账号，或通过 `POST /connectors/:id/disconnect` 单独移除一个项目的监听。 |
 | GitHub 网页授权 | `POST /connectors/github/device` 返回本机会话编号、显示给用户的短码、到期时间戳（毫秒）和轮询间隔（秒）。在 `/connectors/github/device/:id` 下，向 `poll` 发 POST 请求，直到状态变为 `choose`、`denied` 或 `expired`。向 `repositories` 发 POST 请求可查看或刷新已授权仓库。向 `connect` 提交 `{ "source": "owner/name" }` 保存连接，或向 `cancel` 发 POST 请求取消。安装应用的入口由 `GET /connectors` 返回。 |
 | 管理监听仓库 | 短码授权完成后向 `/connectors/github/device/:id/account` 发 POST 保存账号。向 `/connectors/github/manager` 发 POST 重新打开已有授权；没有可用账号时返回 null。在 `/connectors/github/accounts/:id` 下向 `repositories` 发 POST 查看授权仓库，向 `watch` 提交 `sources` 数组添加选中的仓库。每项返回仓库名以及连接编号或错误。按连接编号取消单个监听。 |

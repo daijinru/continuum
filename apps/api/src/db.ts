@@ -113,6 +113,7 @@ export class Store {
       "038_connector_storage.sql",
       "039_github_accounts.sql",
       "040_gitlab_accounts.sql",
+      "041_gitlab_settings.sql",
     ].entries()) {
       const version = index + 1;
       const migrated =

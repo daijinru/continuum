@@ -94,9 +94,11 @@ Mac 版会在一轮委托完成、失败或中断时发送系统通知。关窗�
 ### 监听 GitLab 项目
 
 1. 在**设置 → 连接器 → GitLab** 中点击**添加 GitLab 服务**。填写 `https://gitlab.com` 或团队的 GitLab HTTPS 地址。自建服务的端口和安装路径要一起填写。如果平时需要 VPN，请先在 Mac 上连好。
-2. 团队已经登记过应用时，直接填写同事提供的 **Application ID**。首次登记时，展开**首次登记 OAuth 应用**，复制界面显示的完整**回调地址**。在 GitLab 的个人设置中进入 **Access → Applications**，或进入群组的应用设置。创建名为 Continuum 的应用，取消勾选 **Confidential**，权限只选 **read_api**，粘贴回调地址并保存。把生成的 **Application ID** 填回 Continuum。在**应用配置**中点击**复制团队配置**，即可把服务地址和公开 ID 发给同事。同事在自己的 Mac 上点击**导入团队配置**即可复用。[GitLab 应用登记说明](https://docs.gitlab.com/integration/oauth_provider/)
+2. 团队已经登记过应用时，直接填写同事提供的 **Application ID**。首次登记时，展开**首次登记 OAuth 应用**，复制界面显示的完整**回调地址**。在 GitLab 的个人设置中进入 **Access → Applications**，或进入群组的应用设置。创建名为 Continuum 的应用，取消勾选 **Confidential**，权限只选 **read_api**，粘贴回调地址并保存。把生成的 **Application ID** 填回 Continuum。在**应用配置**中点击**复制团队配置**，即可把服务地址、公开 ID 和回调地址发给同事。同事在自己的 Mac 上点击**导入团队配置**即可复用。[GitLab 应用登记说明](https://docs.gitlab.com/integration/oauth_provider/)
 3. 点击**使用 GitLab 授权**，在浏览器里用自己的账号确认。返回 Continuum，搜索并勾选自己参与的项目，保存监听设置。在项目下新建订阅，选择 Issue 标签、执行任务的本地项目，并填写指令。之后随时可以在**管理监听项目**中增减项目。
 4. Mac 在钥匙串中保存每个账号的凭据并自动续期。**断开账号**会删除这台 Mac 上的凭据，暂停该账号的订阅。要在 GitLab 上撤销授权，可到 **Authorized applications** 操作。授权失效后，可在同一个服务下重新登录。
+
+已有服务可在**应用配置 → 编辑应用配置**修改。修改回调时，填写本机 HTTP 地址（例如 `http://127.0.0.1:43891/team/callback`），保存后点击**复制回调地址**，在 GitLab 应用的 **Redirect URI** 中登记同一个完整地址。清空该字段并保存可恢复默认值。只改回调可以继续使用已有监听。更换 Application ID 后，用原账号重新授权即可恢复监听。更换 GitLab 服务地址会断开原服务、保留历史，需要在新服务重新授权并选择项目。
 
 ## 在主对话里继续工作
 

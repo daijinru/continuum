@@ -151,11 +151,10 @@ function ConnectionPanel({
   const [showHistory, setShowHistory] = useState(false);
   const active = c.state === "ready";
   const account = view.gitlab.accounts.find(a => c.provider === "gitlab:" + a.id);
-  const instance = view.gitlab.instances.find(i => i.id === account?.instance);
   return (
     <section className="connector-source">
       <h3>{c.source}</h3>
-      {account && <small>{instance?.base} · @{account.username}</small>}
+      {account && <small>{account.base} · @{account.username}</small>}
       <p>
         {msg(states[c.state])} · {msg("Last successful check")} {c.last_success ? dt(c.last_success) : "—"}
         {["ready", "retry"].includes(c.state) && (

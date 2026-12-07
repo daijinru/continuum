@@ -17,11 +17,16 @@ type Event = {
   label: { name: string } | null;
 };
 
-export async function gitlabFixture() {
+export async function freeLoopbackPort() {
   const socket = createServer().listen(0, "127.0.0.1");
   await once(socket, "listening");
   const port = (socket.address() as AddressInfo).port;
   await new Promise<void>((resolve) => socket.close(() => resolve()));
+  return port;
+}
+
+export async function gitlabFixture() {
+  const port = await freeLoopbackPort();
   const keychain = new Map<string, string>();
   const grants = new Map<string, URL>();
   const tokens = new Map<string, string>();
