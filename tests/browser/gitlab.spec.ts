@@ -101,3 +101,44 @@ test("register a self-hosted GitLab, approve in the browser and change watched p
     await server.app.close();
   }
 });
+
+test("choose manual GitLab authorization, reload, paste the callback and select projects", async ({
+  page,
+  context,
+}) => {
+  const f = await gitlabFixture();
+  const server = await createServer({
+    home: mkdtempSync(join(tmpdir(), "gitlab-browser-manual-")),
+    seed: false,
+    worker: false,
+    connectors: f.connectors,
+  });
+  try {
+    server.connectors.gitlab.saveConfiguration({ base: privateBase, client_id: "team" });
+    const base = await server.app.listen({ host: "127.0.0.1", port: 0 });
+    await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: base });
+    await page.goto(base + "/#settings/connectors");
+    const toggle = page.getByRole("checkbox", { name: "手动授权" });
+    await expect(toggle).not.toBeChecked();
+    await toggle.check();
+    await page.getByRole("button", { name: "使用 GitLab 授权" }).click();
+    await page.getByRole("button", { name: "复制授权链接" }).click();
+    const link = await page.evaluate(() => navigator.clipboard.readText());
+    expect(link).toBe(await page.getByRole("link", { name: "打开 GitLab 授权页" }).getAttribute("href"));
+    expect(context.pages()).toHaveLength(1);
+    const returned = f.callback(link);
+    await page.reload();
+    await expect(toggle).toBeChecked();
+    const input = page.getByLabel("粘贴完整回调地址");
+    await input.fill(returned.origin + "/wrong");
+    await page.getByRole("button", { name: "完成授权" }).click();
+    await expect(page.getByRole("alert")).toContainText("本次 GitLab 授权");
+    await input.fill(returned.href);
+    await page.getByRole("button", { name: "完成授权" }).click();
+    await expect(page.getByRole("combobox", { name: "选择要监听的项目" })).toBeVisible();
+    await expect(input).toHaveCount(0);
+    expect(f.clocks.exchanges).toBe(1);
+  } finally {
+    await server.app.close();
+  }
+});

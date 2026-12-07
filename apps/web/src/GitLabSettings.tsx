@@ -8,7 +8,7 @@ import { RepositoryWatchManager } from "./RepositoryWatchManager.tsx";
 const root = "/connectors/gitlab";
 type Setup = { base: string; redirect: string };
 type Instance = ConnectorView["gitlab"]["instances"][number];
-type Session = { id: string; url: string };
+type Session = { id: string; url: string; manualInstance?: string };
 
 function Registration({ close }: { close: () => void }) {
   const [base, setBase] = useState("https://gitlab.com");
@@ -218,6 +218,67 @@ function ApplicationSettings({ instance, hasAccounts }: { instance: Instance; ha
   );
 }
 
+function ManualSignIn({ session, cancel }: { session: Session; cancel: () => Promise<void> }) {
+  const { notice } = useApp();
+  return (
+    <div className="gitlab-manual-signin">
+      <p>
+        {msg(
+          "Open the authorization link in your browser and approve access. Copy the complete address after GitLab redirects, even if the page cannot load.",
+        )}
+      </p>
+      <div className="actions">
+        <a href={session.url} target="_blank" rel="noreferrer">
+          {msg("Open GitLab sign-in")}
+        </a>
+        <Action
+          run={async () => {
+            await navigator.clipboard.writeText(session.url);
+            notice(msg("Authorization link copied"));
+          }}
+        >
+          {msg("Copy authorization link")}
+        </Action>
+      </div>
+      <Form
+        onSubmit={async (fields) => {
+          await api(root + "/authorization/" + session.id + "/callback", {
+            callback: fields.get("callback"),
+          });
+        }}
+      >
+        <label>
+          {msg("Paste the complete callback URL")}
+          <input
+            type="url"
+            required
+            name="callback"
+            maxLength={8192}
+            autoComplete="off"
+            spellCheck={false}
+            autoCapitalize="none"
+          />
+        </label>
+        <div className="actions">
+          <button className="primary">{msg("Complete authorization")}</button>
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                await cancel();
+              } catch (e) {
+                notice((e as Error).message);
+              }
+            }}
+          >
+            {msg("Cancel")}
+          </button>
+        </div>
+      </Form>
+    </div>
+  );
+}
+
 export function GitLabSettings({
   settings,
   connections,
@@ -230,6 +291,7 @@ export function GitLabSettings({
     const id = sessionStorage.getItem("gitlab.authorization");
     return id ? { id, url: "" } : undefined;
   });
+  const [manualByInstance, setManualByInstance] = useState<Record<string, boolean>>({});
   const [manager, setManager] = useState("");
   const [remove, setRemove] = useState("");
   const [error, setError] = useState("");
@@ -244,6 +306,10 @@ export function GitLabSettings({
         const result = await api(root + "/authorization/" + session!.id + "/status", {});
         if (!active) return;
         if (["pending", "exchanging"].includes(result.status)) {
+          if (result.manual && !session!.manualInstance) {
+            setSession({ id: session!.id, url: result.manual.url, manualInstance: result.manual.instance });
+            return;
+          }
           timer = setTimeout(poll, 1000);
         } else {
           sessionStorage.removeItem("gitlab.authorization");
@@ -278,10 +344,17 @@ export function GitLabSettings({
   }, [session]);
   async function authorize(instance: string) {
     setError("");
-    const next: Session = await api(root + "/instances/" + instance + "/authorize", {});
+    const manual = !!manualByInstance[instance];
+    const next: Session = await api(root + "/instances/" + instance + "/authorize", { manual });
     sessionStorage.setItem("gitlab.authorization", next.id);
-    setSession(next);
-    window.open(next.url, "_blank", "noopener,noreferrer");
+    setSession({ ...next, manualInstance: manual ? instance : undefined });
+    if (!manual) window.open(next.url, "_blank", "noopener,noreferrer");
+  }
+  async function cancel() {
+    if (!session || !(await api(root + "/authorization/" + session.id + "/cancel", {}))) return;
+    sessionStorage.removeItem("gitlab.authorization");
+    setSession(undefined);
+    setError("");
   }
 
   return (
@@ -301,10 +374,24 @@ export function GitLabSettings({
         <section className="gitlab-instance" key={instance.id}>
           <div className="section-head">
             <strong>{instance.base}</strong>
-            <Action disabled={!!session} run={() => authorize(instance.id)}>
-              {msg("Authorize with GitLab")}
-            </Action>
+            <div className="actions">
+              <label className="gitlab-manual-toggle">
+                <input
+                  type="checkbox"
+                  disabled={!!session}
+                  checked={session?.manualInstance === instance.id || !!manualByInstance[instance.id]}
+                  onChange={(e) =>
+                    setManualByInstance({ ...manualByInstance, [instance.id]: e.target.checked })
+                  }
+                />
+                {msg("Manual authorization")}
+              </label>
+              <Action disabled={!!session} run={() => authorize(instance.id)}>
+                {msg("Authorize with GitLab")}
+              </Action>
+            </div>
           </div>
+          {session?.manualInstance === instance.id && <ManualSignIn session={session} cancel={cancel} />}
           <ApplicationSettings
             instance={instance}
             hasAccounts={settings.accounts.some(
@@ -366,7 +453,7 @@ export function GitLabSettings({
             ))}
         </section>
       ))}
-      {session && (
+      {session && !session.manualInstance && (
         <div className="actions gitlab-pending">
           <span role="status">{msg("Waiting for GitLab authorization…")}</span>
           {session.url && (
@@ -374,16 +461,7 @@ export function GitLabSettings({
               {msg("Open GitLab sign-in")}
             </a>
           )}
-          <Action
-            run={async () => {
-              if (!(await api(root + "/authorization/" + session.id + "/cancel", {}))) return;
-              sessionStorage.removeItem("gitlab.authorization");
-              setSession(undefined);
-              setError("");
-            }}
-          >
-            {msg("Cancel")}
-          </Action>
+          <Action run={cancel}>{msg("Cancel")}</Action>
         </div>
       )}
       {error && (

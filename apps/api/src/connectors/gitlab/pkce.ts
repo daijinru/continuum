@@ -13,7 +13,10 @@ type Attempt = {
   expires: number;
   account?: string;
   timer?: NodeJS.Timeout;
-  listener: Server;
+  callback: URL;
+  manualUrl?: string;
+  listener?: Server;
+  redeem?: (code: string) => Promise<string>;
 };
 
 export class GitLabPKCE {
@@ -25,12 +28,17 @@ export class GitLabPKCE {
     this.port = port;
     this.clock = clock;
   }
+  private release(attempt: Attempt) {
+    attempt.redeem = undefined;
+    attempt.manualUrl = undefined;
+    clearTimeout(attempt.timer);
+    attempt.listener?.close();
+  }
   private expire() {
     const attempt = this.active;
     if (attempt?.status === "pending" && attempt.expires <= this.clock()) {
       attempt.status = "expired";
-      clearTimeout(attempt.timer);
-      attempt.listener.close();
+      this.release(attempt);
     }
   }
   redirect(base: string) {
@@ -54,124 +62,157 @@ export class GitLabPKCE {
     this.expire();
     return this.active?.instance === instance && ["pending", "exchanging"].includes(this.active.status);
   }
+  private async receive(attempt: Attempt, url: URL | null) {
+    this.expire();
+    if (this.active !== attempt || attempt.status !== "pending" || !attempt.redeem)
+      throw new Problem(say("This sign-in is no longer waiting for a callback."), 409);
+    const query = url?.searchParams;
+    const codes = query?.getAll("code") ?? [];
+    const errors = query?.getAll("error") ?? [];
+    if (
+      !url ||
+      url.origin !== attempt.callback.origin ||
+      url.pathname !== attempt.callback.pathname ||
+      url.hash ||
+      url.username ||
+      url.password ||
+      query?.getAll("state").length !== 1 ||
+      query.get("state") !== attempt.state ||
+      (errors.length ? errors.length !== 1 || !errors[0] : codes.length !== 1 || !codes[0])
+    )
+      throw new Problem(say("Paste the complete callback URL from this GitLab sign-in."));
+    const redeem = attempt.redeem;
+    this.release(attempt);
+    if (errors.length) {
+      attempt.status = errors[0] === "access_denied" ? "denied" : "failed";
+      return;
+    }
+    // Claim this attempt before the asynchronous token exchange, for either callback path.
+    attempt.status = "exchanging";
+    this.exchange = (async () => {
+      try {
+        attempt.account = await redeem(codes[0]);
+        attempt.status = "authorized";
+      } catch {
+        attempt.status = "failed";
+      }
+    })();
+    await this.exchange;
+  }
+  async submitManual(id: string, callback: string) {
+    const attempt = this.active;
+    if (!attempt?.manualUrl || attempt.id !== id)
+      throw new Problem(say("This sign-in is no longer waiting for a callback."), 409);
+    await this.receive(attempt, URL.parse(callback));
+    return true;
+  }
+  private async listen(attempt: Attempt, listener: Server) {
+    const callback = attempt.callback;
+    listener.on("request", async (req, res) => {
+      res.setHeader("Content-Type", "text/plain; charset=utf-8");
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("Connection", "close");
+      res.setHeader("Referrer-Policy", "no-referrer");
+      if (req.method !== "GET" || req.headers.host !== callback.host) {
+        res.writeHead(400).end("Invalid GitLab callback.");
+        return;
+      }
+      try {
+        await this.receive(attempt, URL.parse(req.url ?? "/", callback));
+      } catch {
+        res.writeHead(400).end("Invalid GitLab callback.");
+        return;
+      }
+      res.end(
+        attempt.status === "authorized"
+          ? "Connected. Return to Continuum. 已授权，请返回 Continuum。"
+          : attempt.status === "denied"
+            ? "GitLab sign-in ended. Return to Continuum. 请返回 Continuum。"
+            : "Sign-in failed. Return to Continuum to retry. 授权失败，请返回 Continuum 重试。",
+      );
+    });
+    await new Promise<void>((resolve, reject) => {
+      listener.once("error", reject);
+      listener.listen(
+        Number(callback.port || 80),
+        callback.hostname === "[::1]" ? "::1" : "127.0.0.1",
+        () => {
+          listener.off("error", reject);
+          resolve();
+        },
+      );
+    });
+    listener.unref();
+  }
   async start(
-    application: { instance: string; base: string; clientId: string; redirect: string },
+    application: { instance: string; base: string; clientId: string; redirect: string; manual?: boolean },
     finish: (code: string, verifier: string, redirect: string) => Promise<string>,
   ) {
     this.expire();
     if (this.active && ["pending", "exchanging"].includes(this.active.status))
       throw new Problem(say("A GitLab sign-in is already in progress."), 409);
-    const { instance, base, clientId, redirect } = application;
-    const callback = new URL(redirect);
-    let verifier = randomBytes(48).toString("base64url");
-    const listener = createServer();
-    const attempt: Attempt = {
-      instance,
-      id: randomUUID(),
-      state: randomBytes(32).toString("base64url"),
-      status: "pending",
-      expires: this.clock() + 5 * 60_000,
-      listener,
-    };
-    this.active = attempt;
-    listener.on("request", (req, res) => {
-      res.setHeader("Content-Type", "text/plain; charset=utf-8");
-      res.setHeader("Cache-Control", "no-store");
-      res.setHeader("Connection", "close");
-      res.setHeader("Referrer-Policy", "no-referrer");
-      this.expire();
-      const url = URL.parse(req.url ?? "/", redirect);
-      if (
-        !url ||
-        req.method !== "GET" ||
-        req.headers.host !== callback.host ||
-        url.origin !== callback.origin ||
-        url.pathname !== callback.pathname ||
-        url.searchParams.get("state") !== attempt.state ||
-        attempt.status !== "pending" ||
-        this.active !== attempt
-      ) {
-        res.writeHead(400).end("Invalid GitLab callback.");
-        return;
-      }
-      const code = url.searchParams.get("code");
-      clearTimeout(attempt.timer);
-      listener.close();
-      if (!code || url.searchParams.has("error")) {
-        attempt.status = url.searchParams.get("error") === "access_denied" ? "denied" : "failed";
-        verifier = "";
-        res.end("GitLab sign-in ended. Return to Continuum. 请返回 Continuum。");
-        return;
-      }
-      attempt.status = "exchanging";
-      this.exchange = (async () => {
-        try {
-          attempt.account = await finish(code, verifier, redirect);
-          attempt.status = "authorized";
-        } catch {
-          attempt.status = "failed";
-        } finally {
-          verifier = "";
-          res.end(
-            attempt.status === "authorized"
-              ? "Connected. Return to Continuum. 已授权，请返回 Continuum。"
-              : "Sign-in failed. Return to Continuum to retry. 授权失败，请返回 Continuum 重试。",
-          );
-        }
-      })();
-    });
-    try {
-      await new Promise<void>((resolve, reject) => {
-        listener.once("error", reject);
-        listener.listen(
-          Number(callback.port || 80),
-          callback.hostname === "[::1]" ? "::1" : "127.0.0.1",
-          () => {
-            listener.off("error", reject);
-            resolve();
-          },
-        );
-      });
-    } catch {
-      this.active = undefined;
-      throw new Problem(
-        say(
-          "The GitLab callback port is unavailable. Edit the callback in Continuum and GitLab or free the port and try again.",
-        ),
-        409,
-      );
-    }
-    listener.unref();
-    attempt.timer = setTimeout(
-      () => {
-        attempt.status = "expired";
-        verifier = "";
-        listener.close();
-      },
-      Math.max(0, attempt.expires - this.clock()),
-    );
-    attempt.timer.unref();
+    const { instance, base, clientId, redirect, manual } = application;
+    const verifier = randomBytes(48).toString("base64url");
+    const state = randomBytes(32).toString("base64url");
     const query = new URLSearchParams({
       client_id: clientId,
       redirect_uri: redirect,
       response_type: "code",
       scope: "read_api",
-      state: attempt.state,
+      state,
       code_challenge: hash(verifier),
       code_challenge_method: "S256",
     });
-    return { id: attempt.id, url: base + "/oauth/authorize?" + query };
+    const url = base + "/oauth/authorize?" + query;
+    const attempt: Attempt = {
+      instance,
+      id: randomUUID(),
+      state,
+      status: "pending",
+      expires: this.clock() + 5 * 60_000,
+      callback: new URL(redirect),
+      manualUrl: manual ? url : undefined,
+      redeem: (code) => finish(code, verifier, redirect),
+    };
+    this.active = attempt;
+    if (!manual) {
+      attempt.listener = createServer();
+      try {
+        await this.listen(attempt, attempt.listener);
+      } catch {
+        this.active = undefined;
+        throw new Problem(
+          say(
+            "The GitLab callback port is unavailable. Try manual authorization or choose another callback port.",
+          ),
+          409,
+        );
+      }
+    }
+    attempt.timer = setTimeout(
+      () => {
+        attempt.status = "expired";
+        this.release(attempt);
+      },
+      Math.max(0, attempt.expires - this.clock()),
+    );
+    attempt.timer.unref();
+    return { id: attempt.id, url };
   }
   status(id: string) {
     this.expire();
     if (this.active?.id !== id) return { status: "expired" };
-    return { status: this.active.status, account: this.active.account };
+    const { status, account, instance, manualUrl } = this.active;
+    return {
+      status,
+      account,
+      manual: status === "pending" && manualUrl ? { instance, url: manualUrl } : undefined,
+    };
   }
   cancel(id: string) {
     if (this.active?.id === id && this.active.status === "exchanging") return false;
     if (this.active?.id === id && this.active.status === "pending") {
-      clearTimeout(this.active.timer);
-      this.active.listener.close();
+      this.release(this.active);
       this.active = undefined;
     }
     return true;

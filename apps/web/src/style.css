@@ -2039,3 +2039,7 @@ dialog::backdrop {
 .gitlab-instance, .gitlab-account { display: grid; gap: 10px; overflow-wrap: anywhere; }
 .gitlab-instance details > label { margin: 8px 0; }
 .gitlab-settings summary { cursor: pointer; }
+.gitlab-instance > .section-head { flex-wrap: wrap; gap: 8px; }
+.gitlab-manual-toggle { display: inline-flex; align-items: center; gap: 6px; margin: 0; cursor: pointer; }
+.gitlab-manual-toggle input { width: 16px; height: 16px; padding: 0; margin: 0; accent-color: var(--ink); }
+.gitlab-manual-signin { display: grid; gap: 8px; min-width: 0; }

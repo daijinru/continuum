@@ -138,8 +138,10 @@ export const outputs: Record<string, ZodTypeAny> = {
   "POST /connectors/gitlab/instances": id,
   "POST /connectors/gitlab/instances/:id": id,
   "POST /connectors/gitlab/instances/:id/authorize": z.object({ id, url: str }),
+  "POST /connectors/gitlab/authorization/:id/callback": z.boolean(),
   "POST /connectors/gitlab/authorization/:id/status": z.object({
     status: z.enum(["pending", "exchanging", "authorized", "denied", "failed", "expired"]), account: id.optional(),
+    manual: z.object({ instance: id, url: str }).optional(),
   }),
   "POST /connectors/gitlab/authorization/:id/cancel": z.boolean(),
   "POST /connectors/gitlab/accounts/:id/repositories": z.array(z.object({ name: str })),
