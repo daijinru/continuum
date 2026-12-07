@@ -3,7 +3,6 @@ import { Gitlab } from "lucide-react";
 import type { ConnectorView } from "../../../packages/contracts/src/connectors.ts";
 import { Action, api, field, Form, useApp } from "./lib.tsx";
 import { msg } from "./i18n.ts";
-import { RepositoryWatchManager } from "./RepositoryWatchManager.tsx";
 
 const root = "/connectors/gitlab";
 type Setup = { base: string; redirect: string };
@@ -281,10 +280,10 @@ function ManualSignIn({ session, cancel }: { session: Session; cancel: () => Pro
 
 export function GitLabSettings({
   settings,
-  connections,
+  onAuthorized,
 }: {
   settings: ConnectorView["gitlab"];
-  connections: ConnectorView["connections"];
+  onAuthorized: (account: string) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [session, setSession] = useState<Session | undefined>(() => {
@@ -292,8 +291,6 @@ export function GitLabSettings({
     return id ? { id, url: "" } : undefined;
   });
   const [manualByInstance, setManualByInstance] = useState<Record<string, boolean>>({});
-  const [manager, setManager] = useState("");
-  const [remove, setRemove] = useState("");
   const [error, setError] = useState("");
   const { update } = useApp();
 
@@ -315,7 +312,7 @@ export function GitLabSettings({
           sessionStorage.removeItem("gitlab.authorization");
           setSession(undefined);
           if (result.status === "authorized") {
-            setManager(result.account);
+            onAuthorized(result.account);
             setError("");
             update();
           } else
@@ -367,14 +364,13 @@ export function GitLabSettings({
           <Gitlab size={21} aria-hidden="true" />
         </span>
         <div>
-          <h3>GitLab</h3>
-          <p>{msg("Watch issue labels in selected repositories.")}</p>
+          <h3>{msg("GitLab services")}</h3>
         </div>
       </div>
       {!editing && <button onClick={() => setEditing(true)}>{msg("Add GitLab service")}</button>}
       {editing && <Registration close={() => setEditing(false)} />}
       {settings.instances.map((instance) => (
-        <section className="gitlab-instance" key={instance.id}>
+        <section className="gitlab-instance" id={"gitlab-service-" + instance.id} key={instance.id} tabIndex={-1}>
           <div className="section-head">
             <strong>{instance.base}</strong>
             <div className="actions">
@@ -428,59 +424,7 @@ export function GitLabSettings({
               (a) => a.instance === instance.id && a.base === instance.base && a.state !== "disconnected",
             )}
           />
-          {settings.accounts
-            .filter(
-              (a) => a.instance === instance.id && a.base === instance.base && a.state !== "disconnected",
-            )
-            .map((account) => (
-              <div key={account.id} className="gitlab-account">
-                <div className="actions">
-                  <strong>@{account.username}</strong>
-                  {account.state === "removing" ? (
-                    <span>{msg("Disconnecting account…")}</span>
-                  ) : (
-                    <>
-                      <span>
-                        {msg(account.state === "connected" ? "Authorized" : "Reconnect to restore access")}
-                      </span>
-                      {account.state === "connected" && manager !== account.id && (
-                        <button onClick={() => setManager(account.id)}>
-                          {msg("Manage watched projects")}
-                        </button>
-                      )}
-                      <button onClick={() => setRemove(account.id)}>{msg("Disconnect account")}</button>
-                    </>
-                  )}
-                </div>
-                {remove === account.id && (
-                  <div className="actions">
-                    <span>{msg("Disconnect this account and pause all its watches?")}</span>
-                    <Action
-                      run={async () => {
-                        await api(root + "/accounts/" + account.id + "/disconnect", {});
-                        setRemove("");
-                        setManager("");
-                      }}
-                    >
-                      {msg("Disconnect account")}
-                    </Action>
-                    <button onClick={() => setRemove("")}>{msg("Cancel")}</button>
-                  </div>
-                )}
-                {manager === account.id && account.state === "connected" && (
-                  <div className="github-authorization">
-                    <RepositoryWatchManager
-                      account={account.id}
-                      provider={"gitlab:" + account.id}
-                      connections={connections}
-                      fresh={false}
-                      reauthorize={false}
-                      close={() => setManager("")}
-                    />
-                  </div>
-                )}
-              </div>
-            ))}
+
         </section>
       ))}
       {session && !session.manualInstance && (

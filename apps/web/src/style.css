@@ -2043,3 +2043,93 @@ dialog::backdrop {
 .gitlab-manual-toggle { display: inline-flex; align-items: center; gap: 6px; margin: 0; cursor: pointer; }
 .gitlab-manual-toggle input { width: 16px; height: 16px; padding: 0; margin: 0; accent-color: var(--ink); }
 .gitlab-manual-signin { display: grid; gap: 8px; min-width: 0; }
+
+/* Keep source identity, actions and status together at every settings width. */
+#connector-settings { container-type: inline-size; }
+.connector-watch-groups { display: grid; gap: 12px; margin-top: 18px; }
+.watch-group { min-width: 0; border: 1px solid var(--line); border-radius: 10px; }
+.watch-group-header {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 12px 20px; padding: 14px 16px;
+}
+.watch-group-toggle, .watch-group-identity {
+  display: flex; align-items: center; justify-content: start; gap: 12px;
+  flex: 1 1 16rem; min-width: 0; text-align: start;
+}
+.watch-group-toggle, .watch-source-toggle { border: 0; background: transparent; padding: 4px; }
+.watch-group-toggle:hover, .watch-source-toggle:hover { background: var(--bg); }
+.watch-group-header .tile { flex: none; width: 36px; height: 36px; background: var(--ink); color: var(--paper); }
+.watch-group-caption { min-width: 0; display: grid; gap: 4px; overflow-wrap: anywhere; }
+.watch-group-caption strong { color: var(--ink); font-size: 1rem; }
+.watch-group-context { margin-inline-start: .6em; font-weight: 500; }
+.watch-group-meta, .watch-source-meta {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px;
+  color: var(--muted); font-size: .82rem; font-weight: 400;
+}
+.watch-health { color: var(--ink); font-weight: 600; }
+.watch-health::before { content: "•"; margin-inline-end: .4em; }
+.watch-chevron { flex: none; color: var(--muted); }
+.watch-group-toggle > .watch-chevron { margin-inline-start: auto; }
+[aria-expanded="true"] > .watch-chevron { transform: rotate(90deg); }
+.watch-group-body:not([hidden]) { border-top: 1px solid var(--rule); padding-inline: 16px; }
+.watch-group-body:empty { display: none; }
+.watch-group-actions { min-width: 0; max-width: 100%; }
+.watch-group-body .connector-source { margin: 0; padding: 0; border-top: none; }
+.connector-source + .connector-source, .connector-source + .watch-account-tools { border-top: 1px solid var(--rule); }
+.connector-source h3 { margin: 0; }
+.watch-source-toggle {
+  display: flex; gap: 8px 16px; align-items: center; width: 100%; min-height: 48px;
+  padding: 10px 4px; text-align: start; line-height: 1.45;
+}
+.watch-source-name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.watch-source-details:not([hidden]) { display: grid; gap: 14px; padding: 4px 4px 18px; }
+.watch-source-details > button { justify-self: start; }
+.watch-source-details > :is(p, details) { margin: 0; }
+.watch-source-details .listrow { flex-wrap: wrap; gap: 10px 12px; }
+.watch-source-details .listrow > .grow { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; }
+.watch-account-tools { padding-block: 12px; }
+#connector-settings .actions, .watch-drawer .actions { gap: 10px 12px; }
+#connector-settings form .actions { margin-top: 12px; }
+#connector-settings .actions button { margin-top: 0; }
+.gitlab-instance { border-top: 1px solid var(--rule); padding-top: 14px; gap: 14px; }
+
+dialog.watch-drawer {
+  position: fixed; inset: 0 0 0 auto; margin: 0; width: min(30rem, 100%); max-width: 100%;
+  height: 100dvh; max-height: 100dvh; border-radius: 12px 0 0 12px; overflow: hidden;
+}
+.watch-drawer-layout { height: 100%; display: grid; grid-template-rows: auto minmax(0,1fr) auto; }
+.watch-drawer-head, .watch-drawer-footer, .watch-drawer-content { padding: 20px clamp(16px, 4vw, 24px); }
+.watch-drawer-head {
+  display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 4px 12px; align-items: center;
+  border-bottom: 1px solid var(--rule);
+}
+.watch-drawer-head h2 { margin: 0; font-size: 1.18rem; }
+.watch-drawer-head p { grid-column: 1 / -1; margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+.watch-drawer-head button { padding: 8px; flex: none; }
+.watch-drawer-content { display: flex; flex-direction: column; gap: 16px; overflow: auto; overscroll-behavior: contain; }
+.watch-drawer-content > :is(p, .repository-picker) { margin: 0; flex: none; }
+.watch-drawer-status, .watch-selection li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.watch-drawer-status { flex-wrap: wrap; }
+.watch-selection h3 { font-size: .9rem; margin-bottom: 6px; }
+.watch-selection ul { list-style: none; margin: 0; padding: 0; }
+.watch-selection li { padding: 5px 0; border-top: 1px solid var(--rule); font-size: .9rem; overflow-wrap: anywhere; }
+.watch-selection button { flex: none; padding: 6px; min-width: 36px; background: transparent; }
+.watch-drawer-content a { text-decoration: underline; text-underline-offset: .18em; }
+.watch-drawer-footer { border-top: 1px solid var(--rule); background: var(--bg); }
+.watch-drawer .error { white-space: pre-line; overflow-wrap: anywhere; }
+@container (max-width: 34rem) {
+  .watch-group-header { padding: 12px; gap: 12px; }
+  .watch-group-toggle, .watch-group-identity { flex-basis: 100%; }
+  .watch-group-body:not([hidden]) { padding-inline: 12px; }
+  .watch-source-toggle { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 4px 10px; }
+  .watch-source-meta { grid-row: 2; }
+  .watch-source-toggle .watch-chevron { grid-column: 2; grid-row: 1 / 3; }
+  #connector-settings :is(button, .btn) { min-height: 44px; }
+  .gitlab-settings { grid-template-columns: minmax(0,1fr); }
+  .gitlab-settings > button { justify-self: start; }
+}
+@media (max-width: 540px) {
+  dialog.watch-drawer { border-radius: 0; }
+  .watch-drawer-head button, .watch-selection button { min-width: 44px; }
+  .watch-drawer :is(button, input, [role="option"]) { min-height: 44px; }
+}
