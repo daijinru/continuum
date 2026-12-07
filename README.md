@@ -70,7 +70,7 @@ GitHub Actions builds the tagged commit on an Apple silicon Mac, then unzips and
 - In main chat, hover over a marker on the left to preview a question and its reply, then click to jump to the message. Open **Conversation outline** to browse by title or load earlier questions.
 - The workspace header stays in view as you scroll any page, including **My assignments** and assignment details. You can switch the language or theme there, or open navigation in a narrow window.
 - In **Decisions**, the title and the **Pending** and **Decision history** tabs stay in view. Select a request to read its details beside that row, or directly below it in a narrow window.
-- Use **Settings sections** on the right to jump to a section or see which one you are reading. In a narrow window, choose a section from the dropdown below the header.
+- Settings starts with **Authorized projects** and **Connectors**, followed by preferences, usage and diagnostics. Use **Settings sections** on the right to jump to a section or see which one you are reading. In a narrow window, choose a section from the dropdown below the header.
 - Under **Settings → Appearance**, choose **Follow system** (the default), **Light mode**, or **Dark mode**. The toolbar theme button switches to a fixed theme. Choose **Follow system** again to resume automatic switching.
 - Use the font preview in **Appearance** to compare typefaces for the interface, chat messages and composer, and code. Each choice is saved on this device. Choose **Other installed font…** to enter a local font name. If it is unavailable, Continuum uses the default font for that part of the workspace.
 

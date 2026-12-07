@@ -2,7 +2,7 @@ import React, { useLayoutEffect, useRef, useState } from "react";
 import { List } from "lucide-react";
 import { msg, type Message } from "./i18n.ts";
 
-export type SettingsSection = [title: Message, content: React.ReactNode];
+export type SettingsSection = [title: Message, content: React.ReactNode, boundary?: "end-group"];
 
 export function SettingsLayout({ sections }: { sections: SettingsSection[] }) {
   const content = useRef<HTMLDivElement>(null);
@@ -40,8 +40,8 @@ export function SettingsLayout({ sections }: { sections: SettingsSection[] }) {
       <nav className="settings-directory" aria-label={msg("Settings sections")}>
         <div className="settings-directory-title"><List size={16} aria-hidden="true" />{msg("Settings sections")}</div>
         <div className="settings-directory-list">
-          {sections.map(([title], index) => (
-            <button type="button" key={title} aria-current={current === index ? "location" : undefined}
+          {sections.map(([title, , boundary], index) => (
+            <button type="button" key={title} data-boundary={boundary} aria-current={current === index ? "location" : undefined}
               onClick={() => jump(index)}>{msg(title)}</button>
           ))}
         </div>
@@ -50,8 +50,8 @@ export function SettingsLayout({ sections }: { sections: SettingsSection[] }) {
         </select>
       </nav>
       <div className="settings-sections" ref={content}>
-        {sections.map(([title, panel]) => (
-          <div className="settings-section" key={title} tabIndex={-1} role="group" aria-label={msg(title)}>{panel}</div>
+        {sections.map(([title, panel, boundary]) => (
+          <div className="settings-section" key={title} data-boundary={boundary} tabIndex={-1} role="group" aria-label={msg(title)}>{panel}</div>
         ))}
       </div>
     </div>

@@ -287,6 +287,7 @@ nav i {
 .settings-sections { grid-area: sections; min-width: 0; }
 .settings-section { scroll-margin-top: calc(var(--section-inset) - var(--topbar-height)); }
 .settings-section + .settings-section { margin-top: 14px; }
+.settings-section[data-boundary="end-group"] + .settings-section { margin-top: 28px; }
 /* Give the final heading room to reach the same reading position as the others. */
 .settings-section:last-child:not(:only-child) { min-height: calc(100dvh - var(--section-inset)); }
 .settings-section:focus { outline: none; }
@@ -320,6 +321,7 @@ nav i {
   border: 0;
   color: var(--muted);
 }
+.settings-directory-list [data-boundary="end-group"] + button { margin-top: 8px; }
 .settings-directory-list button:hover { background: var(--bg); }
 .settings-directory-list button[aria-current="location"] {
   background: var(--soft);
