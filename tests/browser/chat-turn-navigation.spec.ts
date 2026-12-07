@@ -1,6 +1,55 @@
 import { expect, test } from "@playwright/test";
 
 for (const width of [1280, 375]) {
+  test(`wrapped outline previews fit inside their clickable rows at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 700 });
+    const topics = [
+      ["周报里的「已完成」和「待跟进」应该如何划分？给我一个跨周任务的例子。", "可以按交付结果划分。比如上周完成了初稿，这周还要确认反馈，就把初稿和反馈分别放入对应栏目。"],
+      ["How can I find the original discussion after reading several weeks of project updates?", "Open the outline, find the question by its title, and select it to return to the conversation."],
+      ["我想比较两个方案，先列出它们对排期和人手的要求，再解释各自适合哪种情况。", "先看交付时间和可用人手。下面把两个方案的前提放在一起，方便逐项核对。"],
+    ];
+    const rows = Array.from({ length: 48 }, (_, i) => {
+      const n = Math.floor(i / 2);
+      return {
+        id: "msg-" + i, seq: i + 1, role: i % 2 ? "assistant" : "user",
+        kind: i % 2 ? "answer" : "message", created: "2026-12-06T08:00:00Z", refs: [],
+        body: (i % 2 ? "" : `${n + 1}. `) + topics[n % topics.length][i % 2],
+        reply_to: i % 2 ? "msg-" + (i - 1) : null,
+      };
+    });
+    await page.route("**/api/v1/conversation", route => route.fulfill({
+      headers: { "X-Conversation-Version": "48" }, json: { data: rows },
+    }));
+    await page.route("**/conversation/changes?*", route => route.fulfill({
+      json: { data: { version: 48, rows: [], more: false } },
+    }));
+    await page.goto("/#chat");
+    const nav = page.getByRole("navigation", { name: "对话目录" });
+    const toggle = nav.getByRole("button", { name: "对话目录", exact: true });
+    await expect(page.locator('[data-message-id="msg-47"]')).toBeInViewport();
+    await toggle.click();
+    const entries = nav.getByRole("button", { name: /^跳到提问/ });
+    await expect(entries).toHaveCount(24);
+    const overflow = await entries.evaluateAll(buttons => buttons.flatMap((button, i) => {
+      const row = button.getBoundingClientRect();
+      const title = button.querySelector("strong")!.getBoundingClientRect();
+      const reply = button.querySelector("small")!.getBoundingClientRect();
+      const next = buttons[i + 1]?.getBoundingClientRect();
+      if (title.top >= row.top - 1 && title.bottom <= reply.top + 1 &&
+          reply.bottom <= row.bottom + 1 && (!next || row.bottom <= next.top + 1)) return [];
+      return [{ i, rowHeight: row.height, previewHeight: reply.bottom - title.top }];
+    }));
+    expect(overflow.slice(0, 1), "Title and reply must fit within the same clickable row").toEqual([]);
+    const header = await toggle.boundingBox();
+    const list = nav.locator(".turn-entries");
+    await list.evaluate(el => { el.scrollTop = 0; });
+    await entries.last().scrollIntoViewIfNeeded();
+    expect(await list.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+    expect(await toggle.boundingBox()).toEqual(header);
+    await entries.last().click();
+    await expect(page.locator('[data-message-id="msg-46"]')).toBeFocused();
+  });
+
   test(`browse, preview and jump to an unloaded chat turn at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 780 });
     const rows = Array.from({ length: 200 }, (_, i) => ({

@@ -1603,7 +1603,14 @@ dialog::backdrop {
 .turn-nav .turn-nav-toggle { min-height: 32px; }
 .turn-nav .turn-entry { width: 100%; min-height: 19px; }
 .turn-nav .turn-earlier { font-size: .8rem; }
-.turn-entries { display: grid; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.turn-entries {
+  display: grid;
+  grid-auto-rows: max-content;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
 .turn-nav-panel:not(.expanded) .turn-entries { scrollbar-width: none; }
 .turn-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--line); flex: none; }
 .turn-entry:hover .turn-dot { background: var(--muted); }
