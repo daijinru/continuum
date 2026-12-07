@@ -88,7 +88,7 @@ In **Settings → Connectors**, choose **Authorize with GitHub**. Enter the one-
 
 The app requests read access to issues and repository metadata. Your Mac keeps the credential in Keychain and renews it while connected. If GitHub access is revoked, restore the repository's installation access and reconnect. Existing connections and subscriptions continue to work. Choose **Reauthorize connection** to replace an older credential.
 
-Choose **New subscription**, or tell main chat “When an issue in example/sample is labeled bug, investigate the cause in Amber.” Review the label, project and instruction, then enable. The Mac checks about every five minutes while Continuum is running. **Check now** requests an earlier read. The first check establishes a starting point. After a disconnection the Mac catches up from its saved position. A missing history interval needs an explicit new starting point.
+Choose **New subscription**, or tell main chat “When an issue in example/sample is labeled bug, investigate the cause in Amber.” For the **Specified label added to an issue** trigger, review the label, project and instruction, then enable the subscription. The Mac checks about every five minutes while Continuum is running. **Check now** requests an earlier read. The first check establishes a starting point. After a disconnection the Mac catches up from its saved position. A missing history interval needs an explicit new starting point.
 
 Open **Recent source events** to see which subscription matched and follow it to the ordinary assignment. Pause, edit or disconnect in Settings; historical assignments retain their source links. [Connector lifecycle](docs/architecture.md#connector-lifecycle)
 

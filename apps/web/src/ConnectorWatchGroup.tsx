@@ -40,7 +40,7 @@ export function ConnectorWatchGroup({
   const isGitLab = provider.startsWith("gitlab:");
   const Icon = provider === "github" ? Github : Plug;
   const expandable = connections.length > 0 || (isGitLab && (connected || !!status));
-  let summary = msg("Watch issue labels in selected repositories.");
+  let summary = msg("No repositories watched yet");
   if (connected && count === 0) summary = msg("Authorized · no watches yet");
   else if (connections.length || status)
     summary = msg(isGitLab ? "Projects watched · {0}" : "Repositories watched · {0}", count);

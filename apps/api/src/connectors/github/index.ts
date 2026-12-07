@@ -2,7 +2,7 @@ import { z } from "zod";
 import { getGitHub } from "./http.ts";
 import { Problem } from "../../db.ts";
 import { say } from "../../language.ts";
-import { ReadFailure, type Connector, type SourceEvent } from "../provider.ts";
+import { issueLabelAdded, ReadFailure, type Connector, type SourceEvent } from "../provider.ts";
 
 const identifier = z.union([z.number().int().safe(), z.string().min(1)]).transform(String);
 const record = z.object({ id: identifier, event: z.string() });
@@ -25,15 +25,7 @@ export function github(request: typeof fetch = fetch): Connector {
       permission: "Issues: read",
       sourceLabel: { en: "Repository (owner/name)", zh: "仓库（owner/name）" },
       sourceExample: "owner/repository",
-      events: [
-        {
-          type: "issue.labeled",
-          name: { en: "Issue receives a label", zh: "Issue 新增标签" },
-          field: "label",
-          fieldLabel: { en: "Label", zh: "标签" },
-          example: "bug",
-        },
-      ],
+      events: [issueLabelAdded],
     },
     normalize(value) {
       const source = value.trim().toLowerCase();
@@ -69,7 +61,7 @@ export function github(request: typeof fetch = fetch): Connector {
           const resource = source + "#" + issue.number;
           events.push({
             id,
-            type: "issue.labeled",
+            type: issueLabelAdded.type,
             filter: label.name,
             resource,
             url: "https://github.com/" + source + "/issues/" + issue.number,

@@ -112,6 +112,11 @@ export function ConnectorSettings({
           </button>
         )}
       </div>
+      <p>
+        {msg(
+          "An enabled subscription starts a task when its label is added to an issue in the watched repository or project.",
+        )}
+      </p>
       {draft.data && <blockquote>{draft.data.text}</blockquote>}
       <div className="connector-watch-groups">
         {providerGroups.map(({ provider, rows, connected }) => (
@@ -326,6 +331,7 @@ function ConnectionPanel({
   }, [targeted]);
   const [reset, setReset] = useState(false);
   const provider = view.providers.find((p) => p.id === c.provider)!;
+  const eventNames = new Map(provider.events.map((e) => [e.type, local(e.name)]));
   const rules = view.subscriptions.filter((r) => r.connection_id === c.id);
   const visibleRules = subscriptionId ? rules.filter((r) => r.id === subscriptionId) : rules;
   const [showHistory, setShowHistory] = useState(false);
@@ -398,7 +404,8 @@ function ConnectionPanel({
           <div className="listrow" key={r.id}>
             <div className="grow">
               <strong>
-                {r.filter} → {projects.find((p) => p.id === r.project_id)?.name}
+                {eventNames.get(r.event_type) ?? r.event_type} · {r.filter} →{" "}
+                {projects.find((p) => p.id === r.project_id)?.name}
               </strong>
               <p>
                 {r.instruction} · {r.enabled ? msg("Active") : msg("Paused")} · {r.id.slice(0, 8)}
@@ -528,7 +535,7 @@ function RuleEditor({
       }}
     >
       <label>
-        {msg("Event")}
+        {msg("Trigger condition")}
         <select disabled={preview} value={event} onChange={(e) => setEvent(e.target.value)}>
           {events.map((e) => (
             <option key={e.type} value={e.type}>
@@ -572,7 +579,7 @@ function RuleEditor({
         <>
           <p>
             {msg(
-              "When an issue in {0} receives {1}, run in {2}: {3}",
+              "When the label “{1}” is added to an issue in {0}, run in {2}: {3}",
               connection.source,
               filter,
               projects.find((p) => p.id === project)?.name ?? "",
