@@ -7,6 +7,7 @@ import { RepositoryWatchManager } from "./RepositoryWatchManager.tsx";
 
 const root = "/connectors/gitlab";
 type Setup = { base: string; redirect: string };
+type Instance = ConnectorView["gitlab"]["instances"][number];
 type Session = { id: string; url: string };
 
 function Registration({ close }: { close: () => void }) {
@@ -49,6 +50,7 @@ function Registration({ close }: { close: () => void }) {
         await api(root + "/instances", {
           base: setup.base,
           client_id: fields.get("client"),
+          redirect_uri: fields.get("redirect") || undefined,
         });
         close();
       }}
@@ -81,7 +83,13 @@ function Registration({ close }: { close: () => void }) {
             </p>
             <label>
               {msg("Redirect URI")}
-              <input readOnly value={setup.redirect} onFocus={(e) => e.target.select()} />
+              <input
+                type="url"
+                name="redirect"
+                defaultValue={setup.redirect}
+                maxLength={2048}
+                onFocus={(e) => e.target.select()}
+              />
             </label>
           </details>
         </>
@@ -101,6 +109,115 @@ function Registration({ close }: { close: () => void }) {
   );
 }
 
+function ApplicationSettings({ instance, hasAccounts }: { instance: Instance; hasAccounts: boolean }) {
+  const [original, setOriginal] = useState<Instance>();
+  const [base, setBase] = useState("");
+  const [client, setClient] = useState("");
+  const { update, notice } = useApp();
+  return (
+    <details
+      onToggle={(e) => {
+        if (!e.currentTarget.open) setOriginal(undefined);
+      }}
+    >
+      <summary>{msg("Application settings")}</summary>
+      {original ? (
+        <Form
+          onSubmit={async (fields) => {
+            try {
+              await api(root + "/instances/" + original.id, {
+                base,
+                client_id: client,
+                redirect_uri: fields.get("redirect") || undefined,
+                revision: original.revision,
+              });
+            } catch (error) {
+              update();
+              throw error;
+            }
+            setOriginal(undefined);
+          }}
+        >
+          <label>
+            {msg("GitLab service URL")}
+            <input type="url" required value={base} onChange={(e) => setBase(e.target.value)} />
+          </label>
+          <label>
+            Application ID
+            <input required value={client} maxLength={128} onChange={(e) => setClient(e.target.value)} />
+          </label>
+          <label>
+            {msg("Redirect URI")}
+            <input type="url" name="redirect" defaultValue={original.redirect_uri} maxLength={2048} />
+          </label>
+          <p>
+            {msg(
+              "Use the same Redirect URI in GitLab. Leave this field empty to restore the default for this service.",
+            )}
+          </p>
+          {hasAccounts &&
+            (base.trim().replace(/\/+$/, "") !== original.base ? (
+              <p>
+                {msg(
+                  "Changing the service stops its watches and keeps their history. Sign in and choose projects on the new service.",
+                )}
+              </p>
+            ) : (
+              client.trim() !== original.client_id && (
+                <p>{msg("After changing the Application ID, sign in again to resume existing watches.")}</p>
+              )
+            ))}
+          <div className="actions">
+            <button className="primary">{msg("Save application")}</button>
+            <button type="button" onClick={() => setOriginal(undefined)}>
+              {msg("Cancel")}
+            </button>
+          </div>
+        </Form>
+      ) : (
+        <>
+          <label>
+            Application ID
+            <input readOnly value={instance.client_id} onFocus={(e) => e.target.select()} />
+          </label>
+          <label>
+            {msg("Redirect URI")}
+            <input readOnly value={instance.redirect_uri} onFocus={(e) => e.target.select()} />
+          </label>
+          <div className="actions">
+            <button
+              onClick={() => {
+                setBase(instance.base);
+                setClient(instance.client_id);
+                setOriginal(instance);
+              }}
+            >
+              {msg("Edit application settings")}
+            </button>
+            <Action
+              run={async () => {
+                await navigator.clipboard.writeText(instance.redirect_uri);
+                notice(msg("Callback copied"));
+              }}
+            >
+              {msg("Copy callback")}
+            </Action>
+            <Action
+              run={async () => {
+                const { base, client_id, redirect_uri } = instance;
+                await navigator.clipboard.writeText(JSON.stringify({ base, client_id, redirect_uri }));
+                notice(msg("Copied GitLab configuration"));
+              }}
+            >
+              {msg("Copy team configuration")}
+            </Action>
+          </div>
+        </>
+      )}
+    </details>
+  );
+}
+
 export function GitLabSettings({
   settings,
   connections,
@@ -116,7 +233,7 @@ export function GitLabSettings({
   const [manager, setManager] = useState("");
   const [remove, setRemove] = useState("");
   const [error, setError] = useState("");
-  const { update, notice } = useApp();
+  const { update } = useApp();
 
   useEffect(() => {
     if (!session) return;
@@ -188,28 +305,16 @@ export function GitLabSettings({
               {msg("Authorize with GitLab")}
             </Action>
           </div>
-          <details>
-            <summary>{msg("Application settings")}</summary>
-            <label>
-              Application ID
-              <input readOnly value={instance.client_id} onFocus={(e) => e.target.select()} />
-            </label>
-            <Action
-              run={async () => {
-                await navigator.clipboard.writeText(
-                  JSON.stringify({
-                    base: instance.base,
-                    client_id: instance.client_id,
-                  }),
-                );
-                notice(msg("Copied service address and Application ID"));
-              }}
-            >
-              {msg("Copy team configuration")}
-            </Action>
-          </details>
+          <ApplicationSettings
+            instance={instance}
+            hasAccounts={settings.accounts.some(
+              (a) => a.instance === instance.id && a.base === instance.base && a.state !== "disconnected",
+            )}
+          />
           {settings.accounts
-            .filter((a) => a.instance === instance.id && a.state !== "disconnected")
+            .filter(
+              (a) => a.instance === instance.id && a.base === instance.base && a.state !== "disconnected",
+            )
             .map((account) => (
               <div key={account.id} className="gitlab-account">
                 <div className="actions">

@@ -6,6 +6,7 @@ import { say } from "../../language.ts";
 const hash = (value: string) => createHash("sha256").update(value).digest("base64url");
 type Status = "pending" | "exchanging" | "authorized" | "denied" | "expired" | "failed";
 type Attempt = {
+  instance: string;
   id: string;
   state: string;
   status: Status;
@@ -36,19 +37,36 @@ export class GitLabPKCE {
     // Distinct registered callbacks bind each authorization response to its issuing instance.
     return "http://127.0.0.1:" + this.port + "/oauth/gitlab/" + hash(base).slice(0, 24);
   }
+  configuredRedirect(base: string, input?: string) {
+    if (input === undefined) return this.redirect(base);
+    const url = URL.parse(input);
+    if (
+      !url ||
+      !/^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:\/[^?#\\\s]*)?$/.test(input) ||
+      url.port === "0"
+    )
+      throw new Problem(
+        say("Enter a local HTTP callback with a path, such as http://127.0.0.1:43891/oauth/gitlab."),
+      );
+    return input;
+  }
+  authorizing(instance: string) {
+    this.expire();
+    return this.active?.instance === instance && ["pending", "exchanging"].includes(this.active.status);
+  }
   async start(
-    base: string,
-    clientId: string,
+    application: { instance: string; base: string; clientId: string; redirect: string },
     finish: (code: string, verifier: string, redirect: string) => Promise<string>,
   ) {
     this.expire();
     if (this.active && ["pending", "exchanging"].includes(this.active.status))
       throw new Problem(say("A GitLab sign-in is already in progress."), 409);
-    const redirect = this.redirect(base),
-      callback = new URL(redirect);
+    const { instance, base, clientId, redirect } = application;
+    const callback = new URL(redirect);
     let verifier = randomBytes(48).toString("base64url");
     const listener = createServer();
     const attempt: Attempt = {
+      instance,
       id: randomUUID(),
       state: randomBytes(32).toString("base64url"),
       status: "pending",
@@ -105,15 +123,21 @@ export class GitLabPKCE {
     try {
       await new Promise<void>((resolve, reject) => {
         listener.once("error", reject);
-        listener.listen(this.port, "127.0.0.1", () => {
-          listener.off("error", reject);
-          resolve();
-        });
+        listener.listen(
+          Number(callback.port || 80),
+          callback.hostname === "[::1]" ? "::1" : "127.0.0.1",
+          () => {
+            listener.off("error", reject);
+            resolve();
+          },
+        );
       });
     } catch {
       this.active = undefined;
       throw new Problem(
-        say("The GitLab callback port is busy. Finish the other sign-in and try again."),
+        say(
+          "The GitLab callback port is unavailable. Edit the callback in Continuum and GitLab or free the port and try again.",
+        ),
         409,
       );
     }

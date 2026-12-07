@@ -136,6 +136,7 @@ export const outputs: Record<string, ZodTypeAny> = {
   "GET /connectors": connectorView,
   "POST /connectors/gitlab/setup": z.object({ base: str, redirect: str }),
   "POST /connectors/gitlab/instances": id,
+  "POST /connectors/gitlab/instances/:id": id,
   "POST /connectors/gitlab/instances/:id/authorize": z.object({ id, url: str }),
   "POST /connectors/gitlab/authorization/:id/status": z.object({
     status: z.enum(["pending", "exchanging", "authorized", "denied", "failed", "expired"]), account: id.optional(),

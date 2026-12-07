@@ -1,6 +1,11 @@
 export const chinese = {
+  "Enter a local HTTP callback with a path, such as http://127.0.0.1:43891/oauth/gitlab.": "请输入本机 HTTP 回调地址，例如 http://127.0.0.1:43891/oauth/gitlab，可修改端口和路径。",
+  "This application changed. Reopen its settings and try again.": "配置已更新，请重新打开编辑页后再保存。",
+  "This application already exists. Edit its saved settings.": "该应用配置已存在，请编辑已有配置。",
+  "Another GitLab service uses this callback. Choose a different path or port.": "另一台 GitLab 服务正在使用此回调地址，请更换路径或端口。",
+  "Finish or cancel this GitLab sign-in before editing the application.": "此应用正在授权，请先完成或取消授权再修改配置。",
   "A GitLab sign-in is already in progress.": "已有 GitLab 授权进行中，请先完成或取消。",
-  "The GitLab callback port is busy. Finish the other sign-in and try again.": "本机的 GitLab 回调端口已被占用，请结束占用后重试。",
+  "The GitLab callback port is unavailable. Edit the callback in Continuum and GitLab or free the port and try again.": "本机回调端口不可用。可在 Continuum 和 GitLab 应用中更换回调地址，或释放端口后重试。",
   "Enter the HTTPS base URL of your GitLab service.": "请输入 GitLab 服务的 HTTPS 根地址。",
   "Choose a project from this GitLab account.": "请选择此 GitLab 账号可访问的成员项目。",
   "Reconnect this GitLab account.": "请重新授权此 GitLab 账号。",

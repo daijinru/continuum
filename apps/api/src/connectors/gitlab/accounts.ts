@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { GitLabConfiguration } from "../../../../../packages/contracts/src/connectors.ts";
 import { Problem, uid, type Store } from "../../db.ts";
 import { say } from "../../language.ts";
 import type { Credentials } from "../keychain.ts";
@@ -46,20 +47,107 @@ export class GitLabAccounts {
       if (this.pending.get(id) === result) this.pending.delete(id);
     }
   }
+  private instances() {
+    return this.db
+      .all("SELECT id,base,client_id,redirect_uri,revision FROM gitlab_instances ORDER BY base")
+      .map((row) => ({
+        id: row.id,
+        base: row.base,
+        client_id: row.client_id,
+        revision: row.revision,
+        redirect_uri: row.redirect_uri ?? this.pkce.redirect(row.base),
+      }));
+  }
   view() {
     return {
-      instances: this.db.all("SELECT id,base,client_id FROM gitlab_instances ORDER BY base"),
-      accounts: this.db.all("SELECT id,instance,username,state FROM gitlab_accounts ORDER BY username"),
+      instances: this.instances(),
+      accounts: this.db.all("SELECT id,instance,base,username,state FROM gitlab_accounts ORDER BY username"),
     };
   }
-  register(url: string, clientId: string) {
-    const base = instanceBase(url);
-    this.db.run("INSERT OR IGNORE INTO gitlab_instances VALUES(?,?,?)", uid(), base, clientId);
-    return this.db.must("SELECT id FROM gitlab_instances WHERE base=? AND client_id=?", base, clientId).id;
+  saveConfiguration(input: GitLabConfiguration, edit?: { id: string; revision: number }) {
+    const base = instanceBase(input.base);
+    const redirect = this.pkce.configuredRedirect(base, input.redirect_uri);
+    return this.db.tx(() => {
+      const instances = this.instances();
+      const current = edit && this.db.must("SELECT * FROM gitlab_instances WHERE id=?", edit.id);
+      if (current && current.revision !== edit?.revision)
+        throw new Problem(say("This application changed. Reopen its settings and try again."), 409);
+      const duplicate = instances.find(
+        (i) => i.base === base && i.client_id === input.client_id && i.id !== edit?.id,
+      );
+      if (duplicate) {
+        if (!edit && (!input.redirect_uri || duplicate.redirect_uri === redirect))
+          return duplicate.id as string;
+        throw new Problem(say("This application already exists. Edit its saved settings."), 409);
+      }
+      if (
+        instances.some(
+          (i) =>
+            i.id !== edit?.id && i.base !== base && new URL(i.redirect_uri).href === new URL(redirect).href,
+        )
+      )
+        throw new Problem(
+          say("Another GitLab service uses this callback. Choose a different path or port."),
+          409,
+        );
+      if (!current) {
+        const id = uid();
+        this.db.run(
+          "INSERT INTO gitlab_instances(id,base,client_id,redirect_uri) VALUES(?,?,?,?)",
+          id,
+          base,
+          input.client_id,
+          redirect,
+        );
+        return id;
+      }
+      if (
+        current.base === base &&
+        current.client_id === input.client_id &&
+        (current.redirect_uri ?? this.pkce.redirect(base)) === redirect
+      )
+        return current.id as string;
+      if (this.pkce.authorizing(current.id))
+        throw new Problem(say("Finish or cancel this GitLab sign-in before editing the application."), 409);
+      if (current.base !== base) {
+        this.db.run(
+          "UPDATE gitlab_accounts SET state='removing' WHERE instance=? AND base=? AND state!='disconnected'",
+          current.id,
+          current.base,
+        );
+        this.db.run(
+          `UPDATE connector_subscriptions SET enabled=0,revision=revision+1 WHERE enabled=1 AND connection_id IN
+          (SELECT c.id FROM connector_connections c JOIN gitlab_accounts a ON c.provider='gitlab:'||a.id
+           WHERE a.instance=? AND a.base=?)`,
+          current.id,
+          current.base,
+        );
+      } else if (current.client_id !== input.client_id) {
+        this.db.run(
+          "UPDATE gitlab_accounts SET state='unauthorized' WHERE instance=? AND base=? AND state='connected'",
+          current.id,
+          base,
+        );
+        this.db.run(
+          `UPDATE connector_connections SET state='access' WHERE state IN ('ready','retry') AND provider IN
+          (SELECT 'gitlab:'||id FROM gitlab_accounts WHERE instance=? AND base=?)`,
+          current.id,
+          base,
+        );
+      }
+      this.db.run(
+        "UPDATE gitlab_instances SET base=?,client_id=?,redirect_uri=?,revision=revision+1 WHERE id=?",
+        base,
+        input.client_id,
+        redirect,
+        current.id,
+      );
+      return current.id as string;
+    });
   }
   account(id: string) {
     return this.db.must(
-      `SELECT a.*,i.base,i.client_id FROM gitlab_accounts a
+      `SELECT a.*,i.base AS configured_base,i.client_id FROM gitlab_accounts a
       JOIN gitlab_instances i ON i.id=a.instance WHERE a.id=?`,
       id,
     );
@@ -85,53 +173,63 @@ export class GitLabAccounts {
     await this.credentials.save(id, Buffer.from(JSON.stringify(value)).toString("base64url"));
   }
   start(instance: string) {
-    const { base, client_id } = this.db.must(
-      "SELECT base,client_id FROM gitlab_instances WHERE id=?",
+    const { base, client_id, redirect_uri } = this.db.must(
+      "SELECT base,client_id,redirect_uri FROM gitlab_instances WHERE id=?",
       instance,
     );
-    return this.pkce.start(base, client_id, async (code, verifier, redirect) => {
-      const grant = await this.token(base, client_id, {
-        grant_type: "authorization_code",
-        code,
-        code_verifier: verifier,
-        redirect_uri: redirect,
-      });
-      const { data } = await gitlabGet(this.request, base, "user", grant.access);
-      const user = z
-        .object({
-          id: z.number().int().positive(),
-          username: z.string().min(1),
-        })
-        .parse(data);
-      this.db.run(
-        "INSERT OR IGNORE INTO gitlab_accounts VALUES(?,?,?,?,'disconnected')",
-        uid(),
-        instance,
-        String(user.id),
-        user.username,
-      );
-      const { id } = this.db.must(
-        "SELECT id FROM gitlab_accounts WHERE instance=? AND user_id=?",
-        instance,
-        String(user.id),
-      );
-      return this.serial(id, async () => {
-        if (this.account(id).state === "removing") throw new ReadFailure("retry");
-        await this.save(id, grant);
-        this.db.run("UPDATE gitlab_accounts SET username=?,state='connected' WHERE id=?", user.username, id);
+    return this.pkce.start(
+      { instance, base, clientId: client_id, redirect: redirect_uri ?? this.pkce.redirect(base) },
+      async (code, verifier, redirect) => {
+        const grant = await this.token(base, client_id, {
+          grant_type: "authorization_code",
+          code,
+          code_verifier: verifier,
+          redirect_uri: redirect,
+        });
+        const { data } = await gitlabGet(this.request, base, "user", grant.access);
+        const user = z
+          .object({
+            id: z.number().int().positive(),
+            username: z.string().min(1),
+          })
+          .parse(data);
         this.db.run(
-          "UPDATE connector_connections SET state='retry',failures=0,next_check=? WHERE provider=? AND state='access'",
-          new Date().toISOString(),
-          "gitlab:" + id,
+          "INSERT OR IGNORE INTO gitlab_accounts(id,instance,base,user_id,username,state) VALUES(?,?,?,?,?,'disconnected')",
+          uid(),
+          instance,
+          base,
+          String(user.id),
+          user.username,
         );
-        return id as string;
-      });
-    });
+        const { id } = this.db.must(
+          "SELECT id FROM gitlab_accounts WHERE instance=? AND base=? AND user_id=?",
+          instance,
+          base,
+          String(user.id),
+        );
+        return this.serial(id, async () => {
+          if (this.account(id).state === "removing") throw new ReadFailure("retry");
+          await this.save(id, grant);
+          this.db.run(
+            "UPDATE gitlab_accounts SET username=?,state='connected' WHERE id=?",
+            user.username,
+            id,
+          );
+          this.db.run(
+            "UPDATE connector_connections SET state='retry',failures=0,next_check=? WHERE provider=? AND state='access'",
+            new Date().toISOString(),
+            "gitlab:" + id,
+          );
+          return id as string;
+        });
+      },
+    );
   }
   access(id: string) {
     return this.serial(id, async () => {
       const account = this.account(id);
-      if (account.state !== "connected") throw new ReadFailure("access");
+      if (account.state !== "connected" || account.base !== account.configured_base)
+        throw new ReadFailure("access");
       try {
         const value = await this.credentials.read(id);
         if (!value) throw new ReadFailure("access");

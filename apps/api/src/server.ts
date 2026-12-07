@@ -18,7 +18,7 @@ import { instanceBase } from "./connectors/gitlab/api.ts";
 import { Connectors, type ConnectorOptions } from "./connectors/index.ts";
 import { decisionsForGoal, eventHistory } from "./connectors/intake.ts";
 import { draftFromChat } from "./connectors/conversation.ts";
-import { connectInput, gitlabSetup, gitlabInstanceInput, watchSelection, ruleInput, ruleToggle } from "../../../packages/contracts/src/connectors.ts";
+import { connectInput, gitlabSetup, gitlabInstanceInput, gitlabInstanceEdit, watchSelection, ruleInput, ruleToggle } from "../../../packages/contracts/src/connectors.ts";
 import { Worker } from "../../worker/src/index.ts";
 import { conversationRunProgress, conversationWorkStatus, monitorTasks, processSampler } from "./monitor.ts";
 import { MainConversation, projectDecision, sendInput, timeline } from "./main-conversation.ts";
@@ -147,9 +147,14 @@ export async function createServer(
     const base = instanceBase(gitlabSetup.parse(body).base);
     return { base, redirect: connectors.gitlab.pkce.redirect(base) };
   });
-  post("/connectors/gitlab/instances", ({ body }) => {
-    const { base, client_id } = gitlabInstanceInput.parse(body);
-    return connectors.gitlab.register(base, client_id);
+  post("/connectors/gitlab/instances", ({ body }) => connectors.gitlab.saveConfiguration(gitlabInstanceInput.parse(body)));
+  post("/connectors/gitlab/instances/:id", async ({ id, body }) => {
+    const input = gitlabInstanceEdit.parse(body);
+    connectors.gitlab.saveConfiguration(input, { id, revision: input.revision });
+    const retired = db.all("SELECT id FROM gitlab_accounts WHERE instance=? AND state='removing'", id);
+    // The durable removal marker lets the scheduler retry interrupted Keychain cleanup.
+    await Promise.allSettled(retired.map(a => connectors.removeGitLab(a.id)));
+    return id;
   });
   post("/connectors/gitlab/instances/:id/authorize", ({ id }) => connectors.gitlab.start(id));
   post("/connectors/gitlab/authorization/:id/status", ({ id }) => connectors.gitlab.pkce.status(id));

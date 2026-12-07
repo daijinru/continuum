@@ -1,10 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Store } from "../apps/api/src/db.ts";
 import { createServer } from "../apps/api/src/server.ts";
-import { gitlabFixture, firstProject, secondProject, privateBase, publicBase } from "./fixtures/gitlab.ts";
+import {
+  gitlabFixture,
+  freeLoopbackPort,
+  firstProject,
+  secondProject,
+  privateBase,
+  publicBase,
+} from "./fixtures/gitlab.ts";
 
 test("GitLab PKCE binds approval to the registered service, persists account watches and dispatches new label additions once", async (t) => {
   const f = await gitlabFixture();
@@ -125,7 +133,9 @@ test("GitLab PKCE binds approval to the registered service, persists account wat
   // A failed Keychain deletion must resume after restart without reviving a watch.
   const credentials = f.connectors.credentials;
   const remove = credentials.remove;
-  credentials.remove = async () => { throw Error("Keychain unavailable"); };
+  credentials.remove = async () => {
+    throw Error("Keychain unavailable");
+  };
   await call(endpoint(account) + "/disconnect", {}, 500);
   assert.equal(server.connectors.gitlab.account(account).state, "removing");
   await server.app.close();
@@ -147,4 +157,107 @@ test("GitLab PKCE binds approval to the registered service, persists account wat
     (await call("/connectors/" + first.id + "/history"))[0].decisions[0].goal_id,
     history[0].decisions[0].goal_id,
   );
+});
+
+test("edit a migrated GitLab application, retain watches for its issuer and isolate a replacement service", async (t) => {
+  const f = await gitlabFixture();
+  const home = mkdtempSync(join(tmpdir(), "gitlab-edit-"));
+  const instance = crypto.randomUUID(),
+    oldAccount = crypto.randomUUID();
+  const previous = new Store(home);
+  previous.db.exec(
+    "DROP TABLE gitlab_accounts; DROP TABLE gitlab_instances; DELETE FROM schema_migrations WHERE version = 41;",
+  );
+  previous.db.exec(readFileSync(new URL("../migrations/040_gitlab_accounts.sql", import.meta.url), "utf8"));
+  previous.run("INSERT INTO gitlab_instances VALUES(?,?,?)", instance, privateBase, "first");
+  previous.run(
+    "INSERT INTO gitlab_accounts VALUES(?,?,?,?,'disconnected')",
+    oldAccount,
+    instance,
+    "25",
+    "sam",
+  );
+  previous.close();
+  const open = () => createServer({ home, seed: false, worker: false, connectors: f.connectors });
+  let server = await open();
+  t.after(() => server.app.close());
+  const root = "/connectors/gitlab/instances";
+  async function post(path: string, payload: object, expected = 200) {
+    const r = await server.app.inject({
+      method: "POST",
+      url: "/api/v1" + path,
+      payload,
+      headers: { "x-continuum-token": server.token },
+    });
+    assert.equal(r.statusCode, expected, r.body);
+    return r.json().data;
+  }
+  const edit = (changes: object, revision: number, status = 200) =>
+    post(root + "/" + instance, { base: privateBase, client_id: "first", revision, ...changes }, status);
+  const saved = () => server.connectors.gitlab.view().instances.find((i) => i.id === instance)!;
+  const start = () => post(root + "/" + instance + "/authorize", {});
+  async function approve(session: { id: string; url: string }) {
+    const r = await fetch(f.callback(session.url));
+    assert.equal(r.status, 200);
+    const result = await post("/connectors/gitlab/authorization/" + session.id + "/status", {});
+    assert.equal(result.status, "authorized");
+    return result.account;
+  }
+  const original = saved().redirect_uri;
+  assert.equal(original, server.connectors.gitlab.pkce.redirect(privateBase));
+  const callback = "http://127.0.0.1:" + (await freeLoopbackPort()) + "/team/finish";
+  const session = await start();
+  await edit({ redirect_uri: callback }, 1, 409);
+  assert.equal(await approve(session), oldAccount);
+  const [{ id: watch }] = await post("/connectors/gitlab/accounts/" + oldAccount + "/watch", {
+    sources: [firstProject],
+  });
+  const subscription = await post("/connector-subscriptions", {
+    key: crypto.randomUUID(),
+    connection: watch,
+    event: "issue.labeled",
+    project: server.db.workspace(home, "Local").id,
+    instruction: "Inspect this issue.",
+    filter: "bug",
+  });
+  for (const redirect_uri of [
+    "https://example.test/callback",
+    "http://0.0.0.0:8000/callback",
+    original + "?extra=1",
+  ])
+    await edit({ redirect_uri }, 1, 422);
+  await edit({ redirect_uri: callback }, 1);
+  await edit({}, 1, 409);
+  await server.app.close();
+  server = await open();
+  assert.equal(saved().redirect_uri, callback);
+  assert.equal(server.connectors.gitlab.account(oldAccount).state, "connected");
+  await post("/connectors/" + watch + "/sync", {});
+  await post(root, { base: publicBase, client_id: "other", redirect_uri: callback }, 409);
+  await post(root, { base: privateBase, client_id: "duplicate" });
+  await edit({ client_id: "duplicate" }, 2, 409);
+  await edit({ client_id: "second", redirect_uri: callback }, 2);
+  assert.equal(server.connectors.gitlab.account(oldAccount).state, "unauthorized");
+  await assert.rejects(server.connectors.gitlab.access(oldAccount));
+  const next = await start(),
+    auth = new URL(next.url);
+  assert.equal(auth.searchParams.get("redirect_uri"), callback);
+  assert.equal(auth.searchParams.get("client_id"), "second");
+  assert.equal(await approve(next), oldAccount);
+  await post("/connectors/" + watch + "/sync", {});
+  assert.equal(server.connectors.connection(watch).state, "ready");
+  assert.equal(
+    server.db.must("SELECT enabled FROM connector_subscriptions WHERE id=?", subscription).enabled,
+    1,
+  );
+  await edit({ base: publicBase }, 3);
+  assert.equal(saved().redirect_uri, server.connectors.gitlab.pkce.redirect(publicBase));
+  assert.equal(server.connectors.gitlab.account(oldAccount).base, privateBase);
+  assert.equal(f.keychain.has(oldAccount), false);
+  assert.equal(server.connectors.connection(watch).state, "disconnected");
+  assert.equal(
+    server.db.must("SELECT enabled FROM connector_subscriptions WHERE id=?", subscription).enabled,
+    0,
+  );
+  assert.notEqual(await approve(await start()), oldAccount);
 });
