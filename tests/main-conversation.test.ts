@@ -29,6 +29,32 @@ const key = () => crypto.randomUUID();
 const after = (at: string) => new Date(new Date(at).getTime() + 1000);
 const fixture = () => mkdtempSync(join(tmpdir(), "continuum-main-"));
 
+test("turn summaries page by user message and preview only its linked reply", async (t) => {
+  const { app, db } = await createServer({ home: fixture(), worker: false, seed: false });
+  t.after(() => app.close());
+  const insert = (id: string, role: string, body: string, reply: string | null = null) =>
+    db.run("INSERT INTO main_messages(id,role,kind,body,created,reply_to) VALUES(?,?,'message',?,?,?)",
+      id, role, body, "2026-12-06", reply);
+  const ids = Array.from({ length: 52 }, () => key());
+  ids.forEach((id, i) => insert(id, "user", "Question " + i));
+  insert(key(), "assistant", "Independent delivery");
+  insert(key(), "assistant", "a".repeat(300), ids[50]);
+  const read = async (query: string) => {
+    const response = await app.inject("/api/v1/conversation/turns" + query);
+    assert.equal(response.statusCode, 200, response.body);
+    return response.json().data;
+  };
+  const latest = await read("");
+  assert.equal(latest.more, true);
+  assert.equal(latest.turns.length, 50);
+  assert.equal(latest.turns[0].id, ids[2]);
+  assert.equal(latest.turns.at(-2).reply, "a".repeat(240));
+  assert.equal(latest.turns.at(-1).reply, null);
+  const first = await read("?before=" + latest.turns[0].seq);
+  assert.equal(first.more, false);
+  assert.deepEqual(first.turns.map((turn: { id: string }) => turn.id), ids.slice(0, 2));
+});
+
 test("日志查看器按写入顺序只读取最近一百条", async (t) => {
   const { app, db } = await createServer({ home: fixture(), worker: false, seed: false });
   t.after(() => app.close());

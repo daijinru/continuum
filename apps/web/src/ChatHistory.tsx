@@ -2,7 +2,8 @@ import { locale, useLanguage, msg } from "./i18n.ts";
 import { chatImageUrl } from "../../../packages/contracts/src/chat-images.ts";
 import { ImagePreview } from "./ImagePreview.tsx";
 import { observeMessage } from "./conversation-log.ts";
-import React, { memo, useEffect, useState, useLayoutEffect, useRef, type RefObject } from "react";
+import React, { memo, useCallback, useEffect, useState, useLayoutEffect, useRef, type RefObject } from "react";
+import { ChatTurnNavigation } from "./ChatTurnNavigation.tsx";
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
 import {
   ArrowUpRight,
@@ -59,13 +60,15 @@ export default memo(function ChatHistory({
   }) {
   useLanguage();
   const memory = useRef(new Map<string, unknown>());
-  const viewport = useRef<HTMLElement | null>(null);
+  const [scroller, setScroller] = useState<HTMLElement | null>(null);
+  const bindScroller = useCallback((el: HTMLElement | Window | null) => {
+    setScroller(el instanceof HTMLElement ? el : null);
+  }, []);
   const anchor = useRef<{ id: string; top: number } | null>(null);
   const clearAnchor = () => {
     anchor.current = null;
   };
   const prepend = () => {
-    const scroller = viewport.current;
     if (scroller) {
       const top = scroller.getBoundingClientRect().top;
       const message = [
@@ -82,8 +85,7 @@ export default memo(function ChatHistory({
   useLayoutEffect(() => {
     // Virtuoso accounts for prepended rows; also preserve the exact position
     // inside the row when a date divider or the history button disappears.
-    const scroller = viewport.current,
-      saved = anchor.current;
+    const saved = anchor.current;
     if (!saved || !scroller) return;
     let frame = 0,
       stable = 0,
@@ -109,13 +111,13 @@ export default memo(function ChatHistory({
     };
     frame = requestAnimationFrame(settle);
     return () => cancelAnimationFrame(frame);
-  }, [firstIndex, more]);
-  const [jump, setJump] = useState<string | null>(null);
-  const [position, setPosition] = useState({ revision: 0, index: "LAST" as "LAST" | number });
+  }, [firstIndex, more, scroller]);
+  const [jump, setJump] = useState<{ id: string; align: "center" | "start" } | null>(null);
+  const [position, setPosition] = useState({ revision: 0, index: "LAST" as "LAST" | number, align: "end" as "end" | "center" | "start" });
   const focusOnMount = useRef<string | null>(null);
   useEffect(() => {
     if (!jump || !loaded) return;
-    const index = rows.findIndex(row => row.id === jump);
+    const index = rows.findIndex(row => row.id === jump.id);
     if (index < 0 && more) {
       earlier();
       return;
@@ -123,8 +125,9 @@ export default memo(function ChatHistory({
     if (index >= 0) {
       // Prepending history preserves the old viewport. Start the virtual list
       // at the selected row once all pages up to it have arrived.
-      focusOnMount.current = jump;
-      setPosition(old => ({ revision: old.revision + 1, index }));
+      clearAnchor();
+      focusOnMount.current = jump.id;
+      setPosition(old => ({ revision: old.revision + 1, index, align: jump.align }));
     }
     setJump(null);
   }, [jump, rows, more, earlier, loaded]);
@@ -142,74 +145,76 @@ export default memo(function ChatHistory({
       </div>
     );
   return (
-    <Virtuoso
-      key={position.revision}
-      ref={list}
-      className="chat-stream"
-      scrollerRef={(el) => {
-        viewport.current = el instanceof HTMLElement ? el : null;
-      }}
-      onWheel={clearAnchor}
-      onTouchStart={clearAnchor}
-      onPointerDown={clearAnchor}
-      onKeyDown={clearAnchor}
-      data={rows}
-      firstItemIndex={firstIndex}
-      initialTopMostItemIndex={{ index: position.index, align: position.index === "LAST" ? "end" : "center" }}
-      followOutput
-      atBottomThreshold={65}
-      defaultItemHeight={108}
-      increaseViewportBy={360}
-      computeItemKey={(_, message) => messageKey(message)}
-      components={components}
-      context={{ more, offline, earlier: prepend }}
-      itemContent={(index, m) => {
-        const previous = rows[index - firstIndex - 1];
-        const newDay =
-          !previous ||
-          new Date(previous.created).toDateString() !==
-            new Date(m.created).toDateString();
-        const divided =
-          !newDay && !previous.approvalGoal && previous.role === "assistant";
-        return (
-          <div
-            className={"chat-column chat-row" + (divided ? " divided" : "")}
-            data-message-id={m.id}
-            tabIndex={-1}
-            ref={el => {
-              if (!el) return;
-              const unobserve = observeMessage(el);
-              if (focusOnMount.current !== m.id) return unobserve;
-              // Virtuoso briefly hides rows while measuring the new viewport.
-              let frame: number;
-              const focus = () => {
-                if (getComputedStyle(el).visibility === "hidden") {
-                  frame = requestAnimationFrame(focus);
-                  return;
-                }
-                el.focus({ preventScroll: true });
-                focusOnMount.current = null;
-              };
-              frame = requestAnimationFrame(focus);
-              return () => { unobserve(); cancelAnimationFrame(frame); };
-            }}
-          >
-            <ChatRowState.Provider
-              value={{ values: memory.current, id: messageKey(m) }}
+    <div className="chat-history-layout">
+      <ChatTurnNavigation rows={rows} more={more} scroller={scroller} jump={id => setJump({ id, align: "start" })} />
+      <Virtuoso
+        key={position.revision}
+        ref={list}
+        className="chat-stream"
+        scrollerRef={bindScroller}
+        onWheel={clearAnchor}
+        onTouchStart={clearAnchor}
+        onPointerDown={clearAnchor}
+        onKeyDown={clearAnchor}
+        data={rows}
+        firstItemIndex={firstIndex}
+        initialTopMostItemIndex={{ index: position.index, align: position.align }}
+        followOutput
+        atBottomThreshold={65}
+        defaultItemHeight={108}
+        increaseViewportBy={360}
+        computeItemKey={(_, message) => messageKey(message)}
+        components={components}
+        context={{ more, offline, earlier: prepend }}
+        itemContent={(index, m) => {
+          const previous = rows[index - firstIndex - 1];
+          const newDay =
+            !previous ||
+            new Date(previous.created).toDateString() !==
+              new Date(m.created).toDateString();
+          const divided =
+            !newDay && !previous.approvalGoal && previous.role === "assistant";
+          return (
+            <div
+              className={"chat-column chat-row" + (divided ? " divided" : "")}
+              data-message-id={m.id}
+              data-seq={m.seq}
+              tabIndex={-1}
+              ref={el => {
+                if (!el) return;
+                const unobserve = observeMessage(el);
+                if (focusOnMount.current !== m.id) return unobserve;
+                // Virtuoso briefly hides rows while measuring the new viewport.
+                let frame: number;
+                const focus = () => {
+                  if (getComputedStyle(el).visibility === "hidden") {
+                    frame = requestAnimationFrame(focus);
+                    return;
+                  }
+                  el.focus({ preventScroll: true });
+                  focusOnMount.current = null;
+                };
+                frame = requestAnimationFrame(focus);
+                return () => { unobserve(); cancelAnimationFrame(frame); };
+              }}
             >
-              <Message
-                m={m}
-                newDay={newDay}
-                jump={setJump}
-                settings={settings}
-                replyTo={replyTo}
-                resolved={resolved}
-              />
-            </ChatRowState.Provider>
-          </div>
-        );
-      }}
-    />
+              <ChatRowState.Provider
+                value={{ values: memory.current, id: messageKey(m) }}
+              >
+                <Message
+                  m={m}
+                  newDay={newDay}
+                  jump={id => setJump({ id, align: "center" })}
+                  settings={settings}
+                  replyTo={replyTo}
+                  resolved={resolved}
+                />
+              </ChatRowState.Provider>
+            </div>
+          );
+        }}
+      />
+    </div>
   );
 });
 

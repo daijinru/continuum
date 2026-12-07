@@ -42,6 +42,8 @@ Codex 在已有项目使用按需审批。沙箱内的常规操作直接执行�
 
 ## 主对话同步
 
+对话目录通过 `GET /conversation/turns?before=<seq>` 读取该序号之前最近的 50 条用户提问，按序号升序返回。`turns` 中包含消息 ID、序号、提问摘要和首条直接回复的摘要（如有），`more` 表示还有更早的提问。
+
 1. **打开主对话。** `GET /conversation` 在 `data` 数组中返回最近最多 80 行，按 `seq` 从小到大排列。同一委托的操作审批合为一行。保存响应头 `X-Conversation-Version`，后续用它追更新。
 2. **翻看更早的消息。** `GET /conversation?before=<当前最早一行的 seq>` 返回严格早于该行的一页，顺序相同。把结果加在列表前面，继续沿用原来的变更版本。
 3. **补上变化。** `GET /stream` 在连接、重连和主对话变化时发送 `conversation` 事件，`data` 是当前变更版本。如果版本有差异，用上次已同步的版本请求 `GET /conversation/changes?since=<version>`。响应的 `data` 含 `rows`、`version`、`more`。按消息 `id` 合并，审批汇总按委托 `approvalGoal` 合并。每次处理后保存返回的 `version`，只要 `more` 为真就用它继续读。审批汇总可能把多条变更合成一行，不能用行数判断是否读完。

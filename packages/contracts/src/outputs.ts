@@ -107,6 +107,8 @@ const workspace = row({ id, path: str, enabled: z.number() }),
   });
 const count = z.number().int().nonnegative().nullable();
 const usage = z.object({ input: count, output: count, total: count });
+const conversationTurn = z.object({ id, seq: z.number().int(), prompt: str, reply: str.nullable() });
+export type ConversationTurn = z.infer<typeof conversationTurn>;
 const conversationRows = z.array(
   row({
     id,
@@ -154,6 +156,7 @@ export const outputs: Record<string, ZodTypeAny> = {
   "POST /memory/:id": row({ id }),
   "POST /memory/:id/forget": row({ id }),
   "GET /conversation": conversationRows,
+  "GET /conversation/turns": z.object({ turns: z.array(conversationTurn), more: z.boolean() }),
   "GET /conversation/changes": row({ rows: conversationRows, version: z.number().int(), more: z.boolean() }),
   "GET /conversation/approvals/:id": z.array(row({ id, seq: z.number().int(), status: str, title: str, created: str })),
   "POST /conversation/messages/:id/open-file": z.literal(true),
