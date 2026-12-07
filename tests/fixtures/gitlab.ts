@@ -124,10 +124,8 @@ export async function gitlabFixture() {
     const url = new URL(auth.searchParams.get("redirect_uri")!);
     const code = crypto.randomUUID();
     grants.set(code, auth);
-    url.search = new URLSearchParams({
-      state: auth.searchParams.get("state")!,
-      code,
-    }).toString();
+    url.searchParams.append("state", auth.searchParams.get("state")!);
+    url.searchParams.append("code", code);
     return url;
   }
   return {

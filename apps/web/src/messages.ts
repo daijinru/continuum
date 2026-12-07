@@ -20,6 +20,8 @@ export const chinese = {
   "Save application": "保存应用配置",
   "Use an existing Application ID from your team, or register one below.": "可以直接填写团队已有的 Application ID，也可以按下方说明首次登记。",
   "Manual authorization": "手动授权",
+  "Callback URL for this sign-in (optional)": "本次授权的回调地址（可选）",
+  "Use an HTTPS or local HTTP address registered with this GitLab application. Leave blank to use the saved callback.": "填写已在此 GitLab 应用登记的 HTTPS 地址或本机 HTTP 地址。留空则使用已保存的回调地址。",
   "Open the authorization link in your browser and approve access. Copy the complete address after GitLab redirects, even if the page cannot load.": "打开授权链接并在 GitLab 确认授权。跳转后，即使页面打不开，也可以复制浏览器地址栏里的完整地址，粘贴到下方。",
   "Authorization link copied": "已复制授权链接",
   "Copy authorization link": "复制授权链接",

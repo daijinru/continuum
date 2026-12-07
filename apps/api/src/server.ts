@@ -157,8 +157,13 @@ export async function createServer(
     return id;
   });
   post("/connectors/gitlab/instances/:id/authorize", ({ id, body }) => {
-    const { manual } = z.object({ manual: z.boolean().default(false) }).strict().parse(body ?? {});
-    return connectors.gitlab.start(id, manual);
+    const options = z
+      .union([
+        z.object({ manual: z.literal(true), redirect_uri: z.string().trim().max(2048).optional() }).strict(),
+        z.object({ manual: z.literal(false).optional() }).strict(),
+      ])
+      .parse(body ?? {});
+    return connectors.gitlab.start(id, options.manual, options.manual ? options.redirect_uri : undefined);
   });
   post("/connectors/gitlab/authorization/:id/callback", ({ id, body }) => {
     const { callback } = z.object({ callback: z.string().trim().min(1).max(8192) }).strict().parse(body);

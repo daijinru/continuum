@@ -64,6 +64,19 @@ export class GitLabAccounts {
       accounts: this.db.all("SELECT id,instance,base,username,state FROM gitlab_accounts ORDER BY username"),
     };
   }
+  private checkCallback(base: string, redirect: string, instances = this.instances(), currentId?: string) {
+    const target = new URL(redirect);
+    target.search = "";
+    if (
+      instances.some(
+        (i) => i.id !== currentId && i.base !== base && new URL(i.redirect_uri).href === target.href,
+      )
+    )
+      throw new Problem(
+        say("Another GitLab service uses this callback. Choose a different path or port."),
+        409,
+      );
+  }
   saveConfiguration(input: GitLabConfiguration, edit?: { id: string; revision: number }) {
     const base = instanceBase(input.base);
     const redirect = this.pkce.configuredRedirect(base, input.redirect_uri);
@@ -80,16 +93,7 @@ export class GitLabAccounts {
           return duplicate.id as string;
         throw new Problem(say("This application already exists. Edit its saved settings."), 409);
       }
-      if (
-        instances.some(
-          (i) =>
-            i.id !== edit?.id && i.base !== base && new URL(i.redirect_uri).href === new URL(redirect).href,
-        )
-      )
-        throw new Problem(
-          say("Another GitLab service uses this callback. Choose a different path or port."),
-          409,
-        );
+      this.checkCallback(base, redirect, instances, edit?.id);
       if (!current) {
         const id = uid();
         this.db.run(
@@ -172,13 +176,16 @@ export class GitLabAccounts {
   private async save(id: string, value: z.infer<typeof stored>) {
     await this.credentials.save(id, Buffer.from(JSON.stringify(value)).toString("base64url"));
   }
-  start(instance: string, manual = false) {
+  start(instance: string, manual = false, override?: string) {
     const { base, client_id, redirect_uri } = this.db.must(
       "SELECT base,client_id,redirect_uri FROM gitlab_instances WHERE id=?",
       instance,
     );
+    const redirect =
+      manual && override ? this.pkce.manualRedirect(override) : (redirect_uri ?? this.pkce.redirect(base));
+    if (manual && override) this.checkCallback(base, redirect);
     return this.pkce.start(
-      { instance, base, clientId: client_id, manual, redirect: redirect_uri ?? this.pkce.redirect(base) },
+      { instance, base, clientId: client_id, manual, redirect },
       async (code, verifier, redirect) => {
         const grant = await this.token(base, client_id, {
           grant_type: "authorization_code",

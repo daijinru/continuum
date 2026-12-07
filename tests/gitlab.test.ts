@@ -288,15 +288,33 @@ test("manual GitLab PKCE accepts the matching callback once with the loopback po
     });
   const instance = server.connectors.gitlab.saveConfiguration({ base: privateBase, client_id: "team" });
   const authorize = "/instances/" + instance + "/authorize";
-  const start = async () => {
-    const res = await post(authorize, { manual: true });
+  const start = async (redirect_uri?: string) => {
+    const res = await post(authorize, { manual: true, redirect_uri });
     assert.equal(res.statusCode, 200, res.body);
     const { id, url } = res.json().data;
     const path = "/authorization/" + id;
     return { id, url, path, paste: (callback: string) => post(path + "/callback", { callback }) };
   };
   assert.equal((await post(authorize, {})).statusCode, 409);
-  const session = await start();
+  const custom = "https://signin.example.test:8443/gitlab/callback?team=a%20b";
+  assert.equal((await post(authorize, { redirect_uri: custom })).statusCode, 422);
+  for (const invalid of [
+    "http://other.example/callback",
+    "/relative",
+    "https://user:password@signin.example.test/",
+    custom + "#fragment",
+    custom + "&state=preset",
+  ]) {
+    assert.equal((await post(authorize, { manual: true, redirect_uri: invalid })).statusCode, 422);
+  }
+  server.connectors.gitlab.saveConfiguration({ base: publicBase, client_id: "other" });
+  const otherCallback = server.connectors.gitlab.pkce.redirect(publicBase);
+  assert.equal(
+    (await post(authorize, { manual: true, redirect_uri: otherCallback + "?team=a" })).statusCode,
+    409,
+  );
+  const session = await start(custom);
+  assert.equal(new URL(session.url).searchParams.get("redirect_uri"), custom);
   const redirect = f.callback(session.url);
   const pending = (await post(session.path + "/status", {})).json().data;
   assert.deepEqual(pending.manual, { instance, url: session.url });
@@ -304,9 +322,14 @@ test("manual GitLab PKCE accepts the matching callback once with the loopback po
   wrongState.searchParams.set("state", "different-attempt");
   const wrongTarget = new URL(redirect);
   wrongTarget.pathname = "/other-service";
+  const wrongQuery = new URL(redirect);
+  wrongQuery.searchParams.delete("team");
   for (const input of [
     wrongState.href,
     wrongTarget.href,
+    wrongQuery.href,
+    wrongQuery.href + "&team=elsewhere",
+    redirect.href + "&team=duplicate",
     redirect.search,
     redirect.href + "&code=duplicate",
   ]) {
@@ -322,10 +345,14 @@ test("manual GitLab PKCE accepts the matching callback once with the loopback po
   assert.equal(result.manual, undefined);
   assert.equal((await post("/accounts/" + result.account + "/repositories", {})).statusCode, 200);
 
-  const cancelled = await start();
+  const localOverride = "http://localhost:5678/custom-callback";
+  const cancelled = await start(localOverride);
+  assert.equal(new URL(cancelled.url).searchParams.get("redirect_uri"), localOverride);
   await post(cancelled.path + "/cancel", {});
   assert.equal((await cancelled.paste(f.callback(cancelled.url).href)).statusCode, 409);
   const expired = await start();
+  const saved = server.connectors.gitlab.pkce.redirect(privateBase);
+  assert.equal(new URL(expired.url).searchParams.get("redirect_uri"), saved);
   f.clocks.now += 300001;
   assert.equal((await expired.paste(f.callback(expired.url).href)).statusCode, 409);
   assert.equal((await post(expired.path + "/status", {})).json().data.status, "expired");
@@ -338,6 +365,7 @@ test("manual GitLab PKCE accepts the matching callback once with the loopback po
   assert.equal(f.clocks.exchanges, 1);
   await new Promise<void>((resolve) => occupied.close(() => resolve()));
   const automatic = (await post(authorize, {})).json().data;
+  assert.equal(new URL(automatic.url).searchParams.get("redirect_uri"), saved);
   assert.equal(
     (await post("/authorization/" + automatic.id + "/callback", { callback: f.callback(automatic.url).href }))
       .statusCode,

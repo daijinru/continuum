@@ -1,4 +1,5 @@
 export const chinese = {
+  "Use a registered HTTPS or local HTTP callback without credentials, a fragment or OAuth response parameters.": "请填写已在 GitLab 登记的 HTTPS 地址或本机 HTTP 地址。地址中不能包含账号密码、# 片段或 code、state 等授权结果参数。",
   "Enter a local HTTP callback with a path, such as http://127.0.0.1:43891/oauth/gitlab.": "请输入本机 HTTP 回调地址，例如 http://127.0.0.1:43891/oauth/gitlab，可修改端口和路径。",
   "This application changed. Reopen its settings and try again.": "配置已更新，请重新打开编辑页后再保存。",
   "This application already exists. Edit its saved settings.": "该应用配置已存在，请编辑已有配置。",
