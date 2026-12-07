@@ -3,6 +3,8 @@ import { Problem } from "../../db.ts";
 import { say } from "../../language.ts";
 import { issueLabelAdded, ReadFailure, type Connector, type SourceEvent } from "../provider.ts";
 
+const labelAdded = issueLabelAdded("标记");
+
 export function instanceBase(input: string) {
   let url: URL;
   try {
@@ -86,7 +88,7 @@ export function gitlabProvider(account: string, base: string, request: typeof fe
       permission: "read_api",
       sourceLabel: { en: "GitLab project", zh: "GitLab 项目" },
       sourceExample: "group/subgroup/project",
-      events: [issueLabelAdded],
+      events: [labelAdded],
     },
     normalize(value) {
       const parts = value.trim().split("/");
@@ -153,7 +155,7 @@ export function gitlabProvider(account: string, base: string, request: typeof fe
           if (existing.has(change.id)) continue;
           events.push({
             id: String(change.id),
-            type: issueLabelAdded.type,
+            type: labelAdded.type,
             filter: change.label.name,
             resource: source + "#" + item.iid,
             occurred: change.created_at,

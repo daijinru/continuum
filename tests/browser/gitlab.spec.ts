@@ -11,6 +11,46 @@ import {
   privateBase,
 } from "../fixtures/gitlab.ts";
 
+test("use GitLab's Chinese label term from a chat request through the saved subscription", async ({ page }) => {
+  const f = await gitlabFixture();
+  const home = mkdtempSync(join(tmpdir(), "gitlab-rule-"));
+  const server = await createServer({ home, seed: false, worker: false, connectors: f.connectors });
+  try {
+    const project = server.db.workspace(home, "Amber");
+    const gitlab = server.connectors.gitlab;
+    const instance = gitlab.saveConfiguration({ base: privateBase, client_id: "team" });
+    const attempt = await gitlab.start(instance, true);
+    await gitlab.pkce.submitManual(attempt.id, f.callback(attempt.url).href);
+    await server.connectors.watchGitLab(gitlab.pkce.status(attempt.id).account!, [firstProject]);
+    const base = await server.app.listen({ host: "127.0.0.1", port: 0 });
+    const reply = await page.request.post(base + "/api/v1/conversation/messages", {
+      headers: { "x-continuum-token": server.token },
+      data: {
+        key: crypto.randomUUID(),
+        workspaceId: project.id,
+        text: `当 ${firstProject} 的 Issue 被加上 triage 标记，在 Amber 调查原因。`,
+      },
+    });
+    expect(reply.ok()).toBeTruthy();
+    await page.goto(base + "/#chat");
+    await page.getByRole("link", { name: "预览订阅" }).click();
+    const panel = page.getByRole("region", { name: "GitLab", exact: true });
+    const trigger = panel.getByRole("combobox", { name: "触发条件" }).locator("option:checked");
+    const mark = panel.getByLabel("标记", { exact: true });
+    await expect(trigger).toHaveText("Issue 被添加指定标记");
+    await expect(mark).toHaveValue("triage");
+    await panel.getByRole("button", { name: "预览订阅" }).click();
+    await expect(panel.getByText(/被加上「triage」标记时/)).toBeVisible();
+    await panel.getByRole("button", { name: "启用订阅" }).click();
+    await expect(panel.getByText("Issue 被添加指定标记 · triage → Amber", { exact: true })).toBeVisible();
+    await panel.getByRole("button", { name: "编辑订阅" }).click();
+    await expect(trigger).toHaveText("Issue 被添加指定标记");
+    await expect(mark).toHaveValue("triage");
+  } finally {
+    await server.app.close();
+  }
+});
+
 test("register a self-hosted GitLab, approve in the browser and change watched projects after reload", async ({
   page,
   context,

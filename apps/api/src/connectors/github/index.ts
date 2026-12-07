@@ -4,6 +4,8 @@ import { Problem } from "../../db.ts";
 import { say } from "../../language.ts";
 import { issueLabelAdded, ReadFailure, type Connector, type SourceEvent } from "../provider.ts";
 
+const labelAdded = issueLabelAdded("标签");
+
 const identifier = z.union([z.number().int().safe(), z.string().min(1)]).transform(String);
 const record = z.object({ id: identifier, event: z.string() });
 const labeled = z.object({
@@ -25,7 +27,7 @@ export function github(request: typeof fetch = fetch): Connector {
       permission: "Issues: read",
       sourceLabel: { en: "Repository (owner/name)", zh: "仓库（owner/name）" },
       sourceExample: "owner/repository",
-      events: [issueLabelAdded],
+      events: [labelAdded],
     },
     normalize(value) {
       const source = value.trim().toLowerCase();
@@ -61,7 +63,7 @@ export function github(request: typeof fetch = fetch): Connector {
           const resource = source + "#" + issue.number;
           events.push({
             id,
-            type: issueLabelAdded.type,
+            type: labelAdded.type,
             filter: label.name,
             resource,
             url: "https://github.com/" + source + "/issues/" + issue.number,

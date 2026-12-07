@@ -514,6 +514,7 @@ function RuleEditor({
   const [event, setEvent] = useState(rule?.event_type ?? events[0].type);
   if (!projects.length)
     return <p>{msg("Authorize a local project in Settings to create a subscription.")}</p>;
+  const filterLabel = local(events.find((e) => e.type === event)!.fieldLabel);
   return (
     <Form
       onSubmit={async () => {
@@ -545,7 +546,7 @@ function RuleEditor({
         </select>
       </label>
       <label>
-        {local(events.find((e) => e.type === event)!.fieldLabel)}
+        {filterLabel}
         <input
           required
           maxLength={100}
@@ -579,9 +580,10 @@ function RuleEditor({
         <>
           <p>
             {msg(
-              "When the label “{1}” is added to an issue in {0}, run in {2}: {3}",
-              connection.source,
+              "When the {0} “{1}” is added to an issue in {2}, run in {3}: {4}",
+              filterLabel.toLowerCase(),
               filter,
+              connection.source,
               projects.find((p) => p.id === project)?.name ?? "",
               instruction,
             )}
