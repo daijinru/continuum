@@ -202,6 +202,17 @@ export async function createServer(
     reply.header("X-Conversation-Version", chatVersion());
     return timeline(db, q.before ? offset({ offset: q.before }) : undefined);
   });
+  get("/conversation/turns", ({ q }) => {
+    const before = q.before === undefined ? Number.MAX_SAFE_INTEGER : offset({ offset: q.before });
+    const rows = db.all(
+      `SELECT u.id,u.seq,substr(coalesce(nullif(u.body,''),'@'||w.name,''),1,160) prompt,
+         (SELECT substr(a.body,1,240) FROM main_messages a
+          WHERE a.reply_to=u.id AND a.role='assistant' AND a.body<>'' ORDER BY a.seq LIMIT 1) reply
+       FROM main_messages u LEFT JOIN workspaces w ON w.id=u.project_id
+       WHERE u.role='user' AND u.seq<? ORDER BY u.seq DESC LIMIT 51`, before,
+    );
+    return { turns: rows.slice(0, 50).reverse(), more: rows.length > 50 };
+  });
   get("/conversation/changes", ({ q }) => {
     const since = offset({ offset: q.since });
     const changed = db.all("SELECT version,message_id FROM conversation_changes WHERE version>? ORDER BY version LIMIT 81", since);

@@ -40,6 +40,8 @@ Lists generally take `limit` and `offset`. Filter activity by `goalId`, `runId`,
 
 ## Main chat synchronization
 
+For the conversation outline, `GET /conversation/turns?before=<seq>` returns up to 50 earlier user messages in ascending sequence order and a `more` flag. Each entry in `turns` has an ID, sequence number, prompt excerpt and the first directly linked assistant reply excerpt (if available).
+
 1. **Open chat.** GET /conversation returns up to the latest 80 rows in ascending `seq` order. Action approvals for one assignment occupy a single row. Save the `X-Conversation-Version` response header.
 2. **Read earlier messages.** GET /conversation?before=&lt;earliest seq&gt; returns the page strictly before that row in the same order. Prepend it and retain the change version.
 3. **Catch up.** GET /stream sends a `conversation` event on connection, reconnection, and chat changes. Its data is the current change version. On a difference, call GET /conversation/changes?since=&lt;last version&gt;. The response contains `rows`, `version`, and `more`. Merge by message `id`, or by `approvalGoal` for grouped approvals. Save the returned version and keep reading while `more` is true. Several changes can collapse into one row.
