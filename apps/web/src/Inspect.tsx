@@ -603,42 +603,16 @@ function SettingsContent({ children, connectorPage }: { children: React.ReactNod
   }
   return (
     <>
-      <SettingsLayout sections={[["Appearance", children], ...(data ? serviceSections(data, notice) : [])]} />
+      <SettingsLayout sections={data ? settingsSections(data, notice, children) : [["Appearance", children]]} />
       {!data && <Status error={error} />}
     </>
   );
 }
 
-function serviceSections(d: Data, notice: (message: string) => void): SettingsSection[] {
+function settingsSections(d: Data, notice: (message: string) => void, appearance: React.ReactNode): SettingsSection[] {
   const panel = (title: SettingsSection[0], content: React.ReactNode, icon?: React.ReactNode): SettingsSection =>
     [title, <section className="panel pad"><h2>{icon}{msg(title)}</h2>{content}</section>];
   return [
-    panel("Token usage", <>
-      <TokenUsage label={msg("Workspace total")} usage={d.usage.all} />
-      <TokenUsage label={msg("Main chat · Message interpretation")} usage={d.usage.conversation} />
-      <TokenUsage label={msg("All assignments · Execution and filtering")} usage={d.usage.goals} />
-      <p className="muted">{msg("Totals cover usage reported by Codex. Missing records may still have incurred usage. Reminders and quick progress checks do not call a model.")}</p>
-      <ModelRouting />
-    </>),
-    panel("Executor connections", d.connections.map((c: Data) => (
-      <div className="listrow" key={c.id}>
-        <div className="grow">
-          <strong>
-            {c.id === "demo" ? msg("Demo adapter") : "Codex App Server"}
-          </strong>
-          <p>{connectionDetail(c.detail)}</p>
-        </div>
-        <Badge value={c.state} />
-        {c.id === "codex" && (
-          <Action
-            run={async () => {
-              const c = await api("/agent-connections/check", {});
-              notice(connectionDetail(c.detail));
-            }}
-          >{msg("Check connection")}</Action>
-        )}
-      </div>
-    )), <Plug size={20} />),
     panel("Authorized projects", <>
       <p>{msg("Add a local project, then mention its name in chat to work on it.")}</p>
       {d.workspaces.map((w: Data) => (
@@ -666,7 +640,36 @@ function serviceSections(d: Data, notice: (message: string) => void): SettingsSe
         <button>{msg("Authorize project")}</button>
       </Form>
     </>, <FolderPlus size={20} />),
+    ["Connectors", <React.Suspense fallback={<Status />}><ConnectorSettings projects={d.workspaces} /></React.Suspense>, "end-group"],
     panel("Runs and briefings", <Limits url="/settings" data={d} settings />, <Clock3 size={19} />),
+    ["Main chat memory", <ChatMemory projects={d.workspaces} mode={d.memoryMode} />],
+    ["Appearance", appearance, "end-group"],
+    panel("Token usage", <>
+      <TokenUsage label={msg("Workspace total")} usage={d.usage.all} />
+      <TokenUsage label={msg("Main chat · Message interpretation")} usage={d.usage.conversation} />
+      <TokenUsage label={msg("All assignments · Execution and filtering")} usage={d.usage.goals} />
+      <p className="muted">{msg("Totals cover usage reported by Codex. Missing records may still have incurred usage. Reminders and quick progress checks do not call a model.")}</p>
+      <ModelRouting />
+    </>),
+    panel("Executor connections", d.connections.map((c: Data) => (
+      <div className="listrow" key={c.id}>
+        <div className="grow">
+          <strong>
+            {c.id === "demo" ? msg("Demo adapter") : "Codex App Server"}
+          </strong>
+          <p>{connectionDetail(c.detail)}</p>
+        </div>
+        <Badge value={c.state} />
+        {c.id === "codex" && (
+          <Action
+            run={async () => {
+              const c = await api("/agent-connections/check", {});
+              notice(connectionDetail(c.detail));
+            }}
+          >{msg("Check connection")}</Action>
+        )}
+      </div>
+    )), <Plug size={20} />),
     panel("Local service", <>
       <a href="#monitor">{msg("View process usage and assignment status →")}</a>
       <dl>
@@ -683,8 +686,6 @@ function serviceSections(d: Data, notice: (message: string) => void): SettingsSe
       </dl>
       {d.service && <RestartService instance={d.service.instance} canRestart={d.service.canRestart} />}
     </>, <CircleCheck size={19} />),
-    ["Connectors", <React.Suspense fallback={<Status />}><ConnectorSettings projects={d.workspaces} /></React.Suspense>],
-    ["Main chat memory", <ChatMemory projects={d.workspaces} mode={d.memoryMode} />],
     ["Main chat log", <ConversationLogViewer directory={d.db} />],
   ];
 }

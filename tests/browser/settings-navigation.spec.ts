@@ -2,6 +2,12 @@ import { expect, test } from "@playwright/test";
 
 test.use({ colorScheme: "light" });
 
+const titles = [
+  "已授权项目", "连接器",
+  "运行与简报", "主会话记忆", "外观",
+  "Token 用量", "执行连接", "本地服务", "主对话日志",
+];
+
 for (const width of [1280, 390]) {
   test(`settings header stays usable after scrolling at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 720 });
@@ -24,10 +30,8 @@ test("desktop directory follows scrolling and jumps to each settings heading", a
   await page.goto("/#settings");
   const directory = page.getByRole("navigation", { name: "设置目录" });
   const buttons = directory.getByRole("button");
-  await expect(buttons).toHaveCount(9);
   const headings = page.getByRole("main").getByRole("heading", { level: 2 });
-  await expect(headings).toHaveCount(9);
-  const titles = await headings.allTextContents();
+  await expect(headings).toHaveText(titles);
   await expect(buttons).toHaveText(titles);
   const card = await page.getByRole("region", { name: "外观" }).boundingBox();
   expect((await directory.boundingBox())!.x).toBeGreaterThan(card!.x + card!.width);
@@ -43,7 +47,7 @@ test("desktop directory follows scrolling and jumps to each settings heading", a
   }
   await page.mouse.move(500, 400);
   await page.mouse.wheel(0, -80);
-  await expect(directory.getByRole("button", { name: "主会话记忆" })).toHaveAttribute("aria-current", "location");
+  await expect(directory.getByRole("button", { name: "本地服务" })).toHaveAttribute("aria-current", "location");
   await page.getByRole("button", { name: "切换到英文" }).click();
   await expect(page.getByRole("navigation", { name: "Settings sections" }).getByRole("button", { name: "Main chat memory" })).toBeVisible();
   await expect(page).toHaveURL(/#settings$/);
@@ -54,6 +58,8 @@ test("narrow settings directory stays available below the header", async ({ page
   await page.goto("/#settings");
   const directory = page.getByRole("navigation", { name: "设置目录" });
   const select = directory.getByRole("combobox");
+  await expect(select.locator("option")).toHaveText(titles);
+  await expect(select.locator("option:checked")).toHaveText("已授权项目");
   await select.selectOption({ label: "主对话日志" });
   await expect(select).toBeInViewport({ ratio: 1 });
   const header = (await page.locator(".topbar").boundingBox())!;
@@ -64,7 +70,7 @@ test("narrow settings directory stays available below the header", async ({ page
   expect((await log.boundingBox())!.y).toBeGreaterThan(bar.y + bar.height);
   await page.mouse.move(180, 400);
   await page.mouse.wheel(0, -80);
-  await expect(select.locator("option:checked")).toHaveText("主会话记忆");
+  await expect(select.locator("option:checked")).toHaveText("本地服务");
   await select.selectOption({ label: "外观" });
   await expect(page.getByRole("heading", { name: "外观" })).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
