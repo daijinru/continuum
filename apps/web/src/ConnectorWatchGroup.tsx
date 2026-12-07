@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useState } from "react";
-import { ChevronRight, Github, Gitlab, Plug } from "lucide-react";
+import { ChevronRight, Github, Plug } from "lucide-react";
 import type { ConnectorView } from "../../../packages/contracts/src/connectors.ts";
 import { msg } from "./i18n.ts";
 
@@ -38,7 +38,7 @@ export function ConnectorWatchGroup({
   const count = connections.filter((c) => !["disconnected", "disconnecting"].includes(c.state)).length;
   const issues = connections.filter((c) => ["retry", "gap", "access"].includes(c.state)).length;
   const isGitLab = provider.startsWith("gitlab:");
-  const Icon = isGitLab ? Gitlab : provider === "github" ? Github : Plug;
+  const Icon = provider === "github" ? Github : Plug;
   const expandable = connections.length > 0 || (isGitLab && (connected || !!status));
   let summary = msg("Watch issue labels in selected repositories.");
   if (connected && count === 0) summary = msg("Authorized · no watches yet");
@@ -46,13 +46,14 @@ export function ConnectorWatchGroup({
     summary = msg(isGitLab ? "Projects watched · {0}" : "Repositories watched · {0}", count);
   const label = (
     <>
-      <span className="tile">
-        <Icon size={20} aria-hidden="true" />
-      </span>
+      {!isGitLab && (
+        <span className="tile">
+          <Icon size={20} aria-hidden="true" />
+        </span>
+      )}
       <span className="watch-group-caption">
         <strong id={titleId}>
-          {title}
-          {context && <span className="watch-group-context">{context}</span>}
+          {title} {context && <span className="watch-group-context">{context}</span>}
         </strong>
         <span className="watch-group-meta">
           {summary}

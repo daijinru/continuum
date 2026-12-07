@@ -2055,11 +2055,12 @@ dialog::backdrop {
   flex: 1 1 16rem; min-width: 0; text-align: start;
 }
 .watch-group-toggle, .watch-source-toggle { border: 0; background: transparent; padding: 4px; }
+.watch-group-identity { padding: 4px; }
 .watch-group-toggle:hover, .watch-source-toggle:hover { background: var(--bg); }
 .watch-group-header .tile { flex: none; width: 36px; height: 36px; background: var(--ink); color: var(--paper); }
 .watch-group-caption { min-width: 0; display: grid; gap: 4px; overflow-wrap: anywhere; }
 .watch-group-caption strong { color: var(--ink); font-size: 1rem; }
-.watch-group-context { margin-inline-start: .6em; font-weight: 500; }
+.watch-group-context { font-weight: 500; }
 .watch-group-meta, .watch-source-meta {
   display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px;
   color: var(--muted); font-size: .82rem; font-weight: 400;
@@ -2071,6 +2072,14 @@ dialog::backdrop {
 [aria-expanded="true"] > .watch-chevron { transform: rotate(90deg); }
 .watch-group-body:not([hidden]) { border-top: 1px solid var(--rule); padding-inline: 16px; }
 .watch-group-body:empty { display: none; }
+.gitlab-connector > .watch-group { border: 0; border-top: 1px solid var(--rule); border-radius: 0; }
+.gitlab-connector > .watch-group-header .watch-group-identity { flex: 1 1 auto; }
+.gitlab-connector .watch-group-caption h3 { margin: 0; font-size: 1rem; }
+.gitlab-connector .watch-group .watch-group-caption strong {
+  display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .6em; font-size: .93rem;
+}
+.gitlab-registration:not([hidden]), .gitlab-platform-message { padding: 12px 16px 16px; border-top: 1px solid var(--rule); }
+.gitlab-registration form { margin: 0; }
 .watch-group-actions { min-width: 0; max-width: 100%; }
 .watch-group-body .connector-source { margin: 0; padding: 0; border-top: none; }
 .connector-source + .connector-source, .connector-source + .watch-account-tools { border-top: 1px solid var(--rule); }
