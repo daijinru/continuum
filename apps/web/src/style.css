@@ -922,6 +922,7 @@ time {
 .record-list > :first-child { border-start-start-radius: inherit; border-start-end-radius: inherit; }
 .record-list > :last-child { border-end-start-radius: inherit; border-end-end-radius: inherit; }
 .goalcard h2 {
+  display: block;
   margin: 4px 0;
 }
 .goalcard p {
@@ -1492,6 +1493,31 @@ dialog::backdrop {
 }
 .conversation-log-list time { color: var(--ink); }
 .conversation-log-list dd { min-width: 0; overflow-wrap: anywhere; }
+.assignment-description { margin-block: 0 18px; max-width: 78ch; min-width: 0; }
+.assignment-description .markdown-body { color: var(--ink); }
+.assignment-description .markdown-body p { color: inherit; }
+.assignment-description .markdown-body :is(h1, h2, h3, h4, h5, h6) {
+  display: block;
+  font-size: 1.03rem;
+  line-height: 1.45;
+  margin-block: 1em .35em;
+}
+.assignment-description .markdown-body > :first-child { margin-top: 0; }
+.assignment-source { margin-top: 14px; border-inline-start: 2px solid var(--line); padding-inline-start: 12px; }
+.assignment-source > h3 { margin: 3px 0 8px; overflow-wrap: anywhere; }
+.assignment-excerpt {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.assignment-disclosure { border-block: 1px solid var(--rule); }
+.assignment-disclosure > summary { padding-block: 9px; cursor: pointer; }
+.assignment-disclosure-label { font-size: .9rem; font-weight: 600; }
+.assignment-disclosure .assignment-excerpt { margin: 3px 0 0 1.1em; font-size: .9rem; color: var(--muted); }
+.assignment-disclosure[open] > summary .assignment-excerpt { display: none; }
+.assignment-disclosure[open] { padding-bottom: 14px; }
 .goal-header { margin-bottom: 18px; }
 .goal-topline, .goal-topline .back, .goal-facts, .goal-facts span {
   display: flex;

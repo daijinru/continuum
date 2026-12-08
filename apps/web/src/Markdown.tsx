@@ -6,6 +6,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { ImagePreview } from "./ImagePreview.tsx";
+import { remarkImageLinks } from "../../../packages/contracts/src/markdown-image-links.ts";
 import { remarkMessageFiles } from "../../../packages/contracts/src/message-files.ts";
 import type { ReplyFile } from "../../../packages/contracts/src/outputs.ts";
 import { api, useLoad } from "./lib.tsx";
@@ -14,10 +15,14 @@ export function Markdown({
   text,
   messageId,
   excerpt,
+  linkImages,
+  baseUrl,
 }: {
   text: string;
   messageId?: string;
   excerpt?: string;
+  linkImages?: boolean;
+  baseUrl?: string;
 }) {
   const [error, setError] = useState("");
   const hasFileRefs = useMemo(() => messageId && parseMessageFilePaths(text).size > 0, [messageId, text]);
@@ -63,7 +68,8 @@ export function Markdown({
     <div className="markdown-body">
       <ReactMarkdown
         remarkPlugins={
-          messageId ? [remarkGfm, remarkMessageFiles] : [remarkGfm]
+          messageId ? [remarkGfm, remarkMessageFiles]
+            : linkImages ? [remarkGfm, [remarkImageLinks, { fallback: msg("Open image") }]] : [remarkGfm]
         }
         skipHtml
         components={{
@@ -81,6 +87,7 @@ export function Markdown({
                 open
               );
             }
+            if (baseUrl && href && URL.canParse(href, baseUrl)) href = new URL(href, baseUrl).href;
             return href && /^https?:\/\//i.test(href) ? (
               <a href={href} target="_blank" rel="noopener noreferrer">
                 {children}
