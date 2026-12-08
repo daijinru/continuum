@@ -10,7 +10,7 @@ import {
   MainConversation,
   timeline,
 } from "../apps/api/src/main-conversation.ts";
-import type { Intent } from "../apps/api/src/main-model.ts";
+import { action, type Intent } from "../apps/api/src/main-model.ts";
 import { acknowledge, generate } from "../packages/briefing/src/index.ts";
 const intent = (
   type: Intent["type"],
@@ -28,6 +28,64 @@ const intent = (
 const key = () => crypto.randomUUID();
 const after = (at: string) => new Date(new Date(at).getTime() + 1000);
 const fixture = () => mkdtempSync(join(tmpdir(), "continuum-main-"));
+
+test("twice-daily reports queue one run at each local time", async (t) => {
+  const { app, db, s } = await createServer({ home: fixture(), worker: false, seed: false });
+  t.after(() => app.close());
+  const local = (day: number, hour: number) => new Date(2030, 0, day, hour);
+  t.mock.timers.enable({ apis: ["Date"], now: +local(2, 8) });
+  const request = "每天两次汇报 https://example.org/news 的最新内容";
+  const conversation = new MainConversation(s, async () => [
+    action.parse({ ...intent("work", request), cadence: "twice_daily" }),
+  ]);
+  await conversation.send({ key: key(), text: request });
+  const ack = timeline(db).at(-1)!;
+  assert.equal(ack.refs.length, 1, ack.body);
+  assert.match(ack.body, /09:00.*18:00/);
+  const task = () => db.must("SELECT * FROM main_tasks WHERE goal_id=?", ack.refs[0].id);
+  assert.equal(task().next_at, local(2, 9).toISOString());
+  assert.equal(db.all("SELECT * FROM user_messages").length, 0);
+  const agenda = new MainAgenda(s);
+  for (const [slot, next] of [[local(2, 9), local(2, 18)], [local(2, 18), local(3, 9)]]) {
+    agenda.tick(slot);
+    agenda.tick(slot);
+    const queued = db.all("SELECT * FROM user_messages WHERE status='queued'");
+    assert.equal(queued.length, 1);
+    assert.equal(queued[0].content, request);
+    assert.equal(task().next_at, next.toISOString());
+    db.run("UPDATE user_messages SET status='sent' WHERE id=?", queued[0].id);
+  }
+});
+
+test("custom twice-daily times survive restart and can be replaced by a single daily time", async (t) => {
+  const home = fixture();
+  let api = await createServer({ home, worker: false, seed: false });
+  t.after(() => api.app.close());
+  t.mock.timers.enable({ apis: ["Date"], now: +new Date(2030, 0, 2, 12) });
+  const conversation = new MainConversation(api.s, async () => [
+    intent("reminder", "Check the report", {
+      cadence: "twice_daily", dailyTimes: ["20:40", "07:15"], at: "2030-01-03T07:15",
+    }),
+  ]);
+  await conversation.send({ key: key(), text: "Remind me at 07:15 and 20:40 daily starting tomorrow." });
+  const ack = timeline(api.db).at(-1)!;
+  assert.match(ack.body, /07:15.*20:40/);
+  const task = () => api.db.must("SELECT * FROM main_tasks WHERE goal_id=?", ack.refs[0].id);
+  assert.equal(task().next_at, new Date(2030, 0, 3, 7, 15).toISOString());
+  await api.app.close();
+  api = await createServer({ home, worker: false, seed: false });
+  const agenda = new MainAgenda(api.s);
+  agenda.tick(new Date(2030, 0, 4, 12)); // Catch up once after sleeping through several slots.
+  assert.equal(timeline(api.db).filter(m => m.kind === "reminder").length, 1);
+  assert.equal(task().next_at, new Date(2030, 0, 4, 20, 40).toISOString());
+
+  const edit = new MainConversation(api.s, async () => [
+    intent("reschedule", "", { target: ack.refs[0].id, cadence: "daily", at: "2030-01-05T08:45" }),
+  ]);
+  await edit.send({ key: key(), text: "Change this reminder to once a day at 08:45.", replyTo: ack.id });
+  agenda.tick(new Date(2030, 0, 5, 8, 45));
+  assert.equal(task().next_at, new Date(2030, 0, 6, 8, 45).toISOString());
+});
 
 test("turn summaries page by user message and preview only its linked reply", async (t) => {
   const { app, db } = await createServer({ home: fixture(), worker: false, seed: false });

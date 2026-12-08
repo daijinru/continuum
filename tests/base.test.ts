@@ -13,7 +13,7 @@ test("数据库迁移可重复打开，同时只允许一个服务持有数据�
   assert.throws(() => new Store(path));
   db.close();
   const reopened = new Store(path);
-  assert.equal(reopened.all("SELECT * FROM schema_migrations").length, 41);
+  assert.equal(reopened.all("SELECT * FROM schema_migrations").length, 42);
   reopened.close();
 });
 for (const branch of ["answer text", "run withdrawals"]) {
@@ -35,6 +35,8 @@ for (const branch of ["answer text", "run withdrawals"]) {
       INSERT INTO schema_migrations VALUES(30,'original');
       INSERT INTO workspaces VALUES('w','Test','/test',1);
       INSERT INTO goals VALUES('g','Test','','','{}','completed',3,'w','demo','then','then');
+      INSERT INTO main_tasks(goal_id,mode,cadence,clock,next_at,notify)
+        VALUES('g','reminder','weekdays','11:45','2030-01-02T11:45:00.000Z','always');
       INSERT INTO agent_runs VALUES('r','g','demo','thread','turn','succeeded','','key','then','then','then');
       INSERT INTO main_messages(id,role,kind,body,created) VALUES
         ('q','assistant','question','Question','then'), ('a','user','text','Reply','then');
@@ -51,6 +53,9 @@ for (const branch of ["answer text", "run withdrawals"]) {
     for (let open = 0; open < 2; open++) {
       const store = new Store(path);
       try {
+        const schedule = store.must("SELECT * FROM main_tasks WHERE goal_id='g'");
+        assert.deepEqual([schedule.cadence, schedule.clock, schedule.second_clock, schedule.next_at],
+          ["weekdays", "11:45", null, "2030-01-02T11:45:00.000Z"]);
         assert.equal(store.must("SELECT answer_text FROM followup_questions WHERE answer_id='a'").answer_text,
           hasAnswer ? "kept reply" : null);
         assert.equal(store.all("SELECT run_id FROM run_withdrawals").length, hasAnswer ? 0 : 1);
