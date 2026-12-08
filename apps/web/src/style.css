@@ -2130,6 +2130,51 @@ dialog::backdrop {
 .selected-project button { border: 0; margin: 0; min-height: 24px; padding: 2px; background: transparent; }
 .compose-entry .send-btn.with-project { border-radius: 6px; width: auto; height: auto; padding: 4px 8px; }
 
+.project-send-short { display: none; }
+@media (max-width: 680px) {
+  .main-composer { padding-top: 6px; }
+  .compose-entry { align-items: flex-end; }
+  .compose-entry textarea { flex: 1; min-width: 0; max-height: min(7em, 18dvh); }
+  .project-send-label { display: none; }
+  .project-send-short { display: inline; }
+  .compose-entry .send-btn.with-project { min-height: 44px; }
+  .project-entry > .selected-project span {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .reply-context {
+    gap: 6px;
+    padding: 0 0 0 8px;
+    border-inline-start: 2px solid var(--line);
+    margin-bottom: 4px;
+  }
+  .reply-context span {
+    flex: 1;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .reply-context button { flex: none; min-width: 32px; min-height: 32px; }
+  .main-composer .chat-image-list { flex-wrap: nowrap; gap: 6px; }
+  .draft-image { flex: 0 1 60px; min-width: 0; }
+  .draft-image img { display: block; width: 100%; height: 48px; border-radius: 5px; }
+  .draft-image button { min-width: 26px; min-height: 26px; }
+  .compose-tools { gap: 4px 8px; }
+  .compose-tools button {
+    padding-inline: 10px;
+    border: 1px solid var(--line);
+    background: var(--paper);
+    color: var(--ink);
+  }
+  .compose-tools button:hover { border-color: var(--accent); }
+  .compose-usage { margin-inline-start: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .compose-usage[data-empty] { display: none; }
+}
+
 #connector-settings > .section-head { flex-wrap: wrap; }
 .gitlab-instance { display: grid; gap: 14px; padding: 16px; overflow-wrap: anywhere; border-top: 1px solid var(--rule); }
 .gitlab-instance details > label { margin: 8px 0; }
