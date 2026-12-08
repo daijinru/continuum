@@ -27,6 +27,14 @@ for (const width of [1280, 375]) {
     const nav = page.getByRole("navigation", { name: "对话目录" });
     const toggle = nav.getByRole("button", { name: "对话目录", exact: true });
     await expect(page.locator('[data-message-id="msg-47"]')).toBeInViewport();
+    if (width > 680) {
+      const history = await page.locator(".chat-stream").boundingBox();
+      const panel = await nav.locator(".turn-nav-panel").boundingBox();
+      const above = panel!.y - history!.y;
+      const below = history!.y + history!.height - panel!.y - panel!.height;
+      expect(above).toBeGreaterThan(0);
+      expect(Math.abs(above - below)).toBeLessThanOrEqual(1);
+    }
     await toggle.click();
     const entries = nav.getByRole("button", { name: /^跳到提问/ });
     await expect(entries).toHaveCount(24);
@@ -84,6 +92,7 @@ for (const width of [1280, 375]) {
     await expect(page.locator('[data-message-id="msg-199"]')).toBeInViewport();
     if (width > 680) {
       await expect(button(99)).toHaveAttribute("aria-current", "location");
+      await expect(button(99).locator(".turn-dot")).toBeInViewport({ ratio: 1 });
       await button(98).hover();
       await expect(nav.getByRole("tooltip")).toHaveText("提问 98回复 98");
     }
