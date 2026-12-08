@@ -22,6 +22,7 @@ export const chinese = {
   "Connect GitLab.com or a self-hosted service.": "可连接 GitLab.com 或自建服务。",
   "Add service": "添加服务",
   "GitLab service URL": "GitLab 服务地址",
+  "Start": "开始",
   "Continue": "继续",
   "Register an OAuth application": "首次登记 OAuth 应用",
   "In GitLab, open Applications and add a public application. Clear Confidential, select read_api and paste this redirect URI.": "在 GitLab 的 Applications 中添加应用，取消勾选 Confidential，仅选择 read_api，并粘贴下方回调地址。",

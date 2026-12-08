@@ -47,7 +47,8 @@ export function ProjectEntry({editor,text,onChange,onPaste,projects,selection,on
       editor.current?.setSelectionRange(before.length,before.length);
     });
   }
-  const label = selection && !mayRequestProjectDefault(text) ? msg(continuing ? "Continue in this project" : "Start in this project") : msg("Send");
+  const sendsToProject = selection && !mayRequestProjectDefault(text);
+  const label = sendsToProject ? msg(continuing ? "Continue in this project" : "Start in this project") : msg("Send");
   return <div className="project-entry">
     {selection && <div className="selected-project" title={selection.path}>
       <Folder size={14}/><span>{selection.name}</span>
@@ -85,7 +86,10 @@ export function ProjectEntry({editor,text,onChange,onPaste,projects,selection,on
         maxLength={4000} rows={1} placeholder={msg("Give an assignment, @ a project, or paste an image…")}/>
       <button className={"send-btn" + (selection ? " with-project" : "")} aria-label={label}
         title={selection ? label : msg("Send (⌘↵)")} disabled={disabled}>
-        {selection ? label : <ArrowUp size={18}/>}
+        {selection ? <>
+          <span className="project-send-label">{label}</span>
+          <span className="project-send-short">{sendsToProject ? msg(continuing ? "Continue" : "Start") : msg("Send")}</span>
+        </> : <ArrowUp size={18}/>}
       </button>
     </div>
   </div>;

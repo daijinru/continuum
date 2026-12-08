@@ -271,6 +271,7 @@ export function Conversation({ focus, live }: { focus?: string; live: boolean })
     }
   };
   const replyTo = useCallback((m: Data) => { setReply(m); editor.current?.focus(); }, []);
+  const chatUsage = settings?.usage?.conversation;
   const loadEarlier = useCallback(() => earlier.current(), []);
   return (
     <div className="conversation">
@@ -335,8 +336,9 @@ export function Conversation({ focus, live }: { focus?: string; live: boolean })
               disabled={outbox.some(entry => entry.submission.text === msg("How is everything going?") && ["queued","sending"].includes(entry.status))}
               onClick={() => void send(true)}
             >{msg("Check progress")}</button>
-            {settings?.usage && (
-              <a href="#settings" aria-label={msg("View main chat token usage")}>{msg("Chat usage: ")}{tokenTotal(settings.usage.conversation)}
+            {chatUsage && (
+              <a className="compose-usage" data-empty={chatUsage.total === null || undefined}
+                href="#settings" aria-label={msg("View main chat token usage")}>{msg("Chat usage: ")}{tokenTotal(chatUsage)}
               </a>
             )}
             <small role="status">{msg("⌘ K to write　⌘ ↵ to send")}</small>

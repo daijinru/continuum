@@ -85,3 +85,59 @@ test("粘贴、移除、发送截图；历史与执行器收到相同的原图",
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("窄屏输入区同时保留回复对象、项目和四张图片", async ({ page }) => {
+  const project = { id: crypto.randomUUID(), name: "工作台体验改进与发布说明", path: "/sample/workbench", enabled: 1 };
+  const replyId = crypto.randomUUID();
+  const reply = "工作台更新说明已整理好。请核对截图里的两处排版，再决定是否更新初稿。";
+  const body = "请把这四张截图放在对应的改动说明下面。\n\n保留原始分辨率，周五审阅时会用到。";
+  let total: number | null = null;
+  await page.route("**/api/v1/settings", route => route.fulfill({ json: {
+    data: { workspaces: [project], usage: { conversation: { total } } },
+  } }));
+  await page.route("**/api/v1/conversation", route => route.fulfill({ json: { data: [{
+    id: replyId, seq: 1, created: "2026-11-26T09:00:00Z", role: "assistant",
+    kind: "result", body: reply, refs: [{ id: project.id, title: project.name }], origin: "run:sample",
+  }] } }));
+  await page.route("**/api/v1/conversation/messages", route =>
+    route.fulfill({ json: { data: { id: route.request().postDataJSON().key, seq: 2 } } }));
+  await page.goto("/#chat");
+  const usage = page.getByRole("link", { name: "查看主对话 token 用量明细" });
+  await expect(usage).toContainText("暂无记录");
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expect(usage).toBeHidden();
+  total = 0;
+  await page.reload();
+  await expect(usage).toContainText("0 tokens");
+  const editor = page.getByRole("textbox", { name: "发到主对话" });
+  await page.getByRole("button", { name: "回复这条" }).click();
+  await editor.fill("@工作台");
+  await page.getByRole("option", { name: /工作台体验改进/ }).click();
+  await editor.fill(body);
+  const drafts = page.locator(".draft-image");
+  for (let i = 1; i <= 4; i++) {
+    await paste(page);
+    await expect(drafts).toHaveCount(i);
+  }
+  const send = page.getByRole("button", { name: "在此目录继续调查" });
+  const progress = page.getByRole("button", { name: "问进度" });
+  for (const width of [375, 320]) {
+    await page.setViewportSize({ width, height: width === 375 ? 812 : 568 });
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
+      for (const control of [editor, send, progress, usage, page.getByRole("button", { name: "取消关联" })]) {
+        await expect(control).toBeInViewport({ ratio: 1 });
+      }
+      expect(await drafts.evaluateAll(items => new Set(items.map(item => item.getBoundingClientRect().top)).size)).toBe(1);
+      expect((await editor.boundingBox())!.width).toBeGreaterThan(width / 2);
+      expect((await usage.boundingBox())!.x).toBeGreaterThan((await progress.boundingBox())!.x + (await progress.boundingBox())!.width);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
+  }
+  const sent = page.waitForRequest(req => req.url().endsWith("/conversation/messages") && req.method() === "POST");
+  await send.click();
+  const payload = (await sent).postDataJSON();
+  expect(payload).toMatchObject({ text: body, replyTo: replyId, workspaceId: project.id });
+  expect(payload.images).toHaveLength(4);
+});

@@ -119,7 +119,7 @@ An executor can explicitly send an intermediate result or question to chat. Ordi
 
 SQLite defaults to `.local/continuum.sqlite`. The API listens on loopback. Independent assignments run in a dedicated writable directory. Existing projects keep their authorized policy. If a run disconnects, Continuum checks the provider’s records before continuing. [Local configuration](.env.example)
 
-The composer shows token usage for interpreting chat. Assignment details show execution and filtering usage. Settings totals the inputs, outputs, and tokens reported by Codex. Missing reports appear as **No usage recorded**. Cached and reasoning tokens are counted once.
+The composer shows token usage for interpreting chat. On narrow screens, recorded usage appears to the right of **Check progress**. Draft image thumbnails share one row above the editor. Assignment details show execution and filtering usage. Settings totals the inputs, outputs, and tokens reported by Codex. Missing reports appear as **No usage recorded**. Cached and reasoning tokens are counted once.
 
 Short-lived model calls read `turn.completed.usage` from `codex exec --json`. Assignment runs track cumulative `thread/tokenUsage/updated` snapshots by thread. For daily, monthly, or session reports from local logs, see [ccusage](https://ccusage.com/guide/codex/).
 
