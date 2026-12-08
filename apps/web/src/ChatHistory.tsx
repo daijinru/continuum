@@ -7,6 +7,7 @@ import { ChatTurnNavigation } from "./ChatTurnNavigation.tsx";
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
 import {
   ArrowUpRight,
+  FileCheck2,
   ChevronDown,
   CornerUpLeft,
   Link2,
@@ -220,9 +221,10 @@ export default memo(function ChatHistory({
 
 function LongMessage({ text, messageId }: { text: string; messageId?: string }) {
   const [open, setOpen] = useRowState("full-text", false);
+  const excerpt = text.split(/\n\s*\n/, 1)[0].slice(0, 360);
   return (
     <div className="long-message">
-      {!open && <Markdown messageId={messageId} text={text.split(/\n\s*\n/)[0].slice(0, 360)} />}
+      {!open && <Markdown messageId={messageId} text={text} excerpt={excerpt} />}
       <details className="read-more" open={open}>
         <summary
           onClick={(e) => {
@@ -245,6 +247,7 @@ function Message({
   resolved,
 }: Actions & { m: Data; newDay: boolean; jump: (id: string) => void }) {
   const fileMessageId = m.role === "assistant" && /^(run|event):/.test(m.origin) ? m.id : undefined;
+  const report = m.role === "assistant" && (m.kind === "result" || m.kind === "history");
   const projectSuggestion = m.origin?.startsWith("project-memory-suggestion:");
   return (
     <>
@@ -262,9 +265,11 @@ function Message({
       {m.approvalGoal ? (
         <ChatApprovals message={m} reply={() => replyTo(m)} />
       ) : (
-        <article className={"chat-message " + m.role}>
+        <article className={"chat-message " + m.role} data-kind={m.kind} data-report={report || undefined}>
           <div className="meta">
-            <b>{sender(m.role, m.kind)}</b>
+            <b>{report && <FileCheck2 size={15} aria-hidden="true" />}
+              {report && m.kind === "result" ? msg("Assignment result") : sender(m.role, m.kind)}
+            </b>
             <time dateTime={m.created}>{messageTime(m.created)}</time>
             {m.delivery && (
               <span role="status">
