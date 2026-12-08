@@ -1659,7 +1659,7 @@ dialog::backdrop {
   display: block;
   width: 36px;
   flex: none;
-  margin: 10px 0 8px 6px;
+  margin: 10px 0 10px 6px;
 }
 .turn-nav-panel {
   position: absolute;
@@ -1716,6 +1716,13 @@ dialog::backdrop {
 .turn-copy strong { font-size: .86rem; color: var(--ink); font-weight: 600; }
 .turn-copy small { color: var(--muted); font-size: .8rem; }
 .turn-tip { position: absolute; left: calc(100% + 4px); width: min(18rem, calc(100vw - 60px)); padding: 10px 12px; pointer-events: none; }
+@media (width > 680px) {
+  .turn-nav-panel:not(.expanded) {
+    inset-block: 0;
+    height: max-content;
+    margin-block: auto;
+  }
+}
 @media (max-width: 680px) {
   .turn-nav { width: 30px; margin-inline-start: 2px; }
   .turn-nav-panel:not(.expanded) :is(.turn-entries, .turn-earlier) { display: none; }
