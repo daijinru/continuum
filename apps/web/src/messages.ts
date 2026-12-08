@@ -702,5 +702,7 @@ export const chinese = {
   "Back to daily briefing": "返回今日简报",
   "You": "你",
   "Reminder": "提醒",
+  "Assignment result": "交付结果",
+  "Files in this report": "报告中的文件",
   "Earlier delivery": "以往交付"
 } as const;

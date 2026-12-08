@@ -48,7 +48,7 @@ test("从主对话打开本轮文件，重载后仍可打开，并说明文件�
       type: "agent.message",
       key: "final",
       title:
-        "已整理并保存：" +
+        "## 文章汇总已整理好\n\n已整理并保存：" +
         name +
         "。\n\n" +
         "本轮说明。".repeat(170) +
@@ -63,7 +63,19 @@ test("从主对话打开本轮文件，重载后仍可打开，并说明文件�
     await page.goto(url + "/#chat");
     await page.getByRole("button", { name: "点此查看" }).click();
     await expect.poll(() => opened.at(-1)).toBe("未单独登记的草稿");
-    await page.getByRole("button", { name, exact: true }).click();
+    const report = page.locator("article").filter({ has: page.getByText("交付结果", { exact: true }) });
+    await expect(report.getByRole("heading", { name: "文章汇总已整理好" })).toBeVisible();
+    const file = report.getByRole("list", { name: "报告中的文件" }).getByRole("button", { name, exact: true });
+    for (const width of [1440, 375]) {
+      await page.setViewportSize({ width, height: 812 });
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme });
+        await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
+        await expect(file).toBeInViewport();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      }
+    }
+    await file.click();
     await expect.poll(() => opened.at(-1)).toBe("本轮交付内容");
     await page.reload();
     await page.getByText("阅读全文", { exact: true }).click();
