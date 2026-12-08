@@ -1503,6 +1503,16 @@ dialog::backdrop {
   margin-block: 1em .35em;
 }
 .assignment-description .markdown-body > :first-child { margin-top: 0; }
+.assignment-description .task-list-item { list-style: none; }
+.assignment-description .task-list-item > input[type="checkbox"],
+.assignment-description .task-list-item > p > input[type="checkbox"] {
+  width: 1em;
+  height: 1em;
+  margin: 0 .25em 0 -1.5em;
+  padding: 0;
+  vertical-align: -.1em;
+  accent-color: var(--ink);
+}
 .assignment-source { margin-top: 14px; border-inline-start: 2px solid var(--line); padding-inline-start: 12px; }
 .assignment-source > h3 { margin: 3px 0 8px; overflow-wrap: anywhere; }
 .assignment-excerpt {
