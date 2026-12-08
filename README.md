@@ -7,7 +7,7 @@ Continuum is a local workspace for giving assignments, checking progress, and re
 ## Install on an Apple silicon Mac
 
 1. Open the [latest release](https://github.com/daijinru/continuum/releases/latest) and download the ZIP ending in `-macOS-arm64.zip` under **Assets**. Unzip it, drag `Continuum.app` to **Applications**, and open it. The app includes Node.js and starts with an empty workspace. The build uses an ad hoc signature and macOS may block the first launch because Apple has not notarized it.
-2. To run assignments with Codex, [install the Codex CLI](https://developers.openai.com/codex/cli/) on your Mac and sign in with `codex login`. In Continuum, open **Settings → Executor connections** and click **Check connection** next to **Codex App Server**.
+2. You can open Continuum and read saved conversations right away. To run a Codex assignment, [connect a local Codex CLI](#connect-a-local-codex-cli).
 3. Open **Main chat** and [try two assignments](#try-two-assignments). To work in an existing folder, add it under **Settings → Authorized projects** and mention the project's name in chat.
 
 <picture>
@@ -24,6 +24,22 @@ Continuum is a local workspace for giving assignments, checking progress, and re
 
 </details>
 
+### Connect a local Codex CLI
+
+Continuum uses a signed-in copy of the `codex` command on your Mac. It can also find the CLI bundled with ChatGPT or Codex when those apps are installed in an Applications folder.
+
+1. **Check in Continuum first.** Open **Settings → Executor connections** and click **Check connection** next to **Codex App Server**. If it shows **Ready**, you can start an assignment.
+2. **Check the command in Terminal.** Run `codex --version`. If it prints a version, continue to the sign-in step. If Terminal says `command not found` and you use Homebrew, run `brew install --cask codex` and check the version again. Other installation options are in the [official Codex CLI guide](https://developers.openai.com/codex/cli/).
+3. **Check sign-in.** Run `codex login status`. A message such as `Logged in using ChatGPT` confirms you are signed in. If you need to sign in, run `codex login` and follow the prompts. Click **Check connection** again in Continuum.
+
+If Terminal can run Codex but Continuum reports **Codex CLI executable not found**, run `dirname "$(command -v codex)"` in Terminal. In `~/Library/Application Support/Continuum/workbench.json`, set `codexBinDirectory` to the directory it prints. Keep any existing settings. If the file does not exist, create it using this example and substitute your own directory.
+
+```json
+{ "codexBinDirectory": "/opt/homebrew/bin" }
+```
+
+Quit Continuum with ⌘Q, reopen it, and click **Check connection** again.
+
 ## Run locally
 
 To run the web app from source, use Node.js 24.x (24.10 or later) and pnpm 10.4.1 on macOS. Run these commands from the repository root. For an empty workspace, first copy `.env.example` to `.env` and add `CONTINUUM_SEED=0`.
@@ -39,7 +55,7 @@ Click the language icon next to the theme button in the upper-right corner (it s
 
 To restart the service, open **Settings → Local service → Restart service**. Continuum releases the database, starts a new instance on the same port and data directory, and refreshes when it is ready. Active work may be interrupted. Check Run monitor before restarting. This works with launch methods that support Node’s `process.execve`, including macOS launchd and `pnpm start`.
 
-The offline demo works before you connect Codex. For live execution, follow the Codex connection step above. The [protocol guide](docs/protocol.md) records the tested CLI version.
+The offline demo works before you connect Codex. For live execution, [connect a local Codex CLI](#connect-a-local-codex-cli). The [protocol guide](docs/protocol.md) records the tested CLI version.
 
 ## macOS desktop app
 
