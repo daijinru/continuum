@@ -4,6 +4,12 @@
 
 Continuum is a local workspace for giving assignments, checking progress, and receiving results in one conversation. Each assignment keeps its own instructions and schedule. Ask for updates in main chat, then open an assignment when you need the details. [How a message becomes an assignment](docs/architecture.md#main-chat-and-assignments)
 
+## Install on an Apple silicon Mac
+
+1. Open the [latest release](https://github.com/daijinru/continuum/releases/latest) and download the ZIP ending in `-macOS-arm64.zip` under **Assets**. Unzip it, drag `Continuum.app` to **Applications**, and open it. The app includes Node.js and starts with an empty workspace. The build uses an ad hoc signature and macOS may block the first launch because Apple has not notarized it.
+2. To run assignments with Codex, [install the Codex CLI](https://developers.openai.com/codex/cli/) on your Mac and sign in with `codex login`. In Continuum, open **Settings → Executor connections** and click **Check connection** next to **Codex App Server**.
+3. Open **Main chat** and [try two assignments](#try-two-assignments). To work in an existing folder, add it under **Settings → Authorized projects** and mention the project's name in chat.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/en-dark.png">
   <img src="docs/screenshots/readme/en-light.png" alt="English main chat with a release-notes assignment, its result, and the EN language icon next to the theme toggle">
@@ -20,21 +26,20 @@ Continuum is a local workspace for giving assignments, checking progress, and re
 
 ## Run locally
 
-Tested on macOS with Node.js 24.x (24.10 or later) and pnpm 10.4.1.
+To run the web app from source, use Node.js 24.x (24.10 or later) and pnpm 10.4.1 on macOS. Run these commands from the repository root. For an empty workspace, first copy `.env.example` to `.env` and add `CONTINUUM_SEED=0`.
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm db:migrate
 pnpm dev
 ```
 
-Open **<http://127.0.0.1:4317/>**. The first launch includes offline demo records. For an empty workspace, copy `.env.example` to `.env` and set `CONTINUUM_SEED=0` before the first launch. Existing records are preserved. Use `pnpm start` if the web assets are already built.
+Open **<http://127.0.0.1:4317/>**. The service prepares the database on startup and includes offline demo records by default. Use `pnpm start` if the web assets are already built.
 
 Click the language icon next to the theme button in the upper-right corner (it shows the current language, **EN** or **中**) to switch between **English** and **简体中文**. Continuum starts in Chinese for a Chinese browser or desktop locale and in English otherwise. It remembers your choice. Messages, project names, and previously recorded deliveries stay in their original language.
 
 To restart the service, open **Settings → Local service → Restart service**. Continuum releases the database, starts a new instance on the same port and data directory, and refreshes when it is ready. Active work may be interrupted. Check Run monitor before restarting. This works with launch methods that support Node’s `process.execve`, including macOS launchd and `pnpm start`.
 
-Natural-language interpretation and live execution require a signed-in local Codex CLI. The verified protocol baseline is `0.169.1`. Use **Settings → Check connection** to check your installation. Demo mode runs independently.
+The offline demo works before you connect Codex. For live execution, follow the Codex connection step above. The [protocol guide](docs/protocol.md) records the tested CLI version.
 
 ## macOS desktop app
 
@@ -42,7 +47,7 @@ Run `pnpm desktop:dev` once per development session. A successful UI build refre
 
 The development app appears as **Continuum Dev** in macOS. It uses a separate data directory and a system-assigned local port, so it can run alongside the installed app. Open it from the Dock or menu bar. The browser app uses the same icon. Quit from the menu or press Ctrl+C in the launch terminal to end the session. Run `node tests/desktop-dev.mjs` to exercise updates with temporary source and data.
 
-On a Mac of the target architecture, install dependencies, run `pnpm desktop:package`, and copy the resulting `Continuum.app` to Applications. The locally signed app includes Node and the web assets. A new desktop workspace starts empty. Live work needs a signed-in Codex CLI.
+To build the app yourself, install dependencies on a Mac of the target architecture and run `pnpm desktop:package`. Copy the resulting `Continuum.app` to Applications.
 
 Closing the last window leaves reminders running. Reopen main chat from the menu bar. **Quit Continuum** (⌘Q) stops the service. Enable **Start Continuum at login** for a menu-bar-only launch at login. After quitting manually, scheduling resumes when you reopen the app. If the service crashes, the app restarts it. Three failures in a minute prompt a configuration check.
 
@@ -53,9 +58,7 @@ Before switching an existing workspace, run `pnpm desktop:test` against the pack
 
 ### Publish a Mac release
 
-Ask the repository agent to release, or run `pnpm harness release`. It selects the next date tag, follows the GitHub Actions run and checks the public Mac download. See the [harness release guide](docs/harness.md#publish-a-release).
-
-GitHub Actions builds the tagged commit on an Apple silicon Mac, then unzips and tests the app before publishing the ZIP to [GitHub Releases](https://github.com/daijinru/continuum/releases). The app version matches the tag. It uses an ad hoc signature and has not been notarized by Apple, so macOS may block the first launch. If the workflow fails, rerun it from the Actions tab using the same tag.
+Ask the repository agent to release, or run `pnpm harness release`. GitHub Actions builds and tests the tagged commit. The harness downloads the public ZIP and checks its size, SHA-256, and app version. To finish an interrupted release, run `pnpm harness release --resume TAG` with the tag from the original run. [Release and recovery](docs/harness.md#publish-a-release)
 
 ## Try two assignments
 
@@ -109,6 +112,8 @@ For a signed-in account, open the **Service settings** gear on its card, then **
 
 An executor can explicitly send an intermediate result or question to chat. Ordinary progress appears in one line per assignment above the composer. Open that line for the run record. It disappears when the run finishes.
 
+**Open a report file.** When a delivery includes an available project file, click its filename in chat to open it on your Mac. Files mentioned later in a long report are also listed below its preview.
+
 **Supply missing information.** Reply beneath the question. You can answer in several messages and ask what is still missing. Once enough information arrives, Continuum continues the original assignment.
 
 **Choose a project.** Mention a project name in your request. Continuum matches each assignment to **Settings → Authorized projects** and asks in chat if the project is ambiguous or needs authorization. If a folder disappears before work starts, Continuum posts one notice. Restore the folder or confirm its new location in that notice to continue.
@@ -117,7 +122,7 @@ An executor can explicitly send an intermediate result or question to chat. Ordi
 
 ## Data and execution
 
-SQLite defaults to `.local/continuum.sqlite`. The API listens on loopback. Independent assignments run in a dedicated writable directory. Existing projects keep their authorized policy. If a run disconnects, Continuum checks the provider’s records before continuing. [Local configuration](.env.example)
+The desktop app stores its database in `~/Library/Application Support/Continuum/data/continuum.sqlite` by default. Running from source with `pnpm dev` uses `.local/continuum.sqlite` in the repository. The API listens on loopback. Independent assignments run in a dedicated writable directory. Existing projects keep their authorized policy. If a run disconnects, Continuum checks the provider’s records before continuing. [Local configuration](.env.example)
 
 The composer shows token usage for interpreting chat. On narrow screens, recorded usage appears to the right of **Check progress**. Draft image thumbnails share one row above the editor. Assignment details show execution and filtering usage. Settings totals the inputs, outputs, and tokens reported by Codex. Missing reports appear as **No usage recorded**. Cached and reasoning tokens are counted once.
 

@@ -6,6 +6,12 @@
 
 想了解一句话如何变成几项委托、每轮结果又如何回到这段对话，可以看[主会话与委托架构图](docs/architecture.zh-CN.md#主对话与委托)。
 
+## 在 Apple 芯片 Mac 上安装
+
+1. 打开[最新发布页](https://github.com/daijinru/continuum/releases/latest)，在 **Assets** 下下载文件名以 `-macOS-arm64.zip` 结尾的压缩包。解压后，把 `Continuum.app` 拖到「应用程序」并打开。应用自带 Node.js，首次打开是空工作台。安装包使用本机签名，未经 Apple 公证，macOS 可能会拦截首次启动。
+2. 要让 Codex 执行委托，先在 Mac 上[安装 Codex CLI](https://developers.openai.com/codex/cli/)，在终端运行 `codex login` 登录。回到 Continuum，打开「设置 → 执行连接」，点击 **Codex App Server** 旁的「检查连接」。
+3. 打开「主对话」，[试着交代两件事](#试着交代两件事)。如果想让 Codex 在已有文件夹里工作，先在「设置 → 已授权项目」中添加文件夹，再在对话里提到项目名称。
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/zh-CN-dark.png">
   <img src="docs/screenshots/readme/zh-CN-light.png" alt="中文版主对话中的更新说明、关联委托，以及右上角的「中」语言图标和主题按钮">
@@ -22,21 +28,20 @@
 
 ## 在本机启动
 
-已验证 macOS、Node.js 24.x（至少 24.10）、pnpm 10.4.1。
+从源码启动网页版时，在 Mac 上准备好 Node.js 24.x（至少 24.10）和 pnpm 10.4.1，然后在仓库根目录执行以下命令。想从空工作台开始，可以先把 `.env.example` 复制为 `.env`，加上 `CONTINUUM_SEED=0`。
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm db:migrate
 pnpm dev
 ```
 
-打开 **<http://127.0.0.1:4317/>**。首次启动默认带有无需账号的 DEMO 记录；想从空工作台开始，在首次启动前把 `.env.example` 复制为 `.env`，加入 `CONTINUUM_SEED=0`。这不会清空已有数据。已有前端构建时可直接 `pnpm start`。
+打开 **<http://127.0.0.1:4317/>**。服务会在启动时准备好数据库，默认带有可离线查看的示例记录。已有前端构建时可直接运行 `pnpm start`。
 
 右上角主题按钮旁的图标显示当前语言（**EN** 或 **中**），点击即可切换。首次打开时跟随浏览器或桌面语言，手动选择后会记住。消息、项目名称和历史交付保留原文。
 
 需要重启时，打开「设置 → 本地服务 → 重启服务」。工作台会释放数据库后以原来的端口和数据目录重新启动，页面确认新实例就绪后自动刷新。运行中的工作可能中断；建议先在「运行监测」查看。适用于支持 Node `process.execve` 的本机启动方式，包括 macOS 的 launchd 和 `pnpm start`。
 
-自然语言研判与真实执行需要本机 Codex CLI 和有效登录，已验证的协议基线是 `0.169.1`。在「设置 → 检查连接」核对；DEMO 不代表模型已连接。
+连接 Codex 前也可以浏览示例。要执行真实委托，按上面的步骤登录并检查连接。已验证的 CLI 版本见 [Codex 协议说明](docs/protocol.zh-CN.md)。
 
 ## macOS 桌面端
 
@@ -44,7 +49,7 @@ pnpm dev
 
 开发版在 macOS 中显示为 **Continuum Dev**。它使用独立的数据目录和系统分配的本机端口，可与安装版同时运行。从 Dock 或菜单栏可以打开工作台。网页开发入口 `pnpm dev` 在浏览器标签页显示同款图标。选择「完全退出」或在启动终端按 Ctrl+C 会结束这次桌面开发会话。用 `node tests/desktop-dev.mjs` 可以在临时源码和数据上验证自动更新。
 
-在目标架构的 Mac 上安装依赖后运行 `pnpm desktop:package`，把输出的 `Continuum.app` 复制到「应用程序」，双击打开。这个本机签名的包自带 Node 和网页资源。新工作台默认使用空数据。真实执行仍需要已登录的 Codex CLI。
+要自行构建桌面版，在目标架构的 Mac 上安装依赖后运行 `pnpm desktop:package`，把生成的 `Continuum.app` 复制到「应用程序」。
 
 关闭最后一个窗口后，可以从菜单栏重新打开主对话；等待中的提醒会继续执行。「完全退出 Continuum」（⌘Q）同时停止本机服务。菜单栏的「登录时启动 Continuum」可选，登录启动时只显示菜单栏。用户手动退出后，下次打开才恢复调度。服务子进程意外退出时会重启，若一分钟内连续失败三次，会提示检查配置。
 
@@ -52,9 +57,7 @@ pnpm dev
 
 ### 发布 Mac 版
 
-对仓库中的 AI 说“发版”，或运行 `pnpm harness release`。命令会选择日期标签，跟进 GitHub Actions，并验证公开的 Mac 下载包。[发版与续跑说明](docs/harness.zh-CN.md#发版)。
-
-GitHub Actions 会在 Apple 芯片 Mac 上构建标签对应的提交，解压并测试应用，再把 ZIP 发布到 [GitHub Releases](https://github.com/daijinru/continuum/releases)。应用版本号与标签一致。安装包使用本机签名，未经 Apple 公证，macOS 首次打开时可能拦截。如果流程失败，可在 Actions 页面重新运行同一次发布。
+对仓库中的 AI 说“发版”，或运行 `pnpm harness release`。GitHub Actions 会构建并测试标签对应的提交，发布脚本随后下载公开的 ZIP，核对文件大小、SHA-256 和包内应用版本。发布中断时，使用原来的标签运行 `pnpm harness release --resume TAG` 即可继续。[发版与续跑说明](docs/harness.zh-CN.md#发版)
 
 ## 试着交代两件事
 
@@ -111,6 +114,8 @@ Mac 版会在一轮委托完成、失败或中断时发送系统通知。关窗�
 
 执行器明确要求即时送出的阶段结果或问题会直接出现在主对话；普通过程说明会在输入框上方按委托各显示一行，随执行更新。点击可查看完整运行记录，运行结束后该行自动收起。
 
+**打开报告文件。** 如果交付中提到了可打开的项目文件，点聊天里的文件名就能在 Mac 上打开。长报告折叠时，后文提到的文件也会列在预览下方。
+
 **补充线索。** 如果委托停下来等资料，点问题下的「回复这条」补充即可。可以分几次回答，问进度时能看到还差什么。资料齐备后工作台会把回复交回原委托继续执行。
 
 **指定项目。** 交代事情时提到项目名即可。每项委托分别匹配「设置 → 已授权项目」，归属不明确或首次需要授权时，工作台会在对话里询问。已经接下的委托如果因项目目录找不到而无法开始，会提醒一次。恢复原目录，或在提醒里为这项委托确认新位置，就能接着做。
@@ -119,7 +124,7 @@ Mac 版会在一轮委托完成、失败或中断时发送系统通知。关窗�
 
 ## 数据与执行边界
 
-SQLite 默认在 `.local/continuum.sqlite`，API 监听本机回环地址。独立委托在专属目录的写入沙箱内运行，已有项目沿用其授权策略。运行失联时，工作台先核对上次执行到哪一步，再决定如何继续。[本机配置](.env.example)
+桌面版的数据库默认保存在 `~/Library/Application Support/Continuum/data/continuum.sqlite`。从源码运行 `pnpm dev` 时，默认使用仓库里的 `.local/continuum.sqlite`。API 只监听本机回环地址。独立委托在专属目录的写入沙箱内运行，已有项目沿用其授权策略。运行失联时，工作台先核对上次执行到哪一步，再决定如何继续。[本机配置](.env.example)
 
 **查看 token 用量。** 主对话输入框下方显示理解消息的用量。窄屏上有记录时，用量显示在「问进度」右侧。待发送的图片在输入框上方排成一行。委托详情显示该项执行与筛选的用量，「设置」汇总工作台累计的输入、输出和总量。统计来自 Codex 上报的数据。没有用量记录的委托显示「暂无记录」，缓存和推理用量各只计入一次。
 
