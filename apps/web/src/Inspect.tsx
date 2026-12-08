@@ -4,7 +4,6 @@ import { ProjectFolder } from "./ProjectFolder.tsx";
 import React, { useLayoutEffect, useRef, useState } from "react";
 import {
   Inbox as Tray,
-  ShieldCheck,
   Filter,
   Plug,
   FolderPlus,
@@ -19,6 +18,7 @@ import {
   Status,
   Provider,
   Badge,
+  DecisionBadge,
   Action,
   dt,
   Form,
@@ -133,7 +133,7 @@ function DecisionQueue({ rows, active, requestedId }: { rows: Data[]; active: Da
                   clicked.current = { id: item.id, top: event.currentTarget.getBoundingClientRect().top };
                 }
               }}>
-              <div className="meta"><Badge value={item.status} /></div>
+              <div className="meta"><DecisionBadge value={item.status} /></div>
               <h3>{item.goal}</h3>
               <small>{decisionCopy(item).title}</small>
             </a>
@@ -179,14 +179,13 @@ function Decision({ i }: { i: Data }) {
   return (
     <section className="panel pad decision">
       <div className="meta">
-        <ShieldCheck size={18} />
         {i.kind === "input"
           ? msg("Additional information")
           : i.kind === "decision"
             ? msg("Verify run outcome")
             : msg("Action approval")}{" "}
         <Provider value={i.provider} />
-        <Badge value={i.status} />
+        <DecisionBadge value={i.status} />
       </div>
       <p>{msg("Assignment: ")}<a href={"#goal/" + i.goal_id}>{i.goal}</a>
       </p>

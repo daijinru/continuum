@@ -1,6 +1,6 @@
 import { locale, msg, type Message } from "./i18n.ts";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { api, dt, Head, Status } from "./lib.tsx";
+import { api, dt, Head, PendingDecision, Status } from "./lib.tsx";
 import type { MonitorSnapshot, WorkStatus } from "../../../packages/contracts/src/monitor.ts";
 
 type Task = MonitorSnapshot["tasks"][number];
@@ -72,7 +72,9 @@ export function WorkStatusLink() {
   else if (targetId) href = "#goal/" + targetId;
   return (
     <a className={"toolbar-link work-status" + (decision ? " needs-decision" : "")} href={href}>
-      {decision ? msg("{0} awaiting a decision", count) : msg("{0} running", count)}
+      {decision
+        ? <PendingDecision>{msg("{0} awaiting a decision", count)}</PendingDecision>
+        : msg("{0} running", count)}
     </a>
   );
 }
