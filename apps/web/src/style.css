@@ -889,14 +889,34 @@ time {
 }
 [data-view="compact"] > .goalcard {
   align-items: center;
-  padding: 8px 14px;
+  padding: 10px 14px;
 }
 [data-view="compact"] > .goalcard h2 {
-  margin: 0;
+  display: block;
+  margin: 0 0 3px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 0.95rem;
+}
+.goal-status {
+  flex-wrap: wrap;
+  gap: 3px 8px;
+  min-height: 1.4rem;
+}
+.goal-status strong { color: var(--ink); }
+.goal-status time {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+[data-view="compact"] .goal-status time { margin-inline-start: auto; }
+@media (max-width: 680px) {
+  [data-view="compact"] > .goalcard h2 {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+  }
 }
 .goalcard:hover { background: var(--side); }
 .record-list > :first-child { border-start-start-radius: inherit; border-start-end-radius: inherit; }
