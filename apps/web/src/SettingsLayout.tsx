@@ -2,9 +2,13 @@ import React, { useLayoutEffect, useRef, useState } from "react";
 import { List } from "lucide-react";
 import { msg, type Message } from "./i18n.ts";
 
-export type SettingsSection = [title: Message, content: React.ReactNode, boundary?: "end-group"];
+export type SettingsSection = [title: Message, content: React.ReactNode];
+export type SettingsGroup = [label: Message, sections: SettingsSection[]];
 
-export function SettingsLayout({ sections }: { sections: SettingsSection[] }) {
+export function SettingsLayout({ groups }: { groups: SettingsGroup[] }) {
+  const sections = groups.flatMap(([label, items]) => items.map(([title, panel], index) => ({
+    title, panel, groupStart: index === 0 ? label : undefined,
+  })));
   const content = useRef<HTMLDivElement>(null);
   const [current, setCurrent] = useState(0);
 
@@ -29,7 +33,8 @@ export function SettingsLayout({ sections }: { sections: SettingsSection[] }) {
     };
   }, [sections.length]);
 
-  const jump = (index: number) => {
+  const jump = (title: string) => {
+    const index = sections.findIndex(section => section.title === title);
     const panel = content.current!.children[index] as HTMLElement;
     panel.focus({ preventScroll: true });
     panel.scrollIntoView({ block: "start" });
@@ -40,18 +45,30 @@ export function SettingsLayout({ sections }: { sections: SettingsSection[] }) {
       <nav className="settings-directory" aria-label={msg("Settings sections")}>
         <div className="settings-directory-title"><List size={16} aria-hidden="true" />{msg("Settings sections")}</div>
         <div className="settings-directory-list">
-          {sections.map(([title, , boundary], index) => (
-            <button type="button" key={title} data-boundary={boundary} aria-current={current === index ? "location" : undefined}
-              onClick={() => jump(index)}>{msg(title)}</button>
+          {groups.map(([label, items]) => (
+            <div className="settings-directory-group" role="group" aria-label={msg(label)} key={label}>
+              <span className="settings-group-label">{msg(label)}</span>
+              {items.map(([title]) => (
+                <button type="button" key={title} aria-current={sections[current]?.title === title ? "location" : undefined}
+                  onClick={() => jump(title)}>{msg(title)}</button>
+              ))}
+            </div>
           ))}
         </div>
-        <select aria-label={msg("Settings sections")} value={current} onChange={event => jump(Number(event.target.value))}>
-          {sections.map(([title], index) => <option key={title} value={index}>{msg(title)}</option>)}
+        <select aria-label={msg("Settings sections")} value={sections[current]?.title} onChange={event => jump(event.target.value)}>
+          {groups.map(([label, items]) => (
+            <optgroup label={msg(label)} key={label}>
+              {items.map(([title]) => <option key={title} value={title}>{msg(title)}</option>)}
+            </optgroup>
+          ))}
         </select>
       </nav>
       <div className="settings-sections" ref={content}>
-        {sections.map(([title, panel, boundary]) => (
-          <div className="settings-section" key={title} data-boundary={boundary} tabIndex={-1} role="group" aria-label={msg(title)}>{panel}</div>
+        {sections.map(({ title, panel, groupStart }) => (
+          <div className="settings-section" key={title} data-group-start={groupStart ? true : undefined} tabIndex={-1} role="group" aria-label={msg(title)}>
+            {groupStart && <div className="settings-group-label">{msg(groupStart)}</div>}
+            {panel}
+          </div>
         ))}
       </div>
     </div>

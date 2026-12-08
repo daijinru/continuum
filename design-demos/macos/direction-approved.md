@@ -15,3 +15,5 @@ A circled exclamation mark identifies requests awaiting a decision in the conver
 Compact assignment rows show the title, status and update time. Pending decisions take precedence over the last run status. Switch to Detailed view for the model, reasoning effort, token usage and elapsed time.
 
 Assignment controls and tabs precede the description. The overview shows short Markdown directly and folds long requests behind a keyboard-accessible summary. Subscription instructions and the source issue are displayed separately. External image links open the original attachment.
+
+Settings uses the same three groups in the page, desktop directory and mobile picker. Section headings share a text baseline. A circled exclamation and a stronger label mark states that need attention, while routine status stays muted.

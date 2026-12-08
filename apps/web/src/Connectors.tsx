@@ -7,6 +7,7 @@ import type {
 } from "../../../packages/contracts/src/connectors.ts";
 import { api, Action, dt, field, Form, Status, useApp, useData, useLoad, type Data } from "./lib.tsx";
 import { locale, msg, type Message } from "./i18n.ts";
+import { SettingsStatus } from "./SettingsStatus.tsx";
 import { ConnectorWatchGroup } from "./ConnectorWatchGroup.tsx";
 import { RepositoryWatchManager } from "./RepositoryWatchManager.tsx";
 import {
@@ -172,7 +173,7 @@ export function ConnectorSettings({
                 title={account.base.replace(/^https:\/\//, "")}
                 context={"@" + account.username}
                 connections={rows}
-                status={status}
+                status={status && <SettingsStatus tone={account.state === "unauthorized" ? "attention" : "neutral"}>{status}</SettingsStatus>}
                 connected={connected}
                 defaultOpen={configured === 1}
                 target={rows.some((c) => c.id === target) ? target : undefined}
@@ -344,7 +345,9 @@ function ConnectionPanel({
         >
           <span className="watch-source-name">{c.source}</span>
           <span className="watch-source-meta">
-            <span>{msg(states[c.state])}</span>
+            <SettingsStatus tone={active ? "ready" : ["gap", "access"].includes(c.state) ? "attention" : "neutral"}>
+              {msg(states[c.state])}
+            </SettingsStatus>
             <span>{msg("Rules · {0}", rules.length)}</span>
           </span>
           <ChevronRight size={16} className="watch-chevron" aria-hidden="true" />

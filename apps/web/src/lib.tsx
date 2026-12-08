@@ -78,7 +78,7 @@ export function useData<T = Data[]>(path: string) {
 }
 export function Status({ error }: { error?: string }) {
   return (
-    <div className="empty" role="status">
+    <div className="empty" role="status" data-error={error ? true : undefined}>
       {error || msg("Loading local records…")}
     </div>
   );
@@ -139,8 +139,9 @@ export const names: Record<string, Message> = {
   warning: "Warning",
   error: "Error",
 };
+export const statusLabel = (value: string) => names[value] ? msg(names[value]) : value;
 export function Badge({ value }: { value: string }) {
-  return <span className={"badge b-" + value}>{names[value] ? msg(names[value]) : value}</span>;
+  return <span className={"badge b-" + value}>{statusLabel(value)}</span>;
 }
 export function PendingDecision({ children }: { children: React.ReactNode }) {
   return <span className="pending-decision"><CircleAlert size={15} aria-hidden="true" />{children}</span>;

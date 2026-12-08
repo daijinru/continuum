@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useState } from "react";
 import { ChevronRight, Github, Plug } from "lucide-react";
 import type { ConnectorView } from "../../../packages/contracts/src/connectors.ts";
+import { SettingsStatus } from "./SettingsStatus.tsx";
 import { msg } from "./i18n.ts";
 
 export function ConnectorWatchGroup({
@@ -21,7 +22,7 @@ export function ConnectorWatchGroup({
   context?: string;
   connections: ConnectorView["connections"];
   connected: boolean;
-  status?: string;
+  status?: React.ReactNode;
   defaultOpen: boolean;
   target?: string;
   actions: React.ReactNode;
@@ -57,8 +58,8 @@ export function ConnectorWatchGroup({
         </strong>
         <span className="watch-group-meta">
           {summary}
-          {status && <span className="watch-health">{status}</span>}
-          {issues > 0 && <span className="watch-health">{msg("Needs attention · {0}", issues)}</span>}
+          {status}
+          {issues > 0 && <SettingsStatus tone="attention">{msg("Needs attention · {0}", issues)}</SettingsStatus>}
         </span>
       </span>
     </>
