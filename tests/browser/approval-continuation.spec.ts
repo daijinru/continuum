@@ -59,7 +59,11 @@ require("node:readline").createInterface({input:process.stdin}).on("line", line 
           db.workspace(project).id,
         );
         const run = await s.start(goal.id, crypto.randomUUID());
-        await page.goto(url + "/#inbox");
+        await page.goto(url + "/#chat");
+        const approvals = page.locator(".chat-approvals");
+        await expect(approvals.locator(".pending-decision")).toHaveText("1 项待审批");
+        await approvals.getByRole("link", { name: "去处理" }).click();
+        await expect(page.locator(".decision .pending-decision")).toHaveText("待处理");
         await page.getByRole("button", { name: "稍后处理" }).click();
         await expect(
           page.getByRole("button", { name: "稍后处理" }),
@@ -85,6 +89,9 @@ require("node:readline").createInterface({input:process.stdin}).on("line", line 
           expect(s.goalGrant(goal.id)).toBeNull();
         }
         await page.goto(url + "/#chat");
+        await expect(approvals.locator("summary")).toContainText("已处理 1 项审批");
+        await expect(approvals.getByRole("link", { name: "去处理" })).toHaveCount(0);
+        await expect(approvals.locator(".pending-decision")).toHaveCount(0);
         await expect(
           page.getByText("审批后已继续完成核对", { exact: true }).first(),
         ).toBeVisible();

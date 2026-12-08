@@ -1,4 +1,5 @@
 import { locale, msg, useLanguage, type Message } from "./i18n.ts";
+import { CircleAlert } from "lucide-react";
 import React, {
   useEffect,
   useState,
@@ -140,6 +141,14 @@ export const names: Record<string, Message> = {
 };
 export function Badge({ value }: { value: string }) {
   return <span className={"badge b-" + value}>{names[value] ? msg(names[value]) : value}</span>;
+}
+export function PendingDecision({ children }: { children: React.ReactNode }) {
+  return <span className="pending-decision"><CircleAlert size={15} aria-hidden="true" />{children}</span>;
+}
+export function DecisionBadge({ value }: { value: string }) {
+  return value === "pending" || value === "deferred"
+    ? <PendingDecision>{msg(names[value])}</PendingDecision>
+    : <Badge value={value} />;
 }
 export function Provider({ value }: { value: string }) {
   return (

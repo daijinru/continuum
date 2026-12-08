@@ -9,3 +9,5 @@ The running interface was captured with sample data. [Light](workbench-desktop.p
 The first implementation pass checked reply targets and kept long lists clear of the composer. Reviewing the narrow layout led to removing the textarea resize handle and slightly widening the desktop reading area. The second pass checked system theme changes and ⌘K during a progress query. The composer remained focusable, read-only when appropriate, and retained the draft.
 
 Completed reports in chat have a file-check icon and a left rule. Long reports show links to local files alongside the excerpt, so readers can open them before expanding the text. Acknowledgements use tighter spacing.
+
+A circled exclamation mark identifies requests awaiting a decision in the conversation, the toolbar and the inbox. The grouped approval row links directly to the next request. After the last decision it becomes a quieter history row that can still be expanded.
