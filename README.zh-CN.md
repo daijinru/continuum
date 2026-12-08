@@ -9,7 +9,7 @@
 ## 在 Apple 芯片 Mac 上安装
 
 1. 打开[最新发布页](https://github.com/daijinru/continuum/releases/latest)，在 **Assets** 下下载文件名以 `-macOS-arm64.zip` 结尾的压缩包。解压后，把 `Continuum.app` 拖到「应用程序」并打开。应用自带 Node.js，首次打开是空工作台。安装包使用本机签名，未经 Apple 公证，macOS 可能会拦截首次启动。
-2. 要让 Codex 执行委托，先在 Mac 上[安装 Codex CLI](https://developers.openai.com/codex/cli/)，在终端运行 `codex login` 登录。回到 Continuum，打开「设置 → 执行连接」，点击 **Codex App Server** 旁的「检查连接」。
+2. 打开 Continuum 就能查看已有对话。要让 Codex 执行委托，请先[连接本机的 Codex CLI](#连接本机的-codex-cli)。
 3. 打开「主对话」，[试着交代两件事](#试着交代两件事)。如果想让 Codex 在已有文件夹里工作，先在「设置 → 已授权项目」中添加文件夹，再在对话里提到项目名称。
 
 <picture>
@@ -26,6 +26,22 @@
 
 </details>
 
+### 连接本机的 Codex CLI
+
+Continuum 执行委托时，会调用 Mac 上已登录的 `codex` 命令。如果「应用程序」目录里的 ChatGPT 或 Codex 自带这个命令，Continuum 也能找到它。
+
+1. **先在 Continuum 里检查。** 打开「设置 → 执行连接」，点击 **Codex App Server** 旁的「检查连接」。如果显示「可用」，就可以开始交代委托了。
+2. **在终端检查命令。** 运行 `codex --version`。看到版本号就继续检查登录状态。如果终端提示 `command not found`，且 Mac 上已有 Homebrew，可以运行 `brew install --cask codex` 安装，再检查一次版本。其他安装方式见 [Codex CLI 官方指南](https://developers.openai.com/codex/cli/)。
+3. **检查登录状态。** 运行 `codex login status`。看到 `Logged in using ChatGPT` 等已登录提示即可。如果还没登录，运行 `codex login` 并按提示完成登录。回到 Continuum，再点一次「检查连接」。
+
+如果终端能运行 Codex，但 Continuum 提示「未找到可运行的 Codex CLI」，在终端运行 `dirname "$(command -v codex)"`，复制输出的目录。在 `~/Library/Application Support/Continuum/workbench.json` 中把 `codexBinDirectory` 设为这个目录，保留已有配置。文件不存在时，可以按下面的示例新建，并将示例路径换成刚才复制的目录。
+
+```json
+{ "codexBinDirectory": "/opt/homebrew/bin" }
+```
+
+按 ⌘Q 完全退出 Continuum，重新打开后再点「检查连接」。
+
 ## 在本机启动
 
 从源码启动网页版时，在 Mac 上准备好 Node.js 24.x（至少 24.10）和 pnpm 10.4.1，然后在仓库根目录执行以下命令。想从空工作台开始，可以先把 `.env.example` 复制为 `.env`，加上 `CONTINUUM_SEED=0`。
@@ -41,7 +57,7 @@ pnpm dev
 
 需要重启时，打开「设置 → 本地服务 → 重启服务」。工作台会释放数据库后以原来的端口和数据目录重新启动，页面确认新实例就绪后自动刷新。运行中的工作可能中断；建议先在「运行监测」查看。适用于支持 Node `process.execve` 的本机启动方式，包括 macOS 的 launchd 和 `pnpm start`。
 
-连接 Codex 前也可以浏览示例。要执行真实委托，按上面的步骤登录并检查连接。已验证的 CLI 版本见 [Codex 协议说明](docs/protocol.zh-CN.md)。
+连接 Codex 前也可以浏览示例。要执行真实委托，请先[连接本机的 Codex CLI](#连接本机的-codex-cli)。已验证的 CLI 版本见 [Codex 协议说明](docs/protocol.zh-CN.md)。
 
 ## macOS 桌面端
 
