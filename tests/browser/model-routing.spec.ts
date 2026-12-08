@@ -45,7 +45,7 @@ test("打开设置时按需查看模型目录、执行档位与用量", async ({
   ).toBeVisible();
 });
 
-test("紧凑和详细委托列表显示最近一轮模型、用量和耗时", async ({ page }) => {
+test("紧凑列表突出待处理状态，详细视图保留最近一轮的执行数据", async ({ page }) => {
   await page.clock.install({ time: new Date("2026-11-26T08:59:00Z") });
   await page.clock.pauseAt(new Date("2026-11-26T09:00:05Z"));
   await page.setViewportSize({ width: 390, height: 844 });
@@ -65,7 +65,7 @@ test("紧凑和详细委托列表显示最近一轮模型、用量和耗时", as
           {
             ...goal,
             id: "one",
-            title: "核对数据",
+            title: "核对各项目的本周更新并整理所有需要我决定的事项".repeat(3),
             latest: "running",
             latestModel: "sample-deep",
             latestEffort: "high",
@@ -81,6 +81,9 @@ test("紧凑和详细委托列表显示最近一轮模型、用量和耗时", as
             latestModel: null,
             latestEffort: null,
           },
+          { ...goal, id: "pending", title: "等待决定", latest: "waiting_approval", pending: 2 },
+          { ...goal, id: "failed", title: "导出周报", latest: "failed" },
+          { ...goal, id: "paused", title: "暂停的委托", state: "paused", latest: null },
           {
             ...goal,
             id: "lost",
@@ -101,19 +104,32 @@ test("紧凑和详细委托列表显示最近一轮模型、用量和耗时", as
     }),
   );
   await page.goto("/#goals");
-  for (const view of ["紧凑视图", "详细视图"]) {
-    await page.getByRole("button", { name: view }).click();
-    await expect(page.locator('a[href="#goal/one"]')).toContainText(
-      "最近一轮 · sample-deep · 推理强度 high · 0 tokens · 已用时 5.0 秒",
-    );
-    await expect(page.locator('a[href="#goal/two"]')).toContainText(
-      "模型未记录 · 推理强度未记录 · 1,234 tokens · 耗时 1 分 13 秒",
-    );
-    await expect(page.locator('a[href="#goal/lost"]')).toContainText("用量未报告 · 耗时待确认");
-    await expect(page.locator('a[href="#goal/three"]')).not.toContainText(
-      "最近一轮",
-    );
+  const compact = page.locator('[data-view="compact"]');
+  for (const width of [1280, 375]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect(compact.locator('[href="#goal/pending"]')).toContainText("2 项待你决定");
+      await expect(compact.locator('[href="#goal/failed"]')).toContainText("运行失败");
+      await expect(compact.locator('[href="#goal/one"]')).toContainText("执行中");
+      await expect(compact.locator('[href="#goal/paused"]')).not.toContainText("可启动首轮任务");
+      await expect(compact.locator('[href="#goal/three"]')).toContainText("可启动首轮任务");
+      await expect(compact.locator("time").first()).toHaveAttribute("datetime", goal.updated);
+      await expect(compact).not.toContainText(/最近一轮|sample-deep|tokens|已用时/);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
   }
+  await page.getByRole("button", { name: "详细视图" }).click();
+  await expect(page.locator('a[href="#goal/one"]')).toContainText(
+    "最近一轮 · sample-deep · 推理强度 high · 0 tokens · 已用时 5.0 秒",
+  );
+  await expect(page.locator('a[href="#goal/two"]')).toContainText(
+    "模型未记录 · 推理强度未记录 · 1,234 tokens · 耗时 1 分 13 秒",
+  );
+  await expect(page.locator('a[href="#goal/lost"]')).toContainText("用量未报告 · 耗时待确认");
+  await expect(page.locator('a[href="#goal/three"]')).not.toContainText(
+    "最近一轮",
+  );
   await page.clock.fastForward(2000);
   await expect(page.locator('a[href="#goal/one"]')).toContainText("已用时 7.0 秒");
   await expect(page.locator('a[href="#goal/two"]')).toContainText("耗时 1 分 13 秒");

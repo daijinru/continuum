@@ -22,6 +22,7 @@ import {
   dt,
   Head,
   Badge,
+  PendingDecision,
   Provider,
   Status,
   Action,
@@ -124,6 +125,14 @@ const goalsViews = { compact: "Compact view", detailed: "Detailed view" } as con
 
 const liveStatuses = new Set(["queued", "starting", "running", "waiting_approval"]);
 
+function AssignmentActivity({ goal }: { goal: Data }) {
+  if (goal.pending > 0) return <PendingDecision>{msg("{0} awaiting a decision", goal.pending)}</PendingDecision>;
+  if (goal.health === "blocked" && goal.state !== "blocked") return <strong>{msg("Goal blocked")}</strong>;
+  if (goal.latest === "failed") return <strong>{msg("Run failed. Check the log.")}</strong>;
+  if (goal.state !== "active" && !liveStatuses.has(goal.latest)) return null;
+  return goal.latest ? <Badge value={goal.latest} /> : <span>{msg("Ready for the first run")}</span>;
+}
+
 function latestDuration(goal: Data, now: number) {
   if (!goal.latestCreated || (!goal.latestFinished && !liveStatuses.has(goal.latest))) return msg("Duration unknown");
   const end = goal.latestFinished ? Date.parse(goal.latestFinished) : now;
@@ -142,7 +151,7 @@ export function Goals() {
     localStorage.getItem(goalsViewKey) === "detailed" ? "detailed" : "compact",
   );
   const detailed = view === "detailed";
-  const hasLiveRun = data?.some(g => liveStatuses.has(g.latest) && !g.latestFinished);
+  const hasLiveRun = detailed && data?.some(g => liveStatuses.has(g.latest) && !g.latestFinished);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (!hasLiveRun) return;
@@ -211,28 +220,24 @@ export function Goals() {
                   </div>
                 )}
                 {detailed && distinctDescription(g) && <p>{g.description}</p>}
-                <div className="meta">
-                  {g.pending
-                    ? msg("Pending approvals: {0}", g.pending)
-                    : g.latest === "failed"
-                      ? msg("Run failed. Check the log.")
-                      : g.latest
-                        ? msg("View run history")
-                        : msg("Ready for the first run")}{" "}
-                  · {dt(g.updated)}
-                  {g.latest && (
-                    <span>{msg("Latest run · ")}{g.provider === "codex" ? (
-                        <>
-                          {g.latestModel || msg("Model not recorded")} ·{" "}
-                          {g.latestEffort ? msg("Reasoning effort: ") + g.latestEffort : msg("Reasoning effort not recorded")} ·{" "}
-                          {g.latestTokens == null ? msg("Usage not reported") : tokenTotal({ total: g.latestTokens })}
-                        </>
-                      ) : msg("Demo run")} · {latestDuration(g, now)}
-                    </span>
-                  )}
+                <div className="meta goal-status">
+                  {!detailed && g.state !== "active" && <Badge value={g.state} />}
+                  <AssignmentActivity goal={g} />
+                  <time dateTime={g.updated}>{dt(g.updated)}</time>
                 </div>
+                {detailed && g.latest && (
+                  <div className="meta">
+                    <span>{msg("Latest run · ")}{g.provider === "codex" ? (
+                      <>
+                        {g.latestModel || msg("Model not recorded")} ·{" "}
+                        {g.latestEffort ? msg("Reasoning effort: ") + g.latestEffort : msg("Reasoning effort not recorded")} ·{" "}
+                        {g.latestTokens == null ? msg("Usage not reported") : tokenTotal({ total: g.latestTokens })}
+                      </>
+                    ) : msg("Demo run")} · {latestDuration(g, now)}</span>
+                  </div>
+                )}
               </div>
-              <Badge value={g.state} />
+              {detailed && <Badge value={g.state} />}
             </a>
           ))}
         </div>
