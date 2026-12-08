@@ -28,6 +28,16 @@ for (const [width, theme] of [[1280, "light"], [375, "dark"]] as const) {
     await expect(fold.getByRole("heading", { name: "验收标准" })).toBeVisible();
     await expect(fold.getByRole("checkbox")).toHaveCount(2);
     await expect(fold.getByRole("checkbox").last()).toBeChecked();
+    const checklist = await fold.getByRole("checkbox").last().evaluate(box => {
+      const label = document.createRange();
+      label.selectNodeContents(box.nextSibling!);
+      const text = label.getBoundingClientRect(), check = box.getBoundingClientRect();
+      return { width: check.width, gap: text.left - check.right, sameLine: text.top < check.bottom && text.bottom > check.top };
+    });
+    expect(checklist.width).toBeLessThan(24);
+    expect(checklist.gap).toBeGreaterThanOrEqual(0);
+    expect(checklist.gap).toBeLessThan(14);
+    expect(checklist.sameLine).toBe(true);
     await expect(fold.getByRole("link", { name: "附件截图" })).toHaveAttribute("href", "https://example.org/attachments/screen.png");
     await expect(fold).not.toContainText('{"title":');
     expect((await history.boundingBox())!.y).toBeCloseTo(top, 0);
