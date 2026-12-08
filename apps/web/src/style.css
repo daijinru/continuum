@@ -1532,12 +1532,22 @@ dialog::backdrop {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+.pending-decision {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
 .topbar .needs-decision {
   background: var(--soft);
   color: var(--ink);
   font-weight: 600;
 }
 @media (max-width: 420px) {
+  .topbar:has(.work-status) { padding-inline: 8px; }
+  .topbar:has(.work-status) > div { gap: 3px; }
   .topbar:has(.work-status) .brief-label {
     display: none;
   }
@@ -1815,16 +1825,20 @@ dialog::backdrop {
 }
 .chat-approvals {
   display: flex;
-  align-items: baseline;
-  gap: 12px;
+  align-items: flex-start;
+  gap: 10px;
   margin: 8px 0;
-  padding: 8px 12px;
+  padding: 6px 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.chat-approvals[data-pending] {
   background: var(--side);
   border-radius: 8px;
-  font-size: 13px;
 }
 .chat-approvals details { flex: 1; min-width: 0; }
 .chat-approvals summary {
+  min-height: 32px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1848,7 +1862,22 @@ dialog::backdrop {
   white-space: nowrap;
   color: var(--muted);
 }
-.approval-next { white-space: nowrap; }
+.approval-next {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding-inline: 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.approval-next:hover { border-color: var(--accent); }
+@media (max-width: 680px) {
+  .chat-approvals summary, .approval-next { min-height: 44px; }
+}
 .chat-approvals ul { list-style: none; margin: 0; padding: 0; }
 .chat-approvals li {
   display: flex;

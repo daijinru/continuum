@@ -220,7 +220,7 @@ test("慢响应时立即显示发送的消息，可继续输入，失败重试�
 
 test("连续操作审批默认仅占一行，展开后可打开每个请求", async ({ page }) => {
   const goal = "21000000-0000-4000-8000-000000000002",
-    ids = ["first", "second"];
+    ids = ["first", "second", "third"];
   const base = {
     role: "assistant",
     kind: "question",
@@ -237,8 +237,8 @@ test("连续操作审批默认仅占一行，展开后可打开每个请求", as
             seq: 2,
             body: "操作需要授权",
             approvalGoal: goal,
-            approvalTotal: 2,
-            approvalPending: 1,
+            approvalTotal: 3,
+            approvalPending: 2,
             nextApproval: "second",
           },
           {
@@ -271,7 +271,7 @@ test("连续操作审批默认仅占一行，展开后可打开每个请求", as
   await page.goto("/");
   const group = page.locator(".chat-approvals");
   await expect(group).toHaveCount(1);
-  await expect(group).toContainText("1 条待处理");
+  await expect(group.locator("summary")).toContainText("2 项待审批");
   await expect(group.getByRole("link", { name: "去处理" })).toHaveAttribute(
     "href",
     "#inbox/second",

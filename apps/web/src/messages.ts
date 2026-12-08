@@ -167,8 +167,8 @@ export const chinese = {
   "Low": "低",
   "Local demo preview \u00b7 No system commands": "本机演示预览区 · 不执行系统命令",
   "The map passed its checks. Confirm publishing the preview.": "地图已通过检查，预览发布需要你的确认。",
-  "{0} pending": "{0} 条待处理",
-  "Handled requests: {0}": "已处理 {0} 条",
+  "Awaiting approval ({0})": "{0} 项待审批",
+  "Handled approvals: {0}": "已处理 {0} 项审批",
   "Pending approvals: {0}": "等待审批 · {0} 项",
   "Available text models ({0})": "可用文本模型（{0}）",
 

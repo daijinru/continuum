@@ -1,7 +1,7 @@
 import { msg } from "./i18n.ts";
 import React from "react";
 import { useRowState } from "./chat-row-state.ts";
-import { Badge, dt, Status, api, useLoad, type Data } from "./lib.tsx";
+import { DecisionBadge, PendingDecision, dt, Status, api, useLoad, type Data } from "./lib.tsx";
 
 function ApprovalList({ goal, before, revision }: { goal: string; before?: number; revision?: number }) {
   const [more, setMore] = useRowState("approvals-before-" + before, false);
@@ -15,7 +15,7 @@ function ApprovalList({ goal, before, revision }: { goal: string; before?: numbe
           <li key={item.id}>
             <a href={"#inbox/" + item.id}>{item.title}</a>
             <time dateTime={item.created}>{dt(item.created)}</time>
-            <Badge value={item.status} />
+            <DecisionBadge value={item.status} />
           </li>
         ))}
       </ul>
@@ -38,17 +38,14 @@ export function ChatApprovals({
 }) {
   const [open, setOpen] = useRowState("approvals-open", false);
   return (
-    <section className="chat-approvals">
+    <section className="chat-approvals" data-pending={message.approvalPending > 0 || undefined}>
       <details open={open}>
         <summary onClick={e => { e.preventDefault(); setOpen(!open); }}>
-          <strong>{msg("Action approval")}</strong>
+          {message.approvalPending > 0
+            ? <PendingDecision>{msg("Awaiting approval ({0})", message.approvalPending)}</PendingDecision>
+            : <span>{msg("Handled approvals: {0}", message.approvalTotal)}</span>}
           <span className="approval-goal" title={message.refs[0]?.title}>
             {message.refs[0]?.title || msg("this assignment")}
-          </span>
-          <span>
-            {message.approvalPending
-              ? msg("{0} pending", message.approvalPending)
-              : msg("Handled requests: {0}", message.approvalTotal)}
           </span>
         </summary>
         {open && (
