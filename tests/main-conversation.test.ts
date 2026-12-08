@@ -8,8 +8,11 @@ import { holdDirectory, pendingDirectory } from "../apps/api/src/directory-recov
 import { MainAgenda, trendingRepos } from "../apps/api/src/main-agenda.ts";
 import {
   MainConversation,
+  post,
   timeline,
 } from "../apps/api/src/main-conversation.ts";
+import { Problem } from "../apps/api/src/db.ts";
+import { directWebsiteReport } from "../apps/api/src/website-report.ts";
 import { action, type Intent } from "../apps/api/src/main-model.ts";
 import { acknowledge, generate } from "../packages/briefing/src/index.ts";
 const intent = (
@@ -29,12 +32,69 @@ const key = () => crypto.randomUUID();
 const after = (at: string) => new Date(new Date(at).getTime() + 1000);
 const fixture = () => mkdtempSync(join(tmpdir(), "continuum-main-"));
 
+test("retrying a previously declined twice-daily website report confirms one schedule even if interpretation times out", async (t) => {
+  const { app, db, token, conversation } = await createServer({ home: fixture(), worker: false, seed: false });
+  t.after(() => app.close());
+  const text = "每天两次汇报 https://example.org/news 的最新内容";
+  const previous = post(db, "user", "message", text, [], "in:" + key());
+  post(db, "assistant", "question", "无法用现有周期选项安排这项汇报。", [], "ack:" + previous, previous);
+  const timeout = async () => { throw new Problem("Interpretation timed out", 503); };
+  conversation.parseIntakeMaterial = timeout;
+  conversation.route = timeout;
+  const payload = { key: key(), text };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const response = await app.inject({ method: "POST", url: "/api/v1/conversation/messages",
+      headers: { "x-continuum-token": token }, payload });
+    assert.equal(response.statusCode, 200, response.body);
+    assert.equal(response.json().data.id, payload.key);
+  }
+  const [task] = db.all("SELECT * FROM main_tasks");
+  assert.equal(task.cadence, "twice_daily");
+  assert.deepEqual([task.clock, task.second_clock], ["09:00", "18:00"]);
+  assert.equal(db.all("SELECT id FROM goals").length, 1);
+  assert.equal(db.all("SELECT id FROM user_messages").length, 0);
+  const receipts = timeline(db).filter(m => m.reply_to === payload.key);
+  assert.equal(receipts.length, 1);
+  assert.match(receipts[0].body, /09:00.*18:00/);
+});
+
+test("direct website reports require a complete instruction with a single ordinary website", () => {
+  const url = "https://example.org/feed?topic=tech";
+  const request = "每天两次汇报 " + url + " 的最新内容";
+  const custom = directWebsiteReport("请每天 07:15 和 20:40 各汇报一次 " + url + " 的最新动态。");
+  assert.deepEqual(custom?.dailyTimes, ["07:15", "20:40"]);
+  assert.equal(directWebsiteReport("Report the latest news from " + url + " twice a day.")?.cadence, "twice_daily");
+  for (const text of ["不要" + request, "“" + request + "”", request + "可以吗？",
+    request + "，执行前等我确认", request.replace(url, url + " 和 https://example.net/"),
+    request.replace(url, "https://github.com/trending"), request.replace("每天两次", "每周两次")]) {
+    assert.equal(directWebsiteReport(text), undefined, text);
+  }
+});
+
+test("a website-report instruction supplied as requested sample text stays with the original assignment", async (t) => {
+  const { app, db, conversation } = await createServer({ home: fixture(), worker: false, seed: false });
+  t.after(() => app.close());
+  const request = "Rewrite a sentence for me. Ask me for the sample sentence before starting.";
+  const previous = post(db, "user", "message", request, [], "in:" + key());
+  post(db, "assistant", "question", "Which sentence should I rewrite?", [], "ack:" + previous, previous);
+  const text = "每天两次汇报 https://example.org/feed 的最新内容";
+  conversation.parseIntakeMaterial = async input => {
+    assert.equal(input.answer, text);
+    return { kind: "complete", project: "", workload: "light" };
+  };
+  await conversation.send({ key: key(), text });
+  const [task] = db.all("SELECT * FROM main_tasks");
+  assert.equal(task.cadence, "once");
+  assert.equal(task.next_at, null);
+  assert.equal(db.must("SELECT description FROM goals").description, request + "\n" + text);
+});
+
 test("twice-daily reports queue one run at each local time", async (t) => {
   const { app, db, s } = await createServer({ home: fixture(), worker: false, seed: false });
   t.after(() => app.close());
   const local = (day: number, hour: number) => new Date(2030, 0, day, hour);
   t.mock.timers.enable({ apis: ["Date"], now: +local(2, 8) });
-  const request = "每天两次汇报 https://example.org/news 的最新内容";
+  const request = "每天两次汇报本周行业新闻，每条都附上来源";
   const conversation = new MainConversation(s, async () => [
     action.parse({ ...intent("work", request), cadence: "twice_daily" }),
   ]);

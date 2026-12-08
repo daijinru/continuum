@@ -7,6 +7,7 @@ import { decideMemory, directMemoryChange, finishMemoryProject, linkedMemoryRequ
 import { genericProjectLabel, mentions, memorySubject, matchingMemories, rememberedFolder, rememberAssignmentNotes } from "./chat-memory.ts";
 import { correctedProject, correctionProjectName, couldAskForWorkingProject, declinesProjectLearning, observeProjectChoice, projectReplyChoice, requiresApprovalToStart, startsSeparateAssignment } from "./project-choices.ts";
 import { language, say } from "./language.ts";
+import { directWebsiteReport } from "./website-report.ts";
 import { attachImages } from "./chat-images.ts";
 import { linkMaterialAssignment, pendingMaterial } from "./prestart-material.ts";
 import { mayRequestProjectDefault } from "../../../packages/contracts/src/chat-project.ts";
@@ -843,8 +844,12 @@ export class MainConversation {
     const directoryAnswer = latest?.kind === "question" && couldAskForWorkingProject("",latest.body) &&
       writtenProjectDecision(text,db.projects());
     const intake = !b.focus && !directoryAnswer ? pendingMaterial(db,latest) : undefined;
+    const websiteReport = !reply && !b.focus && !b.images?.length ? directWebsiteReport(text) : undefined;
+    // Older versions recorded an unsupported schedule as a question. Repeating
+    // the same complete request supplies no new material to that question.
+    const repeatsReport = websiteReport && intake?.request === text && !intake.answered && !intake.previous.length;
     let material: IntakeMaterialReading | undefined;
-    if (intake) {
+    if (intake && !repeatsReport) {
       const repeated = intake.answered !== undefined && intake.answered === text;
       if (!repeated) material = await this.parseIntakeMaterial({request:intake.request, question:intake.questionText,
         previous:intake.previous, answer:text, attachedImages:b.images?.length ?? 0, needsApproval:intake.needsApproval},execMeter(db,null));
@@ -1034,6 +1039,8 @@ export class MainConversation {
       }];
     } else if (control) {
       actions = [{ type: control, target: bound[0], text, at: "", cadence: "once", notify: "always" }];
+    } else if (websiteReport && !followup && !selection && (!intake || repeatsReport || material?.kind === "unrelated")) {
+      actions = [websiteReport];
     } else if (statusScope) {
       actions = [{
         type: "status", target: "", text: "", at: "", cadence: "once", notify: "always",
