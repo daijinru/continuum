@@ -8,7 +8,7 @@ import { DirectoryUnavailable, Store, now, uid, Problem, type Row } from "./db.t
 import { holdDirectory, pendingDirectory } from "./directory-recovery.ts";
 import { followupInstruction } from "./followups.ts";
 import { recordChoice, recordUsage } from "./usage.ts";
-import { deliverUpdate, reportRun, post } from "./main-conversation.ts";
+import { deliverUpdate, reportRun, post, stamp } from "./main-conversation.ts";
 import {
   type AgentAdapter,
   ApprovalScopeChanged,
@@ -247,7 +247,7 @@ export class Service {
   }
   reserve(goal: Row, key: string, instruction: string, thread: string | null, project?: string) {
     const db = this.db;
-    const mainTask = db.one(`SELECT t.mode, EXISTS (
+    const mainTask = db.one(`SELECT t.mode,t.cadence,t.clock,t.second_clock,t.next_at, EXISTS (
       SELECT 1 FROM main_refs r JOIN main_messages m ON m.id=r.message_id
       WHERE r.goal_id=t.goal_id AND m.origin LIKE 'project-answer:%'
     ) AS chose_project, (
@@ -270,7 +270,7 @@ export class Service {
       throw new Problem(say("Confirm this assignment’s project folder in main chat first."), 409);
     db.allowed(project ?? goal.workspace_id);
     const id = uid(),
-      stamp = now();
+      created = now();
     const projectReceipt = mainTask?.chose_project
       ? "\n\n用户已在主会话选定了这项委托的执行目录。当前工作目录就是选择结果。原始请求中等待选择项目的步骤已经完成，请在此目录继续。这个选择只适用于原始委托的执行目录。"
       : "";
@@ -280,6 +280,12 @@ export class Service {
         WHERE a.request_id=? ORDER BY u.seq`,mainTask.material_request).map(row=>row.body);
       materialReceipt = "\n\n主会话已向用户询问原文中等待的材料，材料已收到。以下是用户依次给出的实际答复，图片也已随附。先询问用户的步骤已经完成，请按已补充的材料完成原交付。\n" + JSON.stringify(answers);
     }
+    let scheduleReceipt = "";
+    if (mainTask?.next_at && mainTask.cadence !== "once") {
+      const days = mainTask.cadence === "weekdays" ? "周一至周五" : "每天";
+      const times = [mainTask.clock, mainTask.second_clock].filter(Boolean).join(" 和 ");
+      scheduleReceipt = `\n\nContinuum 已登记这项委托的周期排程，本地时间${days} ${times}，下次计划执行时间为 ${stamp(mainTask.next_at)}。请交付本轮内容，后续由 Continuum 按排程触发并投递。不要为这项排程另建定时任务或申请桌面权限。`;
+    }
     db.run(
       "INSERT INTO agent_runs VALUES(?,?,?,?,?,'queued',?,?,?,NULL,?)",
       id,
@@ -288,11 +294,11 @@ export class Service {
       thread,
       null,
       mainTask
-        ? "主会话已经创建并分派了这项委托，当前工作目录已经分配给你。原文开头让主会话“新建委托”或“另开任务”的登记步骤已完成。请直接完成其余要求，并在最终回复中交付结果。若要求读取或写入文件，请在当前项目使用工具实际操作。如果用户明确要求在另一个系统实际创建记录，那仍然属于需要完成的工作。\n\n" + maskSecrets(instruction) + projectReceipt + materialReceipt
+        ? "主会话已经创建并分派了这项委托，当前工作目录已经分配给你。原文开头让主会话“新建委托”或“另开任务”的登记步骤已完成。请直接完成其余要求，并在最终回复中交付结果。若要求读取或写入文件，请在当前项目使用工具实际操作。如果用户明确要求在另一个系统实际创建记录，那仍然属于需要完成的工作。\n\n" + maskSecrets(instruction) + projectReceipt + materialReceipt + scheduleReceipt
         : redact(instruction),
       key,
-      stamp,
-      stamp,
+      created,
+      created,
     );
     if (goal.provider === "codex")
       db.run("INSERT INTO codex_turn_dispatch(run_id) VALUES(?)", id);

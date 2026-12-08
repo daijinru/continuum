@@ -9,6 +9,7 @@ import { MainAgenda, trendingRepos } from "../apps/api/src/main-agenda.ts";
 import {
   MainConversation,
   post,
+  stamp,
   timeline,
 } from "../apps/api/src/main-conversation.ts";
 import { Problem } from "../apps/api/src/db.ts";
@@ -72,7 +73,7 @@ test("direct website reports require a complete instruction with a single ordina
 });
 
 test("a website-report instruction supplied as requested sample text stays with the original assignment", async (t) => {
-  const { app, db, conversation } = await createServer({ home: fixture(), worker: false, seed: false });
+  const { app, db, conversation, s, worker } = await createServer({ home: fixture(), worker: false, seed: false });
   t.after(() => app.close());
   const request = "Rewrite a sentence for me. Ask me for the sample sentence before starting.";
   const previous = post(db, "user", "message", request, [], "in:" + key());
@@ -87,6 +88,11 @@ test("a website-report instruction supplied as requested sample text stays with 
   assert.equal(task.cadence, "once");
   assert.equal(task.next_at, null);
   assert.equal(db.must("SELECT description FROM goals").description, request + "\n" + text);
+  const instructions: string[] = [];
+  s.adapters.codex.start = async ctx => { instructions.push(ctx.instruction); };
+  await worker.tick();
+  assert.equal(instructions.length, 1);
+  assert.doesNotMatch(instructions[0], /Continuum 已登记/);
 });
 
 test("twice-daily reports queue one run at each local time", async (t) => {
@@ -115,6 +121,35 @@ test("twice-daily reports queue one run at each local time", async (t) => {
     assert.equal(task().next_at, next.toISOString());
     db.run("UPDATE user_messages SET status='sent' WHERE id=?", queued[0].id);
   }
+});
+
+test("recurring report executions receive the registered schedule and deliver once per slot", async (t) => {
+  const { app, db, s, conversation, agenda, worker } = await createServer({ home: fixture(), worker: false, seed: false });
+  t.after(() => app.close());
+  const local = (day: number, hour: number) => new Date(2030, 0, day, hour);
+  t.mock.timers.enable({ apis: ["Date"], now: +local(2, 8) });
+  const request = "每天两次汇报 https://example.org/news 的最新内容";
+  await conversation.send({ key: key(), text: request });
+  const instructions: string[] = [];
+  s.adapters.codex.start = async ctx => {
+    instructions.push(ctx.instruction);
+    ctx.emit({ type: "run.started", key: "start", title: "Started" });
+    ctx.emit({ type: "agent.message", key: "report", title: "News report " + instructions.length });
+    ctx.emit({ type: "run.completed", key: "end", title: "Done" });
+  };
+  for (const [slot, next] of [[local(2, 9), local(2, 18)], [local(2, 18), local(3, 9)]]) {
+    t.mock.timers.setTime(+slot);
+    agenda.tick();
+    await worker.tick();
+    agenda.tick();
+    await worker.tick();
+    assert.equal(db.must("SELECT next_at FROM main_tasks").next_at, next.toISOString());
+    const instruction = instructions.at(-1)!;
+    assert.ok(instruction.includes(request));
+    assert.match(instruction, /Continuum.*09:00.*18:00/);
+    assert.ok(instruction.includes(stamp(next.toISOString())));
+  }
+  assert.deepEqual(timeline(db).filter(m => m.kind === "result").map(m => m.body), ["News report 1", "News report 2"]);
 });
 
 test("custom twice-daily times survive restart and can be replaced by a single daily time", async (t) => {
