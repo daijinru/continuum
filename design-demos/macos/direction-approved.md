@@ -13,3 +13,5 @@ Completed reports in chat have a file-check icon and a left rule. Long reports s
 A circled exclamation mark identifies requests awaiting a decision in the conversation, the toolbar and the inbox. The grouped approval row links directly to the next request. After the last decision it becomes a quieter history row that can still be expanded.
 
 Compact assignment rows show the title, status and update time. Pending decisions take precedence over the last run status. Switch to Detailed view for the model, reasoning effort, token usage and elapsed time.
+
+Assignment controls and tabs precede the description. The overview shows short Markdown directly and folds long requests behind a keyboard-accessible summary. Subscription instructions and the source issue are displayed separately. External image links open the original attachment.
