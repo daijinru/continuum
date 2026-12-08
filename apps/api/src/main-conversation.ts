@@ -52,7 +52,7 @@ type AcceptedBrief = z.infer<typeof acceptedBrief>;
 // Store execution inputs only. Earlier project cards also contain transient
 // routing hints, which must be ignored when the user eventually answers.
 const pendingProjectAssignment = action.pick({
-  target: true, text: true, at: true, cadence: true, notify: true,
+  target: true, text: true, at: true, cadence: true, dailyTimes: true, notify: true,
   project: true, assignmentName: true, workload: true, subject: true, activity: true,
 }).extend({
   type: z.enum(["work", "reminder", "trending"]),
@@ -220,36 +220,52 @@ export function reportRun(db: Store, r: Row, type: string, title: string) {
       db.run("INSERT OR IGNORE INTO followup_questions(message_id,run_id,question) VALUES(?,?,?)", id, r.id, question);
   }
 }
-export function nextSlot(cadence: string, clock: string, from: Date) {
+function nextLocalTime(cadence: string, clock: string, from: Date) {
   const d = new Date(from);
   const [h, m] = clock.split(":").map(Number);
   d.setHours(h, m, 0, 0);
-  if (d <= from) d.setDate(d.getDate() + 1);
-  if (cadence === "weekdays")
-    while ([0, 6].includes(d.getDay())) d.setDate(d.getDate() + 1);
-  return d.toISOString();
+  if (d <= from) {
+    d.setDate(d.getDate() + 1);
+    d.setHours(h, m, 0, 0);
+  }
+  while (cadence === "weekdays" && [0, 6].includes(d.getDay())) {
+    d.setDate(d.getDate() + 1);
+    d.setHours(h, m, 0, 0);
+  }
+  return d;
+}
+export function nextSlot(cadence: string, clock: string, from: Date, secondClock?: string | null) {
+  const first = nextLocalTime(cadence, clock, from);
+  if (!secondClock) return first.toISOString();
+  const second = nextLocalTime(cadence, secondClock, from);
+  return (first < second ? first : second).toISOString();
+}
+function localDateTime(at: string) {
+  if (!/^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d$/.test(at))
+    throw new Problem(say("Specify the local date and time."));
+  const d = new Date(at);
+  if (!Number.isFinite(+d) || d.getDate() !== Number(at.slice(8, 10)))
+    throw new Problem(say("Invalid date."));
+  return d;
 }
 function when(a: Intent, instant: Date) {
-  if (!a.at) {
-    if (a.type === "reminder" || a.type === "reschedule")
-      throw new Problem(say("Specify a reminder time."));
-    return {
-      next: a.cadence === "once" ? null : nextSlot(a.cadence, "09:00", instant),
-      clock: "09:00",
-    };
+  const start = a.at ? localDateTime(a.at) : null;
+  if (a.cadence === "twice_daily") {
+    const times = a.dailyTimes?.length ? a.dailyTimes : ["09:00", "18:00"];
+    if (times.length !== 2 || times[0] === times[1] || times.some(t => !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(t)))
+      throw new Problem(say("Specify two different local times for the twice-daily schedule."));
+    const [clock, secondClock] = [...times].sort();
+    // Include a slot exactly at a requested future start time.
+    const from = start && start > instant ? new Date(+start - 1) : instant;
+    return { next: nextSlot(a.cadence, clock, from, secondClock), clock, secondClock };
   }
-  if (!/^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d$/.test(a.at))
-    throw new Problem(say("Specify the local date and time."));
-  const d = new Date(a.at);
-  const clock = a.at.slice(-5);
-  if (!Number.isFinite(+d) || d.getDate() !== Number(a.at.slice(8, 10)))
-    throw new Problem(say("Invalid date."));
-  if (d <= instant && a.cadence === "once")
+  if (!start && (a.type === "reminder" || a.type === "reschedule"))
+    throw new Problem(say("Specify a reminder time."));
+  if (start && start <= instant && a.cadence === "once")
     throw new Problem(say("That time has passed. Choose a future time."));
-  return {
-    next: d <= instant ? nextSlot(a.cadence, clock, instant) : d.toISOString(),
-    clock,
-  };
+  const clock = a.at.slice(-5) || "09:00";
+  const next = start && start > instant ? start.toISOString() : a.cadence === "once" ? null : nextSlot(a.cadence, clock, instant);
+  return { next, clock, secondClock: null };
 }
 export function progress(db: Store, g: Row) {
   const labels: Record<string, string> = {
@@ -406,8 +422,9 @@ export class MainConversation {
   }
   private accept(a: Intent, instant: Date, project?: Row, imageMessage?: string, brief?: AcceptedBrief) {
     const { db } = this.s;
-    const { next, clock } = when(a, instant),
-      immediate = a.type === "work" && !a.at;
+    const { next, clock, secondClock } = when(a, instant);
+    const startNow = !a.at && a.cadence !== "twice_daily";
+    const immediate = a.type === "work" && startNow;
     const key = uid();
     const summary = a.text.trimStart().split("\n", 1)[0].slice(0, 80);
     const title = brief && !brief.request.includes(summary) && !brief.clarification?.includes(summary)
@@ -419,12 +436,13 @@ export class MainConversation {
     if (immediate && imageMessage) db.run("UPDATE user_messages SET image_message=? WHERE id=?", imageMessage, key);
     if (immediate && a.workload) db.run("UPDATE user_messages SET workload=? WHERE id=?", a.workload, key);
     db.run(
-      "INSERT INTO main_tasks(goal_id,mode,cadence,clock,next_at,notify,workload,language,image_message) VALUES(?,?,?,?,?,?,?,?,?)",
+      "INSERT INTO main_tasks(goal_id,mode,cadence,clock,second_clock,next_at,notify,workload,language,image_message) VALUES(?,?,?,?,?,?,?,?,?,?)",
       g.id,
       a.type,
       a.cadence,
       clock,
-      a.type === "trending" && !a.at ? instant.toISOString() : next,
+      secondClock,
+      a.type === "trending" && startNow ? instant.toISOString() : next,
       a.notify,
       a.workload ?? null,
       language(),
@@ -434,7 +452,8 @@ export class MainConversation {
     const delivery = a.type === "trending"
       ? (a.notify === "changes" ? say(" I will report new matches when I find them.") : say(" I will send the agreed trending report."))
       : immediate ? say(" Queued for execution.") : "";
-    const cadence = a.cadence === "weekdays" ? say(" (weekdays)") : a.cadence === "daily" ? say(" (daily)") : "";
+    const cadence = secondClock ? say(" (daily at {0} and {1})", clock, secondClock)
+      : a.cadence === "weekdays" ? say(" (weekdays)") : a.cadence === "daily" ? say(" (daily)") : "";
     const schedule = next ? say(" Next {0}: {1}{2}.", a.type === "reminder" ? say("reminder") : say("run"), stamp(next), cadence) : "";
     const answer = say("Accepted “{0}”.{1}{2}{3}", g.title, destination, delivery, schedule);
     return { goal: g.id as string, answer };
@@ -1590,15 +1609,17 @@ export class MainConversation {
         } else if (a.type === "reschedule") {
           if (!t || g.state !== "active")
             throw new Problem(say("Open the assignment details to change its schedule."));
-          const { next, clock } = when(a, instant);
+          const { next, clock, secondClock } = when(a, instant);
           db.run(
-            "UPDATE main_tasks SET next_at=?,clock=?,cadence=? WHERE goal_id=?",
+            "UPDATE main_tasks SET next_at=?,clock=?,second_clock=?,cadence=? WHERE goal_id=?",
             next,
             clock,
+            secondClock,
             a.cadence,
             g.id,
           );
-          answers.push(say("Updated “{0}”. Next run: {1}.", g.title, stamp(next!)));
+          const times = secondClock ? say(" (daily at {0} and {1})", clock, secondClock) : "";
+          answers.push(say("Updated “{0}”. Next run: {1}.", g.title, stamp(next!) + times));
         } else if (a.type === "rerun") {
           if (g.state !== "active" || t?.mode === "reminder")
             throw new Problem(say("This assignment cannot be rerun now."));

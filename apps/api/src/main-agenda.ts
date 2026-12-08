@@ -185,7 +185,7 @@ export class MainAgenda {
     }
   }
   private next(t: Row, at: Date) {
-    return t.cadence === "once" ? null : nextSlot(t.cadence, t.clock, at);
+    return t.cadence === "once" ? null : nextSlot(t.cadence, t.clock, at, t.second_clock);
   }
   private current(t: Row) {
     return this.s.db.one(
