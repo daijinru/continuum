@@ -1719,6 +1719,33 @@ dialog::backdrop {
 .chat-message .meta b {
   color: var(--ink);
 }
+.chat-message.assistant[data-kind="ack"] {
+  padding-block: 7px;
+}
+.chat-message[data-report] {
+  margin-block: 8px;
+  padding: 12px 0 9px 16px;
+  border-inline-start: 2px solid var(--muted);
+}
+.chat-row.divided .chat-message[data-report] { border-top: 0; }
+.chat-message[data-report] > .meta {
+  margin-bottom: 8px;
+}
+.chat-message[data-report] > .meta b {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: .9rem;
+}
+.chat-message[data-report] .markdown-body > :is(h1, h2, h3) {
+  display: block;
+  font-size: 1.12rem;
+  line-height: 1.5;
+  margin-block: .8em .3em;
+}
+.chat-message[data-report] .markdown-body > :is(h1, h2, h3):first-child {
+  margin-top: 0;
+}
 .chat-message .markdown-body p {
   color: var(--ink);
 }
@@ -1735,6 +1762,26 @@ dialog::backdrop {
   color: var(--accent);
   font: inherit;
   text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+.message-file > svg {
+  margin-inline-end: 4px;
+  vertical-align: -.13em;
+}
+.markdown-body .report-files {
+  display: grid;
+  gap: 4px;
+  list-style: none;
+  padding: 0;
+  margin-block: 8px;
+}
+.report-files .message-file {
+  max-width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px 8px;
+  text-align: start;
   overflow-wrap: anywhere;
 }
 .chat-message .markdown-body :is(a, .message-file) {
