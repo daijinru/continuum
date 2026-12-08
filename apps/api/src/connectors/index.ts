@@ -323,8 +323,10 @@ export class Connectors {
   rule(input: RuleInput) {
     const c = this.connection(input.connection);
     return this.serial(this.key(c), async () => {
-      if (!this.provider(c.provider).info.events.some((e) => e.type === input.event))
-        throw new Problem(say("Unsupported event."));
+      const event = this.provider(c.provider).info.events.find((e) => e.type === input.event);
+      if (!event) throw new Problem(say("Unsupported event."));
+      if (event.field && !input.filter) throw new Problem(say("Enter a value for the subscription filter."));
+      if (!event.field && input.filter) throw new Problem(say("This event does not take a filter."));
       const prior = !input.id && this.db.one("SELECT * FROM connector_subscriptions WHERE id=?", input.key);
       if (prior) {
         if (

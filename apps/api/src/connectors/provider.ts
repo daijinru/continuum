@@ -20,6 +20,33 @@ export interface SourceEvent {
   occurred: string;
   material: string;
 }
+export const issueCreated = {
+  type: "issue.created",
+  name: { en: "Issue created", zh: "Issue 被创建" },
+  field: null,
+  fieldLabel: null,
+  example: "",
+};
+
+export function creationEvent(
+  source: string,
+  number: number,
+  url: string,
+  occurred: string,
+  title: string,
+  body?: string | null,
+): SourceEvent {
+  return {
+    id: "created:" + number,
+    type: issueCreated.type,
+    filter: "",
+    resource: source + "#" + number,
+    url,
+    occurred,
+    material: JSON.stringify({ title: title.slice(0, 200), body: (body ?? "").slice(0, 1200) }),
+  };
+}
+
 export interface Connector {
   info: z.infer<typeof providerInfo>;
   normalize(source: string): string;

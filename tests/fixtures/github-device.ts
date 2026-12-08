@@ -68,10 +68,10 @@ export function githubDeviceFixture(clock: () => number = Date.now) {
         repositories: state.installed ? repositories : [],
       });
     state.repositoryReads++;
-    const item = repositories.find(r => ["/repos/" + r.full_name, "/repos/" + r.full_name + "/issues/events"].includes(url.pathname));
+    const item = repositories.find(r => ["/repos/" + r.full_name, "/repos/" + r.full_name + "/issues/events", "/repos/" + r.full_name + "/issues"].includes(url.pathname));
     if (!item) return new Response(null, { status: 404 });
     if (item.full_name === state.failSource) return new Response(null, { status: 503 });
-    if (!url.pathname.endsWith("/issues/events")) return Response.json({ id: item.id });
+    if (url.pathname === "/repos/" + item.full_name) return Response.json({ id: item.id });
     return Response.json([]);
   };
   const connectors = {

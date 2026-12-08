@@ -372,3 +372,62 @@ test("manual GitLab PKCE accepts the matching callback once with the loopback po
     409,
   );
 });
+
+test("GitLab creation subscriptions skip baseline, edited and historical issues and survive restart", async (t) => {
+  const f = await gitlabFixture();
+  const home = mkdtempSync(join(tmpdir(), "gitlab-new-issues-"));
+  const open = () => createServer({ home, seed: false, worker: false, connectors: f.connectors });
+  let server = await open();
+  t.after(() => server.app.close());
+  const gitlab = server.connectors.gitlab;
+  const instance = gitlab.saveConfiguration({ base: privateBase, client_id: "team" });
+  const attempt = await gitlab.start(instance, true);
+  await gitlab.pkce.submitManual(attempt.id, f.callback(attempt.url).href);
+  const [watch] = await server.connectors.watchGitLab(gitlab.pkce.status(attempt.id).account!, [
+    firstProject,
+  ]);
+  const connection = watch.id!;
+  // Upgrade a saved label-only cursor while an issue and label are waiting.
+  const legacy = JSON.parse(server.connectors.connection(connection).cursor);
+  delete legacy.baselineIssues;
+  server.db.run("UPDATE connector_connections SET cursor=? WHERE id=?", JSON.stringify(legacy), connection);
+  f.addedIssues.push({ ...f.newIssue });
+  f.label(77);
+  const key = crypto.randomUUID();
+  await server.connectors.rule({
+    key,
+    event: "issue.created",
+    filter: "",
+    connection,
+    project: server.db.workspace(home, "Local").id,
+    instruction: "Triage each new issue",
+  });
+  assert.deepEqual(
+    server.db.all("SELECT event_id FROM connector_events").map((r) => r.event_id),
+    ["77"],
+  );
+  const time = f.newIssue.created_at;
+  f.addedIssues.push(
+    { ...f.newIssue, iid: 24 },
+    { ...f.newIssue, iid: 25, created_at: "2020-01-01T00:00:00Z", updated_at: time },
+  );
+  f.label(78);
+  await server.connectors.sync(connection);
+  await server.app.close();
+  server = await open();
+  f.clocks.now += 10000;
+  const later = new Date(f.clocks.now).toISOString();
+  f.addedIssues[1].updated_at = later;
+  f.addedIssues.push({ ...f.newIssue, iid: 26, created_at: later, updated_at: later });
+  await server.connectors.sync(connection);
+  await server.connectors.sync(connection);
+  const created = server.db.all(
+    "SELECT event_id FROM connector_decisions WHERE subscription_id=? AND goal_id IS NOT NULL ORDER BY rowid",
+    key,
+  );
+  assert.deepEqual(
+    created.map((r) => r.event_id),
+    ["created:24", "created:26"],
+  );
+  assert.equal(server.db.all("SELECT * FROM goals").length, 2);
+});

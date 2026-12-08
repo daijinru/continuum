@@ -9,7 +9,7 @@ export const providerInfo = z.object({
   sourceLabel: label,
   sourceExample: z.string(),
   events: z.array(
-    z.object({ type: z.string(), name: label, field: z.string(), fieldLabel: label, example: z.string() }),
+    z.object({ type: z.string(), name: label, field: z.string().nullable(), fieldLabel: label.nullable(), example: z.string() }),
   ),
 });
 export const connectInput = z
@@ -22,7 +22,7 @@ export const ruleInput = z
   .object({
     connection: id,
     event: z.string().min(1).max(80),
-    filter: z.string().trim().min(1).max(100),
+    filter: z.string().trim().max(100).default(""),
     project: id,
     instruction: z.string().trim().min(1).max(1200),
     key: id,
@@ -33,10 +33,21 @@ export const ruleInput = z
 export const ruleToggle = z.object({ revision: z.number().int().positive(), enabled: z.boolean() }).strict();
 export type RuleInput = z.infer<typeof ruleInput>;
 const str = z.string();
+export const connectorDraft = z.object({
+  text: str,
+  connection: str,
+  project: str,
+  event: str,
+  filter: str,
+  instruction: str,
+  source: str,
+});
+export type ConnectorDraft = z.infer<typeof connectorDraft>;
 export const connectorHistory = z.array(
   z.object({
     connection_id: id,
     event_id: str,
+    kind: str,
     filter: str,
     resource: str,
     link: str,

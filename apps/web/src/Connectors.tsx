@@ -3,7 +3,7 @@ import { ChevronRight, RefreshCw, Settings } from "lucide-react";
 import type {
   ConnectorView,
   ConnectorHistory,
-  RuleInput,
+  ConnectorDraft,
 } from "../../../packages/contracts/src/connectors.ts";
 import { api, Action, dt, field, Form, Status, useApp, useData, useLoad, type Data } from "./lib.tsx";
 import { locale, msg, type Message } from "./i18n.ts";
@@ -21,10 +21,6 @@ type Rule = ConnectorView["subscriptions"][number];
 type Connection = ConnectorView["connections"][number];
 type Provider = ConnectorView["providers"][number];
 const local = (label: { en: string; zh: string }) => (locale() === "en" ? label.en : label.zh);
-type Draft = Pick<RuleInput, "connection" | "project" | "instruction" | "filter"> & {
-  text: string;
-  source: string;
-};
 const states: Record<string, Message> = {
   ready: "Watching",
   retry: "Waiting to retry",
@@ -49,7 +45,7 @@ export function ConnectorSettings({
 }) {
   const { data, error } = useData<ConnectorView>("/connectors");
   const { update } = useApp();
-  const draft = useLoad<Draft | null>(draftId ?? "", async () =>
+  const draft = useLoad<ConnectorDraft | null>(draftId ?? "", async () =>
     draftId ? api("/connectors/drafts/" + draftId) : null,
   );
   const [manager, setManager] = useState("");
@@ -114,7 +110,7 @@ export function ConnectorSettings({
       </div>
       <p>
         {msg(
-          "An enabled subscription starts a task when its label is added to an issue in the watched repository or project.",
+          "Start a task when an issue is created or when a specified label is added in a watched repository or project.",
         )}
       </p>
       {draft.data && <blockquote>{draft.data.text}</blockquote>}
@@ -318,7 +314,7 @@ function ConnectionPanel({
   subscriptionId?: string;
   view: ConnectorView;
   projects: Data[];
-  draft?: Draft;
+  draft?: ConnectorDraft;
 }) {
   const [edit, setEdit] = useState<Rule | "new" | null>(draft ? "new" : null);
   const [expanded, setExpanded] = useState(targeted);
@@ -404,8 +400,8 @@ function ConnectionPanel({
           <div className="listrow" key={r.id}>
             <div className="grow">
               <strong>
-                {eventNames.get(r.event_type) ?? r.event_type} · {r.filter} →{" "}
-                {projects.find((p) => p.id === r.project_id)?.name}
+                {eventNames.get(r.event_type) ?? r.event_type}
+                {r.filter && " · " + r.filter} → {projects.find((p) => p.id === r.project_id)?.name}
               </strong>
               <p>
                 {r.instruction} · {r.enabled ? msg("Active") : msg("Paused")} · {r.id.slice(0, 8)}
@@ -436,13 +432,13 @@ function ConnectionPanel({
         )}
         <details onToggle={(e) => setShowHistory(e.currentTarget.open)}>
           <summary>{msg("Recent source events")}</summary>
-          {showHistory && <History connection={c.id} />}
+          {showHistory && <History connection={c.id} eventNames={eventNames} />}
         </details>
       </div>
     </section>
   );
 }
-function History({ connection }: { connection: string }) {
+function History({ connection, eventNames }: { connection: string; eventNames: Map<string, string> }) {
   const [search, setSearch] = useState("");
   const { data: history, error } = useData<ConnectorHistory>(
     "/connectors/" + connection + "/history?search=" + encodeURIComponent(search),
@@ -467,7 +463,8 @@ function History({ connection }: { connection: string }) {
             <a href={e.link} target="_blank" rel="noreferrer">
               {e.resource}
             </a>{" "}
-            · {e.filter} · {dt(e.occurred)}
+            · {eventNames.get(e.kind) ?? e.kind}
+            {e.filter && " · " + e.filter} · {dt(e.occurred)}
             <small> · {e.event_id}</small>
             {e.decisions.length ? (
               e.decisions.map((d) => (
@@ -501,7 +498,7 @@ function RuleEditor({
   events: ConnectorView["providers"][number]["events"];
   projects: Data[];
   rule?: Rule;
-  draft?: Draft;
+  draft?: ConnectorDraft;
   close: () => void;
 }) {
   const [preview, setPreview] = useState(false);
@@ -511,10 +508,12 @@ function RuleEditor({
   const [instruction, setInstruction] = useState(
     rule?.instruction || draft?.instruction || msg("Investigate the cause and report in main chat."),
   );
-  const [event, setEvent] = useState(rule?.event_type ?? events[0].type);
+  const [event, setEvent] = useState(rule?.event_type ?? draft?.event ?? events[0].type);
   if (!projects.length)
     return <p>{msg("Authorize a local project in Settings to create a subscription.")}</p>;
-  const filterLabel = local(events.find((e) => e.type === event)!.fieldLabel);
+  const condition = events.find((e) => e.type === event)!;
+  const filterLabel = condition.fieldLabel && local(condition.fieldLabel);
+  const projectName = projects.find((p) => p.id === project)?.name ?? "";
   return (
     <Form
       onSubmit={async () => {
@@ -526,7 +525,7 @@ function RuleEditor({
           key,
           connection: connection.id,
           event,
-          filter,
+          filter: condition.field ? filter : "",
           project,
           instruction,
           id: rule?.id,
@@ -545,16 +544,18 @@ function RuleEditor({
           ))}
         </select>
       </label>
-      <label>
-        {filterLabel}
-        <input
-          required
-          maxLength={100}
-          readOnly={preview}
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-        />
-      </label>
+      {filterLabel && (
+        <label>
+          {filterLabel}
+          <input
+            required
+            maxLength={100}
+            readOnly={preview}
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+          />
+        </label>
+      )}
       <label>
         {msg("Local project")}
         <select required disabled={preview} value={project} onChange={(e) => setProject(e.target.value)}>
@@ -577,18 +578,23 @@ function RuleEditor({
         />
       </label>
       {preview && (
-        <>
-          <p>
-            {msg(
-              "When the {0} “{1}” is added to an issue in {2}, run in {3}: {4}",
-              filterLabel.toLowerCase(),
-              filter,
-              connection.source,
-              projects.find((p) => p.id === project)?.name ?? "",
-              instruction,
-            )}
-          </p>
-        </>
+        <p>
+          {filterLabel
+            ? msg(
+                "When the {0} “{1}” is added to an issue in {2}, run in {3}: {4}",
+                filterLabel.toLowerCase(),
+                filter,
+                connection.source,
+                projectName,
+                instruction,
+              )
+            : msg(
+                "When an issue is created in {0}, run in {1}: {2}",
+                connection.source,
+                projectName,
+                instruction,
+              )}
+        </p>
       )}
       <div className="actions">
         {preview && (

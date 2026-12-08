@@ -1,5 +1,5 @@
 import { replyQuote } from "./reply-quote.ts";
-import { connectorHistory, connectorView } from "./connectors.ts";
+import { connectorDraft, connectorHistory, connectorView } from "./connectors.ts";
 import { conversationLogEntry } from "./conversation-log.ts";
 import { z, type ZodTypeAny } from "zod";
 import { monitor, runProgress, workStatus } from "./monitor.ts";
@@ -160,7 +160,7 @@ export const outputs: Record<string, ZodTypeAny> = {
   "POST /connectors/github/accounts/:id/repositories": z.array(z.object({ name: str })),
   "POST /connectors/github/accounts/:id/watch": watchResults,
   "GET /connectors/:id/history": connectorHistory,
-  "GET /connectors/drafts/:id": z.object({ text: str, connection: str, project: str, filter: str, instruction: str, source: str }),
+  "GET /connectors/drafts/:id": connectorDraft,
   "POST /connectors": id,
   "POST /connectors/:id/sync": z.boolean(),
   "POST /connectors/:id/disconnect": z.boolean(),

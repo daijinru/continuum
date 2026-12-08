@@ -49,6 +49,17 @@ export async function gitlabFixture() {
       ),
     ),
   );
+  const newIssue: {
+    iid: number;
+    created_at: string;
+    updated_at: string;
+    title: string;
+    description: string | null;
+    issue_type: string;
+  } = JSON.parse(
+    readFileSync(new URL("../../apps/api/src/connectors/gitlab/issue-created.json", import.meta.url), "utf8"),
+  );
+  const addedIssues: Array<typeof newIssue> = [];
   const projects = [firstProject, secondProject].map((path_with_namespace, i) => ({
     id: i + 11,
     path_with_namespace,
@@ -105,16 +116,18 @@ export async function gitlabFixture() {
       const projectPath = "/api/v4/projects/" + project.path_with_namespace;
       if (path === projectPath) return Response.json(project);
       if (path === projectPath + "/issues") {
-        return Response.json([
-          {
-            iid: 22,
-            updated_at: events.at(-1)!.created_at,
-            title: "Fixture",
-            description: null,
-          },
-        ]);
+        const rows = [
+          { iid: 22, created_at: events[0].created_at, updated_at: events.at(-1)!.created_at, title: "Fixture", description: null },
+          ...(project.path_with_namespace === firstProject ? addedIssues : []),
+        ];
+        const after = Date.parse(url.searchParams.get("updated_after") ?? "");
+        const visible = Number.isFinite(after)
+          ? rows.filter(row => Date.parse(row.updated_at) >= after)
+          : rows.sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at)).slice(0, 1);
+        return Response.json(visible, { headers: { Date: new Date(clocks.now).toUTCString() } });
       }
       if (path === projectPath + "/issues/22/resource_label_events") return Response.json(events);
+      if (addedIssues.some(row => path === projectPath + "/issues/" + row.iid + "/resource_label_events")) return Response.json([]);
     }
     throw Error("Unexpected fixture path " + path);
   };
@@ -131,6 +144,8 @@ export async function gitlabFixture() {
   }
   return {
     user,
+    newIssue,
+    addedIssues,
     clocks,
     callback,
     keychain,
