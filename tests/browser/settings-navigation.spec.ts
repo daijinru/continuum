@@ -8,6 +8,8 @@ const titles = [
   "Token 用量", "执行连接", "本地服务", "主对话日志",
 ];
 
+const groups = ["项目与订阅", "工作台偏好", "用量与诊断"];
+
 for (const width of [1280, 390]) {
   test(`settings header stays usable after scrolling at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 720 });
@@ -32,12 +34,15 @@ test("desktop directory follows scrolling and jumps to each settings heading", a
   const buttons = directory.getByRole("button");
   const headings = page.getByRole("main").getByRole("heading", { level: 2 });
   await expect(headings).toHaveText(titles);
+  await expect(page.locator(".settings-section > .settings-group-label")).toHaveText(groups);
+  await expect(directory.locator(".settings-group-label")).toHaveText(groups);
   await expect(buttons).toHaveText(titles);
   const card = await page.getByRole("region", { name: "外观" }).boundingBox();
   expect((await directory.boundingBox())!.x).toBeGreaterThan(card!.x + card!.width);
   for (const title of titles) {
     const button = directory.getByRole("button", { name: title, exact: true });
     await button.click();
+    await expect(page.getByRole("group", { name: title, exact: true })).toBeFocused();
     await expect(button).toHaveAttribute("aria-current", "location");
     const heading = page.getByRole("heading", { name: title, exact: true, level: 2 });
     await expect(heading).toBeInViewport({ ratio: 1 });
@@ -59,6 +64,7 @@ test("narrow settings directory stays available below the header", async ({ page
   const directory = page.getByRole("navigation", { name: "设置目录" });
   const select = directory.getByRole("combobox");
   await expect(select.locator("option")).toHaveText(titles);
+  expect(await select.locator("optgroup").evaluateAll(nodes => nodes.map(node => node.getAttribute("label")))).toEqual(groups);
   await expect(select.locator("option:checked")).toHaveText("已授权项目");
   await select.selectOption({ label: "主对话日志" });
   await expect(select).toBeInViewport({ ratio: 1 });
@@ -74,4 +80,31 @@ test("narrow settings directory stays available below the header", async ({ page
   await select.selectOption({ label: "外观" });
   await expect(page.getByRole("heading", { name: "外观" })).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});
+
+test("settings distinguishes healthy, waiting and actionable states on a narrow dark screen", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 720 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.route("**/api/v1/settings", async route => {
+    const response = await route.fetch();
+    const payload = await response.json();
+    payload.data.connections = [
+      { id: "demo", state: "ready", detail: "Demo adapter" },
+      { id: "codex", state: "unavailable", detail: "Connection check failed" },
+    ];
+    payload.data.worker = null;
+    await route.fulfill({ response, json: payload });
+  });
+  await page.goto("/#settings");
+  const select = page.getByRole("combobox", { name: "设置目录" });
+  await select.selectOption({ label: "执行连接" });
+  const section = page.getByRole("group", { name: "执行连接" });
+  await expect(section.locator('[data-tone="ready"]')).toHaveText("可用");
+  const unavailable = section.locator('[data-tone="attention"]');
+  await expect(unavailable).toHaveText("连接不可用");
+  await expect(unavailable.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await expect(section.getByRole("button", { name: "检查连接" })).toBeInViewport();
+  await select.selectOption({ label: "本地服务" });
+  await expect(page.getByRole("group", { name: "本地服务" }).locator('[data-tone="neutral"]')).toHaveText("等待首次检查");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
 });
