@@ -35,11 +35,7 @@ import {
 import { Story } from "./Feed.tsx";
 import { TokenUsage, tokenTotal } from "./TokenUsage.tsx";
 import { Delivery, Preference } from "./Commission.tsx";
-// Commissions often take their title from the first line of the original request.
-function distinctDescription(goal: Data) {
-  const text = goal.description.trim();
-  return text.startsWith(goal.title.trim()) ? "" : text;
-}
+import { AssignmentDescription, AssignmentExcerpt, descriptionText } from "./AssignmentDescription.tsx";
 
 function GoalForm({ close }: { close: () => void }) {
   const { data, error } = useData<Data>("/settings");
@@ -219,7 +215,7 @@ export function Goals() {
                     }
                   </div>
                 )}
-                {detailed && distinctDescription(g) && <p>{g.description}</p>}
+                {detailed && <AssignmentExcerpt text={g.description} title={g.title} />}
                 <div className="meta goal-status">
                   {!detailed && g.state !== "active" && <Badge value={g.state} />}
                   <AssignmentActivity goal={g} />
@@ -301,7 +297,6 @@ export function Goal({ id }: { id: string }) {
           </div>
         </div>
         <h1>{g.title}</h1>
-        {distinctDescription(g) && <p>{g.description}</p>}
         <div className="goal-facts">
           <span title={g.workspace.path}>
             <Folder size={14} />
@@ -434,6 +429,7 @@ export function Goal({ id }: { id: string }) {
       </div>
       {tab === "Overview" && (
         <>
+          <AssignmentDescription text={descriptionText(g.description, g.title)} source={g.connectorSource} />
           <section>
             <h2>{msg("Past deliveries")}</h2>
             {g.nativeResults?.length || reports.data?.length ? (
@@ -476,8 +472,6 @@ export function Goal({ id }: { id: string }) {
           <details className="section-disclosure">
             <summary>{msg("Original request and acceptance records")}</summary>
             <section>
-              {g.description.trim() !== g.title.trim() &&
-                !distinctDescription(g) && <p>{g.description}</p>}
               <h2>{msg("Acceptance criteria")}</h2>
               <ul className="criteria">
                 {JSON.parse(g.criteria).map((c: string, i: number) => (
@@ -564,7 +558,7 @@ export function Goal({ id }: { id: string }) {
             g.messages.map((m: Data) => (
               <div className="listrow" key={m.id}>
                 <div className="grow">
-                  {m.content}
+                  <AssignmentDescription text={m.content} source={m.content === g.description ? g.connectorSource : undefined} />
                   <div className="meta">{dt(m.created)}</div>
                 </div>
                 <Badge value={m.status} />
