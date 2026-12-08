@@ -33,7 +33,7 @@ test("从主对话打开本轮文件，重载后仍可打开，并说明文件�
     path = join(ctx.workspace, "reports", name);
     writeFileSync(path, "本轮交付内容");
     writeFileSync(join(ctx.workspace, name), "另一个同名文件");
-    writeFileSync(join(ctx.workspace, "周报 草稿.md"), "未单独登记的草稿");
+    writeFileSync(join(ctx.workspace, "reports", "本轮 日志.log"), "未单独登记的本地日志");
     writeFileSync(join(home, "outside.md"), "目录外");
     symlinkSync(join(home, "outside.md"), join(ctx.workspace, "链接.md"));
     ctx.emit({ type: "run.started", key: "start", title: "开始" });
@@ -41,7 +41,7 @@ test("从主对话打开本轮文件，重载后仍可打开，并说明文件�
     ctx.emit({
       type: "agent.message",
       key: "async",
-      title: "初稿 [点此查看](<周报 草稿.md>)",
+      title: "本地日志 [点此查看](<reports/本轮 日志.log>)",
       data: { delivery: "async" },
     });
     ctx.emit({
@@ -52,6 +52,7 @@ test("从主对话打开本轮文件，重载后仍可打开，并说明文件�
         name +
         "。\n\n" +
         "本轮说明。".repeat(170) +
+        "\n\n远端日志目录中的 `client.log` 和 renderer.log 记录了这次错误。" +
         "\n\n另见 `链接.md` 和 [网站](https://example.com/info.md)。",
     });
     ctx.emit({ type: "run.completed", key: "end", title: "结束" });
@@ -62,10 +63,12 @@ test("从主对话打开本轮文件，重载后仍可打开，并说明文件�
     const url = await app.listen({ host: "127.0.0.1", port: 0 });
     await page.goto(url + "/#chat");
     await page.getByRole("button", { name: "点此查看" }).click();
-    await expect.poll(() => opened.at(-1)).toBe("未单独登记的草稿");
+    await expect.poll(() => opened.at(-1)).toBe("未单独登记的本地日志");
     const report = page.locator("article").filter({ has: page.getByText("交付结果", { exact: true }) });
     await expect(report.getByRole("heading", { name: "文章汇总已整理好" })).toBeVisible();
     const file = report.getByRole("list", { name: "报告中的文件" }).getByRole("button", { name, exact: true });
+    await expect(file).toBeVisible();
+    await expect(report.getByRole("list", { name: "报告中的文件" }).getByRole("button")).toHaveCount(1);
     for (const width of [1440, 375]) {
       await page.setViewportSize({ width, height: 812 });
       for (const colorScheme of ["light", "dark"] as const) {
@@ -85,24 +88,32 @@ test("从主对话打开本轮文件，重载后仍可打开，并说明文件�
       "href",
       "https://example.com/info.md",
     );
-    await page.getByRole("button", { name: "链接.md" }).click();
-    await expect(page.getByRole("alert")).toContainText("找不到文件");
+    await expect(report.getByText("client.log", { exact: true })).toBeVisible();
+    await expect(report.getByText(/renderer\.log 记录了这次错误/)).toBeVisible();
+    await expect(report.getByRole("button", { name: /client\.log|renderer\.log|链接\.md/ })).toHaveCount(0);
     const id = await page
       .locator(".chat-row")
       .filter({ has: page.getByRole("button", { name, exact: true }) })
       .getAttribute("data-message-id");
-    const unmentioned = await page.request.post(
-      url + "/api/v1/conversation/messages/" + id + "/open-file",
-      {
+    const endpoint = url + "/api/v1/conversation/messages/" + id;
+    for (const path of ["outside.md", "链接.md", "client.log"]) {
+      const denied = await page.request.post(endpoint + "/open-file", {
         headers: { "X-Continuum-Token": token },
-        data: { path: "outside.md" },
-      },
-    );
-    expect(unmentioned.status()).toBe(404);
+        data: { path },
+      });
+      expect(denied.status()).toBe(404);
+    }
     rmSync(path);
     await page.getByRole("button", { name, exact: true }).click();
     await expect(page.getByRole("alert")).toContainText("可能已移动或删除");
     expect(opened).toHaveLength(3);
+    const [refreshed] = await Promise.all([
+      page.waitForResponse(response => response.url() === endpoint + "/files"),
+      page.reload(),
+    ]);
+    expect(await refreshed.json()).toEqual({ data: [] });
+    await expect(report.getByRole("heading", { name: "文章汇总已整理好" })).toBeVisible();
+    await expect(report.getByRole("list", { name: "报告中的文件" })).toHaveCount(0);
   } finally {
     await page.close();
     await app.close();

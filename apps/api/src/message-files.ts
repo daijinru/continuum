@@ -3,22 +3,18 @@ import { execFile } from "node:child_process";
 import { constants, realpathSync, statSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { previewImage } from "../../../packages/contracts/src/message-files.ts";
+import type { ReplyFile } from "../../../packages/contracts/src/outputs.ts";
 import { imageMime } from "./chat-images.ts";
-import { basename, resolve } from "node:path";
+import { basename } from "node:path";
 import { promisify } from "node:util";
 import {
   parseMessageFilePaths,
   documentFile,
 } from "../../../packages/contracts/src/parse-message-files.ts";
-import { Problem, verifiedFile, type Store } from "./db.ts";
+import { Problem, verifiedFile, type Row, type Store } from "./db.ts";
 
-export function messageFile(
-  db: Store,
-  id: string,
-  reference: string,
-  preview = false,
-) {
-  const message = db.must(
+function fileMessage(db: Store, id: string) {
+  return db.must(
     `SELECT m.body,r.id run_id,w.workspace_id
      FROM main_messages m
      LEFT JOIN raw_events e ON m.origin='event:'||m.id AND e.id=m.id
@@ -27,29 +23,59 @@ export function messageFile(
      WHERE m.id=? AND m.role='assistant' AND (m.origin LIKE 'run:%' OR e.id IS NOT NULL)`,
     id,
   );
+}
+
+function runFileResolver(db: Store, message: Row) {
+  const root = db.allowed(message.workspace_id);
+  const artifacts = new Map<string, string | null>();
+  for (const { path } of db.all("SELECT path FROM artifacts WHERE run_id=?", message.run_id)) {
+    const name = basename(path);
+    artifacts.set(name, artifacts.has(name) ? null : path);
+  }
+  return (reference: string) => {
+    const artifact = artifacts.get(reference);
+    if (artifact === null) return { kind: "ambiguous" } as const;
+    const path = verifiedFile(root, artifact ?? reference);
+    if (!path) return { kind: "missing" } as const;
+    const stat = statSync(path, { throwIfNoEntry: false });
+    if (!stat?.isFile()) return { kind: "missing" } as const;
+    return {
+      kind: "found", path,
+      canOpen: documentFile.test(path) && !(stat.mode & 0o111),
+      canPreview: previewImage.test(path),
+    } as const;
+  };
+}
+
+export function availableMessageFiles(db: Store, id: string): ReplyFile[] {
+  const message = fileMessage(db, id);
+  const resolveFile = runFileResolver(db, message);
+  const available: ReplyFile[] = [];
+  for (const reference of parseMessageFilePaths(message.body)) {
+    const file = resolveFile(reference);
+    if (file.kind !== "found") continue;
+    const canOpen = documentFile.test(reference) && file.canOpen;
+    const canPreview = previewImage.test(reference) && file.canPreview;
+    if (canOpen || canPreview) available.push({ reference, canOpen, canPreview });
+  }
+  return available;
+}
+
+export function messageFile(db: Store, id: string, reference: string, preview = false) {
+  const message = fileMessage(db, id);
   if (!parseMessageFilePaths(message.body).has(reference))
     throw new Problem(say("File not found in this reply"), 404);
-  const root = db.allowed(message.workspace_id);
-  let target = resolve(root, reference);
-  if (reference === basename(reference)) {
-    const matches = db
-      .all("SELECT path FROM artifacts WHERE run_id=?", message.run_id)
-      .map((row) => row.path as string)
-      .filter((path) => basename(path) === reference);
-    if (matches.length > 1)
-      throw new Problem(say("Multiple files share that name. Use the full path."), 409);
-    if (matches.length) target = matches[0];
-  }
-  const actual = verifiedFile(root, target);
-  if (!actual)
+  const file = runFileResolver(db, message)(reference);
+  if (file.kind === "ambiguous")
+    throw new Problem(say("Multiple files share that name. Use the full path."), 409);
+  if (file.kind === "missing")
     throw new Problem(say("File missing from the project folder for this run. It may have moved or been deleted."), 404);
   if (preview) {
-    if (!previewImage.test(actual)) throw new Problem(say("Image preview is unavailable for this file."));
-    return actual;
-  }
-  if (!documentFile.test(actual) || statSync(actual).mode & 0o111)
+    if (!file.canPreview) throw new Problem(say("Image preview is unavailable for this file."));
+  } else if (!file.canOpen) {
     throw new Problem(say("This file type cannot be opened directly."));
-  return actual;
+  }
+  return file.path;
 }
 
 export async function readPreview(db: Store, id: string, reference: string) {

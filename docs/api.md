@@ -26,6 +26,7 @@ All routes use the `/api/v1` prefix. Success returns `{"data": ...}`. Errors ret
 | Inbox | GET /inbox, /inbox/:id. POST /inbox/:id/decision. |
 | Follow-up | POST /chat/messages. Goal details include instruction history. |
 | Main chat | POST /conversation/messages accepts `text`, a unique UUID `key`, and an optional `replyTo` message ID or `focus` assignment ID. Success returns the saved `id`, `seq`, `created`, and `body`. Retry with the original request. See [main chat synchronization](#main-chat-synchronization). |
+| Files in a reply | `GET /conversation/messages/:id/files` returns the saved reply's local file references that can be opened or previewed in the run's project. Each entry contains `reference`, `canOpen`, and `canPreview`. Opening or previewing a file checks the path again. |
 | Chat approvals | GET /conversation groups notified approvals by assignment, returning the assignment ID, total, pending count, and next pending ID. GET /conversation/approvals/:id returns 30 entries per page. Pass the last entry's `seq` as `before`. |
 | Folder notices | GET /conversation returns the notice and original path. POST /conversation/directories/:id takes `{}` to check the original folder or `{"path":"/new/project"}` to confirm its new location. Use the notice message ID. Repeating a decision returns its existing result. |
 | Schedules | POST /goals/:id/schedules, /schedules/:id/stop. PATCH /goals/:id/limits. |

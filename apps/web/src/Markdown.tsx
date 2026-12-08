@@ -6,12 +6,9 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { ImagePreview } from "./ImagePreview.tsx";
-import {
-  documentFile,
-  previewImage,
-  remarkMessageFiles,
-} from "../../../packages/contracts/src/message-files.ts";
-import { api } from "./lib.tsx";
+import { remarkMessageFiles } from "../../../packages/contracts/src/message-files.ts";
+import type { ReplyFile } from "../../../packages/contracts/src/outputs.ts";
+import { api, useLoad } from "./lib.tsx";
 
 export function Markdown({
   text,
@@ -23,11 +20,15 @@ export function Markdown({
   excerpt?: string;
 }) {
   const [error, setError] = useState("");
+  const hasFileRefs = useMemo(() => messageId && parseMessageFilePaths(text).size > 0, [messageId, text]);
+  const filesUrl = hasFileRefs ? "/conversation/messages/" + messageId + "/files" : "";
+  const { data: files } = useLoad<ReplyFile[]>(filesUrl, () => filesUrl ? api(filesUrl) : Promise.resolve([]));
+  const byPath = useMemo(() => new Map(files?.map(file => [file.reference, file])), [files]);
   const extraFiles = useMemo(() => {
-    if (!messageId || excerpt === undefined) return [];
+    if (!files?.length || excerpt === undefined) return [];
     const visible = parseMessageFilePaths(excerpt);
-    return [...parseMessageFilePaths(text)].filter(path => !visible.has(path));
-  }, [text, excerpt, messageId]);
+    return files.filter(file => !visible.has(file.reference));
+  }, [files, excerpt]);
 
   async function openFile(path: string) {
     setError("");
@@ -69,8 +70,9 @@ export function Markdown({
           a: ({ href, children, node }) => {
             const file = node?.properties["data-message-file"];
             if (messageId && typeof file === "string") {
-              const open = documentFile.test(file) ? fileButton(file, children) : children;
-              return previewImage.test(file) ? (
+              const available = byPath.get(file);
+              const open = available?.canOpen ? fileButton(file, children) : children;
+              return available?.canPreview ? (
                 <span className="reply-image">
                   {preview(file)}
                   {open}
@@ -106,8 +108,8 @@ export function Markdown({
       </ReactMarkdown>
       {extraFiles.length > 0 && (
         <ul className="report-files" aria-label={msg("Files in this report")}>
-          {extraFiles.map(path => (
-            <li key={path}>{documentFile.test(path) ? fileButton(path, path) : preview(path)}</li>
+          {extraFiles.map(({ reference, canOpen }) => (
+            <li key={reference}>{canOpen ? fileButton(reference, reference) : preview(reference)}</li>
           ))}
         </ul>
       )}
