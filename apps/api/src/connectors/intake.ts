@@ -76,7 +76,7 @@ function commission(service: Service, rule: Row, e: SourceEvent): string {
     key,
     rule.project_id,
     true,
-    e.resource + " · " + rule.filter,
+    rule.filter ? e.resource + " · " + rule.filter : e.resource,
   );
   post(
     service.db,

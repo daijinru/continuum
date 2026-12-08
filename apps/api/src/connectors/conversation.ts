@@ -1,6 +1,15 @@
+import type { ConnectorDraft } from "../../../../packages/contracts/src/connectors.ts";
 import { post } from "../main-messages.ts";
 import { say } from "../language.ts";
 import { type Row, type Store } from "../db.ts";
+
+// Match the trigger clause so an instruction to create a follow-up issue cannot change a label rule.
+function issueCreationRequest(text: string) {
+  const clause = text.split(/[，,；;]/, 1)[0];
+  if (/(?:加上|打上|添加).{0,80}(?:标签|标记)|\b(?:labelled|labeled)\b|\blabel\b.{0,60}\bis added\b/i.test(clause)) return false;
+  return /(?:当|每次|监听|订阅|\bwhen(?:ever)?\b|\bwatch\b|\bsubscribe\b)/i.test(clause) &&
+    /(?:新建|新增|创建)(?:了)?\s*(?:一个|一条)?\s*issues?\b|新\s*issues?\b|issues?\s*(?:被|刚)?(?:创建|新建)|\bnew issues?\b|\bissues?\b[^，,；;]{0,100}\b(?:is |are )?(?:opened|created)\b/i.test(clause);
+}
 
 type ChatInput = { key: string; workspaceId?: string; replyTo?: string; focus?: string; images?: string[] };
 export function connectorMessage(db: Store, b: ChatInput, text: string, reply?: Row) {
@@ -11,7 +20,7 @@ export function connectorMessage(db: Store, b: ChatInput, text: string, reply?: 
     /(?:订阅|监听|每当|每次|当.{0,100}(?:标签|标记(?!为|成))|(?:when|whenever|subscribe|watch)\b.{0,150}(?:label|issue)|设置.{0,20}连接器)/i.test(
       text,
     );
-  if (!setup && !pause) return;
+  if (!setup && !pause && !issueCreationRequest(text)) return;
   return db.tx(() => {
     post(db, "user", "message", text, [], "in:" + b.key, b.replyTo ?? null, b.key, b.focus ?? null);
     if (b.workspaceId) db.run("UPDATE main_messages SET project_id=? WHERE id=?", b.workspaceId, b.key);
@@ -29,7 +38,7 @@ export function connectorMessage(db: Store, b: ChatInput, text: string, reply?: 
         );
       const all = db.all(query);
       const named = all.filter(
-        (r) => text.includes(r.id) || text.includes(r.filter) || text.includes(r.source),
+        (r) => text.includes(r.id) || (r.filter && text.includes(r.filter)) || text.includes(r.source),
       );
       const generic =
         /^(?:请)?暂停(?:这个|这条)?订阅[。！!]?$/u.test(text) ||
@@ -37,7 +46,7 @@ export function connectorMessage(db: Store, b: ChatInput, text: string, reply?: 
       const choices = linked?.length ? linked : named.length ? named : generic && !reply ? all : [];
       if (choices.length === 1) {
         db.run("UPDATE connector_subscriptions SET enabled=0,revision=revision+1 WHERE id=?", choices[0].id);
-        message = say("Paused subscription: {0} · {1}.", choices[0].source, choices[0].filter);
+        message = say("Paused subscription: {0} · {1}.", choices[0].source, choices[0].filter || say("Issue created"));
       } else message = say("Choose the subscription to pause in connector settings.");
     }
     post(
@@ -52,7 +61,7 @@ export function connectorMessage(db: Store, b: ChatInput, text: string, reply?: 
     return { id: b.key };
   });
 }
-export function draftFromChat(db: Store, id: string) {
+export function draftFromChat(db: Store, id: string): ConnectorDraft {
   const row = db.must(
     `SELECT u.body,u.project_id FROM main_messages a JOIN main_messages u ON u.id=a.reply_to
     WHERE a.kind='connector_rule' AND a.id=?`,
@@ -78,6 +87,7 @@ export function draftFromChat(db: Store, id: string) {
     text,
     connection: source?.id ?? "",
     project: row.project_id ?? (projects.length === 1 ? projects[0].id : ""),
+    event: issueCreationRequest(text) ? "issue.created" : "issue.labeled",
     filter: filter ?? "",
     instruction,
     source: source?.source ?? repo ?? "",

@@ -11,15 +11,25 @@ import type { SourceEvent } from "../apps/api/src/connectors/provider.ts";
 const fixture = JSON.parse(
   readFileSync(new URL("../apps/api/src/connectors/github/issue-labeled.json", import.meta.url), "utf8"),
 );
+const issueSample = JSON.parse(readFileSync(new URL("../apps/api/src/connectors/github/issue-created.json", import.meta.url), "utf8"));
 function source() {
-  const state = { events: [fixture], code: 200, identity: 99, pages: [] as number[], bearer: "" };
+  const state = { events: [fixture], issues: [structuredClone(issueSample)], code: 200, identity: 99, pages: [] as number[], bearer: "" };
   const secrets = new Map<string, string>();
   const request: typeof fetch = async (url, init) => {
     const path = new URL(String(url));
     assert.equal(path.origin, "https://api.github.com");
-    assert.match(path.pathname, /^\/repos\/example\/sample(?:\/issues\/events)?$/);
+    assert.match(path.pathname, /^\/repos\/example\/sample(?:\/issues(?:\/events)?)?$/);
     if (state.code !== 200)
       return new Response(null, { status: state.code, headers: { "Retry-After": "60" } });
+    if (path.pathname.endsWith("/issues")) {
+      assert.equal(path.searchParams.get("state"), "all");
+      assert.equal(path.searchParams.get("sort"), "created");
+      assert.equal(path.searchParams.get("direction"), "desc");
+      const page = Number(path.searchParams.get("page"));
+      return Response.json(state.issues.slice((page - 1) * 2, page * 2), {
+        headers: state.issues.length > page * 2 ? { Link: '<https://api.github.com/>; rel="next"' } : {},
+      });
+    }
     if (!path.pathname.endsWith("/events")) return Response.json({ id: state.identity });
     assert.equal(new Headers(init?.headers).get("authorization"), state.bearer ? "Bearer " + state.bearer : null);
     const page = Number(path.searchParams.get("page"));
@@ -186,7 +196,7 @@ test("local GitHub pull → subscription → one ordinary commission → deliver
       "CREATE TEMP TRIGGER fail_intake BEFORE INSERT ON connector_decisions BEGIN SELECT RAISE(ABORT,'interrupt'); END",
     );
     await api("/connectors/" + connection + "/sync", {}, 503);
-    assert.equal(server.db.must("SELECT cursor FROM connector_connections").cursor, "4002");
+    assert.equal(JSON.parse(server.db.must("SELECT cursor FROM connector_connections").cursor).labels, "4002");
     assert.equal(server.db.all("SELECT * FROM goals").length, 0);
     server.db.db.exec("DROP TRIGGER fail_intake; UPDATE connector_connections SET next_check='2000'");
     await Promise.all([
@@ -290,7 +300,7 @@ test("access recovery retains the cursor; an unbridgeable gap requires an explic
     await api(url, {}, 503);
     assert.equal((await api("/connectors")).connections[0].state, "gap");
     await api(url, { resetGap: true });
-    assert.equal(server.db.must("SELECT cursor FROM connector_connections").cursor, "5000");
+    assert.equal(JSON.parse(server.db.must("SELECT cursor FROM connector_connections").cursor).labels, "5000");
     const hidden = server.db.workspace(temp(), undefined, false).id;
     await api(
       "/connector-subscriptions",
@@ -308,6 +318,89 @@ test("access recovery retains the cursor; an unbridgeable gap requires an explic
     await api(url, {}, 503);
     await api(url, {}, 429);
     assert.equal((await api("/connectors")).connections[0].state, "retry");
+  } finally {
+    await server.app.close();
+  }
+});
+
+test("GitHub dispatches new issues without labels and preserves independent label progress on upgrade", async () => {
+  const env = source(),
+    home = temp();
+  const open = () =>
+    createServer({
+      home,
+      seed: false,
+      worker: false,
+      connectors: { providers: [env.provider], credentials: env.credentials },
+    });
+  let server = await open(),
+    api = client(server);
+  try {
+    const connection = await api("/connectors", { provider: "github", source: "example/sample" });
+    const project = server.db.workspace(temp(), "Amber").id;
+    const subscription = { connection, project, instruction: "Investigate", key: crypto.randomUUID() };
+    const labelRule = await api("/connector-subscriptions", {
+      ...subscription,
+      event: "issue.labeled",
+      filter: "bug",
+    });
+    const sync = "/connectors/" + connection + "/sync";
+    // The earlier GitHub reader saved the last label event ID as a plain string.
+    server.db.run("UPDATE connector_connections SET cursor=? WHERE id=?", "4002", connection);
+    env.state.events.unshift({ ...fixture, id: 5000 });
+    env.state.issues.unshift({ ...issueSample, number: 43 });
+    const createdRule = await api("/connector-subscriptions", {
+      ...subscription,
+      key: crypto.randomUUID(),
+      event: "issue.created",
+    });
+    assert.equal(
+      server.db.must("SELECT subscription_id FROM connector_decisions WHERE goal_id IS NOT NULL")
+        .subscription_id,
+      labelRule,
+    );
+    assert.deepEqual(server.db.all("SELECT event_id FROM connector_events WHERE kind='issue.created'"), []);
+    await api(
+      "/connector-subscriptions",
+      { ...subscription, key: crypto.randomUUID(), event: "issue.labeled" },
+      422,
+    );
+    await api(
+      "/connector-subscriptions",
+      { ...subscription, key: crypto.randomUUID(), event: "issue.created", filter: "bug" },
+      422,
+    );
+
+    // The already-closed issue, new pull request and previous issues share a timestamp on two pages.
+    env.state.issues[1].title = "Edited old issue";
+    env.state.issues.unshift(
+      { ...issueSample, number: 45, pull_request: {} },
+      { ...issueSample, number: 44, state: "closed" },
+    );
+    await Promise.all([api(sync, {}), api(sync, {})]);
+    await server.app.close();
+    server = await open();
+    api = client(server);
+    env.state.issues.unshift({ ...issueSample, number: 46, created_at: "2026-01-03T10:00:00Z" });
+    await api(sync, {});
+    await api(sync, {});
+    const commissions = server.db.all(
+      "SELECT event_id, subscription_id FROM connector_decisions WHERE goal_id IS NOT NULL ORDER BY rowid",
+    );
+    assert.deepEqual(
+      commissions.map((r) => [r.event_id, r.subscription_id]),
+      [
+        ["5000", labelRule],
+        ["created:44", createdRule],
+        ["created:46", createdRule],
+      ],
+    );
+    await api("/conversation/messages", {
+      key: crypto.randomUUID(),
+      text: "当 example/sample 有新 Issue 时，在 Amber 调查。",
+    });
+    const draft = server.db.must("SELECT id FROM main_messages WHERE kind='connector_rule'");
+    assert.equal((await api("/connectors/drafts/" + draft.id)).event, "issue.created");
   } finally {
     await server.app.close();
   }

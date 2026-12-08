@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "../../apps/api/src/server.ts";
+import { gitlabFixture, privateBase, firstProject } from "../fixtures/gitlab.ts";
 import { github } from "../../apps/api/src/connectors/github/index.ts";
 
 test("preview a chat rule on an existing connection, inspect the triggering issue and disconnect", async ({ page }) => {
@@ -11,7 +12,7 @@ test("preview a chat rule on an existing connection, inspect the triggering issu
   );
   const items = [sample];
   const adapter = github(async (url) =>
-    Response.json(String(url).includes("/issues/events?") ? items : { id: 100 }),
+    Response.json(String(url).includes("/issues/events?") ? items : String(url).includes("/issues?") ? [] : { id: 100 }),
   );
   const server = await createServer({
     home: mkdtempSync(join(tmpdir(), "connector-browser-")),
@@ -37,7 +38,7 @@ test("preview a chat rule on an existing connection, inspect the triggering issu
     });
     expect(existing.ok()).toBeTruthy();
     await page.goto(base + "/#settings/connectors");
-    await expect(page.getByText("启用订阅后，在监听的仓库或项目中给 Issue 加上指定的 GitHub 标签或 GitLab 标记，即可触发任务。")).toBeVisible();
+    await expect(page.getByText("在监听的仓库或项目中，创建 Issue 或添加指定的 GitHub 标签、GitLab 标记，都会触发对应的已启用订阅。")).toBeVisible();
     await expect(page.getByRole("heading", { name: "example/sample" })).toBeVisible();
 
     const group = page.getByRole("button", { name: /GitHub.*监听 1 个仓库/ });
@@ -84,6 +85,58 @@ test("preview a chat rule on an existing connection, inspect the triggering issu
     await expect(page.getByRole("button", { name: "恢复订阅" })).toBeVisible();
     await page.getByRole("button", { name: "断开来源" }).click();
     await expect(page.getByRole("button", { name: "恢复订阅" })).toBeDisabled();
+  } finally {
+    await server.app.close();
+  }
+});
+
+test("create a subscription without a label from either watched source", async ({ page }) => {
+  const f = await gitlabFixture();
+  const home = mkdtempSync(join(tmpdir(), "connector-created-browser-"));
+  const adapter = github(async (url) => Response.json(String(url).includes("/issues") ? [] : { id: 100 }));
+  const server = await createServer({
+    home,
+    seed: false,
+    worker: false,
+    connectors: { ...f.connectors, providers: [adapter] },
+  });
+  try {
+    const target = server.db.workspace(home, "Amber");
+    await server.connectors.connect("github", "example/sample");
+    const gitlab = server.connectors.gitlab;
+    const instance = gitlab.saveConfiguration({ base: privateBase, client_id: "team" });
+    const attempt = await gitlab.start(instance, true);
+    await gitlab.pkce.submitManual(attempt.id, f.callback(attempt.url).href);
+    await server.connectors.watchGitLab(gitlab.pkce.status(attempt.id).account!, [firstProject]);
+    const base = await server.app.listen({ host: "127.0.0.1", port: 0 });
+    await page.goto(base + "/#settings/connectors");
+    for (const [name, source, field] of [
+      [/GitHub/, "example/sample", "标签"],
+      [/@sam/, firstProject, "标记"],
+    ] as const) {
+      const group = page.getByRole("region", { name });
+      await group.getByRole("button", { name }).click();
+      await group.getByRole("button", { name: new RegExp(source) }).click();
+      await group.getByRole("button", { name: "新建订阅" }).click();
+      const select = group.getByRole("combobox", { name: "触发条件" });
+      await select.selectOption({ label: "Issue 被创建" });
+      await expect(group.getByLabel(field, { exact: true })).toHaveCount(0);
+      await group.getByLabel("本地项目").selectOption(target.id);
+      await group.getByRole("button", { name: "预览订阅" }).click();
+      await expect(group.getByText(new RegExp("当 " + source + " 中有新 Issue 时"))).toBeVisible();
+      await group.getByRole("button", { name: "启用订阅" }).click();
+      await expect(group.getByText("Issue 被创建 → Amber", { exact: true })).toBeVisible();
+      await group.getByRole("button", { name: "编辑订阅" }).click();
+      await expect(select).toHaveValue("issue.created");
+      await select.selectOption("issue.labeled");
+      await expect(group.getByLabel(field, { exact: true })).toBeVisible();
+      await group.getByRole("button", { name: "取消", exact: true }).click();
+    }
+    const rules = server.db.all("SELECT event_type,filter FROM connector_subscriptions");
+    expect(rules.map((r) => [r.event_type, r.filter])).toEqual([
+      ["issue.created", ""],
+      ["issue.created", ""],
+    ]);
   } finally {
     await server.app.close();
   }

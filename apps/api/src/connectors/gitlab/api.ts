@@ -1,7 +1,14 @@
 import { z } from "zod";
 import { Problem } from "../../db.ts";
 import { say } from "../../language.ts";
-import { issueLabelAdded, ReadFailure, type Connector, type SourceEvent } from "../provider.ts";
+import {
+  creationEvent,
+  issueCreated,
+  issueLabelAdded,
+  ReadFailure,
+  type Connector,
+  type SourceEvent,
+} from "../provider.ts";
 
 const labelAdded = issueLabelAdded("标记");
 
@@ -33,6 +40,8 @@ const time = z.string().datetime({ offset: true });
 const issue = z.object({
   iid: z.number().int().positive(),
   updated_at: time,
+  created_at: time,
+  issue_type: z.string().optional(),
   title: z.string(),
   description: z.string().nullish(),
 });
@@ -46,6 +55,7 @@ const position = z.object({
   since: time,
   floor: time,
   existing: z.array(z.number()),
+  baselineIssues: z.array(z.number()).optional(),
 });
 
 export async function gitlabGet(request: typeof fetch, base: string, path: string, token?: string) {
@@ -88,7 +98,7 @@ export function gitlabProvider(account: string, base: string, request: typeof fe
       permission: "read_api",
       sourceLabel: { en: "GitLab project", zh: "GitLab 项目" },
       sourceExample: "group/subgroup/project",
-      events: [labelAdded],
+      events: [labelAdded, issueCreated],
     },
     normalize(value) {
       const parts = value.trim().split("/");
@@ -119,11 +129,15 @@ export function gitlabProvider(account: string, base: string, request: typeof fe
         ? serverTime
         : Date.parse(newest?.updated_at ?? "1970-01-01T00:00:00Z");
       const start = new Date(boundary).toISOString();
-      const checkpoint =
+      const checkpoint: z.infer<typeof position> =
         cursor === null ? { since: start, floor: start, existing: [] } : position.parse(JSON.parse(cursor));
       if (!newest)
         return {
-          cursor: JSON.stringify({ ...checkpoint, since: start }),
+          cursor: JSON.stringify({
+            ...checkpoint,
+            since: start,
+            baselineIssues: checkpoint.baselineIssues ?? [],
+          }),
           events: [],
         };
       // Include ties and the server Date header's one-second precision.
@@ -139,7 +153,27 @@ export function gitlabProvider(account: string, base: string, request: typeof fe
       const existing = new Set(checkpoint.existing),
         events: SourceEvent[] = [];
       const floor = Math.max(Date.parse(checkpoint.floor), lower);
+      const baselineIssues = new Set(checkpoint.baselineIssues);
       for await (const item of candidates) {
+        const url = base + "/" + source.split("/").map(encodeURIComponent).join("/") + "/-/issues/" + item.iid;
+        const created = Date.parse(item.created_at);
+        if ((!item.issue_type || item.issue_type === "issue") && created >= floor) {
+          if (!checkpoint.baselineIssues) {
+            // First read (including legacy cursors): remember only issues in the next overlapping window.
+            if (created >= boundary - 1000) baselineIssues.add(item.iid);
+          } else if (!baselineIssues.has(item.iid)) {
+            events.push(
+              creationEvent(
+                source,
+                item.iid,
+                url,
+                item.created_at,
+                item.title,
+                item.description,
+              ),
+            );
+          }
+        }
         for await (const change of pages(
           request,
           base,
@@ -159,7 +193,7 @@ export function gitlabProvider(account: string, base: string, request: typeof fe
             filter: change.label.name,
             resource: source + "#" + item.iid,
             occurred: change.created_at,
-            url: base + "/" + source.split("/").map(encodeURIComponent).join("/") + "/-/issues/" + item.iid,
+            url,
             material: JSON.stringify({
               title: item.title.slice(0, 200),
               body: (item.description ?? "").slice(0, 1200),
@@ -169,7 +203,13 @@ export function gitlabProvider(account: string, base: string, request: typeof fe
       }
       checkpoint.since = new Date(Math.max(Date.parse(checkpoint.since), boundary)).toISOString();
       checkpoint.existing = [...existing];
-      events.sort((a, b) => Date.parse(a.occurred) - Date.parse(b.occurred) || Number(a.id) - Number(b.id));
+      checkpoint.baselineIssues = [...baselineIssues];
+      events.sort(
+        (a, b) =>
+          Date.parse(a.occurred) - Date.parse(b.occurred) ||
+          a.type.localeCompare(b.type) ||
+          a.id.localeCompare(b.id, "en", { numeric: true }),
+      );
       return { cursor: JSON.stringify(checkpoint), events };
     },
   };

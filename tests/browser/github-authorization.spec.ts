@@ -117,7 +117,7 @@ test("search, add, remove and retry repository watches with one saved GitHub app
     await watch.click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(manage).toBeVisible();
-    expect(env.state.repositoryReads - readsBeforeRetry).toBe(2);
+    expect(env.state.repositoryReads - readsBeforeRetry).toBe(3);
     expect(stateOf("sample-org/tools")).toBe("ready");
 
     await page.reload();
