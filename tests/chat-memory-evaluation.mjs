@@ -10,6 +10,10 @@ const positive =
 const cases = [
   ["positive/off", "off", positive, false],
   ["positive/auto", "automatic", positive, true],
+  ["named account and paraphrase/auto", "automatic",
+    "分析水仙用户 gamma@example.test 昨天的运行记录，调查两个子代理为什么被打断。请从项目目录中读取相关文件。", true],
+  ["account without the saved product/auto", "automatic",
+    "分析用户 alpha@example.test 昨天的日志，分析问题：两个子代理被打断。", false],
   [
     "example/auto",
     "automatic",

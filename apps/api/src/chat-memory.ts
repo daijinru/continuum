@@ -133,7 +133,8 @@ export function memorySubject(
   const relevant = memoryEvidence(source);
   const subjects = db
     .all(
-      "SELECT DISTINCT subject FROM chat_memory WHERE kind IS NOT NULL AND scope='subject'",
+      `SELECT DISTINCT subject FROM chat_memory WHERE kind IS NOT NULL AND scope='subject'
+       AND id NOT IN (SELECT memory_id FROM incident_project_memories)`,
     )
     .filter((row) => mentions(relevant, row.subject));
   if (subjects.length !== 1) return;
@@ -187,7 +188,8 @@ export function matchingMemories(
   const own = scopes.filter(scope => mentions(scope, subject));
   if (!own.length) return [];
   const records = db.all(
-    "SELECT * FROM chat_memory WHERE subject=? AND kind IS NOT NULL ORDER BY updated DESC,id",
+    `SELECT * FROM chat_memory WHERE subject=? AND kind IS NOT NULL
+     AND id NOT IN (SELECT memory_id FROM incident_project_memories) ORDER BY updated DESC,id`,
     subject,
   );
   return records.filter(r => {
