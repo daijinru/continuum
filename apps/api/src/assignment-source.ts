@@ -81,7 +81,8 @@ function inlineWorkingLocations(sentence: string, hint: string) {
       if (alternative) locations.push(alternative[1]);
       else if (/^\s*(?:或(?:者)?|还是|or\b).{0,80}(?:项目|目录|工作区|\b(?:project|workspace|folder)\b)/iu.test(tail)) locations.push("?");
     } else if (hint && hint !== "?") {
-      const named = /^(?:in|within|from)\s+(?:the\s+)?([^，,。.!?]{1,160}?)\s+(?:project|workspace|folder)\b/iu.exec(clause);
+      const named = /^在\s*([^，,。；;\n]{1,160}?)\s*[里内中](?=\s*(?:分析|排查|核查|核对|检查|统计|读取|查看))/u.exec(clause)
+        ?? /^(?:in|within|from)\s+(?:the\s+)?([^，,。.!?]{1,160}?)\s+(?:project|workspace|folder)\b/iu.exec(clause);
       if (named && named[1].trim().toLowerCase() === hint.toLowerCase()) {
         locations.push(hint);
         if (/^\s*(?:or\b|或|还是)/iu.test(clause.slice(named[0].length))) locations.push("?");
@@ -210,19 +211,28 @@ export function declaredAssignmentProject(text: string, hint = "", evidence = ""
 
 // Determine whether the user is asking us to retrieve actual logs. A pasted
 // excerpt or a request to write a logging guide already has a different source.
-function requestsProjectLogs(prose: string) {
+const accountRecords = /(?:用户|账号|账户|客户|\b(?:user|account|customer)s?\b)\s*(?:account\s*)?(?:(?:的|昨天|今天|昨日|当天|最近|最新|本次)\s*)*(?:运行日志|执行日志|日志|运行记录|执行记录|(?:['’]s\s+)?(?:runtime records?|(?:runtime |execution )?logs?)\b)|\b(?:runtime records?|(?:runtime |execution )?logs?) (?:for|from|of) (?:the |this |that )?(?:user|account|customer)\b/iu;
+
+function requestsProjectLogs(prose: string, accountOnly = false) {
   const request = prose.replace(/[\w.+-]+@[\w.-]+\.[\w-]+/gu," account ");
   return request.split(/[，,。；;！？!?\n]|\.(?=\s|$)/u).some(part => {
     const clause = part.trim();
-    const log = /日志|\blogs?\b/iu.exec(clause);
+    const log = /日志|(?:运行|执行)记录|\b(?:runtime records?|execution records?|logs?)\b/iu.exec(clause);
     if (!log) return false;
     const before = clause.slice(0,log.index), after = clause.slice(log.index + log[0].length);
-    if (/附件|粘贴|贴出|贴的|下[列面]|以下|这[些段]|给[出的]|提供的|示例|样例|举例|如何|怎么|\b(?:attached|pasted|supplied|provided|following|these|sample|example|how to)\b/iu.test(clause)) return false;
+    if (/附件|粘贴|贴出|贴的|下[列面]|以下|这[些段]|给[出的]|提供的|示例|样例|举例|教程|指南|模板|\b(?:tutorial|guide|template|attached|pasted|supplied|provided|following|these|sample|example)\b/iu.test(clause)) return false;
+    if (/如何|怎么|是否|\b(?:how to|whether)\b/iu.test(accountOnly ? before : clause)) return false;
     if (/^\s*(?:的\s*)?(?:格式|模板|示例|规则|面板|页面|设计|文案|方案|指南|系统|模块|功能|配置|权限|开关|\b(?:format|template|dashboard|design|guide|settings|configuration|policy|viewer)\b)/iu.test(after)) return false;
-    if (!/^(?:(?:请|麻烦|帮我|请你)\s*)*(?:调查|排查|核查|核对|分析|检查|查看|查阅|查询|查找|拉取|下载|检索|查)|^(?:please\s+)?(?:investigate|inspect|review|check|search|retrieve|fetch|download|examine|look (?:at|up)|analy[sz]e)\b/iu.test(before)) return false;
+    if (!/^(?:(?:请|麻烦|帮我|请你)\s*)*(?:调查|排查|核查|核对|分析|检查|查看|查阅|查询|查找|拉取|下载|检索|看看|看下|翻看|翻|查)|^(?:please\s+)?(?:investigate|inspect|review|check|search|retrieve|fetch|download|examine|look (?:at|up|through)|analy[sz]e)\b/iu.test(before)) return false;
+    if (accountOnly) return accountRecords.test(clause) && !/分别|对比|\bcompare\b/iu.test(clause);
     return /用户|账号|账户|客户端|应用|服务端|服务器|系统|项目|线上|运行|当天|今天|昨日|昨天|\b(?:user|account|client|application|app|server|service|system|production|project|runtime|today|yesterday)\b/iu.test(clause) ||
       /\b[A-Z][\w-]*(?:'s|’s|\s*的)?\s*$/u.test(before.replace(/^(?:please\s+)?[A-Za-z]+\s+/iu,""));
   });
+}
+
+export function requestsAccountLogs(text: string) {
+  // Quoted examples and email address fragments cannot establish the activity.
+  return requestsProjectLogs(text.replace(quotedBlocks, " ").replace(quotedPassages, " "), true);
 }
 
 // A fresh commission that explicitly reads existing local records needs an
