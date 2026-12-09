@@ -2374,6 +2374,8 @@ dialog.watch-drawer {
 }
 
 .memory-manager { min-width: 0; }
+.memory-manager label:has(+ .memory-field-help) { margin-bottom: 3px; }
+.memory-field-help { display: block; margin-bottom: 12px; color: var(--muted); line-height: 1.5; }
 .memory-manager.standalone { max-width: 960px; margin-inline: auto; }
 .memory-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
 .memory-heading :is(h1,h2) { margin: 0; }

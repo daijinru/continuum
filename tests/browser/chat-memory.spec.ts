@@ -117,3 +117,66 @@ test("The reporting default displays its reach after a settings reload", async (
   await row.getByRole("button", { name: "忘记这条" }).click();
   await expect(row).toHaveCount(0);
 });
+
+test("Memory field help follows the type, scope and language while a draft is open", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/settings", async (route) => {
+    const response = await route.fetch();
+    const payload = await response.json();
+    payload.data.workspaces = [];
+    await route.fulfill({ response, json: payload });
+  });
+  await page.goto("/#memory");
+  await page.getByRole("button", { name: "添加记忆" }).click();
+  const kind = page.getByRole("combobox", { name: "记忆类型", exact: true });
+  await expect(kind).toHaveAccessibleDescription(
+    /常用项目.*项目知识.*汇报偏好/,
+  );
+  const subject = page.getByRole("textbox", { name: "适用对象", exact: true });
+  const cue = page.getByRole("textbox", {
+    name: "活动关键词（可选）",
+    exact: true,
+  });
+  await subject.fill("示例组件");
+  await expect(subject).toHaveAccessibleDescription(/子代理/);
+  await expect(cue).toHaveAccessibleDescription(/中断.*留空/);
+  await expect(
+    page.getByRole("combobox", { name: "已授权项目", exact: true }),
+  ).toHaveAccessibleDescription(/设置.*已授权项目/);
+  await kind.selectOption("fact");
+  const value = page.getByRole("textbox", { name: "记住的内容", exact: true });
+  await expect(value).toHaveAccessibleDescription(/事实.*日志/);
+  await kind.selectOption("preference");
+  await expect(value).toHaveAccessibleDescription(/结论.*依据/);
+  const scope = page.getByRole("checkbox", {
+    name: "此工作台的所有委托",
+    exact: true,
+  });
+  await expect(scope).toHaveAccessibleDescription(/默认/);
+  await scope.check();
+  await expect(subject).toHaveCount(0);
+  await expect(page.getByText(/填下次提问时/)).toHaveCount(0);
+  await value.fill("Start with the outcome.");
+  await page.getByRole("button", { name: "切换到英文" }).click();
+  const englishValue = page.getByRole("textbox", {
+    name: "Remembered text",
+    exact: true,
+  });
+  await expect(englishValue).toHaveValue("Start with the outcome.");
+  await expect(englishValue).toHaveAccessibleDescription(
+    /conclusion.*evidence/i,
+  );
+  await expect(
+    page.getByRole("checkbox", {
+      name: "All assignments in this profile",
+      exact: true,
+    }),
+  ).toHaveAccessibleDescription(/default/i);
+  await page.getByRole("button", { name: "Save memory", exact: true }).click();
+  const record = page
+    .locator(".listrow")
+    .filter({ hasText: "Start with the outcome." });
+  await expect(record).toBeVisible();
+  await record.getByRole("button", { name: "Forget memory" }).click();
+});
