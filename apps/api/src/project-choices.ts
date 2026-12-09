@@ -1,4 +1,5 @@
 import { quotedPassages } from "./assignment-source.ts";
+import { investigationScope } from "./investigation-scope.ts";
 import { labelPattern, mentions, postMemoryProposal } from "./chat-memory.ts";
 import type { Row, Store } from "./db.ts";
 import { say } from "./language.ts";
@@ -176,7 +177,8 @@ export function observeProjectChoice(
   project?: Row,
 ) {
   if (skipProjectObservation(source)) return;
-  const scope = observedScope(intent, source);
+  const investigation = investigationScope(intent.investigation, source);
+  const scope = intent.investigation ? investigation : observedScope(intent, source);
   if (!scope) return;
   const {subject, cue} = scope;
   const cutoff = new Date(Date.now() - 30 * 86400000).toISOString();
@@ -191,16 +193,20 @@ export function observeProjectChoice(
     project?.id ?? null,
   );
   if (!project || hasProjectMemory(db, subject, cue)) return;
-  const pattern = db.must(
-    `INSERT INTO project_choice_patterns(subject,cue,workspace_id,selections,last_choice) VALUES(?,?,?,1,?)
-     ON CONFLICT(subject,cue,workspace_id) DO UPDATE SET selections=min(3,selections+1),last_choice=excluded.last_choice
+  const pattern = db.one(
+    `INSERT INTO project_choice_patterns(subject,cue,workspace_id,selections,last_choice,incident) VALUES(?,?,?,1,?,?)
+     ON CONFLICT(subject,cue,workspace_id) DO UPDATE SET
+       selections=CASE WHEN incident=excluded.incident THEN min(3,selections+1) ELSE 1 END,
+       last_choice=excluded.last_choice,incident=excluded.incident
+     WHERE incident=excluded.incident OR proposal IS NULL
      RETURNING selections, proposal`,
     subject,
     cue,
     project.id,
     new Date().toISOString(),
+    Number(investigation?.incident === true),
   );
-  if (pattern.proposal || pattern.selections < 3) return;
+  if (!pattern || pattern.proposal || pattern.selections < 3) return;
   const body =
     say(
       "You chose “{0}” for three assignments about “{1}”. Remember this project for similar work?",

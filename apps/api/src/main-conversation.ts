@@ -5,6 +5,7 @@ import { routingCatalog, routingProjects, resolveCatalogTarget, directedActions,
 import { describesSelectedRun, directRestore, explicitResumeScope, isLifecycleOperation, namedLifecycleRequest, requestedControl, selectedAssignmentName } from "./assignment-controls.ts";
 import { decideMemory, directMemoryChange, finishMemoryProject, linkedMemoryRequest, memoryCommand, memoryProjectAnswer, pendingMemoryProject, proposeMemory, scopedProjectChange } from "./memory-requests.ts";
 import { genericProjectLabel, mentions, memorySubject, matchingMemories, rememberedFolder, rememberAssignmentNotes } from "./chat-memory.ts";
+import { investigationCues, investigationProjects, investigationScope } from "./investigation-scope.ts";
 import { correctedProject, correctionProjectName, couldAskForWorkingProject, declinesProjectLearning, observeProjectChoice, projectReplyChoice, requiresApprovalToStart, startsSeparateAssignment } from "./project-choices.ts";
 import { language, say } from "./language.ts";
 import { directWebsiteReport } from "./website-report.ts";
@@ -28,6 +29,7 @@ import {
 import type { Service } from "./service.ts";
 import {
   action,
+  equivalentInvestigationCue,
   interpret,
   interpretBatchRepeat,
   namedControl,
@@ -54,7 +56,7 @@ type AcceptedBrief = z.infer<typeof acceptedBrief>;
 // routing hints, which must be ignored when the user eventually answers.
 const pendingProjectAssignment = action.pick({
   target: true, text: true, at: true, cadence: true, dailyTimes: true, notify: true,
-  project: true, assignmentName: true, workload: true, subject: true, activity: true,
+  project: true, assignmentName: true, workload: true, subject: true, activity: true, investigation: true,
 }).extend({
   type: z.enum(["work", "reminder", "trending"]),
   clause: z.string().optional(),
@@ -379,6 +381,7 @@ export class MainConversation {
   parseMemory = interpretMemory;
   parseMemoryReply = interpretProjectMemoryReply;
   parseProjectIntake = interpretProjectIntake;
+  compareInvestigationCue = equivalentInvestigationCue;
   parseIntakeMaterial = interpretIntakeMaterial;
   readMaterialTiming = interpretMaterialTiming;
   readBatchRepeat = interpretBatchRepeat;
@@ -386,6 +389,23 @@ export class MainConversation {
   constructor(s: Service, route: Interpret = interpret) {
     this.s = s;
     this.route = route;
+  }
+  private async reuseInvestigationLabel(action: Intent, source: string) {
+    const reading = action.investigation;
+    if (!reading || action.type !== "work") return;
+    const scope = investigationScope(reading, action.clause ?? source);
+    if (!scope) return;
+    const candidates = investigationCues(this.s.db, scope);
+    if (!candidates.length || candidates.includes(scope.cue)) return;
+    try {
+      const match = await this.compareInvestigationCue(scope, candidates, execMeter(this.s.db, null));
+      if (!match) return;
+      if (scope.incident) reading.symptom = match;
+      else reading.material = match;
+    } catch (e) {
+      // An optional synonym check must not prevent ordinary project selection.
+      if (!(e instanceof Problem) || e.statusCode !== 503) throw e;
+    }
   }
   private async routeWithReply(input: Parameters<Interpret>[0], meter: Parameters<Interpret>[1]) {
     const blank = (a: Intent) => (a.type === "talk" || a.type === "clarify" || a.type === "clarify_followup") && !a.text.trim();
@@ -1278,6 +1298,8 @@ export class MainConversation {
     }
     if (selectedProject && !actions.every(a => ["work","talk","clarify"].includes(a.type)))
       throw new Problem(say("Describe the work to perform in the selected project."));
+    if (observeChoices && !selectedProject && actions.length === 1)
+      await this.reuseInvestigationLabel(actions[0], text);
     // Capture worker input before clarifying or dropping any actions. Project
     // selection and memory matching still use the action's own interpretation.
     const briefs = new Map<Intent, AcceptedBrief>();
@@ -1459,7 +1481,12 @@ export class MainConversation {
           const source = ownSource || a.clause || text;
           const records = a.type === "work" && (!bound.length || a.clause) ? matchingMemories(db,source,a.text,mode,a.subject,!!brief) : [];
           const projects = hint ? db.projects() : [];
-          const remembered = hint && !needsChoice && records.length ? rememberedFolder(records,projects,source,hint) : undefined;
+          let remembered;
+          if (hint && !needsChoice && !selectedProject && mode !== "off") {
+            const scope = observeChoices && actions.length === 1 && a.type === "work"
+              ? investigationScope(a.investigation, source) : undefined;
+            remembered = rememberedFolder([...records, ...investigationProjects(db, scope, source)], projects, source, hint);
+          }
           let project: Row | undefined = selectedProject;
           if (!project && hint) {
             const matches = projects.filter((p) => sameName(p.name, hint));

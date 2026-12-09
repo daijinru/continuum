@@ -848,6 +848,76 @@ const offers = async (f: ChatFixture) =>
   (await f.request("/conversation")).filter((m: { origin: string }) =>
     m.origin.startsWith("project-memory-suggestion:"),
   );
+test("Account investigations learn a scoped incident and reuse it only for that work", async t => {
+  const f = await fixture(t);
+  const blue = await f.project("Blue");
+  await f.project("Green");
+  const reading = {
+    product:"", material:"日志", materialEvidence:"日志", component:"子代理",
+    componentEvidence:"子代理", symptom:"中断", symptomEvidence:"被打断",
+  };
+  const ask = async (text: string, investigation: Intent["investigation"], legacySubject = "") => {
+    f.api.conversation.route = async () => [{...work(text, "?"), subject:legacySubject, activity:"日志", investigation}];
+    await f.send(text);
+    return (await f.request("/conversation")).at(-1);
+  };
+  f.api.conversation.compareInvestigationCue = async (scope, candidates) => {
+    assert.deepEqual(candidates, ["中断"]);
+    assert.equal(scope.activityEvidence, "半路停止");
+    return "中断";
+  };
+  for (const [i, account] of ["alpha", "beta", "gamma"].entries()) {
+    const variant = i === 2 ? {...reading, symptom:"中途停止", symptomEvidence:"半路停止"} : reading;
+    const question = await ask("分析 " + account + "@example.test 的日志，查子代理为什么" + variant.symptomEvidence, variant);
+    assert.equal(question.project, "?");
+    await f.request("/conversation/projects/" + question.id, {kind:"select", workspaceId:blue.id});
+    assert.equal((await offers(f)).length, i === 2 ? 1 : 0);
+  }
+  const [proposal] = await offers(f);
+  assert.deepEqual(await f.request("/memory"), []);
+  await f.request("/conversation/memory/" + proposal.id, {apply:true});
+  const [rule] = await f.request("/memory");
+  assert.deepEqual([rule.subject,rule.cue,rule.value], ["子代理","中断",blue.id]);
+  await f.restart();
+  const variant = {...reading, componentEvidence:"子智能体", symptomEvidence:"突然停了"};
+  const text = "核查 delta@example.test 的日志，子智能体为什么突然停了";
+  const suggestion = await ask(text, variant);
+  assert.equal(suggestion.project, "Blue");
+  await f.request("/conversation/projects/" + suggestion.id, {kind:"cancel"});
+  await f.request("/settings", {memoryMode:"automatic"}, "PATCH");
+  assert.equal((await ask(text, variant)).kind, "ack");
+  assert.equal((await f.request("/goals"))[0].workspace_id, blue.id);
+  // A literal component + symptom in other work isn't an incident.
+  assert.equal((await ask("请在项目里编写子代理中断的培训材料。", null, "子代理")).project, "?");
+  await f.request("/memory/" + rule.id + "/forget", {version:rule.version});
+  assert.equal((await ask(text, variant)).project, "?");
+});
+
+test("Investigation labels must come from the request and respect a named product and conflicting destinations", async t => {
+  const f = await fixture(t);
+  const blue = await f.project("Blue"), green = await f.project("Green");
+  const reading = {product:"雾岛", material:"日志", materialEvidence:"运行记录", component:"队列",
+    componentEvidence:"队列", symptom:"超时", symptomEvidence:"超时"};
+  await f.request("/memory/" + key(), {kind:"project", subject:"雾岛", cue:"日志", value:blue.id, version:0});
+  await f.request("/settings", {memoryMode:"automatic"}, "PATCH");
+  const ask = async (text: string) => {
+    f.api.conversation.route = async () => [{...work(text, "?"), subject:"雾岛", investigation:reading}];
+    await f.send(text);
+    return (await f.request("/conversation")).at(-1);
+  };
+  assert.equal((await ask("查雾岛用户的运行记录，核对队列超时。")).kind, "ack");
+  assert.equal((await f.request("/goals"))[0].workspace_id, blue.id);
+  for (const negative of ["查风铃的运行记录，核对队列超时。", "在项目里查示例字符串“雾岛的运行记录”。",
+    "请比较雾岛和风铃两个产品的运行记录。"]) {
+    const card = await ask(negative);
+    assert.equal(card.project, "?", negative);
+    await f.request("/conversation/projects/" + card.id, {kind:"cancel"});
+  }
+  await f.request("/memory/" + key(), {kind:"project", subject:"雾岛", cue:"运行记录", value:green.id, version:0});
+  assert.equal((await ask("查雾岛的运行记录，核对队列超时。")).project, "?");
+  assert.equal((await f.request("/goals")).length, 1);
+});
+
 
 test("Repeated project choices learn the named work from the request when the router supplies only a storage label", async t => {
   const scenarios = [

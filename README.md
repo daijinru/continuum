@@ -124,6 +124,8 @@ For a signed-in account, open the **Service settings** gear on its card, then **
 
 ## Continue in main chat
 
+When you choose the same project for three similar investigations, Continuum offers to remember it. For example, interrupted subagents can recur under different accounts and dates. Confirm the suggestion once. In **Settings → Main chat memory**, suggest mode preselects the project and automatic mode uses a clear match directly. Naming a product keeps its log investigations scoped to that product.
+
 **Send and read history.** A sent message appears immediately. You can start typing the next one while it is in flight. If it shows **Delivery unconfirmed**, use **Retry sending** on the message to retain its original reply target. Chat opens on recent messages. **Earlier messages** pages back without moving the passage you are reading. Reconnecting catches up on messages and approval changes.
 
 An executor can explicitly send an intermediate result or question to chat. Ordinary progress appears in one line per assignment above the composer. Open that line for the run record. It disappears when the run finishes.
