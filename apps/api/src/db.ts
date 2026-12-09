@@ -117,6 +117,7 @@ export class Store {
       "042_twice_daily.sql",
       "043_incident_project_memories.sql",
       "044_project_memory_uses.sql",
+      "045_project_choice_timestamps.sql",
     ].entries()) {
       const version = index + 1;
       const migrated =
@@ -134,6 +135,10 @@ export class Store {
               SELECT 1 FROM sqlite_schema WHERE name IN ('run_withdrawals','codex_turn_dispatch')
             )`);
         const pendingFile = legacyAnswerColumn ? "030_run_withdrawals.sql" : file;
+        if (file === "045_project_choice_timestamps.sql" &&
+          !this.one("SELECT 1 FROM pragma_table_info('project_choice_patterns') WHERE name='last_choice'")) {
+          this.db.exec("ALTER TABLE project_choice_patterns ADD COLUMN last_choice TEXT NOT NULL DEFAULT ''");
+        }
         if (file === "038_connector_storage.sql") this.upgradeConnectorStorage();
         else this.applyMigration(pendingFile);
         this.run("INSERT INTO schema_migrations VALUES(?,?)", version, now());
