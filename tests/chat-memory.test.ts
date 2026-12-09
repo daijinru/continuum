@@ -935,7 +935,7 @@ test("An upgraded learned rule links only to the selection the old database reta
   // Recreate the v43 schema, which stored counts and a final proposal reference.
   f.api.db.db.exec(`DROP TABLE project_memory_uses;
     ALTER TABLE project_choice_patterns DROP COLUMN choices;
-    DELETE FROM schema_migrations WHERE version=44;`);
+    DELETE FROM schema_migrations WHERE version>=44;`);
   await f.restart();
   const text = "Review new Orchid logs";
   f.api.conversation.route = async () => [{...work(text,"?"),subject:"Orchid"}];
@@ -944,6 +944,37 @@ test("An upgraded learned rule links only to the selection the old database reta
   const detail = await f.request("/conversation/project-memory/" + card.projectMemories[0].id);
   assert.equal(detail.origin,"learned");
   assert.deepEqual(detail.sources.map((s:{text:string}) => s.text),["Inspect Orchid logs for batch 3"]);
+});
+
+test("A profile stamped v44 without project choice timestamps can open the manager and keep learning", async t => {
+  const f = await fixture(t);
+  const blue = await f.project("Blue");
+  const note = key();
+  await f.request("/memory/" + note, {kind:"fact",subject:"Iris",cue:"",value:"Uses two ledgers",version:0});
+  for (let i=0; i<3; i++) await chooseFor(f,blue.id);
+  await chooseFor(f,blue.id,"Inspect Cedar logs","Cedar");
+  await chooseFor(f,blue.id,"Inspect Maple logs","Maple");
+  const [offer] = await offers(f);
+  // Early installs had v27 recorded before its final table layout. A later
+  // upgrade added choices, but old partial streaks can lack linked messages.
+  f.api.db.db.exec(`UPDATE project_choice_patterns SET choices='[]' WHERE subject='Maple';
+    ALTER TABLE project_choice_patterns DROP COLUMN last_choice;
+    DELETE FROM schema_migrations WHERE version=45;`);
+  await f.restart();
+  const view = () => f.request("/memory/manager");
+  const {saved,pending,learning} = await view();
+  assert.equal(saved[0].id,note);
+  assert.deepEqual(pending.map((p:{id:string}) => p.id),[offer.id]);
+  assert.equal(pending[0].sources.length,3);
+  assert.deepEqual(learning.map((p:{subject:string}) => p.subject),["Cedar"]);
+  await f.request("/conversation/memory/"+offer.id,{apply:true});
+  await chooseFor(f,blue.id,"Inspect Cedar logs","Cedar");
+  await chooseFor(f,blue.id,"Inspect Maple logs","Maple");
+  await f.restart();
+  const after = await view();
+  assert.equal(after.saved.length,2);
+  assert.equal(after.learning.find((p:{subject:string}) => p.subject==="Cedar").selections,2);
+  assert.equal(after.learning.find((p:{subject:string}) => p.subject==="Maple").selections,1);
 });
 
 test("Settings manages observations, proposed and saved memories, and shows the latest project decision", async t => {
