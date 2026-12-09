@@ -73,7 +73,9 @@ require("node:readline").createInterface({input:process.stdin}).on("line", line 
   );
 }
 
-test("已有项目按需审批，用户可将匹配的请求授权给当前会话", async () => {
+test("已有项目新建和恢复会话时默认自动审查，交给用户的请求仍支持会话授权", async (t) => {
+  t.mock.property(process, "env", { ...process.env });
+  delete process.env.CONTINUUM_MANUAL_APPROVALS;
   const root = mkdtempSync(join(tmpdir(), "continuum-on-request-"));
   const project = join(root, "project"), oldPath = process.env.PATH;
   mkdirSync(project);
@@ -119,7 +121,7 @@ test("已有项目按需审批，用户可将匹配的请求授权给当前会�
     assert.deepEqual(policies.map(p => p.method), ["thread/start", "turn/start", "thread/resume", "turn/start"]);
     for (const {method, params} of policies) {
       assert.equal(params.approvalPolicy, "on-request");
-      assert.equal(params.approvalsReviewer, "user");
+      assert.equal(params.approvalsReviewer, "auto_review");
       if (method === "turn/start") {
         assert.equal(params.sandboxPolicy.type, "workspaceWrite");
         assert.deepEqual(params.sandboxPolicy.writableRoots, [db.allowed(goal.workspace_id)]);
@@ -133,7 +135,8 @@ test("已有项目按需审批，用户可将匹配的请求授权给当前会�
   }
 });
 
-test("兼容历史脱敏授权，新的额外权限始终需要本机单次核对", async () => {
+test("手动审批模式兼容历史脱敏授权，新的额外权限需要本机单次核对", async (t) => {
+  t.mock.property(process, "env", { ...process.env, CONTINUUM_MANUAL_APPROVALS: "1" });
   const root = mkdtempSync(join(tmpdir(), "continuum-command-review-"));
   const project = join(root, "project"),
     oldPath = process.env.PATH;
@@ -184,6 +187,10 @@ test("兼容历史脱敏授权，新的额外权限始终需要本机单次核�
     const review = (id: string, auth = true) =>
       post(id + "/review", { version: 1 }, auth);
     const { run, rows } = await start(first.id, true);
+    const policies = readFileSync(join(project, "policies"), "utf8").trim().split("\n").map(line => JSON.parse(line));
+    assert.deepEqual(policies.map(p => [p.method, p.params.approvalsReviewer]), [
+      ["thread/start", "user"], ["turn/start", "user"],
+    ]);
     const [probe, plain, once, source, next, ...excluded] = rows;
     assert.equal(probe.masked_command, 0);
     assert.equal(probe.status, "pending");

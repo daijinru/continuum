@@ -136,7 +136,7 @@ An executor can explicitly send an intermediate result or question to chat. Ordi
 
 **Choose a project.** Mention a project name in your request. Continuum matches each assignment to **Settings → Authorized projects** and asks in chat if the project is ambiguous or needs authorization. If a folder disappears before work starts, Continuum posts one notice. Restore the folder or confirm its new location in that notice to continue.
 
-**Handle approvals.** In existing projects, Codex runs ordinary commands and file changes in the workspace sandbox. Actions that need extra permissions appear in chat for review. Allow once or deny. For eligible commands and file changes, choose **Allow future requests** to let Codex reuse your decision for matching requests in the current session. If a command preview is redacted, choose **View full command locally** before approving it.
+**Handle approvals.** Assignments in existing projects use Codex auto-review by default. Ordinary commands and file changes run in the project sandbox. When an action needs extra permissions, Codex reviews eligible requests and decides whether to allow or deny them. Requests that need your decision appear in chat under **Review**. You can allow once, deny, or choose **Allow future requests** when available to reuse your decision for matching requests in the current session. For a redacted command, choose **View full command locally** before approving it.
 
 ## Data and execution
 
