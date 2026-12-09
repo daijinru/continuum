@@ -1,3 +1,4 @@
+import { memorySourceMessages, savedMemorySources } from "./memory-manager.ts";
 import {
   forgetMemory,
   saveMemory,
@@ -14,30 +15,7 @@ export function recordProjectMatch(
   goal?: string,
 ) {
   for (const rule of match.rules) {
-    const pattern =
-      rule.source_message &&
-      db.one(
-        `SELECT p.choices FROM project_choice_patterns p JOIN chat_memory_requests r ON r.message_id=p.proposal
-       WHERE p.proposal=(SELECT id FROM main_messages WHERE origin=?) AND r.memory_id=? AND r.applied=1 AND r.version=?`,
-        "project-memory-suggestion:" + rule.source_message,
-        rule.id,
-        rule.version - 1,
-      );
-    const corrected =
-      rule.source_message &&
-      db.one(
-        "SELECT 1 FROM project_memory_uses WHERE message_id=? AND memory_id=? AND version=?",
-        rule.source_message,
-        rule.id,
-        rule.version - 1,
-      );
-    const origin = pattern
-      ? "learned"
-      : corrected
-        ? "correction"
-        : rule.source_message
-          ? "chat"
-          : "settings";
+    const source = db.must(savedMemorySources + " AND m.id=? AND m.version=?", rule.id, rule.version);
     db.run(
       `INSERT INTO project_memory_uses(message_id,goal_id,memory_id,version,subject,cue,workspace_id,project_name,origin,sources)
        VALUES(?,?,?,?,?,?,?,?,?,?)`,
@@ -49,9 +27,8 @@ export function recordProjectMatch(
       rule.cue,
       match.folder.id,
       match.folder.name,
-      origin,
-      pattern?.choices ??
-        JSON.stringify(rule.source_message ? [rule.source_message] : []),
+      source.origin,
+      source.sourceIds,
     );
   }
 }
@@ -65,18 +42,11 @@ export function projectMatchDetail(db: Store, id: string) {
      LEFT JOIN workspaces w ON m.kind='project' AND w.id=m.value WHERE u.id=?`,
     id,
   );
-  const sources = db.all(
-    `SELECT m.id,substr(coalesce(request.body,m.body),1,240) text,m.created
-     FROM json_each(?) s JOIN main_messages m ON m.id=s.value
-     LEFT JOIN main_project_questions q ON m.origin LIKE 'project-answer:%' AND q.message_id=substr(m.origin,length('project-answer:')+1)
-     LEFT JOIN main_messages request ON request.id=q.request_id ORDER BY s.key`,
-    used.sources,
-  );
   return {
     origin: used.origin,
     current: !!used.current,
     currentRule: used.currentRule && JSON.parse(used.currentRule),
-    sources,
+    sources: memorySourceMessages(db, used.sources),
   };
 }
 

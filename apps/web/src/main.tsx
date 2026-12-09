@@ -7,6 +7,7 @@ import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   PanelTop,
+  BookOpen,
   Target,
   Inbox as Tray,
   Activity as Pulse,
@@ -21,6 +22,7 @@ import { AppCtx } from "./lib.tsx";
 import { Monitor, WorkStatusLink } from "./Monitor.tsx";
 import { DevUpdateNotice } from "./DevUpdateNotice.tsx";
 import { Today } from "./Feed.tsx";
+import { MemoryManagerPage } from "./ChatMemory.tsx";
 import { Conversation } from "./Conversation.tsx";
 import { Goal, Goals } from "./Goals.tsx";
 import { Activity, Inbox, Run, Settings } from "./Inspect.tsx";
@@ -33,6 +35,7 @@ const routes = [
   ["activity", "Activity", Pulse],
   ["monitor", "Run monitor", Pulse],
   ["settings", "Settings", Gear],
+  ["memory", "Memory manager", BookOpen],
 ] as const;
 function App() {
   const language = useLanguage();
@@ -151,6 +154,8 @@ function App() {
               </nav>
             </details>
             <nav>
+              <a href="#memory" className={section === "memory" ? "active" : ""} aria-current={section === "memory" ? "page" : undefined}>
+                <BookOpen size={18} />{msg("Memory manager")}</a>
               <a
                 className={section === "settings" ? "active" : ""}
                 href="#settings"
@@ -231,6 +236,8 @@ function App() {
               <Monitor />
             ) : page === "run" ? (
               <Run id={id} />
+            ) : page === "memory" ? (
+              <MemoryManagerPage />
             ) : page === "settings" ? (
               <Settings connectorPage={id}>
                 {!id && <AppearanceSettings theme={preference} chooseTheme={chooseTheme} {...fontSettings} />}

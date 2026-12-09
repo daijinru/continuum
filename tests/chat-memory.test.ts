@@ -946,6 +946,57 @@ test("An upgraded learned rule links only to the selection the old database reta
   assert.deepEqual(detail.sources.map((s:{text:string}) => s.text),["Inspect Orchid logs for batch 3"]);
 });
 
+test("Settings manages observations, proposed and saved memories, and shows the latest project decision", async t => {
+  const f = await fixture(t);
+  const blue = await f.project("Blue");
+  const overview = () => f.request("/memory/manager");
+  assert.deepEqual(await overview(), {saved:[], pending:[], learning:[]});
+  const examples = [1,2,3].map(n => "Inspect Orchid logs for batch " + n);
+  await chooseFor(f,blue.id,examples[0]);
+  assert.equal((await overview()).learning[0].selections,1);
+  await chooseFor(f,blue.id,examples[1]);
+  await chooseFor(f,blue.id,examples[2]);
+  const {saved,pending,learning} = await overview();
+  assert.deepEqual([saved.length,pending.length,learning.length],[0,1,0]);
+  assert.deepEqual(pending[0].sources.map((s:{text:string}) => s.text),examples);
+  await f.request("/conversation/memory/" + pending[0].id,{apply:true});
+  await f.restart();
+  const first = (await overview()).saved[0];
+  assert.equal(first.origin,"learned");
+  assert.equal(first.lastUse,null);
+  assert.deepEqual(first.sources,pending[0].sources);
+  const text = "Inspect the latest Orchid logs";
+  f.api.conversation.route = async () => [{...work(text,"?"), subject:"Orchid"}];
+  await f.send(text);
+  const card = (await f.request("/conversation")).at(-1);
+  assert.equal((await overview()).saved[0].lastUse.kind,"suggestion");
+  await f.request("/conversation/projects/" + card.id,{kind:"cancel"});
+  await f.request("/settings",{memoryMode:"automatic"},"PATCH");
+  await f.send(text);
+  const lastUse = (await overview()).saved[0].lastUse;
+  assert.equal(lastUse.kind,"automatic");
+  assert.match(lastUse.text,/Orchid/);
+  await f.request("/memory/" + first.id + "/forget",{version:first.version});
+  assert.deepEqual(await overview(),{saved:[],pending:[],learning:[]});
+});
+
+test("The manager distinguishes a manual chat proposal from automatically learned project choices", async t => {
+  const f = await fixture(t);
+  f.api.conversation.parseMemory = async () => ({op:"save",kind:"preference",subject:"Orchid",cue:"",value:"totals first"});
+  await f.send("Remember that Orchid reports should put totals first.");
+  const view = () => f.request("/memory/manager");
+  const [proposal] = (await view()).pending;
+  assert.deepEqual([proposal.origin,proposal.operation,proposal.kind],["chat","save","preference"]);
+  await f.request("/conversation/memory/"+proposal.id,{apply:true});
+  const [pref] = (await view()).saved;
+  assert.equal(pref.origin,"chat");
+  assert.match(pref.sources[0].text,/totals first/);
+  await f.request("/memory/"+pref.id,{version:pref.version,kind:"preference",subject:"Orchid",cue:"",value:"two examples"});
+  const [edited] = (await view()).saved;
+  assert.equal(edited.origin,"settings");
+  assert.deepEqual(edited.sources,[]);
+});
+
 test("Account investigations learn a scoped incident and reuse it only for that work", async t => {
   const f = await fixture(t);
   const blue = await f.project("Blue");

@@ -44,6 +44,8 @@ In Settings, add a subject and optionally an activity keyword to a project assoc
 
 The default mode suggests a matching project and waits for your choice. Automatic mode can use one unambiguous authorized project and supply up to three matched notes (at most 1,200 UTF-8 bytes together) to a new execution. An explicit destination for this assignment takes precedence. Off disables retrieval. Each local data profile has its own records. The real desktop regression runs with `pnpm build && node tests/desktop-memory.mjs` and uses synthetic folders and the installed Codex.
 
+Open **Memory manager** in the sidebar or **Settings → Main chat memory**. Both show saved entries, chat proposals awaiting a decision, and project choices still accumulating toward a suggestion. You can add, edit or forget an entry, review its sources and accept or dismiss a proposal. A project rule shows the latest recorded suggestion or automatic assignment for its current version.
+
 Project suggestions and automatic dispatch receipts show the rule used at the time. Expand a rule to see its source, open the original choices, change its destination or forget it. Correcting a pending suggestion updates its picker and still requires confirmation. An existing assignment keeps its original folder. Older learned rules show only the choices that can be traced.
 
 ## Sending and reading long conversations

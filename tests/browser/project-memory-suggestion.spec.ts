@@ -94,3 +94,75 @@ test("Three project choices in chat offer a memory and the confirmed project is 
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("The memory manager shows learning, reviews chat suggestions and explains a saved rule's last use", async ({page}) => {
+  const live = process.env.CONTINUUM_LIVE_PROJECT_CHOICES === "1";
+  if (live) test.setTimeout(360000);
+  const root = mkdtempSync(join(tmpdir(), "ct-memory-panel-"));
+  const {app,db,conversation,token} = await createServer({
+    home:join(root,"data"),worker:false,seed:false,
+    webDist:fileURLToPath(new URL("../../apps/web/dist/",import.meta.url)),
+  });
+  try {
+    mkdirSync(join(root,"project"));
+    const project = db.workspace(join(root,"project"),"日志排查");
+    const url = await app.listen({host:"127.0.0.1",port:0});
+    await page.goto(url + "/#settings");
+    await page.getByRole("link",{name:"打开记忆管理"}).click();
+    await expect(page).toHaveURL(/#memory$/);
+    await expect(page.getByRole("heading",{name:"记忆管理",exact:true})).toBeVisible();
+    await expect(page.getByText("还没有已保存的记忆。",{exact:false})).toBeVisible();
+    await page.getByRole("button",{name:"切换到英文"}).click();
+    await expect(page.getByRole("heading",{name:"Memory manager",exact:true})).toBeVisible();
+    await expect(page.getByText("No memories saved yet.",{exact:false})).toBeVisible();
+    await page.getByRole("button",{name:"Switch to Simplified Chinese"}).click();
+    const request = async (path:string, payload?:object) => {
+      const res = await app.inject({url:"/api/v1"+path,method:payload?"POST":"GET",headers:{"x-continuum-token":token},payload});
+      expect(res.statusCode,res.body).toBe(200);
+      return res.json().data;
+    };
+    const ask = async (name:string,n:number) => {
+      const text = "请核查产品「"+name+"」的日志，从已有项目中读取第"+n+"批记录。";
+      if (!live) conversation.route = async () => [{type:"work",text,project:"?",subject:name,activity:"日志",target:"",at:"",cadence:"once",notify:"always"}];
+      await request("/conversation/messages",{key:crypto.randomUUID(),text});
+      return (await request("/conversation")).at(-1);
+    };
+    for (const name of ["水仙","青荷"]) {
+      for (let i=1;i<=3;i++) {
+        const card = await ask(name,i);
+        await request("/conversation/projects/"+card.id,{kind:"select",workspaceId:project.id});
+        if (name==="水仙" && i===1) await expect(page.getByText("已选择 1 / 3 次")).toBeVisible();
+      }
+    }
+    const pending = page.locator(".memory-block").filter({has:page.getByRole("heading",{name:/待确认/})});
+    const orchid = pending.locator(".listrow").filter({hasText:"水仙"});
+    await expect(orchid).toContainText("日志排查");
+    await orchid.getByRole("button",{name:"采纳建议"}).click();
+    await expect(orchid).toHaveCount(0);
+    const saved = page.locator(".memory-block").filter({has:page.getByRole("heading",{name:/已保存的记忆/})});
+    const rule = saved.locator(".listrow").filter({hasText:"水仙"});
+    await expect(rule).toContainText("来自重复的项目选择");
+    await rule.locator("summary").click();
+    await expect(rule.locator("li")).toHaveCount(3);
+    await ask("水仙",4);
+    await expect(rule).toContainText(/最近建议于.*第4批记录/);
+    if (process.env.SCREENSHOT_DIR) {
+      await page.locator(".memory-manager").screenshot({path:join(process.env.SCREENSHOT_DIR,"memory-manager.png")});
+    }
+    await pending.getByRole("button",{name:"这项选择不再提醒"}).click();
+    await expect(pending.locator(".listrow")).toHaveCount(0);
+    await page.reload();
+    await expect(rule).toContainText("日志排查");
+    await expect(pending.getByText(/暂无待确认建议/)).toBeVisible();
+    const offers = (await request("/conversation")).filter((row:{origin:string}) => row.origin.startsWith("project-memory-suggestion:"));
+    expect(offers).toHaveLength(2);
+    expect(offers.every((row:{resolvedBy:string}) => row.resolvedBy)).toBe(true);
+    await page.setViewportSize({width:390,height:760});
+    await expect(rule.getByRole("button",{name:"编辑记忆"})).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  } finally {
+    await page.close();
+    await app.close();
+    rmSync(root,{recursive:true,force:true});
+  }
+});

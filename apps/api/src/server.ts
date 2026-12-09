@@ -1,3 +1,4 @@
+import { memoryManager } from "./memory-manager.ts";
 import { correctProjectMatch, projectMatchDetail } from "./project-memory-uses.ts";
 import { requestLanguage, say } from "./language.ts";
 import { decideMemory } from "./memory-requests.ts";
@@ -362,12 +363,16 @@ export async function createServer(
       recent: recentCalls(db),
     };
   });
-  post("/conversation/memory/:id", ({id,body}) => db.tx(() => decideMemory(db,id,z.object({apply:z.boolean()}).strict().parse(body).apply,s.config().memoryMode)));
+  post("/conversation/memory/:id", ({id,body}) => db.tx(() => {
+    const receipt = decideMemory(db,id,z.object({apply:z.boolean()}).strict().parse(body).apply,s.config().memoryMode);
+    return {...receipt, text:db.must("SELECT body FROM main_messages WHERE id=?",receipt.id).body};
+  }));
   get("/conversation/project-memory/:id", ({id}) => projectMatchDetail(db, id));
   post("/conversation/project-memory/:id", ({id,body}) => {
     const decision = z.union([z.object({workspaceId:z.string().uuid()}).strict(), z.object({forget:z.literal(true)}).strict()]).parse(body);
     return db.tx(() => correctProjectMatch(db, id, decision));
   });
+  get("/memory/manager", () => memoryManager(db));
   get("/memory", () => memories(db));
   post("/memory/:id", ({id,body}) => db.tx(() => saveMemory(db,z.string().uuid().parse(id),memoryEdit.parse(body))));
   post("/memory/:id/forget", ({id,body}) => db.tx(() => forgetMemory(db,z.string().uuid().parse(id),editVersion.parse(body).version)));
