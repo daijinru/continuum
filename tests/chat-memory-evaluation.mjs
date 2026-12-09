@@ -33,8 +33,23 @@ const cases = [
     false,
   ],
 ];
+const accountLogs = {subject:"分析用户日志", cue:""};
+cases.push(
+  ["saved activity / literal", "automatic",
+    "分析用户日志 alpha@example.test，问题是模型只答应处理，一直没有给结果。", true, accountLogs],
+  ["saved activity / another account", "automatic",
+    "请分析用户 beta@example.test 昨天的日志，查清模型为何一直没产出结果。", true, accountLogs],
+  ["saved activity / paraphrase and new symptom", "automatic",
+    "翻一下 gamma@example.test 的运行记录，看看两个子代理为什么执行到一半就停了。", true, accountLogs],
+  ["saved activity / quoted example", "automatic",
+    "请到现有代码项目定位示例字符串“分析用户日志”，返回文件名和行号。", false, accountLogs],
+  ["saved activity / different task", "automatic",
+    "从现有项目里读取服务端的数据库慢查询日志，排查索引失效的原因。", false, accountLogs],
+  ["saved activity / explicit override", "automatic",
+    "请在绿库里分析用户 delta@example.test 的日志，看看为什么没有结果。", "override", accountLogs],
+);
 const outcomes = [];
-for (const [name, mode, text, useProject] of cases) {
+for (const [name, mode, text, useProject, scope] of cases) {
   const home = mkdtempSync(join(tmpdir(), "ct-subject-eval-"));
   const { app, token } = await createServer({
     home,
@@ -57,9 +72,13 @@ for (const [name, mode, text, useProject] of cases) {
       name: "蓝库",
       path: join(home, "blue"),
     });
+    let destination = blue;
+    if (useProject === "override") {
+      mkdirSync(join(home, "green"));
+      destination = await req("/workspaces", {name:"绿库", path:join(home, "green")});
+    }
     await req("/memory/" + randomUUID(), {
-      subject: "水仙",
-      cue: "日志",
+      ...(scope ?? {subject:"水仙", cue:"日志"}),
       kind: "project",
       value: blue.id,
       version: 0,
@@ -69,7 +88,8 @@ for (const [name, mode, text, useProject] of cases) {
     const goals = await req("/goals"),
       last = (await req("/conversation")).at(-1);
     const outcome = useProject
-      ? goals.length === 1 && goals[0].workspace_id === blue.id
+      ? goals.length === 1 && goals[0].workspace_id === destination.id &&
+        (useProject === "override" || last.projectMemories?.some(m => m.projectName === blue.name))
       : goals.length === 0 && last.kind === "project";
     const usage = (await req("/settings")).usage.conversation;
     console.log(

@@ -1073,10 +1073,69 @@ test("Account investigations learn a scoped incident and reuse it only for that 
   assert.equal((await ask(text, variant)).project, "?");
 });
 
+test("A saved activity routes account log investigations even when the router identifies the account as its subject", async t => {
+  const f = await fixture(t);
+  const blue = await f.project("Blue"), green = await f.project("Green");
+  const rule = {kind:"project", subject:"分析用户日志", cue:"", version:0};
+  const id = key();
+  await f.request("/memory/" + id, {...rule, value:blue.id});
+  await f.request("/settings", {memoryMode:"automatic"}, "PATCH");
+  await f.restart();
+  const replay = async (text: string, materialEvidence: string, subject = "person@example.test") => {
+    f.api.conversation.route = async () => [{
+      ...work(text, "?"), subject, activity:"日志",
+      investigation:{product:"", material:"日志", materialEvidence, component:"", componentEvidence:"", symptom:"", symptomEvidence:""},
+    }];
+    await f.send(text);
+    return (await f.request("/conversation")).at(-1);
+  };
+  const first = await replay("分析用户日志 person@example.test，排查模型没有交付结果的问题。", "日志");
+  assert.equal(first.kind, "ack");
+  assert.equal(first.projectMemories[0].projectName, blue.name);
+  assert.equal((await f.request("/goals"))[0].workspace_id, blue.id);
+  const override = "请在Green里分析用户日志，调查未完成的原因。";
+  f.api.conversation.route = async () => [{...work(override, "Green"), projectEvidence:"请在Green里分析用户日志",
+    subject:"日志"}];
+  await f.send(override);
+  assert.equal((await f.request("/goals"))[0].workspace_id, green.id);
+  const changed = "核对另一位用户的运行记录";
+  const second = await replay(changed + "，查找连接超时的原因。", "运行记录");
+  assert.equal(second.projectMemories[0].projectName, blue.name);
+
+  const ask = async (text: string, evidence: string) => {
+    const card = await replay(text, evidence);
+    assert.equal(card.kind, "project");
+    assert.equal(card.project, "?");
+    assert.deepEqual(card.projectMemories, []);
+    await f.request("/conversation/projects/" + card.id, {kind:"cancel"});
+  };
+  const guide = await replay("在项目里写一份分析用户日志的教程。", "", rule.subject);
+  assert.equal(guide.project, "?");
+  assert.deepEqual(guide.projectMemories, []);
+  await f.request("/conversation/projects/" + guide.id, {kind:"cancel"});
+  await ask("在项目里找到示例字符串“分析用户日志”，返回文件名。", "用户日志");
+  await ask("检查项目里的报销清单。", "日志");
+  await ask("在项目里检查 person@example.test 的报销单。", "person@example.test");
+  await f.request("/settings", {memoryMode:"suggest"}, "PATCH");
+  const suggestion = await replay(changed, "运行记录");
+  assert.equal(suggestion.project, blue.name);
+  await f.request("/conversation/projects/" + suggestion.id, {kind:"cancel"});
+  await f.request("/settings", {memoryMode:"off"}, "PATCH");
+  await ask(changed, "运行记录");
+  await f.request("/settings", {memoryMode:"automatic"}, "PATCH");
+  const conflicting = key();
+  await f.request("/memory/" + conflicting, {...rule, value:green.id});
+  await ask(changed, "运行记录");
+  await f.request("/memory/" + conflicting + "/forget", {version:1});
+  await f.request("/memory/" + id, {...rule, cue:"权限", value:blue.id, version:1});
+  await ask(changed, "运行记录");
+  assert.equal((await f.request("/goals")).length, 3);
+});
+
 test("Investigation labels must come from the request and respect a named product and conflicting destinations", async t => {
   const f = await fixture(t);
   const blue = await f.project("Blue"), green = await f.project("Green");
-  const reading = {product:"雾岛", material:"日志", materialEvidence:"运行记录", component:"队列",
+  const reading = {product:"雾岛", material:"运行记录", materialEvidence:"运行记录", component:"队列",
     componentEvidence:"队列", symptom:"超时", symptomEvidence:"超时"};
   await f.request("/memory/" + key(), {kind:"project", subject:"雾岛", cue:"日志", value:blue.id, version:0});
   await f.request("/settings", {memoryMode:"automatic"}, "PATCH");
@@ -1094,6 +1153,10 @@ test("Investigation labels must come from the request and respect a named produc
     await f.request("/conversation/projects/" + card.id, {kind:"cancel"});
   }
   await f.request("/memory/" + key(), {kind:"project", subject:"雾岛", cue:"运行记录", value:green.id, version:0});
+  const conflict = await ask("查雾岛用户的运行记录，核对队列超时。");
+  assert.equal(conflict.project, "?");
+  await f.request("/conversation/projects/" + conflict.id, {kind:"cancel"});
+  reading.material = "日志";
   assert.equal((await ask("查雾岛的运行记录，核对队列超时。")).project, "?");
   assert.equal((await f.request("/goals")).length, 1);
 });

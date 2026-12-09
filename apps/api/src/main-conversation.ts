@@ -6,7 +6,7 @@ import { routingCatalog, routingProjects, resolveCatalogTarget, directedActions,
 import { describesSelectedRun, directRestore, explicitResumeScope, isLifecycleOperation, namedLifecycleRequest, requestedControl, selectedAssignmentName } from "./assignment-controls.ts";
 import { decideMemory, directMemoryChange, finishMemoryProject, linkedMemoryRequest, memoryCommand, memoryProjectAnswer, pendingMemoryProject, proposeMemory, scopedProjectChange } from "./memory-requests.ts";
 import { genericProjectLabel, mentions, memorySubject, matchingMemories, rememberedFolder, rememberAssignmentNotes } from "./chat-memory.ts";
-import { investigationCues, investigationProjects, investigationScope } from "./investigation-scope.ts";
+import { accountLogCues, withAccountLogProjects, investigationCues, investigationProjects, investigationScope } from "./investigation-scope.ts";
 import { correctedProject, correctionProjectName, couldAskForWorkingProject, declinesProjectLearning, observeProjectChoice, projectReplyChoice, requiresApprovalToStart, startsSeparateAssignment } from "./project-choices.ts";
 import { language, say } from "./language.ts";
 import { directWebsiteReport } from "./website-report.ts";
@@ -400,6 +400,12 @@ export class MainConversation {
     if (!scope) return;
     const candidates = investigationCues(this.s.db, scope);
     if (!candidates.length || candidates.includes(scope.cue)) return;
+    const logCues = accountLogCues(scope, action.clause ?? source);
+    const known = candidates.filter(cue => logCues.includes(cue.toLowerCase()));
+    if (known.length) {
+      if (known.length === 1) reading.material = known[0];
+      return;
+    }
     try {
       const match = await this.compareInvestigationCue(scope, candidates, execMeter(this.s.db, null));
       if (!match) return;
@@ -1489,7 +1495,9 @@ export class MainConversation {
           if (hint && !needsChoice && !selectedProject && mode !== "off") {
             const scope = observeChoices && actions.length === 1 && a.type === "work"
               ? investigationScope(a.investigation, source) : undefined;
-            remembered = rememberedFolder([...records, ...investigationProjects(db, scope, source)], projects, source, hint);
+            const rules = [...records, ...investigationProjects(db, scope, source)];
+            const activitySource = a.type === "work" && freshRequest ? ownSource : "";
+            remembered = rememberedFolder(withAccountLogProjects(db, activitySource, rules), projects, source, hint);
           }
           let project: Row | undefined = selectedProject;
           if (!project && hint) {

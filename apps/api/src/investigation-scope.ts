@@ -1,7 +1,8 @@
 import { z } from "zod";
+import { requestsAccountLogs } from "./assignment-source.ts";
 import { memoryEvidence, quotedPassages } from "./assignment-text.ts";
 import { labelPattern, memorySubject, mentions } from "./chat-memory.ts";
-import type { Store } from "./db.ts";
+import type { Row, Store } from "./db.ts";
 
 // The interpreter describes the investigation, never its destination. Evidence
 // is verbatim. The two labels describe the same concepts across paraphrases.
@@ -53,14 +54,40 @@ export function investigationCues(db: Store, scope: InvestigationScope) {
   return rows.length <= 16 ? rows.map(r => String(r.cue)) : [];
 }
 
+// A saved task can name the work itself, while the router's subject names the
+// account or failing component. Compare the work and its source independently.
+const accountLogLabel = /^(?:(?:分析|排查|核查|查看|检查|调查|核对|查阅|查询|查)?(?:用户|账号|账户|客户)(?:的)?(?:运行日志|日志|运行记录|执行记录)(?:分析|排查)?|(?:(?:analy[sz]e|inspect|review|check|investigate) )?(?:user|account|customer) (?:logs?|runtime (?:logs?|records?))(?: analysis)?)$/iu;
+
+export function withAccountLogProjects(db: Store, source: string, rules: Row[]) {
+  // A matching title may also be quoted in a guide. These rules require an
+  // account log inspection even if the router copied their title verbatim.
+  const others = rules.filter(rule => rule.kind !== "project" || !accountLogLabel.test(rule.subject));
+  if (!requestsAccountLogs(source)) return others;
+  const prose = memoryEvidence(source).replace(quotedPassages, "…");
+  const saved = db.all(`SELECT * FROM chat_memory WHERE kind='project'
+    AND id NOT IN (SELECT memory_id FROM incident_project_memories)`);
+  return others.concat(saved.filter(rule => accountLogLabel.test(rule.subject) && (!rule.cue || mentions(prose, rule.cue))));
+}
+
+const logNames = ["日志", "运行日志", "运行记录", "执行日志", "执行记录", "logs", "runtime logs", "runtime records"];
+export function accountLogCues(scope: InvestigationScope, source: string) {
+  return !scope.incident && logNames.includes(scope.activityEvidence.toLowerCase()) && requestsAccountLogs(source)
+    ? logNames : [];
+}
+
 export function investigationProjects(db: Store, scope: ReturnType<typeof investigationScope>, source: string) {
   if (!scope) return [];
   // Respect the literal lookup's multiple-product and comparison checks.
   const literal = memorySubject(db, source, "automatic");
   if ((!scope.incident || literal) && literal?.toLowerCase() !== scope.subject.toLowerCase()) return [];
+  const cues = [scope.cue, scope.activityEvidence];
+  // Several labels may name the same material but point to different folders.
+  // Return them together so the project chooser can detect that conflict.
+  cues.push(...accountLogCues(scope, source));
   return db.all(
-    `SELECT * FROM chat_memory WHERE kind='project' AND subject COLLATE NOCASE IN (?,?) AND cue COLLATE NOCASE IN (?,?)
+    `SELECT * FROM chat_memory WHERE kind='project' AND subject COLLATE NOCASE IN (?,?)
+     AND cue COLLATE NOCASE IN (SELECT value FROM json_each(?))
      AND (? OR id NOT IN (SELECT memory_id FROM incident_project_memories))`,
-    scope.subject, scope.subjectEvidence, scope.cue, scope.activityEvidence, Number(scope.incident),
+    scope.subject, scope.subjectEvidence, JSON.stringify(cues), Number(scope.incident),
   );
 }
