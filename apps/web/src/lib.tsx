@@ -51,7 +51,7 @@ export const AppCtx = createContext({
   chat: (_s: Scope) => {},
 });
 export const useApp = () => useContext(AppCtx);
-export function useLoad<T>(key: string, load: () => Promise<T>) {
+export function useLoad<T>(key: string, load: () => Promise<T>, refresh = 0) {
   const language = useLanguage();
   const { revision } = useApp(),
     [state, set] = useState<{ key: string; data?: T; error?: string }>({ key });
@@ -70,7 +70,7 @@ export function useLoad<T>(key: string, load: () => Promise<T>) {
     return () => {
       active = false;
     };
-  }, [key, revision, language]);
+  }, [key, revision, language, refresh]);
   return state.key === key ? state : { key };
 }
 export function useData<T = Data[]>(path: string) {

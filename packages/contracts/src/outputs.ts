@@ -115,11 +115,13 @@ const projectMemoryUse = z.object({
   id: z.number().int(), subject: str, cue: str, projectName: str, workspaceId:id, goal: str.nullable(),
 });
 export type ProjectMemoryUse = z.infer<typeof projectMemoryUse>;
+const memoryOrigin = z.enum(["learned", "chat", "settings", "correction"]);
+const memorySources = z.array(z.object({id, text:str, created:str}));
 const projectMemoryDetail = z.object({
-  origin: z.enum(["learned", "chat", "settings", "correction"]),
+  origin: memoryOrigin,
   current: z.boolean(),
   currentRule: z.object({subject:str, cue:str, projectName:str}).nullable(),
-  sources: z.array(z.object({id, text:str, created:str})),
+  sources: memorySources,
 });
 export type ProjectMemoryDetail = z.infer<typeof projectMemoryDetail>;
 const conversationRows = z.array(
@@ -140,7 +142,19 @@ const conversationRows = z.array(
     nextApproval: id.nullable(),
   }),
 );
-import { memoryRow } from "./chat-memory.ts";
+import { memoryContent, memoryRow } from "./chat-memory.ts";
+
+const memoryManagerView = z.object({
+  saved: z.array(memoryRow.extend({
+    origin: memoryOrigin, sources: memorySources,
+    lastUse: z.object({kind:z.enum(["suggestion","automatic"]), created:str, text:str}).nullable(),
+  })),
+  pending: z.array(memoryContent.extend({
+    id, version:z.number().int().nonnegative(), created:str, operation:z.enum(["save","forget"]), origin:z.enum(["learned","chat"]), sources:memorySources,
+  })),
+  learning: z.array(z.object({subject:str,cue:str,projectName:str,selections:z.number().int()})),
+});
+export type MemoryManagerView = z.infer<typeof memoryManagerView>;
 
 const watchResults = z.array(z.union([
     z.object({ source: str, id }), z.object({ source: str, error: str }),
@@ -180,9 +194,10 @@ export const outputs: Record<string, ZodTypeAny> = {
   "POST /connectors/:id/disconnect": z.boolean(),
   "POST /connector-subscriptions": id,
   "POST /connector-subscriptions/:id": z.boolean(),
-  "POST /conversation/memory/:id": row({id}),
+  "POST /conversation/memory/:id": row({id, text:str}),
   "GET /conversation/project-memory/:id": projectMemoryDetail,
   "POST /conversation/project-memory/:id": row({id}),
+  "GET /memory/manager": memoryManagerView,
   "GET /memory": z.array(memoryRow),
   "POST /memory/:id": row({ id }),
   "POST /memory/:id/forget": row({ id }),
