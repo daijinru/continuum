@@ -1485,6 +1485,15 @@ dialog::backdrop {
 .delivery .markdown-body { max-width: 84ch; }
 .delivery .markdown-body p { color: var(--ink); }
 .delivery .read-more { margin-top: 6px; }
+.project-memory-reason {
+  border-inline-start: 2px solid var(--line);
+  margin-block: .6rem;
+  padding-inline-start: .75rem;
+  overflow-wrap: anywhere;
+}
+.project-memory-reason > summary { cursor: pointer; font-size: .9rem; }
+.project-memory-reason ul { padding-inline-start: 1.2rem; }
+.project-memory-reason li button { text-align: start; max-width: 100%; white-space: normal; }
 .read-more > summary, .section-disclosure > summary {
   width: fit-content;
   max-width: 100%;

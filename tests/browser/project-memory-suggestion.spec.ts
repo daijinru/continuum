@@ -21,6 +21,9 @@ test("Three project choices in chat offer a memory and the confirmed project is 
     const path = join(root, "blue");
     mkdirSync(path);
     const blue = db.workspace(path, "蓝库");
+    const greenPath = join(root, "green");
+    mkdirSync(greenPath);
+    const green = db.workspace(greenPath, "绿库");
     if (!live)
       conversation.route = async (input) => [
         {
@@ -69,7 +72,22 @@ test("Three project choices in chat offer a memory and the confirmed project is 
     await expect(remember).toHaveCount(0);
     await send("检查水仙最新的日志，请从本地项目读取文件。");
     await expect(select).toHaveValue(blue.id);
+    const reason = page.locator("details.project-memory-reason");
+    await expect(reason.locator("summary")).toContainText("蓝库");
+    await reason.locator("summary").click();
+    await expect(reason.locator("li")).toHaveCount(3);
+    await expect(reason.locator("li").first()).toContainText("核查水仙今天的日志");
+    await reason.getByRole("button", {name:"纠正这条规则"}).click();
+    await reason.getByLabel("本次建议及以后匹配时使用的项目").selectOption(green.id);
+    await reason.getByRole("button", {name:"保存纠正"}).click();
+    await expect(select).toHaveValue(green.id);
+    await expect(reason).toContainText(/当前规则.*绿库/);
     expect(db.all("SELECT id FROM goals")).toHaveLength(3);
+    await page.reload();
+    await expect(select).toHaveValue(green.id);
+    await select.locator("xpath=ancestor::form").getByRole("button").click();
+    await expect(select).toHaveCount(0);
+    expect(db.must("SELECT workspace_id FROM goals ORDER BY rowid DESC LIMIT 1").workspace_id).toBe(green.id);
   } finally {
     await page.close();
     await app.close();

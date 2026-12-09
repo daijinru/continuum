@@ -1,3 +1,5 @@
+import { ProjectMemoryReason } from "./ProjectMemoryReason.tsx";
+import type { ProjectMemoryUse } from "../../../packages/contracts/src/outputs.ts";
 import { locale, useLanguage, msg } from "./i18n.ts";
 import { chatImageUrl } from "../../../packages/contracts/src/chat-images.ts";
 import { ImagePreview } from "./ImagePreview.tsx";
@@ -308,8 +310,10 @@ function Message({
               ? msg(apply ? "Remember this project" : "Don't ask about this choice again")
               : msg(apply ? "Apply memory change" : "Cancel memory change")}</Action>)}
           </div>}
+          {m.projectMemories?.map((match: ProjectMemoryUse) => <ProjectMemoryReason key={match.id} match={match}
+            showGoal={m.refs.length > 1} projects={settings?.workspaces ?? []} pending={m.kind === "project" && !m.resolvedBy} jump={jump} />)}
           {m.kind === "project" && !m.resolvedBy && settings && (
-            <ProjectQuestion
+            <ProjectQuestion key={m.project}
               message={m}
               projects={settings.workspaces}
               canChooseFolder={settings.service.canChooseFolder}
@@ -455,7 +459,7 @@ function ProjectQuestion({
     message.project === "?" ? "" : message.project,
   );
   const [selection, select] = useRowState(
-    "project-selection",
+    "project-selection:" + message.project,
     matching.length === 1
       ? matching[0].id
       : projects.length && (matching.length || message.project === "?")

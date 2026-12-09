@@ -111,6 +111,17 @@ const conversationTurn = z.object({ id, seq: z.number().int(), prompt: str, repl
 export type ConversationTurn = z.infer<typeof conversationTurn>;
 const replyFile = z.object({ reference: str, canOpen: z.boolean(), canPreview: z.boolean() });
 export type ReplyFile = z.infer<typeof replyFile>;
+const projectMemoryUse = z.object({
+  id: z.number().int(), subject: str, cue: str, projectName: str, workspaceId:id, goal: str.nullable(),
+});
+export type ProjectMemoryUse = z.infer<typeof projectMemoryUse>;
+const projectMemoryDetail = z.object({
+  origin: z.enum(["learned", "chat", "settings", "correction"]),
+  current: z.boolean(),
+  currentRule: z.object({subject:str, cue:str, projectName:str}).nullable(),
+  sources: z.array(z.object({id, text:str, created:str})),
+});
+export type ProjectMemoryDetail = z.infer<typeof projectMemoryDetail>;
 const conversationRows = z.array(
   row({
     id,
@@ -121,6 +132,7 @@ const conversationRows = z.array(
     created: str,
     refs: z.array(row({ id, title: str })),
     images: z.array(id),
+    projectMemories: z.array(projectMemoryUse),
     quote: replyQuote.nullable(),
     approvalGoal: id.nullable(),
     approvalTotal: z.number().int().nullable(),
@@ -169,6 +181,8 @@ export const outputs: Record<string, ZodTypeAny> = {
   "POST /connector-subscriptions": id,
   "POST /connector-subscriptions/:id": z.boolean(),
   "POST /conversation/memory/:id": row({id}),
+  "GET /conversation/project-memory/:id": projectMemoryDetail,
+  "POST /conversation/project-memory/:id": row({id}),
   "GET /memory": z.array(memoryRow),
   "POST /memory/:id": row({ id }),
   "POST /memory/:id/forget": row({ id }),

@@ -29,7 +29,7 @@ async function project(name, value) {
 }
 try {
   const selected = await project("Harbor", marker);
-  await project("Forest", randomUUID());
+  const forest = await project("Forest", randomUUID());
   const samples = [
     "分析用户 alpha@example.test 昨天的日志，分析问题：两个子代理被打断",
     "分析用户 beta@example.test 今天的日志，分析问题：两个子代理被打断",
@@ -59,6 +59,10 @@ try {
   const suggestion = await send("查 delta@example.test 的日志，看看子代理为何中途停止。");
   assert.equal(suggestion.kind, "project");
   assert.equal(suggestion.project, selected.name);
+  const [match] = suggestion.projectMemories;
+  const detail = await api("/conversation/project-memory/" + match.id);
+  assert.equal(detail.origin, "learned");
+  assert.deepEqual(detail.sources.map(s => s.text), samples);
   await api("/conversation/projects/" + suggestion.id, {kind:"cancel"});
   await api("/settings", {memoryMode:"automatic"}, "PATCH");
   for (const unrelated of [
@@ -68,6 +72,7 @@ try {
     const card = await send(unrelated);
     assert.equal(card.kind, "project");
     assert.equal(card.project, "?");
+    assert.deepEqual(card.projectMemories, []);
     await api("/conversation/projects/" + card.id, {kind:"cancel"});
   }
   assert.equal((await api("/goals")).length, 3);
@@ -87,7 +92,15 @@ try {
   } while (Date.now() < end);
   assert.deepEqual(runs.map(r => r.status), ["succeeded"]);
   assert.equal((await api("/conversation")).filter(m => m.kind === "result" && m.body.includes(marker)).length, 1);
-  console.log("Confirmed suggestion after restart, unrelated and mixed cases stayed unassigned, one real run read the selected folder marker.");
+  const [used] = ack.projectMemories;
+  assert.equal(used.projectName, selected.name);
+  await api("/conversation/project-memory/" + used.id, {workspaceId:forest.id});
+  const next = await send("查 eta@example.test 的运行记录，排查子代理为什么中途停止。");
+  assert.equal(next.kind, "ack");
+  assert.equal(next.projectMemories[0].projectName, forest.name);
+  assert.equal((await api("/goals")).find(g => g.id === next.refs[0].id)?.workspace_id, forest.id);
+  assert.equal((await api("/goals")).find(g => g.id === goal.id)?.workspace_id, selected.id);
+  console.log("Verified three original selections, restart, paraphrase, different and mixed incidents, a real worker result, and routing to the corrected project.");
 } finally {
   await server.app.close();
   rmSync(root, {recursive:true, force:true});

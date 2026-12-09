@@ -132,6 +132,8 @@ test("an authorized repository can be watched after reopening an early version-3
     DROP TABLE gitlab_accounts;
     DROP TABLE gitlab_instances;
     ALTER TABLE main_tasks DROP COLUMN second_clock;
+    DROP TABLE project_memory_uses;
+    ALTER TABLE project_choice_patterns DROP COLUMN choices;
     DROP VIEW incident_project_memories;
     ALTER TABLE project_choice_patterns DROP COLUMN incident;
     DELETE FROM schema_migrations WHERE version > 37;

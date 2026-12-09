@@ -242,7 +242,7 @@ export function rememberedFolder(
     projects.filter((p) => p.name.toLowerCase() === folder.name.toLowerCase())
       .length === 1
   )
-    return { folder, subject: rules[0].subject };
+    return { folder, subject: rules[0].subject, rules: [...new Map(rules.map(r => [r.id, r])).values()] };
 }
 export function rememberAssignmentNotes(
   db: Store,

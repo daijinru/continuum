@@ -848,6 +848,104 @@ const offers = async (f: ChatFixture) =>
   (await f.request("/conversation")).filter((m: { origin: string }) =>
     m.origin.startsWith("project-memory-suggestion:"),
   );
+test("A project suggestion traces its three choices and a correction survives an automatic dispatch", async t => {
+  const f = await fixture(t);
+  const blue = await f.project("Blue"), green = await f.project("Green");
+  const examples = [1, 2, 3].map(n => "Inspect Orchid logs for batch " + n);
+  await chooseFor(f, blue.id, "Inspect Orchid logs for a previous batch");
+  await chooseFor(f, green.id);
+  for (const example of examples) await chooseFor(f, blue.id, example);
+  const [offer] = await offers(f);
+  await f.request("/conversation/memory/" + offer.id, {apply:true});
+  const ask = async () => {
+    const task = "Inspect fresh Orchid logs";
+    f.api.conversation.route = async () => [{...work(task, "?"), subject:"Orchid"}];
+    await f.send(task);
+    return (await f.request("/conversation")).at(-1);
+  };
+  const card = await ask();
+  assert.equal(card.project, "Blue");
+  assert.equal(card.projectMemories?.length, 1, "explain the suggested project on its card");
+  const [match] = card.projectMemories;
+  assert.deepEqual([match.subject,match.cue,match.projectName], ["Orchid","logs","Blue"]);
+  const path = "/conversation/project-memory/" + match.id;
+  const detail = await f.request(path);
+  assert.equal(detail.origin, "learned");
+  assert.deepEqual(detail.sources.map((s: {text:string}) => s.text), examples);
+  await f.request(path, {workspaceId:green.id});
+  await f.request(path, {workspaceId:green.id});
+  await f.restart();
+  const old = (await f.request("/conversation")).find((m: {id:string}) => m.id === card.id);
+  assert.deepEqual(old.projectMemories, card.projectMemories);
+  assert.equal(old.project, "Green");
+  assert.equal((await f.request(path)).current, false);
+  await f.request("/conversation/projects/" + card.id, {kind:"cancel"});
+  await f.request("/settings", {memoryMode:"automatic"}, "PATCH");
+  const receipt = await ask();
+  assert.equal(receipt.kind, "ack");
+  assert.equal(receipt.projectMemories[0].projectName, "Green");
+  const automatic = "/conversation/project-memory/" + receipt.projectMemories[0].id;
+  assert.equal((await f.request(automatic)).origin, "correction");
+  await f.request(automatic, {workspaceId:blue.id});
+  assert.equal((await f.request("/goals"))[0].workspace_id, green.id);
+  assert.equal((await ask()).projectMemories[0].projectName, "Blue");
+});
+
+test("Manually saved rules identify their source; stale cards cannot overwrite a later edit", async t => {
+  const f = await fixture(t);
+  const blue = await f.project("Blue"), green = await f.project("Green");
+  const id = key(), rule = {kind:"project", subject:"Orchid", cue:"logs"};
+  const save = (value:string,version:number) => f.request("/memory/" + id, {...rule,value,version});
+  const ask = async () => {
+    const text = "Inspect today's Orchid logs";
+    f.api.conversation.route = async () => [{...work(text,"?"),subject:"Orchid"}];
+    await f.send(text);
+    return (await f.request("/conversation")).at(-1);
+  };
+  await save(blue.id,0);
+  const card = await ask();
+  const path = "/conversation/project-memory/" + card.projectMemories[0].id;
+  assert.deepEqual(await f.request(path), {origin:"settings",current:true,currentRule:null,sources:[]});
+  await save(green.id,1);
+  for (const payload of [{workspaceId:blue.id},{forget:true}]) {
+    const response = await f.api.app.inject({method:"POST",url:"/api/v1"+path,
+      headers:{"x-continuum-token":f.api.token},payload});
+    assert.equal(response.statusCode,409);
+  }
+  await f.request("/conversation/projects/" + card.id,{kind:"cancel"});
+  const next = await ask();
+  assert.equal(next.project,"Green");
+  const forget = "/conversation/project-memory/" + next.projectMemories[0].id;
+  await f.request(forget,{forget:true});
+  await f.request(forget,{forget:true});
+  assert.deepEqual(await f.request("/memory"),[]);
+  const pending = (await f.request("/conversation")).find((m:{id:string}) => m.id === next.id);
+  assert.equal(pending.project,"?");
+  assert.equal(pending.projectMemories[0].projectName,"Green");
+  await f.request("/conversation/projects/" + next.id,{kind:"cancel"});
+  assert.deepEqual((await ask()).projectMemories,[]);
+});
+
+test("An upgraded learned rule links only to the selection the old database retained", async t => {
+  const f = await fixture(t);
+  const blue = await f.project("Blue");
+  for (let n=1; n<=3; n++) await chooseFor(f, blue.id, "Inspect Orchid logs for batch " + n);
+  const [offer] = await offers(f);
+  await f.request("/conversation/memory/" + offer.id,{apply:true});
+  // Recreate the v43 schema, which stored counts and a final proposal reference.
+  f.api.db.db.exec(`DROP TABLE project_memory_uses;
+    ALTER TABLE project_choice_patterns DROP COLUMN choices;
+    DELETE FROM schema_migrations WHERE version=44;`);
+  await f.restart();
+  const text = "Review new Orchid logs";
+  f.api.conversation.route = async () => [{...work(text,"?"),subject:"Orchid"}];
+  await f.send(text);
+  const card = (await f.request("/conversation")).at(-1);
+  const detail = await f.request("/conversation/project-memory/" + card.projectMemories[0].id);
+  assert.equal(detail.origin,"learned");
+  assert.deepEqual(detail.sources.map((s:{text:string}) => s.text),["Inspect Orchid logs for batch 3"]);
+});
+
 test("Account investigations learn a scoped incident and reuse it only for that work", async t => {
   const f = await fixture(t);
   const blue = await f.project("Blue");
