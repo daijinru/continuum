@@ -137,10 +137,11 @@ export class CodexAdapter implements AgentAdapter {
       if (!account.account) throw Error("请先完成本机 Codex 登录");
       const policy = {
         cwd: c.workspace,
-        sandbox: "workspace-write" as const,
-        approvalPolicy: c.managedCommission ? ("never" as const) : ("on-request" as const),
-        approvalsReviewer: "user" as const,
-      };
+        sandbox: "workspace-write",
+        approvalPolicy: c.managedCommission ? "never" : "on-request",
+        approvalsReviewer: c.managedCommission || process.env.CONTINUUM_MANUAL_APPROVALS === "1"
+          ? "user" : "auto_review",
+      } as const;
       const result = c.thread
         ? await rpc.call("thread/resume", { ...policy, threadId: c.thread })
         : await rpc.call("thread/start", policy);
@@ -181,7 +182,7 @@ export class CodexAdapter implements AgentAdapter {
             })),
           ],
           approvalPolicy: policy.approvalPolicy,
-          approvalsReviewer: "user",
+          approvalsReviewer: policy.approvalsReviewer,
           sandboxPolicy: {
             type: "workspaceWrite",
             writableRoots: [c.workspace],

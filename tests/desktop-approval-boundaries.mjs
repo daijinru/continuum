@@ -7,6 +7,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { expect } from "@playwright/test";
 import { checkMarkerCommand, liveDesktop, until } from "./live-desktop.mjs";
 
+process.env.CONTINUUM_MANUAL_APPROVALS = "1";
+
 const executable = realpathSync(process.argv[2] || resolve(
   "apps/desktop/dist/Continuum-darwin-" + process.arch,
   "Continuum.app/Contents/MacOS/Continuum",

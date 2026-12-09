@@ -36,7 +36,7 @@
 
 新建目标提供 `title, description, criteria[], workspaceId, provider`。启动请求提供 UUID 格式的 `key`；携带 `continue:true` 可继续上次已有线程。审批答复提供 `decision, version, key`。审批使用 approve、deny、defer。输入类请求用 answer 和 answers。失联核对使用 record、observed 和 note。过期或并发竞争返回 409。输入错误及策略拒绝返回 422。
 
-Codex 在已有项目使用按需审批。沙箱内的常规操作直接执行。新的审批带有 `single_use: 1`，需要用户答复。当 `GET /inbox/:id` 返回 `allow_for_session: true` 时，可提交 `decision: "approve_session"`。Codex 收到 `acceptForSession` 后，可在当前会话中对匹配的请求沿用这次决定。命令有遮盖时需先在本机核对并携带 `reviewKey`。以下本轮授权和委托授权适用于 `single_use: 0` 的历史请求。
+Codex 在已有项目使用按需审批（`on-request`），沙箱内的常规操作直接执行。新建或恢复会话时，默认由 Codex 自动审核符合条件的请求（`auto_review`）。需要手动审批时，可在启动 Continuum 服务时设置 `CONTINUUM_MANUAL_APPROVALS=1`。Codex 转交给用户的审批带有 `single_use: 1`。当 `GET /inbox/:id` 返回 `allow_for_session: true` 时，可提交 `decision: "approve_session"`。Codex 收到 `acceptForSession` 后，可在当前会话中对匹配的请求沿用这次决定。命令有遮盖时需先在本机核对并携带 `reviewKey`。以下本轮授权和委托授权适用于 `single_use: 0` 的历史请求。
 
 当待处理审批返回 `allow_for_run: 1` 时，可提交 `decision: "approve_run"`。它批准当前请求，并允许同一轮 Codex 执行中符合条件的待批命令和文件修改。每次答复都会重新检查项目授权。额外权限和补充信息继续单独询问。自动批准的决策记录用 `actor: "run_grant"` 标记，记录详情中的 `grant` 指向用户最初批准的请求。运行结束、断线或工作台重启后授权失效。
 

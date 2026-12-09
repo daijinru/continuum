@@ -14,6 +14,7 @@ import { expect } from "@playwright/test";
 import { checkMarkerCommand, liveDesktop, until } from "./live-desktop.mjs";
 
 // Opt-in live test. Uses the installed Codex and a fresh desktop profile.
+process.env.CONTINUUM_MANUAL_APPROVALS = "1";
 const root = realpathSync(mkdtempSync(join(tmpdir(), "continuum-resume-")));
 const project = join(root, "project");
 mkdirSync(project);
