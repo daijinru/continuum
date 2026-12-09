@@ -187,15 +187,19 @@ export function observeProjectChoice(
     cutoff,
   );
   db.run(
-    "UPDATE project_choice_patterns SET selections=0 WHERE subject=? AND cue=? AND workspace_id IS NOT ? AND selections>0",
+    `UPDATE project_choice_patterns SET selections=0,choices=CASE WHEN proposal IS NULL THEN '[]' ELSE choices END
+     WHERE subject=? AND cue=? AND workspace_id IS NOT ? AND selections>0`,
     subject,
     cue,
     project?.id ?? null,
   );
   if (!project || hasProjectMemory(db, subject, cue)) return;
   const pattern = db.one(
-    `INSERT INTO project_choice_patterns(subject,cue,workspace_id,selections,last_choice,incident) VALUES(?,?,?,1,?,?)
+    `INSERT INTO project_choice_patterns(subject,cue,workspace_id,selections,last_choice,incident,choices) VALUES(?,?,?,1,?,?,json_array(?))
      ON CONFLICT(subject,cue,workspace_id) DO UPDATE SET
+       choices=CASE WHEN proposal IS NOT NULL THEN choices
+                    WHEN selections=0 OR incident<>excluded.incident THEN excluded.choices
+                    ELSE json_insert(choices,'$[#]',json_extract(excluded.choices,'$[0]')) END,
        selections=CASE WHEN incident=excluded.incident THEN min(3,selections+1) ELSE 1 END,
        last_choice=excluded.last_choice,incident=excluded.incident
      WHERE incident=excluded.incident OR proposal IS NULL
@@ -205,6 +209,7 @@ export function observeProjectChoice(
     project.id,
     new Date().toISOString(),
     Number(investigation?.incident === true),
+    answer,
   );
   if (!pattern || pattern.proposal || pattern.selections < 3) return;
   const body =

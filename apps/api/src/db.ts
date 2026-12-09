@@ -116,6 +116,7 @@ export class Store {
       "041_gitlab_settings.sql",
       "042_twice_daily.sql",
       "043_incident_project_memories.sql",
+      "044_project_memory_uses.sql",
     ].entries()) {
       const version = index + 1;
       const migrated =

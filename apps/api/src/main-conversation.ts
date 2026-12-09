@@ -1,3 +1,4 @@
+import { recordProjectMatch, type ProjectMatch } from "./project-memory-uses.ts";
 import { declaredAssignmentProject, projectSourceForAction, readsLocalRecords, requestsNextRecordBatch } from "./assignment-source.ts";
 import { connectorMessage } from "./connectors/conversation.ts";
 import { directStatus, statusTargets } from "./progress-request.ts";
@@ -136,6 +137,8 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
       END quote,
       substr(p.origin,7) nextApproval, json_extract(q.intent,'$.project') project, coalesce(q.resolved_by,h.resolved_by,mr.receipt,ia.answer_id) resolvedBy,
       (SELECT json_group_array(id ORDER BY position) FROM conversation_images WHERE message_id=m.id) images,
+      (SELECT json_group_array(json_object('id',u.id,'subject',u.subject,'cue',u.cue,'projectName',u.project_name,'workspaceId',u.workspace_id,'goal',g.title) ORDER BY u.id)
+       FROM project_memory_uses u LEFT JOIN goals g ON g.id=u.goal_id WHERE u.message_id=m.id) projectMemories,
       h.resolved_at directoryResolvedAt,
       w.path directoryPath, (g.state='active' AND w.enabled=1) canRecover,
       CASE WHEN source.id IS NOT NULL THEN json_object(
@@ -167,7 +170,7 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
       const quote = m.quote && JSON.parse(m.quote);
       if (quote?.type === "message") quote.text = readableMessage(quote.role, quote.kind, quote.text);
       return {...m, body:readableMessage(m.role,m.kind,m.body), images:JSON.parse(m.images), quote,
-        refs:JSON.parse(m.refs), quotedRecords:m.quotedRecords && JSON.parse(m.quotedRecords)};
+        projectMemories:JSON.parse(m.projectMemories), refs:JSON.parse(m.refs), quotedRecords:m.quotedRecords && JSON.parse(m.quotedRecords)};
     });
 }
 function currentRunScope(db: Store, r: Row, checkPreferences: boolean) {
@@ -1398,6 +1401,7 @@ export class MainConversation {
       const resolveSelection = selection && actions.some(targetsGoal);
       if (resolveSelection && db.one("SELECT id FROM main_messages WHERE origin=?", receipt))
         throw new Problem(say("This clarification was already answered. Check the latest message."), 409);
+      const usedProjects: {match: ProjectMatch; goal: string}[] = [];
       let remaining: string | undefined;
       const user = post(
         db,
@@ -1495,9 +1499,10 @@ export class MainConversation {
               matches[0].enabled &&
               mentions(source, hint) &&
               (mentions(a.text, hint) || sameName(name, hint))
-            )
+            ) {
               project = matches[0];
-            else if (remembered && mode === "automatic") project = remembered.folder;
+              remembered = undefined;
+            } else if (remembered && mode === "automatic") project = remembered.folder;
             else {
               when(a, instant);
               const question = remembered ? say("For “{0}”, your memory for “{1}” suggests “{2}”. Use this project or choose another.", a.text, remembered.subject, remembered.folder.name) :
@@ -1515,6 +1520,7 @@ export class MainConversation {
                 "project:" + uid(),
                 user,
               );
+              if (remembered) recordProjectMatch(db, id, remembered);
               saveProjectQuestion(db, id, user, {...a, project: remembered?.folder.name ?? hint,
                 activity: observeChoices && actions.length === 1 && !remembered ? a.activity ?? "" : undefined}, brief, instant.toISOString());
               continue;
@@ -1525,7 +1531,8 @@ export class MainConversation {
           const created = this.accept(a, instant, project, imageMessage, brief);
           links.push(created.goal);
           if (a.type === "work" && mode === "automatic") rememberAssignmentNotes(db,created.goal,records);
-          answers.push(created.answer + (remembered && project?.id === remembered.folder.id ? say(" Used your saved project for “{0}”.",remembered.subject) : ""));
+          if (remembered) usedProjects.push({match:remembered, goal:created.goal});
+          answers.push(created.answer + (remembered ? say(" Used your saved project for “{0}”.",remembered.subject) : ""));
           continue;
         }
         const g = this.s.goal(a.target);
@@ -1692,8 +1699,8 @@ export class MainConversation {
         db.run("INSERT INTO main_refs VALUES(?,?)", user, goal);
       if (material?.kind === "complete" && links.length === 1) linkMaterialAssignment(db,user,links[0]);
       const repeatSelection = selection && actions.length === 1 && actions[0].type === "clarify";
-      if (answers.length)
-        post(
+      if (answers.length) {
+        const message = post(
           db,
           "assistant",
           actions.every((a) => a.type === "status")
@@ -1707,6 +1714,8 @@ export class MainConversation {
             : pendingControl ? ["control-question", user, pendingControl.type, pendingControl.workload].filter(Boolean).join(":") : "ack:" + user,
           user,
         );
+        for (const {match,goal} of usedProjects) recordProjectMatch(db, message, match, goal);
+      }
       if (otherQuestion)
         post(db,"assistant","question",say("For “{0}”: {1}",otherQuestion.clause!,otherQuestion.text),[],"additional-question:"+user,user);
       if (remaining && followup) askRemaining(db,followup,user,remaining);
