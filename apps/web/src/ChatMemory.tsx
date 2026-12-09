@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useId, useState } from "react";
 import { ArrowUpRight, Bookmark, Plus } from "lucide-react";
 import type { MemoryManagerView } from "../../../packages/contracts/src/outputs.ts";
 import { msg } from "./i18n.ts";
@@ -80,6 +80,8 @@ export function ChatMemory({
   standalone?: boolean;
 }) {
   const { notice } = useApp();
+  const helpId = useId();
+  const enabledProjects = projects.filter((p) => p.enabled);
   const [refresh, invalidate] = useState(0);
   useEffect(() => {
     const changed = () => invalidate((n) => n + 1);
@@ -197,6 +199,7 @@ export function ChatMemory({
             {msg("Memory type")}
             <select
               autoFocus
+              aria-describedby={helpId + "-type"}
               value={kind}
               onChange={(e) => {
                 setAll(false);
@@ -210,15 +213,28 @@ export function ChatMemory({
               ))}
             </select>
           </label>
+          <small id={helpId + "-type"} className="memory-field-help">
+            {msg(
+              "Use Project association to remember where to work, Project knowledge for facts, and Reporting preference for how to write results.",
+            )}
+          </small>
           {kind === "preference" && (
-            <label>
-              <input
-                type="checkbox"
-                checked={all}
-                onChange={(e) => setAll(e.target.checked)}
-              />
-              {msg("All assignments in this profile")}
-            </label>
+            <>
+              <label>
+                <input
+                  type="checkbox"
+                  aria-describedby={helpId + "-scope"}
+                  checked={all}
+                  onChange={(e) => setAll(e.target.checked)}
+                />
+                {msg("All assignments in this profile")}
+              </label>
+              <small id={helpId + "-scope"} className="memory-field-help">
+                {msg(
+                  "Check this to make it your default reporting style. Leave it unchecked to choose a subject below.",
+                )}
+              </small>
+            </>
           )}
           {!all && (
             <>
@@ -228,13 +244,29 @@ export function ChatMemory({
                   required
                   maxLength={80}
                   name="subject"
+                  aria-describedby={helpId + "-subject"}
                   defaultValue={editing.subject}
                 />
               </label>
+              <small id={helpId + "-subject"} className="memory-field-help">
+                {msg(
+                  "Enter a product, component, or topic you mention in requests. For “investigate a subagent interruption”, enter “subagent”.",
+                )}
+              </small>
               <label>
                 {msg("Activity keyword (optional)")}
-                <input maxLength={80} name="cue" defaultValue={editing.cue} />
+                <input
+                  maxLength={80}
+                  name="cue"
+                  defaultValue={editing.cue}
+                  aria-describedby={helpId + "-cue"}
+                />
               </label>
+              <small id={helpId + "-cue"} className="memory-field-help">
+                {msg(
+                  "Enter a word such as “interruption” to limit this memory to that kind of work. Leave it blank to match by subject alone.",
+                )}
+              </small>
             </>
           )}
           {kind === "project" ? (
@@ -243,19 +275,18 @@ export function ChatMemory({
               <select
                 required
                 name="value"
+                aria-describedby={helpId + "-value"}
                 key="project"
                 defaultValue={
                   editing.kind === kind ? (editing.value ?? "") : ""
                 }
               >
                 <option value="">{msg("Choose a project")}</option>
-                {projects
-                  .filter((p) => p.enabled)
-                  .map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} · {p.path}
-                    </option>
-                  ))}
+                {enabledProjects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} · {p.path}
+                  </option>
+                ))}
               </select>
             </label>
           ) : (
@@ -265,11 +296,27 @@ export function ChatMemory({
                 required
                 maxLength={400}
                 name="value"
+                aria-describedby={helpId + "-value"}
                 key={kind}
                 defaultValue={editing.kind === kind ? editing.value : ""}
               />
             </label>
           )}
+          <small id={helpId + "-value"} className="memory-field-help">
+            {msg(
+              kind === "project"
+                ? "Choose the project folder that contains the files for this task, such as the folder with the subagent logs."
+                : kind === "fact"
+                  ? "Write one fact that will help with future work. For example, “Subagent logs are stored in logs/agents/.”"
+                  : "Describe how you want the result written. For example, “Start with the conclusion, then list the supporting evidence.”",
+            )}
+            {kind === "project" &&
+              !enabledProjects.length &&
+              " " +
+                msg(
+                  "To make a project available here, add or enable it in Settings → Authorized projects.",
+                )}
+          </small>
           <button>{msg("Save memory")}</button>
           <button type="button" onClick={() => edit(undefined)}>
             {msg("Cancel")}
