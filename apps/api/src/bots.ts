@@ -8,15 +8,29 @@ import { say } from "./language.ts";
 export function listBots(db: Store) {
   return db
     .all(
-      `SELECT id,name,role,provider,revision,
+      `SELECT id,name,role,provider,revision,(SELECT avatar FROM bot_avatars WHERE bot_id=bots.id) avatar,
     coalesce(l.daily_runs,0) dailyRuns,coalesce(l.daily_tokens,0) dailyTokens,EXISTS(SELECT 1 FROM routing_bots WHERE bot_id=bots.id) automatic FROM bots LEFT JOIN bot_limits l ON l.bot_id=id ORDER BY bots.rowid`,
     )
-    .map((b) => ({ ...b, id: b.id, name: b.name, automatic: !!b.automatic }));
+    .map((b) => ({
+      ...b,
+      id: b.id,
+      name: b.name,
+      avatar: b.avatar ?? undefined,
+      automatic: !!b.automatic,
+    }));
 }
 
 export function saveBot(db: Store, body: unknown, id?: string) {
-  const { name, role, provider, memory, automatic, dailyRuns, dailyTokens } =
-    botProfile.parse(body);
+  const {
+    name,
+    avatar,
+    role,
+    provider,
+    memory,
+    automatic,
+    dailyRuns,
+    dailyTokens,
+  } = botProfile.parse(body);
   if (db.one("SELECT 1 FROM bots WHERE name=? AND id<>?", name, id ?? ""))
     throw new Problem(say("Choose a different Bot name."), 409);
   if (id) {
@@ -58,6 +72,11 @@ export function saveBot(db: Store, body: unknown, id?: string) {
     id,
     dailyRuns,
     dailyTokens,
+  );
+  db.run(
+    "INSERT INTO bot_avatars VALUES(?,?) ON CONFLICT(bot_id) DO UPDATE SET avatar=excluded.avatar",
+    id,
+    avatar,
   );
   if (automatic) db.run("INSERT OR IGNORE INTO routing_bots VALUES(?)", id);
   else db.run("DELETE FROM routing_bots WHERE bot_id=?", id);
@@ -115,6 +134,7 @@ export function botDetail(db: Store, id: string) {
   return {
     ...bot,
     ...botUsage(db, id),
+    avatar: db.one("SELECT avatar FROM bot_avatars WHERE bot_id=?", id)?.avatar,
     automatic: !!db.one("SELECT 1 FROM routing_bots WHERE bot_id=?", id),
     messages,
   };

@@ -2417,6 +2417,10 @@ dialog.watch-drawer {
 .bot-compose { display:flex; align-items:flex-end; gap:8px; border:1px solid var(--line); padding:9px; background:var(--paper); border-radius:14px; }
 .bot-compose textarea { resize:vertical; border:0; background:transparent; flex:1; min-width:0; }
 .bot-compose button { padding:8px; border-radius:50%; }
+.bot-identity { display:grid; grid-template-columns:6rem minmax(0,1fr); align-items:end; gap:12px; }
+.bot-options { border-block:1px solid var(--rule); margin-block:12px; }
+.bot-options summary { cursor:pointer; font-weight:550; padding-block:12px; }
+.bot-portrait { font-size:2.2rem; margin-bottom:10px; }
 .bot-limits { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
 label.bot-auto { display:flex; align-items:center; gap:8px; }
 label.bot-auto input { width:auto; margin:0; }
