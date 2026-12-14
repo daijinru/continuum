@@ -36,7 +36,10 @@ export function saveBot(db: Store, body: unknown, id?: string) {
   if (db.one("SELECT 1 FROM bots WHERE name=? AND id<>?", name, id ?? ""))
     throw new Problem(say("Choose a different Bot name."), 409);
   if (id) {
-    db.must("SELECT id FROM bots WHERE id=?", id);
+    const previous = db.must(
+      "SELECT provider,revision FROM bots WHERE id=?",
+      id,
+    );
     if (
       db.one(
         `SELECT 1 FROM bot_goals b JOIN user_messages u ON u.goal_id=b.goal_id
@@ -50,14 +53,45 @@ export function saveBot(db: Store, body: unknown, id?: string) {
         say("Wait for the current Bot reply before editing."),
         409,
       );
+    const before = botFolders(db, id);
+    saveFolders(db, id, provider, folders);
+    // A revision identifies a CLI environment, so labels and budgets can change in place.
+    const reset =
+      provider !== previous.provider ||
+      JSON.stringify(before) !== JSON.stringify(botFolders(db, id));
     db.run(
-      "UPDATE bots SET name=?,role=?,memory=?,provider=?,revision=revision+1 WHERE id=?",
+      "UPDATE bots SET name=?,role=?,memory=?,provider=?,revision=revision+? WHERE id=?",
       name,
       redact(role),
       redact(memory),
       provider,
+      Number(reset),
       id,
     );
+    if (!reset) {
+      const chat = db.one(
+        "SELECT goal_id FROM bot_goals WHERE bot_id=? AND chat_revision=?",
+        id,
+        previous.revision,
+      );
+      if (chat) {
+        // Public assignments and historical chats retain their saved profiles.
+        db.run(
+          "UPDATE bot_profiles SET name=?,role=?,memory=? WHERE goal_id=?",
+          name,
+          redact(role),
+          redact(memory),
+          chat.goal_id,
+        );
+        const title = "Bot · " + name;
+        db.run(
+          "UPDATE goals SET title=?,description=? WHERE id=?",
+          title,
+          title,
+          chat.goal_id,
+        );
+      }
+    }
   } else {
     id = uid();
     db.run(
@@ -68,6 +102,7 @@ export function saveBot(db: Store, body: unknown, id?: string) {
       redact(memory),
       provider,
     );
+    saveFolders(db, id, provider, folders);
   }
   db.run(
     "INSERT INTO bot_limits VALUES(?,?,?) ON CONFLICT(bot_id) DO UPDATE SET daily_runs=excluded.daily_runs,daily_tokens=excluded.daily_tokens",
@@ -80,7 +115,6 @@ export function saveBot(db: Store, body: unknown, id?: string) {
     id,
     avatar,
   );
-  saveFolders(db, id, provider, folders);
   if (automatic) db.run("INSERT OR IGNORE INTO routing_bots VALUES(?)", id);
   else db.run("DELETE FROM routing_bots WHERE bot_id=?", id);
   return id;
