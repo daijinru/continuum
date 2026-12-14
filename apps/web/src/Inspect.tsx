@@ -24,6 +24,7 @@ import {
   type Data,
 } from "./lib.tsx";
 import { Limits } from "./Goals.tsx";
+import { MainExecutor } from "./MainExecutor.tsx";
 import { ModelRouting, Selection } from "./ModelRouting.tsx";
 import { TokenUsage } from "./TokenUsage.tsx";
 import { RestartService } from "./RestartService.tsx";
@@ -652,7 +653,7 @@ function settingsGroups(d: Data, notice: (message: string) => void, appearance: 
         <TokenUsage label={msg("Main chat · Message interpretation")} usage={d.usage.conversation} />
         <TokenUsage label={msg("All assignments · Execution and filtering")} usage={d.usage.goals} />
         <p className="muted">{msg("Totals cover usage reported by the CLIs. Missing records may still have incurred usage. Reminders and quick progress checks do not call a model.")}</p>
-        <ModelRouting chat={d.chatProvider} work={d.workProvider} />
+        <ModelRouting provider={d.provider} />
       </>),
       panel("Executor connections", <>
         {d.connections.map((connection: Data) => {
@@ -677,21 +678,12 @@ function settingsGroups(d: Data, notice: (message: string) => void, appearance: 
             </div>
           );
         })}
-        <Form key={d.chatProvider + ":" + d.workProvider} onSubmit={async f => {
-          await api("/settings", { chatProvider: field(f, "chatProvider"), workProvider: field(f, "workProvider") }, "PATCH");
+        <Form key={d.provider} onSubmit={async f => {
+          await api("/settings", { provider: field(f, "provider") }, "PATCH");
           notice(msg("Executor settings saved"));
         }}>
-          <div className="formrow">
-            {(["chatProvider", "workProvider"] as const).map(name =>
-              <label key={name}>{msg(name === "chatProvider" ? "Chat and Trending filtering" : "New assignments")}
-                <select name={name} defaultValue={d[name] ?? "codex"}>
-                  <option value="codex">Codex</option>
-                  <option value="claude">Claude Code</option>
-                </select>
-              </label>
-            )}
-          </div>
-          <p className="muted">{msg("Existing assignments keep their executor. Claude Code can read and edit project files. Shell commands, browsing and interactive approvals are unavailable.")}</p>
+          <MainExecutor provider={d.provider} />
+          <p className="muted">{msg("Claude Code can read and edit project files. Shell commands, browsing and interactive approvals are unavailable.")}</p>
           <button>{msg("Save executor settings")}</button>
         </Form>
       </>),

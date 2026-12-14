@@ -49,11 +49,6 @@ export const botDetail = botSummary.extend({
 export type Bot = z.infer<typeof botSummary>;
 export type BotDetail = z.infer<typeof botDetail>;
 
-const model = z
-  .string()
-  .trim()
-  .max(128)
-  .regex(/^([A-Za-z0-9][A-Za-z0-9._:/-]*)?$/);
 export const mainBotInput = z
   .object({
     role: z.string().trim().max(1000),
@@ -61,10 +56,7 @@ export const mainBotInput = z
     folders: botProfile.shape.folders.optional(),
     dailyRuns: botProfile.shape.dailyRuns.optional(),
     dailyTokens: botProfile.shape.dailyTokens.optional(),
-    chatProvider: botProfile.shape.provider,
-    workProvider: botProfile.shape.provider,
-    chatModel: model.default(""),
-    workModel: model.default(""),
+    provider: botProfile.shape.provider,
   })
   .strict();
 export const mainBotView = mainBotInput.extend({

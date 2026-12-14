@@ -498,7 +498,7 @@ test("Bot preferences preserve private threads, execution environment changes is
 test("Main Bot owns ordinary work without a custom Bot and keeps a single conversation", async (t) => {
   const f = await fixture(t);
   const main = await f.request("/main-bot");
-  assert.equal(main.workProvider, "codex");
+  assert.equal(main.provider, "codex");
   assert.deepEqual(await f.request("/bots"), []);
   await f.request("/bots/" + main.id, undefined, undefined, 404);
   await f.request("/bots/" + main.id, profile, "PATCH", 404);
@@ -511,22 +511,19 @@ test("Main Bot owns ordinary work without a custom Bot and keeps a single conver
   const settings = {
     role: "计划负责人",
     memory: "摘要优先",
-    chatProvider: "claude",
-    workProvider: "codex",
-    chatModel: "sonnet",
-    workModel: "sample-main",
+    provider: "codex",
   };
   await f.request("/main-bot", settings, "PATCH");
   await f.restart();
   assert.equal((await f.request("/main-bot")).id, main.id);
-  assert.equal((await f.request("/settings")).chatProvider, "claude");
+  assert.equal((await f.request("/settings")).provider, "codex");
   f.api.conversation.route = async (input, meter) => {
     assert.equal(input.bots, undefined);
     assert.deepEqual(input.mainBot, {
       role: settings.role,
       notes: settings.memory,
     });
-    assert.equal(meter.model, "sonnet");
+    assert.equal(meter.provider, "codex");
     return [
       {
         type: "work",
@@ -539,10 +536,10 @@ test("Main Bot owns ordinary work without a custom Bot and keeps a single conver
     ];
   };
   await f.api.conversation.send({ key: uid(), text: "制定计划" });
-  await f.request("/settings", { workProvider: "claude" }, "PATCH");
-  assert.equal((await f.request("/main-bot")).workModel, "");
+  await f.request("/settings", { provider: "claude" }, "PATCH");
+  assert.equal((await f.request("/main-bot")).provider, "claude");
   await f.api.worker.tick();
-  assert.equal(f.runs[0].model, settings.workModel);
+  assert.equal(f.runs[0].model, undefined);
   assert.match(f.runs[0].instruction, /计划负责人/);
   assert.match(f.runs[0].instruction, /摘要优先/);
   assert.equal(f.api.s.run(f.runs[0].id).provider, "codex");
@@ -560,6 +557,37 @@ test("Main Bot owns ordinary work without a custom Bot and keeps a single conver
   finish(f.runs[1]);
 });
 
+test("upgrade keeps the Main Bot work executor and only honors pinned models on existing work", async (t) => {
+  const f = await fixture(t);
+  await f.request("/main-bot", { role: "", provider: "claude" }, "PATCH");
+  const old = f.api.s.commission("old", uid());
+  const db = f.api.db;
+  db.run("INSERT INTO main_goal_models VALUES(?,?)", old.id, "sonnet");
+  db.run(
+    "UPDATE settings SET config=json_set(config,'$.workProvider','claude','$.chatProvider','codex')",
+  );
+  db.run("UPDATE main_bot SET chat_model='sample-main',work_model='sonnet'");
+  db.run("DELETE FROM schema_migrations WHERE version=54");
+  await f.restart();
+  const settings = await f.request("/settings");
+  assert.equal(settings.provider, "claude");
+  assert.equal(settings.chatProvider, undefined);
+  assert.equal(settings.workProvider, undefined);
+  const main = await f.request("/main-bot");
+  assert.equal(main.provider, "claude");
+  assert.equal(main.workModel, undefined);
+  assert.equal(main.chatModel, undefined);
+  assert.equal(execMeter(f.api.db, null).provider, "claude");
+  await f.request("/settings", { chatProvider: "codex" }, "PATCH", 422);
+  await f.api.worker.tick();
+  assert.equal(f.runs[0].model, "sonnet");
+  finish(f.runs[0]);
+  assert.equal(f.api.s.commission("new", uid()).provider, "claude");
+  await f.api.worker.tick();
+  assert.equal(f.runs[1].model, undefined);
+  finish(f.runs[1]);
+});
+
 test("Main Bot uses configured roots for project work without extending them to other Bots or explicit outside projects", async (t) => {
   const f = await fixture(t);
   const folder = (name: string) =>
@@ -573,14 +601,14 @@ test("Main Bot uses configured roots for project work without extending them to 
   ];
   const settings = {
     role: "项目助理",
-    chatProvider: "codex",
-    workProvider: "codex",
+    provider: "codex",
     folders,
   };
   const old = f.api.s.commission("prior assignment", uid());
   await f.request("/main-bot", settings, "PATCH");
-  await f.request("/settings", { workProvider: "claude" }, "PATCH", 422);
-  assert.equal((await f.request("/settings")).workProvider, "codex");
+  await f.request("/settings", { provider: "claude" }, "PATCH", 422);
+  await f.request("/main-bot", { role: "", provider: "claude" }, "PATCH", 422);
+  assert.equal((await f.request("/settings")).provider, "codex");
   await f.restart();
   assert.deepEqual((await f.request("/main-bot")).folders, folders);
   await f.api.worker.tick();
@@ -637,8 +665,7 @@ test("Main Bot limits combine conversation calls and execution but leave local c
   const f = await fixture(t);
   const settings = {
     role: "",
-    chatProvider: "claude",
-    workProvider: "claude",
+    provider: "claude",
     dailyRuns: 2,
     dailyTokens: 0,
   };
@@ -691,7 +718,7 @@ test("Main Bot checks reported tokens before retry and does not count blocked at
   const f = await fixture(t);
   await f.request(
     "/main-bot",
-    { role: "", chatProvider: "codex", workProvider: "codex", dailyTokens: 30 },
+    { role: "", provider: "codex", dailyTokens: 30 },
     "PATCH",
   );
   const db = f.api.db;

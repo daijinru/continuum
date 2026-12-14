@@ -10,13 +10,12 @@ import type { Store, Row } from "./db.ts";
 import type { Service } from "./service.ts";
 
 export function mainBot(db: Store) {
-  return db.must(`SELECT b.*, m.chat_model chatModel,m.work_model workModel
+  return db.must(`SELECT b.*
     FROM main_bot m JOIN bots b ON b.id=m.bot_id`);
 }
 
 export function mainBotView(s: Service) {
-  const { id, role, memory, chatModel, workModel } = mainBot(s.db);
-  const { chatProvider, workProvider } = s.config();
+  const { id, role, memory, provider } = mainBot(s.db);
   const folders = botFolders(s.db, id).map(({ path, writable }) => ({
     path,
     writable,
@@ -27,47 +26,29 @@ export function mainBotView(s: Service) {
     role,
     memory,
     folders,
-    chatProvider,
-    workProvider,
-    chatModel,
-    workModel,
+    provider,
   };
 }
 
-// Settings and the main chat editor share one pair of provider choices.
-// Changing a provider in Settings clears only its old model override.
 export function updateSettings(s: Service, patch: Row) {
   const previous = s.config();
-  const next = { ...previous, ...patch };
-  s.db.run("UPDATE settings SET config=?", JSON.stringify(next));
-  if (previous.workProvider !== next.workProvider) {
-    validateFolderAccess(next.workProvider, botFolders(s.db, mainBot(s.db).id));
-    s.db.run(
-      "UPDATE bots SET provider=? WHERE id IN (SELECT bot_id FROM main_bot)",
-      next.workProvider,
-    );
-    s.db.run("UPDATE main_bot SET work_model=''");
+  const { provider, ...config } = { ...previous, ...patch };
+  if (provider !== previous.provider) {
+    const { id } = mainBot(s.db);
+    validateFolderAccess(provider, botFolders(s.db, id));
+    s.db.run("UPDATE bots SET provider=? WHERE id=?", provider, id);
   }
-  if (previous.chatProvider !== next.chatProvider)
-    s.db.run("UPDATE main_bot SET chat_model=''");
-  return next;
+  s.db.run("UPDATE settings SET config=?", JSON.stringify(config));
+  return { ...config, provider };
 }
 
 export function saveMainBot(s: Service, body: unknown) {
-  const {
-    role,
-    memory,
-    folders,
-    dailyRuns,
-    dailyTokens,
-    chatProvider,
-    workProvider,
-    chatModel,
-    workModel,
-  } = mainBotInput.parse(body);
+  const { role, memory, folders, dailyRuns, dailyTokens, provider } =
+    mainBotInput.parse(body);
   return s.db.tx(() => {
     const { id } = mainBot(s.db);
-    if (folders) saveFolders(s.db, id, workProvider, folders);
+    if (folders) saveFolders(s.db, id, provider, folders);
+    else validateFolderAccess(provider, botFolders(s.db, id));
     if (dailyRuns !== undefined || dailyTokens !== undefined) {
       const limits = botUsage(s.db, id);
       saveLimits(
@@ -77,16 +58,12 @@ export function saveMainBot(s: Service, body: unknown) {
         dailyTokens ?? limits.dailyTokens,
       );
     }
-    updateSettings(s, { chatProvider, workProvider });
     s.db.run(
-      "UPDATE bots SET role=?,memory=? WHERE id IN (SELECT bot_id FROM main_bot)",
+      "UPDATE bots SET role=?,memory=?,provider=? WHERE id=?",
       redact(role),
       redact(memory),
-    );
-    s.db.run(
-      "UPDATE main_bot SET chat_model=?,work_model=?",
-      chatModel,
-      workModel,
+      provider,
+      id,
     );
     return mainBotView(s);
   });

@@ -16,16 +16,15 @@ export function Selection({ choice }: { choice: Data }) {
     </>
   );
 }
-type Providers = { chat: string; work: string };
-function Catalog({ chat, work }: Providers) {
+type Props = { provider: string };
+function Catalog({ provider }: Props) {
   const { data, error } = useData<Data>("/models");
   if (!data) return <Status error={error} />;
   return (
     <>
-      {[chat, work].includes("claude") && (
+      {provider === "claude" ? (
         <p>{msg("Claude Code uses its default model.")}</p>
-      )}
-      {(chat !== "claude" || work !== "claude") && (
+      ) : (
         <>
           <h3>{msg("Codex model selection")}</h3>
           {data.models.length ? (
@@ -93,7 +92,7 @@ function Catalog({ chat, work }: Providers) {
     </>
   );
 }
-export function ModelRouting(props: Providers) {
+export function ModelRouting(props: Props) {
   const [open, setOpen] = useState(false);
   return (
     <details onToggle={(e) => setOpen(e.currentTarget.open)}>

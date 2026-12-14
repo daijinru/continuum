@@ -29,7 +29,6 @@ import type {
 
 type Meter = ((counts: TokenCounts) => void) & {
   provider?: "codex" | "claude";
-  model?:string;
   check?:()=>void;
   begin?: (choice: ModelSelection, workload: Workload) => void;
   end?: (ok: boolean) => void;
@@ -88,9 +87,9 @@ async function structured<T>(
   const dir = await mkdtemp(join(tmpdir(), "continuum-interpret-"));
   try {
     if (meter.provider === "claude") {
-      meter.begin?.({model: meter.model || "Claude Code"}, tier);
+      meter.begin?.({model: "Claude Code"}, tier);
       try {
-        const result = validate(await interpretClaude(dir, prompt, schema, meter, meter.model));
+        const result = validate(await interpretClaude(dir, prompt, schema, meter));
         meter.end?.(true);
         return result;
       } catch (error) {
@@ -100,7 +99,7 @@ async function structured<T>(
     }
     await writeFile(join(dir, "schema.json"), JSON.stringify(schema));
     // Isolated exec ignores user provider configuration and uses OpenAI.
-    const choice = meter.model ? {model:meter.model} : selectModel(await modelCatalog("openai"), tier);
+    const choice = selectModel(await modelCatalog("openai"), tier);
     const attempt = async (selected: ModelSelection) => {
       meter.begin?.(selected, tier);
       try {
@@ -171,7 +170,7 @@ async function structured<T>(
     try {
       return await attempt({ ...choice, fallback: !choice.model });
     } catch (e) {
-      if (meter.model || !(e instanceof UnavailableModel)) throw e;
+      if (!(e instanceof UnavailableModel)) throw e;
       expireCatalog("openai");
       return await attempt({ fallback: true });
     }

@@ -2,6 +2,7 @@ import type {
   Workload,
   ModelSelection,
 } from "../../../packages/agent-core/src/index.ts";
+import { mainBot } from "./main-bot.ts";
 import { checkMainLimit } from "./bot-budget.ts";
 import { type Store, now, uid } from "./db.ts";
 import type { TokenCounts } from "../../../packages/agent-core/src/index.ts";
@@ -45,11 +46,7 @@ export function execMeter(db: Store, goal: string | null) {
       });
     },
     {
-      model: db.must("SELECT chat_model FROM main_bot").chat_model || undefined,
-      provider:
-        db.must(
-          "SELECT json_extract(config,'$.chatProvider') AS provider FROM settings",
-        ).provider ?? "codex",
+      provider: mainBot(db).provider,
       check: () => checkMainLimit(db),
       begin(choice: ModelSelection, workload: Workload) {
         // Model lookup can yield. Recheck just before recording this call.
