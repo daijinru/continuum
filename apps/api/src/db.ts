@@ -127,6 +127,7 @@ export class Store {
       "052_bot_folders.sql",
       "053_main_bot.sql",
       "054_one_executor.sql",
+      "055_bot_folder_errors.sql",
     ].entries()) {
       const version = index + 1;
       const migrated =

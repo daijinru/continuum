@@ -428,6 +428,32 @@ test("reject incompatible folder permissions, disabled projects, aliases and cha
   assert.equal(f.api.db.all("SELECT * FROM bot_blocks").length, 3);
 });
 
+test("a v54 profile missing the folder error table can reopen and continue a custom Bot chat", async (t) => {
+  const f = await fixture(t);
+  const path = realpathSync(mkdtempSync(join(f.api.db.home, "project")));
+  const folders = [{ path, writable: false }];
+  const id = await f.request("/bots", { ...profile, folders });
+  const url = "/bots/" + id;
+  const send = async (text: string) => {
+    await f.request(url + "/messages", { key: uid(), text });
+    await f.api.worker.tick();
+    finish(f.runs.at(-1)!, text + " reply");
+  };
+  await send("first");
+
+  // Some profiles recorded v52 with only bot_folders and bot_goal_folders.
+  f.api.db.run("DROP TABLE bot_folder_errors");
+  f.api.db.run("DELETE FROM schema_migrations WHERE version>54");
+  await f.restart();
+  assert.equal((await f.request("/bots"))[0].id, id);
+  const bot = await f.request(url);
+  assert.deepEqual(bot.folders, folders);
+  assert.equal(bot.messages[0].reply, "first reply");
+  await send("next");
+  await f.restart();
+  assert.equal((await f.request(url)).messages[1].reply, "next reply");
+});
+
 test("a private chat with a removed folder can be edited without leaking a hold into main chat", async (t) => {
   const f = await fixture(t);
   const path = mkdtempSync(join(f.api.db.home, "private"));
