@@ -187,6 +187,10 @@ Main Bot handles ordinary assignments and can delegate to custom Bots. New work 
 
 Set working folders in Main Bot settings to give new work a default location. When you select an authorized project outside that list, the assignment uses only that project. Delegated Bots keep their own folders. Changing these defaults does not move earlier assignments. Recreate folder-bound work after changing its access.
 
+Main Bot settings show daily usage for chat and filtering alongside assignment runs. Each interpretation call (including retries), Trending filter call and Main Bot execution counts once. A single request can consume several calls. A limit of zero is unlimited. The token threshold checks only reported usage before new calls. It cannot stop active work or enforce a spending cap. Counts reset at local midnight.
+
+At the limit you can still check progress, pause a selected assignment and send work directly to a custom Bot with `@Name`. Automatic delegation uses Main Bot for interpretation and the selected Bot for execution.
+
 ### Chat directly with a Bot
 
 Click + beside Bots. Start from scratch or pick a role template. Customize the avatar and suggested fields before saving. Expand Advanced settings for notes, automatic routing and limits. Give the Bot a name, responsibilities, a CLI and optional notes. Select its name to chat directly without calling the main interpreter. Unbound direct chats use their own folder and CLI session. On first opening a chat, review the folders and choose a suggested task to fill the composer. Nothing runs until you send. Changing the executor, folders or access starts a fresh CLI session and preserves history. Names, avatars, limits, routing, role and notes keep the current thread. Updated instructions apply on the next message. Earlier context may still be visible to the CLI. Keep credentials out of notes. Direct replies stay out of main chat. Runs remain visible in workspace activity.
@@ -205,7 +209,7 @@ Direct chats, assignments, schedules and subscriptions use the configured folder
 
 After mentioning a Bot, choose **Schedule daily** and edit the local time, for example `@Editor /daily 09:00 Summarize yesterday’s notes`. Each daily schedule targets one Bot. For GitHub or GitLab events, choose a Bot when setting up a subscription. Each matching event uses the selected Bot’s profile at intake.
 
-Set a daily run limit or token threshold in the Bot editor. Zero leaves that limit off. Direct chat, assignments, collaboration steps and automated work share the same allowance. The Bot header shows usage by local start date. Missing token reports appear as a dash. At the limit, new attempts fail before launching the CLI. A running job can exceed the threshold and some CLIs may omit usage. Main chat interpretation is counted separately.
+Set a daily run limit or token threshold in the Bot editor. Zero leaves that limit off. Direct chat, assignments, collaboration steps and automated work share the same allowance. The Bot header shows usage by local start date. Missing token reports appear as a dash. At the limit, new attempts fail before launching the CLI. A running job can exceed the threshold and some CLIs may omit usage. Main chat interpretation counts toward Main Bot.
 
 ### Coordinate several Bots
 

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
+import { execMeter } from "../apps/api/src/usage.ts";
+import { chooseRepos } from "../apps/api/src/main-model.ts";
 import { workspacePolicy } from "../packages/codex-adapter/src/index.ts";
 import {
   realpathSync,
@@ -629,4 +631,91 @@ test("Main Bot uses configured roots for project work without extending them to 
     true,
   );
   assert.equal(f.runs.length, 4);
+});
+
+test("Main Bot limits combine conversation calls and execution but leave local controls and direct delegation available", async (t) => {
+  const f = await fixture(t);
+  const settings = {
+    role: "",
+    chatProvider: "claude",
+    workProvider: "claude",
+    dailyRuns: 2,
+    dailyTokens: 0,
+  };
+  await f.request("/main-bot", settings, "PATCH");
+  const id = await f.request("/bots", profile);
+  const meter = execMeter(f.api.db, null);
+  meter.begin({ model: "test" }, "light");
+  meter({ input: 80, output: 10, total: 90 });
+  meter.end(true);
+  const first = f.api.s.commission("工作一", uid());
+  await f.api.worker.tick();
+  const run = f.runs[0];
+  run.selection?.({ model: "test" });
+  run.threadUsage?.("main", { input: 9, output: 1, total: 10 });
+  finish(run);
+  await f.restart();
+  const { db, worker, conversation } = f.api;
+  const detail = await f.request("/main-bot");
+  assert.equal(detail.todayRuns, 2);
+  assert.equal(detail.todayChat, 1);
+  assert.equal(detail.todayTokens, 100);
+  await assert.rejects(chooseRepos("test", [], execMeter(db, first.id)), {
+    statusCode: 429,
+  });
+  await f.request(
+    "/conversation/messages",
+    { key: uid(), text: "帮我设计一个工作方案" },
+    undefined,
+    429,
+  );
+  await conversation.send({ key: uid(), text: "How is everything going?" });
+  await conversation.send({ key: uid(), text: "暂停", focus: first.id });
+  assert.equal(f.api.s.goal(first.id).state, "paused");
+  f.api.s.commission("不能再启动", uid());
+  await worker.tick();
+  assert.equal(f.runs.length, 1);
+  await conversation.send({ key: uid(), text: "@调研员 自己执行" });
+  await worker.tick();
+  assert.equal(f.runs.length, 2);
+  finish(f.runs[1]);
+  assert.equal((await f.request("/bots/" + id)).todayRuns, 1);
+  assert.equal((await f.request("/main-bot")).todayRuns, 2);
+  assert.equal(
+    db.all("SELECT * FROM model_calls WHERE source GLOB 'exec:*'").length,
+    1,
+  );
+});
+
+test("Main Bot checks reported tokens before retry and does not count blocked attempts", async (t) => {
+  const f = await fixture(t);
+  await f.request(
+    "/main-bot",
+    { role: "", chatProvider: "codex", workProvider: "codex", dailyTokens: 30 },
+    "PATCH",
+  );
+  const db = f.api.db;
+  const late = execMeter(db, null);
+  late.check();
+  const goal = f.api.s.commission("no budget", uid());
+  const filter = execMeter(db, goal.id);
+  filter.begin({ model: "fake" }, "light");
+  filter({ input: 20, output: 10, total: 30 });
+  filter.end(false);
+  assert.throws(() => late.begin({ model: "retry" }, "light"), {
+    statusCode: 429,
+  });
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 0);
+  assert.equal((await f.request("/main-bot")).todayRuns, 1);
+  assert.equal(
+    db.must("SELECT status FROM agent_runs WHERE goal_id=?", goal.id).status,
+    "failed",
+  );
+  db.run("UPDATE model_calls SET started='2000-01-01'");
+  const after = await f.request("/main-bot");
+  assert.equal(after.todayRuns, 0);
+  assert.equal(after.todayTokens, null);
+  late.begin({ model: "new day" }, "light");
+  late.end(true);
 });

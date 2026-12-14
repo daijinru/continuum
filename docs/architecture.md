@@ -4,6 +4,8 @@
 
 ## Main chat and assignments
 
+Main chat is the permanent [Main Bot](../apps/api/src/main-bot.ts). It keeps the original message stream, takes unassigned work and stays out of the delegation catalog. [Daily usage](../apps/api/src/bot-budget.ts) combines interpretation and filtering calls with its own reserved runs. Direct delegation bypasses interpretation. The service checks limits before model selection and again after asynchronous discovery so concurrent work cannot reuse the final call.
+
 Main chat carries shared assignments and deliveries. Each [Bot](../apps/api/src/bots.ts) also has a separate conversation. A direct chat uses one private goal per executor and folder configuration revision. Editing preferences updates the active private profile without rotating the CLI thread. Assignments snapshot the Bot’s role, notes and executor. [Coordinated work](../apps/api/src/bot-tasks.ts) reuses the same run queue and passes the preceding stage’s text to the next stage. Only the last goal appears in the assignment list. [Dispatch](../apps/api/src/service.ts) checks current Bot limits for every attempt, including schedules and subscriptions. See [regression tests](../tests/bots.test.ts).
 
 Each ongoing assignment is a `Goal` with its own state, instructions, and schedule. “Investigate the update problem in Project A and remind me on Friday to prepare for the weekly meeting” creates two assignments. Reply beneath the investigation result to change that work. The Friday reminder keeps its schedule.

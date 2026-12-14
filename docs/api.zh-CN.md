@@ -6,7 +6,7 @@
 
 | 资源 | 主要操作 |
 | --- | --- |
-| 主 Bot | 用 `GET /main-bot` 读取内置身份，向 `PATCH /main-bot` 提交不含 ID 的[配置](../packages/contracts/src/bots.ts)。可选的 `folders` 字段沿用自定义 Bot 的目录格式。主 Bot 继续使用 `/conversation/messages`，不走自定义 Bot 私聊接口。 |
+| 主 Bot | 用 `GET /main-bot` 读取内置身份，向 `PATCH /main-bot` 提交不含 ID 的[配置](../packages/contracts/src/bots.ts)。可选的 `folders` 字段沿用自定义 Bot 的目录格式。`dailyRuns` 和 `dailyTokens` 为 0 表示不限。返回今日总次数 `todayRuns`、其中的对话与筛选次数 `todayChat` 和可为空的 `todayTokens`。超限拦截消息理解时返回 HTTP 429。主 Bot 继续使用 `/conversation/messages`，不走自定义 Bot 私聊接口。 |
 | Bot | `GET /bots` 列出 Bot，`POST /bots` 创建，`PATCH /bots/:id` 替换[完整配置](../packages/contracts/src/bots.ts)。`folders` 是按顺序排列的 `{path,writable}` 数组，主目录排在第一位。`GET /bots/:id` 返回消息、今日运行次数和已上报的 token。向 `POST /bots/:id/messages` 传入 `{key,text}`，每条消息使用独立的 UUID 作为 key。 |
 | 分派 | `POST /conversation/messages` 支持以 `@名称` 开头，后面可加 `/daily HH:mm`。向 `POST /connector-subscriptions` 传入 `botId` 可指定接收事件的 Bot，省略时使用默认执行器。 |
 | 记忆管理 | `GET /memory/manager` 返回已保存的记忆及来源、项目规则最近的使用、待确认建议和正在累计的选择。向 `/conversation/memory/:id` POST `{"apply":true}` 或 `{"apply":false}` 采纳或忽略建议，响应携带实际回执文本。 |

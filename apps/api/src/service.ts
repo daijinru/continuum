@@ -1,7 +1,8 @@
 import { mainBot } from "./main-bot.ts";
 import { botFolders, checkDestination, runFolders } from "./bot-folders.ts";
 import { handoff, pendingPlan } from "./bot-tasks.ts";
-import { botInstruction, checkBotLimit } from "./bots.ts";
+import { botInstruction } from "./bots.ts";
+import { checkBotLimit } from "./bot-budget.ts";
 import { memoryInstruction } from "./chat-memory.ts";
 import { say, requestLanguage } from "./language.ts";
 import { createHash } from "node:crypto";

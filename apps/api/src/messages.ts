@@ -1,4 +1,5 @@
 export const chinese = {
+  "Review Main Bot settings or wait for the local day to reset.": "请调整主 Bot 设置，或等到本地时间次日零点。",
   "Bot folders changed. Start a new assignment.": "Bot 的目录配置已变更，请重新发起委托。",
   "Select a folder assigned to this Bot.": "请选择这个 Bot 已绑定的工作目录。",
   "Claude Code needs the same access for all folders.": "Claude Code 的所有目录必须使用同一种权限。",
