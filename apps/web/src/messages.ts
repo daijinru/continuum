@@ -1,5 +1,13 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "Main Bot": "主 Bot",
+  "Main Bot settings": "主 Bot 设置",
+  "Chat model": "对话模型",
+  "Work model": "执行模型",
+  "Automatic model": "自动选择",
+  "Main Bot answers in this chat, handles new assignments and can delegate to other Bots.": "主 Bot 在这里回答问题、执行新委托，也可以把工作分派给其他 Bot。",
+  "For example, help me plan and review engineering work.": "例如，帮我规划研发工作、审查方案。",
+  "Use a model ID supported by the selected CLI, or leave it blank. Existing assignments keep their executor.": "填写对应 CLI 支持的模型 ID，留空则自动选择。已有委托沿用原执行器。",
   "Changing the executor, folders or access starts a new chat session. Other edits keep the current session. History stays available.": "更换执行器、工作目录或目录权限会新开会话。其他设置沿用当前会话，历史消息始终保留。",
   "Explore the folders": "了解目录结构",
   "Read the top-level documentation in each working folder. Explain how they fit together and cite the files. Do not edit anything.": "阅读各工作目录的顶层说明，解释它们之间的关系并列出依据的文件。不要修改文件。",

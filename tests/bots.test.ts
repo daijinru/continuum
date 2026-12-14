@@ -409,7 +409,7 @@ test("reject incompatible folder permissions, disabled projects, aliases and cha
   const project = f.api.db.workspace(b.path);
   f.api.db.run("UPDATE workspaces SET enabled=0 WHERE id=?", project.id);
   await denied([a, b]);
-  assert.equal(f.api.db.one("SELECT id FROM bots"), undefined);
+  assert.equal(f.api.db.one("SELECT id FROM custom_bots"), undefined);
   assert.equal(f.api.db.projects()[0].enabled, 0);
   f.api.db.run("UPDATE workspaces SET enabled=1 WHERE id=?", project.id);
   await f.request("/bots", { ...bot, folders: [a, b] });
@@ -491,4 +491,69 @@ test("Bot preferences preserve private threads, execution environment changes is
   assert.ok(!switched.thread);
   assert.equal(f.api.s.run(switched.id).provider, "codex");
   assert.equal((await f.request(url)).messages.length, 6);
+});
+
+test("Main Bot owns ordinary work without a custom Bot and keeps a single conversation", async (t) => {
+  const f = await fixture(t);
+  const main = await f.request("/main-bot");
+  assert.equal(main.workProvider, "codex");
+  assert.deepEqual(await f.request("/bots"), []);
+  await f.request("/bots/" + main.id, undefined, undefined, 404);
+  await f.request("/bots/" + main.id, profile, "PATCH", 404);
+  await f.request(
+    "/bots/" + main.id + "/messages",
+    { key: uid(), text: "private" },
+    undefined,
+    404,
+  );
+  const settings = {
+    role: "计划负责人",
+    memory: "摘要优先",
+    chatProvider: "claude",
+    workProvider: "codex",
+    chatModel: "sonnet",
+    workModel: "sample-main",
+  };
+  await f.request("/main-bot", settings, "PATCH");
+  await f.restart();
+  assert.equal((await f.request("/main-bot")).id, main.id);
+  assert.equal((await f.request("/settings")).chatProvider, "claude");
+  f.api.conversation.route = async (input, meter) => {
+    assert.equal(input.bots, undefined);
+    assert.deepEqual(input.mainBot, {
+      role: settings.role,
+      notes: settings.memory,
+    });
+    assert.equal(meter.model, "sonnet");
+    return [
+      {
+        type: "work",
+        target: "",
+        text: "制定计划",
+        cadence: "once",
+        at: "",
+        notify: "always",
+      },
+    ];
+  };
+  await f.api.conversation.send({ key: uid(), text: "制定计划" });
+  await f.request("/settings", { workProvider: "claude" }, "PATCH");
+  assert.equal((await f.request("/main-bot")).workModel, "");
+  await f.api.worker.tick();
+  assert.equal(f.runs[0].model, settings.workModel);
+  assert.match(f.runs[0].instruction, /计划负责人/);
+  assert.match(f.runs[0].instruction, /摘要优先/);
+  assert.equal(f.api.s.run(f.runs[0].id).provider, "codex");
+  finish(f.runs[0], "交付计划");
+  assert.equal(f.api.db.must("SELECT bot_id FROM bot_goals").bot_id, main.id);
+  assert.equal(
+    f.api.db.must("SELECT body FROM main_messages WHERE kind='result'").body,
+    "交付计划",
+  );
+  await f.request("/bots", profile);
+  await f.api.conversation.send({ key: uid(), text: "@调研员 研究反馈" });
+  await f.api.worker.tick();
+  assert.doesNotMatch(f.runs[1].instruction, /摘要优先/);
+  assert.equal(f.runs[1].model, undefined);
+  finish(f.runs[1]);
 });

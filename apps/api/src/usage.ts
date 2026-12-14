@@ -44,6 +44,7 @@ export function execMeter(db: Store, goal: string | null) {
       });
     },
     {
+      model: db.must("SELECT chat_model FROM main_bot").chat_model || undefined,
       provider: db.must("SELECT json_extract(config,'$.chatProvider') AS provider FROM settings").provider ?? "codex",
       begin(choice: ModelSelection, workload: Workload) {
         source = "exec:" + uid();

@@ -48,6 +48,7 @@ import {
 } from "../../../packages/briefing/src/index.ts";
 import { modelCatalog, selectModel } from "../../../packages/codex-adapter/src/models.ts";
 import { botTasks, pendingPlan } from "./bot-tasks.ts";
+import { mainBotView, saveMainBot, updateSettings } from "./main-bot.ts";
 import { listBots, saveBot, botDetail, messageBot } from "./bots.ts";
 import { checkClaude } from "../../../packages/claude-adapter/src/index.ts";
 import { checkCodex } from "../../../packages/codex-adapter/src/index.ts";
@@ -146,6 +147,8 @@ export async function createServer(
     z.coerce.number().int().min(1).max(500).default(100).parse(q.limit);
   const offset = (q: Req["q"]) =>
     z.coerce.number().int().nonnegative().default(0).parse(q.offset);
+  get("/main-bot",()=>mainBotView(s));
+  route("PATCH","/main-bot",({body})=>saveMainBot(s,body));
   get("/bots", () => listBots(db));
   post("/bots", ({body}) => db.tx(()=>saveBot(db,body)));
   get("/bots/:id", ({id}) => botDetail(db,id));
@@ -398,11 +401,7 @@ export async function createServer(
     db: db.home,
   }));
   route("PATCH", "/settings", ({ body }) => {
-    db.run(
-      "UPDATE settings SET config=?",
-      JSON.stringify({ ...s.config(), ...settingsInput.parse(body) }),
-    );
-    return s.config();
+    return db.tx(()=>updateSettings(s,settingsInput.parse(body)));
   });
   post("/workspaces/choose-folder", async () => {
     if (process.platform !== "darwin") throw new Problem(say("Enter the absolute project path."));

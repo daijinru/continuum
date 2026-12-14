@@ -328,7 +328,7 @@ export class Connectors {
       if (!event) throw new Problem(say("Unsupported event."));
       if (event.field && !input.filter) throw new Problem(say("Enter a value for the subscription filter."));
       if (!event.field && input.filter) throw new Problem(say("This event does not take a filter."));
-      if (input.botId) this.db.must("SELECT id FROM bots WHERE id=?",input.botId);
+      if (input.botId) this.db.must("SELECT id FROM custom_bots WHERE id=?",input.botId);
       const prior = !input.id && this.db.one("SELECT s.*,b.bot_id FROM connector_subscriptions s LEFT JOIN subscription_bots b ON b.subscription_id=s.id WHERE s.id=?", input.key);
       if (prior) {
         if (

@@ -179,6 +179,12 @@ Start with the [developer handoff](docs/development-handoff.md) to trace a messa
 
 Continuum is licensed under the [MIT License](LICENSE).
 
+## Main Bot and custom Bots
+
+Main chat is the built-in Main Bot. Start with no custom Bots and keep your existing conversations, memory and assignments. Click **Main Bot** beside the chat title to set responsibilities, notes and separate chat and execution models. Leave model IDs blank for automatic selection or provide IDs supported by the selected CLIs. Provider choices are shared with Settings → Executor connections. Changing a provider there clears its model override.
+
+Main Bot handles ordinary assignments and can delegate to custom Bots. New work keeps its assigned role, notes and execution model. Keep credentials out of notes. Main Bot is excluded from its own delegation list.
+
 ### Chat directly with a Bot
 
 Click + beside Bots. Start from scratch or pick a role template. Customize the avatar and suggested fields before saving. Expand Advanced settings for notes, automatic routing and limits. Give the Bot a name, responsibilities, a CLI and optional notes. Select its name to chat directly without calling the main interpreter. Unbound direct chats use their own folder and CLI session. On first opening a chat, review the folders and choose a suggested task to fill the composer. Nothing runs until you send. Changing the executor, folders or access starts a fresh CLI session and preserves history. Names, avatars, limits, routing, role and notes keep the current thread. Updated instructions apply on the next message. Earlier context may still be visible to the CLI. Keep credentials out of notes. Direct replies stay out of main chat. Runs remain visible in workspace activity.

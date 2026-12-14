@@ -166,7 +166,7 @@ export class CodexAdapter implements AgentAdapter {
       const catalog = await modelCatalog(result.modelProvider, c.workspace, rpc);
       const models = c.imageUrls?.length ? catalog.filter(model => model.inputModalities.includes("image")) : catalog;
       if (catalog.length && !models.length) throw new RpcRejection("当前模型不支持图片分析");
-      const choice = selectModel(models, tier);
+      const choice: ModelSelection = c.model ? {model:c.model} : selectModel(models, tier);
       const defaults: ModelSelection = { model: result.model, effort: result.reasoningEffort ?? undefined, fallback: true };
       const sendTurn = (override: ModelSelection) => {
         if (c.beforeTurnStart ? !c.beforeTurnStart() : c.withdrawalRequested?.())
@@ -226,7 +226,7 @@ export class CodexAdapter implements AgentAdapter {
         started = await startTurn(choice);
       } catch (e) {
         // A lost reply may hide an accepted turn. Never replay it.
-        if ((c.imageUrls?.length && !models.some(model => model.model === result.model)) || !choice.model || !(e instanceof RpcRejection) || !modelRejected(e.message) || sawTurnStart() || s.ended) throw e;
+        if (c.model || (c.imageUrls?.length && !models.some(model => model.model === result.model)) || !choice.model || !(e instanceof RpcRejection) || !modelRejected(e.message) || sawTurnStart() || s.ended) throw e;
         expireCatalog(result.modelProvider, c.workspace);
         c.selection?.(defaults);
         started = await startTurn({});
