@@ -127,6 +127,10 @@ test("Main Bot settings persist in main chat with no custom Bot", async ({
   try {
     const url = await server.app.listen({ host: "127.0.0.1", port: 0 });
     await page.goto(url + "/#chat");
+    const project = server.db.workspace(
+      mkdtempSync(join(home, "project")),
+      "MainApp",
+    );
     const open = page.getByRole("button", { name: "主 Bot 设置" });
     await open.click();
     const dialog = page.getByRole("dialog");
@@ -135,6 +139,9 @@ test("Main Bot settings persist in main chat with no custom Bot", async ({
       .getByRole("combobox", { name: "消息理解与热榜筛选" })
       .selectOption("claude");
     await dialog.getByLabel("对话模型").fill("sonnet");
+    await dialog
+      .getByRole("combobox", { name: "已授权项目" })
+      .selectOption(project.path);
     await dialog.getByRole("button", { name: "保存设置" }).click();
     await expect(dialog).toHaveCount(0);
     await page.reload();
@@ -143,6 +150,9 @@ test("Main Bot settings persist in main chat with no custom Bot", async ({
       "项目助手",
     );
     await expect(dialog.getByLabel("对话模型")).toHaveValue("sonnet");
+    await expect(
+      dialog.getByRole("combobox", { name: /目录权限/ }),
+    ).toHaveValue("ro");
     expect(server.db.all("SELECT * FROM custom_bots")).toHaveLength(0);
     expect(server.db.all("SELECT * FROM agent_runs")).toHaveLength(0);
   } finally {

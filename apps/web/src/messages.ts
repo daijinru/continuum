@@ -1,5 +1,6 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "Main Bot uses these folders for its own work. An outside project runs separately.": "主 Bot 自己执行任务时使用这些目录。另选列表外的项目时，只使用所选项目。",
   "Main Bot": "主 Bot",
   "Main Bot settings": "主 Bot 设置",
   "Chat model": "对话模型",

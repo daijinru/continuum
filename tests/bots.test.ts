@@ -557,3 +557,76 @@ test("Main Bot owns ordinary work without a custom Bot and keeps a single conver
   assert.equal(f.runs[1].model, undefined);
   finish(f.runs[1]);
 });
+
+test("Main Bot uses configured roots for project work without extending them to other Bots or explicit outside projects", async (t) => {
+  const f = await fixture(t);
+  const folder = (name: string) =>
+    realpathSync(mkdtempSync(join(f.api.db.home, name)));
+  const project = f.api.db.workspace(folder("app"), "MainApp");
+  const notes = folder("docs");
+  const outside = f.api.db.workspace(folder("other"), "Outside");
+  const folders = [
+    { path: project.path, writable: true },
+    { path: notes, writable: false },
+  ];
+  const settings = {
+    role: "项目助理",
+    chatProvider: "codex",
+    workProvider: "codex",
+    folders,
+  };
+  const old = f.api.s.commission("prior assignment", uid());
+  await f.request("/main-bot", settings, "PATCH");
+  await f.request("/settings", { workProvider: "claude" }, "PATCH", 422);
+  assert.equal((await f.request("/settings")).workProvider, "codex");
+  await f.restart();
+  assert.deepEqual((await f.request("/main-bot")).folders, folders);
+  await f.api.worker.tick();
+  assert.equal(f.runs[0].folders, undefined);
+  assert.equal(f.runs[0].workspace, f.api.db.allowed(old.workspace_id));
+  finish(f.runs[0]);
+  f.api.conversation.route = async () => [
+    {
+      type: "work",
+      target: "",
+      text: "检查代码",
+      project: "?",
+      at: "",
+      cadence: "once",
+      notify: "always",
+    },
+  ];
+  await f.api.conversation.send({ key: uid(), text: "检查代码" });
+  await f.api.worker.tick();
+  assert.equal(f.runs[1].workspace, project.path);
+  assert.deepEqual(f.runs[1].folders, folders);
+  assert.ok(
+    f.api.db.one(
+      "SELECT 1 FROM main_messages WHERE kind='ack' AND body LIKE '%MainApp%'",
+    ),
+  );
+  finish(f.runs[1]);
+  await f.api.conversation.send({
+    key: uid(),
+    text: "检查代码",
+    workspaceId: outside.id,
+  });
+  await f.api.worker.tick();
+  assert.equal(f.runs[2].workspace, outside.path);
+  assert.equal(f.runs[2].folders, undefined);
+  finish(f.runs[2]);
+  await f.request("/bots", profile);
+  await f.api.conversation.send({ key: uid(), text: "@调研员 检查" });
+  await f.api.worker.tick();
+  assert.equal(f.runs[3].folders, undefined);
+  assert.notEqual(f.runs[3].workspace, project.path);
+  finish(f.runs[3]);
+  await f.request("/main-bot", { ...settings, folders: [] }, "PATCH");
+  await f.api.s.start(
+    f.api.s.run(f.runs[1].id).goal_id,
+    uid(),
+    "continue",
+    true,
+  );
+  assert.equal(f.runs.length, 4);
+});

@@ -1,3 +1,8 @@
+import {
+  botFolders,
+  saveFolders,
+  validateFolderAccess,
+} from "./bot-folders.ts";
 import { redact } from "../../../packages/agent-core/src/index.ts";
 import { mainBotInput } from "../../../packages/contracts/src/bots.ts";
 import type { Store, Row } from "./db.ts";
@@ -11,7 +16,20 @@ export function mainBot(db: Store) {
 export function mainBotView(s: Service) {
   const { id, role, memory, chatModel, workModel } = mainBot(s.db);
   const { chatProvider, workProvider } = s.config();
-  return { id, role, memory, chatProvider, workProvider, chatModel, workModel };
+  const folders = botFolders(s.db, id).map(({ path, writable }) => ({
+    path,
+    writable,
+  }));
+  return {
+    id,
+    role,
+    memory,
+    folders,
+    chatProvider,
+    workProvider,
+    chatModel,
+    workModel,
+  };
 }
 
 // Settings and the main chat editor share one pair of provider choices.
@@ -21,6 +39,7 @@ export function updateSettings(s: Service, patch: Row) {
   const next = { ...previous, ...patch };
   s.db.run("UPDATE settings SET config=?", JSON.stringify(next));
   if (previous.workProvider !== next.workProvider) {
+    validateFolderAccess(next.workProvider, botFolders(s.db, mainBot(s.db).id));
     s.db.run(
       "UPDATE bots SET provider=? WHERE id IN (SELECT bot_id FROM main_bot)",
       next.workProvider,
@@ -33,9 +52,17 @@ export function updateSettings(s: Service, patch: Row) {
 }
 
 export function saveMainBot(s: Service, body: unknown) {
-  const { role, memory, chatProvider, workProvider, chatModel, workModel } =
-    mainBotInput.parse(body);
+  const {
+    role,
+    memory,
+    folders,
+    chatProvider,
+    workProvider,
+    chatModel,
+    workModel,
+  } = mainBotInput.parse(body);
   return s.db.tx(() => {
+    if (folders) saveFolders(s.db, mainBot(s.db).id, workProvider, folders);
     updateSettings(s, { chatProvider, workProvider });
     s.db.run(
       "UPDATE bots SET role=?,memory=? WHERE id IN (SELECT bot_id FROM main_bot)",

@@ -58,11 +58,15 @@ export const mainBotInput = z
   .object({
     role: z.string().trim().max(1000),
     memory: botProfile.shape.memory,
+    folders: botProfile.shape.folders.optional(),
     chatProvider: botProfile.shape.provider,
     workProvider: botProfile.shape.provider,
     chatModel: model.default(""),
     workModel: model.default(""),
   })
   .strict();
-export const mainBotView = mainBotInput.extend({ id: z.string().uuid() });
+export const mainBotView = mainBotInput.extend({
+  id: z.string().uuid(),
+  folders: botProfile.shape.folders,
+});
 export type MainBot = z.infer<typeof mainBotView>;
