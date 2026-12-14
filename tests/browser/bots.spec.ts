@@ -139,6 +139,8 @@ test("Main Bot settings persist in main chat with no custom Bot", async ({
       .getByRole("combobox", { name: "消息理解与热榜筛选" })
       .selectOption("claude");
     await dialog.getByLabel("对话模型").fill("sonnet");
+    await dialog.getByLabel("每日运行上限").fill("10");
+    await dialog.getByLabel("每日 token 阈值").fill("3000");
     await dialog
       .getByRole("combobox", { name: "已授权项目" })
       .selectOption(project.path);
@@ -150,6 +152,9 @@ test("Main Bot settings persist in main chat with no custom Bot", async ({
       "项目助手",
     );
     await expect(dialog.getByLabel("对话模型")).toHaveValue("sonnet");
+    await expect(dialog.getByLabel("每日运行上限")).toHaveValue("10");
+    await expect(dialog.getByLabel("每日 token 阈值")).toHaveValue("3000");
+    await expect(dialog.getByText(/对话与筛选 0 次/)).toBeVisible();
     await expect(
       dialog.getByRole("combobox", { name: /目录权限/ }),
     ).toHaveValue("ro");

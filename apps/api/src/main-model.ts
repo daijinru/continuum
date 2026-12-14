@@ -30,6 +30,7 @@ import type {
 type Meter = ((counts: TokenCounts) => void) & {
   provider?: "codex" | "claude";
   model?:string;
+  check?:()=>void;
   begin?: (choice: ModelSelection, workload: Workload) => void;
   end?: (ok: boolean) => void;
 };
@@ -83,6 +84,7 @@ async function structured<T>(
   validate: (result: unknown) => T,
   tier: Workload = "light",
 ) {
+  meter.check?.();
   const dir = await mkdtemp(join(tmpdir(), "continuum-interpret-"));
   try {
     if (meter.provider === "claude") {
@@ -173,7 +175,8 @@ async function structured<T>(
       expireCatalog("openai");
       return await attempt({ fallback: true });
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof Problem && error.statusCode===429) throw error;
     if (meter.provider === "claude")
       throw new Problem(say("Could not interpret the message. Check your Claude Code connection and try again."), 503);
     throw new Problem(say("Could not interpret the message. Check your Codex connection and try again."), 503);

@@ -375,6 +375,7 @@ function selectedControl(text: string): "stop" | "pause" | undefined {
   );
   if (instructions.length !== 1) return;
   const clause = instructions[0];
+  if (/^(?:暂停|pause)$/iu.test(clause)) return "pause";
   const verb = /^(?:请)?(?:把|将)?这(?:一)?(?:项|份|个)(?:委托|任务)?(?:先)?(撤回|取消|暂停)$/u.exec(clause)?.[1]
     ?? /^(?:请)?(?:先)?(撤回|取消|暂停)这(?:一)?(?:项|份|个)(?:委托|任务)?$/u.exec(clause)?.[1]
     ?? /^(?:please )?(cancel|withdraw|pause) this (?:one|assignment|task)$/iu.exec(clause)?.[1];

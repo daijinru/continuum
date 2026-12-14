@@ -1,3 +1,4 @@
+import { botUsage, saveLimits } from "./bot-budget.ts";
 import { botFolders, saveFolders } from "./bot-folders.ts";
 import { z } from "zod";
 import { botProfile } from "../../../packages/contracts/src/bots.ts";
@@ -104,12 +105,7 @@ export function saveBot(db: Store, body: unknown, id?: string) {
     );
     saveFolders(db, id, provider, folders);
   }
-  db.run(
-    "INSERT INTO bot_limits VALUES(?,?,?) ON CONFLICT(bot_id) DO UPDATE SET daily_runs=excluded.daily_runs,daily_tokens=excluded.daily_tokens",
-    id,
-    dailyRuns,
-    dailyTokens,
-  );
+  saveLimits(db, id, dailyRuns, dailyTokens);
   db.run(
     "INSERT INTO bot_avatars VALUES(?,?) ON CONFLICT(bot_id) DO UPDATE SET avatar=excluded.avatar",
     id,
@@ -118,41 +114,6 @@ export function saveBot(db: Store, body: unknown, id?: string) {
   if (automatic) db.run("INSERT OR IGNORE INTO routing_bots VALUES(?)", id);
   else db.run("DELETE FROM routing_bots WHERE bot_id=?", id);
   return id;
-}
-
-function botUsage(db: Store, id: string) {
-  const midnight = new Date();
-  midnight.setHours(0, 0, 0, 0);
-  return db.must(
-    `SELECT coalesce(l.daily_runs,0) dailyRuns,coalesce(l.daily_tokens,0) dailyTokens,
-      (SELECT count(*) FROM agent_runs r JOIN bot_goals g ON g.goal_id=r.goal_id
-        WHERE g.bot_id=b.id AND r.created>=? AND NOT EXISTS (SELECT 1 FROM bot_blocks WHERE run_id=r.id)) todayRuns,
-      (SELECT sum(c.total) FROM agent_runs r JOIN bot_goals g ON g.goal_id=r.goal_id
-        JOIN model_calls c ON c.source=r.id WHERE g.bot_id=b.id AND r.created>=?) todayTokens
-    FROM bots b LEFT JOIN bot_limits l ON l.bot_id=b.id WHERE b.id=?`,
-    midnight.toISOString(),
-    midnight.toISOString(),
-    id,
-  );
-}
-
-// Called inside the reservation transaction. Include concurrent reservations,
-// counting this new reservation but excluding all previous refusals.
-export function checkBotLimit(db: Store, goal: string, run: string) {
-  const owner = db.one("SELECT bot_id FROM bot_goals WHERE goal_id=?", goal);
-  if (!owner) return;
-  const { todayRuns, todayTokens, dailyRuns, dailyTokens } = botUsage(
-    db,
-    owner.bot_id,
-  );
-  const reason =
-    dailyRuns && todayRuns > dailyRuns
-      ? say("Daily Bot run limit reached. No CLI started.")
-      : dailyTokens && todayTokens >= dailyTokens
-        ? say("Daily Bot token threshold reached. No CLI started.")
-        : undefined;
-  if (reason) db.run("INSERT INTO bot_blocks VALUES(?)", run);
-  return reason;
 }
 
 export function botDetail(db: Store, id: string) {
@@ -168,9 +129,13 @@ export function botDetail(db: Store, id: string) {
     WHERE b.bot_id=? AND b.chat_revision IS NOT NULL ORDER BY u.rowid`,
     id,
   );
+  const { dailyRuns, dailyTokens, todayRuns, todayTokens } = botUsage(db, id);
   return {
     ...bot,
-    ...botUsage(db, id),
+    dailyRuns,
+    dailyTokens,
+    todayRuns,
+    todayTokens,
     folders: botFolders(db, id).map(({ path, writable }) => ({
       path,
       writable,

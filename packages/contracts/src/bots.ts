@@ -59,6 +59,8 @@ export const mainBotInput = z
     role: z.string().trim().max(1000),
     memory: botProfile.shape.memory,
     folders: botProfile.shape.folders.optional(),
+    dailyRuns: botProfile.shape.dailyRuns.optional(),
+    dailyTokens: botProfile.shape.dailyTokens.optional(),
     chatProvider: botProfile.shape.provider,
     workProvider: botProfile.shape.provider,
     chatModel: model.default(""),
@@ -68,5 +70,10 @@ export const mainBotInput = z
 export const mainBotView = mainBotInput.extend({
   id: z.string().uuid(),
   folders: botProfile.shape.folders,
+  dailyRuns: botProfile.shape.dailyRuns,
+  dailyTokens: botProfile.shape.dailyTokens,
+  todayRuns: z.number().int(),
+  todayChat: z.number().int(),
+  todayTokens: z.number().int().nullable(),
 });
 export type MainBot = z.infer<typeof mainBotView>;

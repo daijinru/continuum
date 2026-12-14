@@ -2,6 +2,7 @@ import type {
   Workload,
   ModelSelection,
 } from "../../../packages/agent-core/src/index.ts";
+import { checkMainLimit } from "./bot-budget.ts";
 import { type Store, now, uid } from "./db.ts";
 import type { TokenCounts } from "../../../packages/agent-core/src/index.ts";
 
@@ -45,8 +46,14 @@ export function execMeter(db: Store, goal: string | null) {
     },
     {
       model: db.must("SELECT chat_model FROM main_bot").chat_model || undefined,
-      provider: db.must("SELECT json_extract(config,'$.chatProvider') AS provider FROM settings").provider ?? "codex",
+      provider:
+        db.must(
+          "SELECT json_extract(config,'$.chatProvider') AS provider FROM settings",
+        ).provider ?? "codex",
+      check: () => checkMainLimit(db),
       begin(choice: ModelSelection, workload: Workload) {
+        // Model lookup can yield. Recheck just before recording this call.
+        checkMainLimit(db);
         source = "exec:" + uid();
         recordChoice(db, source, goal ? "筛选" : "理解消息", workload, choice);
       },
@@ -65,7 +72,12 @@ export function execMeter(db: Store, goal: string | null) {
 const sums =
   "SELECT SUM(input) input, SUM(output) output, SUM(total) total FROM token_usage";
 export function goalUsage(db: Store, id: string) {
-  return db.must(sums + " WHERE goal_id=? OR goal_id IN (SELECT goal_id FROM bot_tasks WHERE root=?)", id,id);
+  return db.must(
+    sums +
+      " WHERE goal_id=? OR goal_id IN (SELECT goal_id FROM bot_tasks WHERE root=?)",
+    id,
+    id,
+  );
 }
 export function workspaceUsage(db: Store) {
   return {

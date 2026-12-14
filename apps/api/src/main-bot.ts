@@ -3,6 +3,7 @@ import {
   saveFolders,
   validateFolderAccess,
 } from "./bot-folders.ts";
+import { botUsage, saveLimits } from "./bot-budget.ts";
 import { redact } from "../../../packages/agent-core/src/index.ts";
 import { mainBotInput } from "../../../packages/contracts/src/bots.ts";
 import type { Store, Row } from "./db.ts";
@@ -21,6 +22,7 @@ export function mainBotView(s: Service) {
     writable,
   }));
   return {
+    ...botUsage(s.db, id),
     id,
     role,
     memory,
@@ -56,13 +58,25 @@ export function saveMainBot(s: Service, body: unknown) {
     role,
     memory,
     folders,
+    dailyRuns,
+    dailyTokens,
     chatProvider,
     workProvider,
     chatModel,
     workModel,
   } = mainBotInput.parse(body);
   return s.db.tx(() => {
-    if (folders) saveFolders(s.db, mainBot(s.db).id, workProvider, folders);
+    const { id } = mainBot(s.db);
+    if (folders) saveFolders(s.db, id, workProvider, folders);
+    if (dailyRuns !== undefined || dailyTokens !== undefined) {
+      const limits = botUsage(s.db, id);
+      saveLimits(
+        s.db,
+        id,
+        dailyRuns ?? limits.dailyRuns,
+        dailyTokens ?? limits.dailyTokens,
+      );
+    }
     updateSettings(s, { chatProvider, workProvider });
     s.db.run(
       "UPDATE bots SET role=?,memory=? WHERE id IN (SELECT bot_id FROM main_bot)",

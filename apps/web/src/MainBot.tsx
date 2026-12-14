@@ -61,7 +61,16 @@ function Editor({ bot, close }: { bot: MainBot; close: () => void }) {
   return (
     <Form
       onSubmit={async (f) => {
-        await api("/main-bot", { ...Object.fromEntries(f), folders }, "PATCH");
+        await api(
+          "/main-bot",
+          {
+            ...Object.fromEntries(f),
+            folders,
+            dailyRuns: Number(f.get("dailyRuns")),
+            dailyTokens: Number(f.get("dailyTokens")),
+          },
+          "PATCH",
+        );
         close();
       }}
     >
@@ -107,6 +116,56 @@ function Editor({ bot, close }: { bot: MainBot; close: () => void }) {
         claude={provider === "claude"}
         main
       />
+      <section className="main-bot-usage">
+        <strong>
+          {msg(
+            "Today · {0} runs · {1} tokens",
+            bot.todayRuns,
+            bot.todayTokens?.toLocaleString() ?? "—",
+          )}
+        </strong>
+        <small>
+          {msg(
+            "Chat and filtering · {0} · Assignment runs · {1}",
+            bot.todayChat,
+            bot.todayRuns - bot.todayChat,
+          )}
+        </small>
+        <div className="bot-limits">
+          <label>
+            {msg("Daily run limit")}
+            <input
+              type="number"
+              name="dailyRuns"
+              required
+              min={0}
+              max={1000000}
+              defaultValue={bot.dailyRuns}
+            />
+          </label>
+          <label>
+            {msg("Daily token threshold")}
+            <input
+              type="number"
+              name="dailyTokens"
+              required
+              min={0}
+              max={1000000000000}
+              defaultValue={bot.dailyTokens}
+            />
+          </label>
+        </div>
+        <small>
+          {msg(
+            "Each chat or filtering call and each Main Bot work run counts once. One message may use several calls. Other Bots have their own limits.",
+          )}
+        </small>
+        <small>
+          {msg(
+            "Zero means unlimited. Reported tokens only block new runs. Active runs can exceed the threshold.",
+          )}
+        </small>
+      </section>
       <div className="actions">
         <button className="primary">{msg("Save settings")}</button>
       </div>
