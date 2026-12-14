@@ -17,6 +17,7 @@ export function botPlan(db: Store, text: string) {
     const step = mentionedBot(db, line.replace(/^(?:\+|->|→)[ \t]+/u, ""));
     if (!step)
       throw new Problem(say("Unknown Bot. Choose a Bot from the list."));
+    if (step.daily) throw new Problem(say("Use @Bot /daily 09:00 followed by a single task."));
     return { ...step, stage };
   });
 }
@@ -168,10 +169,16 @@ function advance(db: Store, root: string) {
   const sections = tasks
     .filter((t) => t.reply)
     .map((t) => "**@" + t.name + "**\n\n" + t.reply);
-  if (failed)
+  if (failed) {
+    const block = db.one(
+      "SELECT e.title FROM bot_blocks b JOIN raw_events e ON e.run_id=b.run_id WHERE b.run_id=? AND e.type='run.failed'",
+      failed.run,
+    );
+    if (block) sections.unshift(block.title);
     sections.unshift(
       say("Stopped at @{0}. Dependent steps were not started.", failed.name),
     );
+  }
   post(
     db,
     "assistant",

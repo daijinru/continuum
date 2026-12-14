@@ -6,6 +6,8 @@
 
 | 资源 | 主要操作 |
 | --- | --- |
+| Bot | `GET /bots` 列出 Bot，`POST /bots` 创建，`PATCH /bots/:id` 替换[完整配置](../packages/contracts/src/bots.ts)。`GET /bots/:id` 返回消息、今日运行次数和已上报的 token。向 `POST /bots/:id/messages` 传入 `{key,text}`，每条消息使用独立的 UUID 作为 key。 |
+| 分派 | `POST /conversation/messages` 支持以 `@名称` 开头，后面可加 `/daily HH:mm`。向 `POST /connector-subscriptions` 传入 `botId` 可指定接收事件的 Bot，省略时使用默认执行器。 |
 | 记忆管理 | `GET /memory/manager` 返回已保存的记忆及来源、项目规则最近的使用、待确认建议和正在累计的选择。向 `/conversation/memory/:id` POST `{"apply":true}` 或 `{"apply":false}` 采纳或忽略建议，响应携带实际回执文本。 |
 | 项目选择的记忆依据 | 主对话消息的 `projectMemories` 列出命中的规则和当时的项目。调用 `GET /conversation/project-memory/:id` 查看来源消息和规则现状。向同一路径 POST `{"workspaceId":"…"}` 更正目录或 `{"forget":true}` 忘记规则；版本冲突返回 HTTP 409。 |
 | GitLab 应用登记与授权 | 向 `/connectors/gitlab/setup` POST 服务地址 `base` 可取得应登记的本机回调地址。向 `/connectors/gitlab/instances` POST `base` 和 `client_id` 保存应用。向 `/connectors/gitlab/instances/:id/authorize` POST，取得浏览器地址及本次授权编号。在 `/connectors/gitlab/authorization/:id` 下向 `status` 或 `cancel` 发起 POST，授权成功会返回本地账号编号。向 `authorize` 传 `{"manual":true}` 开始手动 PKCE 授权。此模式可附带 `redirect_uri`（HTTPS 地址或本机 HTTP 地址），仅本次生效。留空或省略时使用已保存的回调地址。将 `{"callback":"<完整回调地址>"}` POST 到 `/connectors/gitlab/authorization/:id/callback`，再读取 `status` 获取结果。刷新页面时，可以通过 `status.manual` 找回进行中的手动授权链接和服务编号。 |

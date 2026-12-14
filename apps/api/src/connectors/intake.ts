@@ -20,7 +20,7 @@ export function decisionsForGoal(db: Store, goal: string) {
 export function acceptEvents(service: Service, connection: string, events: SourceEvent[]) {
   const db = service.db;
   const rules = db.all(
-    `SELECT s.*,w.enabled AS project_enabled FROM connector_subscriptions s
+    `SELECT s.*,(SELECT bot_id FROM subscription_bots WHERE subscription_id=s.id) bot_id,w.enabled AS project_enabled FROM connector_subscriptions s
     JOIN workspaces w ON w.id=s.project_id WHERE s.connection_id=?`,
     connection,
   );
@@ -70,12 +70,15 @@ function commission(service: Service, rule: Row, e: SourceEvent): string {
     "\n" +
     issueMaterialNotice[en ? "en" : "zh"] + "\n" +
     redact(e.material).slice(0, 1800);
+  const bot = rule.bot_id ? service.db.must("SELECT * FROM bots WHERE id=?",rule.bot_id) : undefined;
   const goal = service.createCommission(
     instruction,
     key,
     rule.project_id,
     true,
     rule.filter ? e.resource + " · " + rule.filter : e.resource,
+    undefined,
+    bot,
   );
   post(
     service.db,
@@ -87,7 +90,7 @@ function commission(service: Service, rule: Row, e: SourceEvent): string {
       "](" +
       e.url +
       ")\n\n" +
-      rule.instruction,
+      (bot ? "@"+bot.name+" " : "") + rule.instruction,
     [goal.id],
     "connector:" + key,
   );
@@ -116,7 +119,7 @@ export function connectionView(db: Store) {
     connections: db.all(
       "SELECT id,provider,source,state,last_success,next_check FROM connector_connections ORDER BY source",
     ),
-    subscriptions: db.all("SELECT * FROM connector_subscriptions ORDER BY rowid"),
+    subscriptions: db.all("SELECT s.*,(SELECT bot_id FROM subscription_bots WHERE subscription_id=s.id) bot_id FROM connector_subscriptions s ORDER BY s.rowid"),
   };
 }
 export function after(ms: number) {

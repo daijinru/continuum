@@ -185,6 +185,12 @@ Click + beside Bots. Give the Bot a name, responsibilities, a CLI and optional n
 
 Start a new main chat message with `@Editor Summarize these notes` to dispatch an immediate assignment directly. You can also select an authorized project. Reply to the result to follow up. Enable automatic assignment in individual Bot settings to let the main interpreter choose by name and responsibilities in the same call. Bot notes stay out of that catalog. Ambiguous requests use the default executor. Assigned work keeps its original profile and CLI.
 
+### Schedule and limit Bot work
+
+After mentioning a Bot, choose **Schedule daily** and edit the local time, for example `@Editor /daily 09:00 Summarize yesterday’s notes`. Each daily schedule targets one Bot. For GitHub or GitLab events, choose a Bot when setting up a subscription. Each matching event uses the selected Bot’s profile at intake.
+
+Set a daily run limit or token threshold in the Bot editor. Zero leaves that limit off. Direct chat, assignments, collaboration steps and automated work share the same allowance. The Bot header shows usage by local start date. Missing token reports appear as a dash. At the limit, new attempts fail before launching the CLI. A running job can exceed the threshold and some CLIs may omit usage. Main chat interpretation is counted separately.
+
 ### Coordinate several Bots
 
 Mention a Bot in main chat. Choose **Parallel task** or **Next step** to add another Bot, or type one step per line.

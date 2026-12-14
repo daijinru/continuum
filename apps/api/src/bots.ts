@@ -6,13 +6,17 @@ import type { Service } from "./service.ts";
 import { say } from "./language.ts";
 
 export function listBots(db: Store) {
-  return db.all(
-    `SELECT id,name,role,provider,revision,EXISTS(SELECT 1 FROM routing_bots WHERE bot_id=bots.id) automatic FROM bots ORDER BY rowid`,
-  ).map(b=>({...b,id:b.id,name:b.name,automatic:!!b.automatic}));
+  return db
+    .all(
+      `SELECT id,name,role,provider,revision,
+    coalesce(l.daily_runs,0) dailyRuns,coalesce(l.daily_tokens,0) dailyTokens,EXISTS(SELECT 1 FROM routing_bots WHERE bot_id=bots.id) automatic FROM bots LEFT JOIN bot_limits l ON l.bot_id=id ORDER BY bots.rowid`,
+    )
+    .map((b) => ({ ...b, id: b.id, name: b.name, automatic: !!b.automatic }));
 }
 
 export function saveBot(db: Store, body: unknown, id?: string) {
-  const { name, role, provider, memory, automatic } = botProfile.parse(body);
+  const { name, role, provider, memory, automatic, dailyRuns, dailyTokens } =
+    botProfile.parse(body);
   if (db.one("SELECT 1 FROM bots WHERE name=? AND id<>?", name, id ?? ""))
     throw new Problem(say("Choose a different Bot name."), 409);
   if (id) {
@@ -49,9 +53,50 @@ export function saveBot(db: Store, body: unknown, id?: string) {
       provider,
     );
   }
+  db.run(
+    "INSERT INTO bot_limits VALUES(?,?,?) ON CONFLICT(bot_id) DO UPDATE SET daily_runs=excluded.daily_runs,daily_tokens=excluded.daily_tokens",
+    id,
+    dailyRuns,
+    dailyTokens,
+  );
   if (automatic) db.run("INSERT OR IGNORE INTO routing_bots VALUES(?)", id);
   else db.run("DELETE FROM routing_bots WHERE bot_id=?", id);
   return id;
+}
+
+function botUsage(db: Store, id: string) {
+  const midnight = new Date();
+  midnight.setHours(0, 0, 0, 0);
+  return db.must(
+    `SELECT coalesce(l.daily_runs,0) dailyRuns,coalesce(l.daily_tokens,0) dailyTokens,
+      (SELECT count(*) FROM agent_runs r JOIN bot_goals g ON g.goal_id=r.goal_id
+        WHERE g.bot_id=b.id AND r.created>=? AND NOT EXISTS (SELECT 1 FROM bot_blocks WHERE run_id=r.id)) todayRuns,
+      (SELECT sum(c.total) FROM agent_runs r JOIN bot_goals g ON g.goal_id=r.goal_id
+        JOIN model_calls c ON c.source=r.id WHERE g.bot_id=b.id AND r.created>=?) todayTokens
+    FROM bots b LEFT JOIN bot_limits l ON l.bot_id=b.id WHERE b.id=?`,
+    midnight.toISOString(),
+    midnight.toISOString(),
+    id,
+  );
+}
+
+// Called inside the reservation transaction. Include concurrent reservations,
+// counting this new reservation but excluding all previous refusals.
+export function checkBotLimit(db: Store, goal: string, run: string) {
+  const owner = db.one("SELECT bot_id FROM bot_goals WHERE goal_id=?", goal);
+  if (!owner) return;
+  const { todayRuns, todayTokens, dailyRuns, dailyTokens } = botUsage(
+    db,
+    owner.bot_id,
+  );
+  const reason =
+    dailyRuns && todayRuns > dailyRuns
+      ? say("Daily Bot run limit reached. No CLI started.")
+      : dailyTokens && todayTokens >= dailyTokens
+        ? say("Daily Bot token threshold reached. No CLI started.")
+        : undefined;
+  if (reason) db.run("INSERT INTO bot_blocks VALUES(?)", run);
+  return reason;
 }
 
 export function botDetail(db: Store, id: string) {
@@ -69,6 +114,7 @@ export function botDetail(db: Store, id: string) {
   );
   return {
     ...bot,
+    ...botUsage(db, id),
     automatic: !!db.one("SELECT 1 FROM routing_bots WHERE bot_id=?", id),
     messages,
   };
@@ -180,5 +226,15 @@ export function mentionedBot(db: Store, text: string) {
   const request = text.slice(mention[0].length).replace(/^[\s：:,，]+/u, "");
   if (!request)
     throw new Problem(say("Enter an assignment after the Bot name."));
+  if (/^\/daily\b/i.test(request)) {
+    const daily = /^\/daily\s+((?:[01]\d|2[0-3]):[0-5]\d)\s+([\s\S]+)$/i.exec(
+      request,
+    );
+    if (!daily)
+      throw new Problem(
+        say("Use @Bot /daily 09:00 followed by a single task."),
+      );
+    return { bot, request: daily[2], daily: daily[1] };
+  }
   return { bot, request };
 }

@@ -12,7 +12,12 @@ function Editor({ bot, close }: { bot?: BotDetail; close: () => void }) {
     <Modal title={msg(bot ? "Edit Bot" : "New Bot")} close={close}>
       <Form
         onSubmit={async (f) => {
-          const body = {...Object.fromEntries(f),automatic:f.has("automatic")};
+          const body = {
+            ...Object.fromEntries(f),
+            automatic: f.has("automatic"),
+            dailyRuns: Number(f.get("dailyRuns")),
+            dailyTokens: Number(f.get("dailyTokens")),
+          };
           const id = await api(
             bot ? "/bots/" + bot.id : "/bots",
             body,
@@ -56,8 +61,41 @@ function Editor({ bot, close }: { bot?: BotDetail; close: () => void }) {
             </option>
           </select>
         </label>
+        <div className="bot-limits">
+          <label>
+            {msg("Daily run limit")}
+            <input
+              type="number"
+              name="dailyRuns"
+              required
+              min={0}
+              max={1000000}
+              defaultValue={bot?.dailyRuns ?? 0}
+            />
+          </label>
+          <label>
+            {msg("Daily token threshold")}
+            <input
+              type="number"
+              name="dailyTokens"
+              required
+              min={0}
+              max={1000000000000}
+              defaultValue={bot?.dailyTokens ?? 0}
+            />
+          </label>
+        </div>
+        <small>
+          {msg(
+            "Zero means unlimited. Reported tokens only block new runs. Active runs can exceed the threshold.",
+          )}
+        </small>
         <label className="bot-auto">
-          <input type="checkbox" name="automatic" defaultChecked={bot?.automatic}/>
+          <input
+            type="checkbox"
+            name="automatic"
+            defaultChecked={bot?.automatic}
+          />
           {msg("Let main chat assign matching work automatically")}
         </label>
         <label>
@@ -135,7 +173,18 @@ export function BotChat({ id }: { id: string }) {
       <div className="section-head">
         <div>
           <h2>{bot.name}</h2>
-          <small>{provider(bot.provider)}</small>
+          <small>
+            {provider(bot.provider)} ·{" "}
+            {msg(
+              "Today · {0} runs · {1} tokens",
+              String(bot.todayRuns) +
+                (bot.dailyRuns ? " / " + bot.dailyRuns : ""),
+              (bot.todayTokens?.toLocaleString() ?? "—") +
+                (bot.dailyTokens
+                  ? " / " + bot.dailyTokens.toLocaleString()
+                  : ""),
+            )}
+          </small>
         </div>
         <button onClick={() => set(true)}>
           <SlidersHorizontal size={15} />
