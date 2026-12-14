@@ -7,6 +7,7 @@ import {
   type BotDetail,
 } from "../../../packages/contracts/src/bots.ts";
 import { msg } from "./i18n.ts";
+import { BotFolders } from "./BotFolders.tsx";
 import { Markdown } from "./Markdown.tsx";
 
 const provider = (id: string) => (id === "claude" ? "Claude Code" : "Codex");
@@ -79,6 +80,7 @@ function Editor({ bot, close }: { bot?: BotDetail; close: () => void }) {
       avatar: avatars[8],
     },
   ];
+  const [folders, setFolders] = useState(bot?.folders ?? []);
   const [index, choose] = useState(0);
   const [drafts, setDrafts] = useState<
     Record<number, (typeof templates)[number]>
@@ -94,6 +96,7 @@ function Editor({ bot, close }: { bot?: BotDetail; close: () => void }) {
         onSubmit={async (f) => {
           const body = {
             ...Object.fromEntries(f),
+            folders,
             automatic: f.has("automatic"),
             dailyRuns: Number(f.get("dailyRuns")),
             dailyTokens: Number(f.get("dailyTokens")),
@@ -178,6 +181,11 @@ function Editor({ bot, close }: { bot?: BotDetail; close: () => void }) {
             </option>
           </select>
         </label>
+        <BotFolders
+          folders={folders}
+          change={setFolders}
+          claude={draft.provider === "claude"}
+        />
         <details className="bot-options">
           <summary>{msg("Advanced settings")}</summary>
           <div className="bot-limits">
@@ -231,9 +239,7 @@ function Editor({ bot, close }: { bot?: BotDetail; close: () => void }) {
           </label>
         </details>
         <p className="muted">
-          {msg(
-            "Direct chats use a separate folder. Saving changes starts a new session and keeps the history.",
-          )}
+          {msg("Saving changes starts a new session and keeps the history.")}
         </p>
         <button className="primary">
           {msg(bot ? "Save settings" : "Create Bot")}

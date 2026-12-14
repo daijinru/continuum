@@ -1,3 +1,4 @@
+import { botFolders, runFolders } from "./bot-folders.ts";
 import { handoff, pendingPlan } from "./bot-tasks.ts";
 import { botInstruction, checkBotLimit } from "./bots.ts";
 import { memoryInstruction } from "./chat-memory.ts";
@@ -144,6 +145,8 @@ export class Service {
         throw new Problem(say("Submission ID already used"), 409);
       return this.goal(prior.goal_id);
     }
+    const folders = bot ? botFolders(this.db,bot.id) : [];
+    workspaceId ??= folders[0]?.id;
     const managed = !workspaceId;
     if (managed) {
       const root = join(realpathSync(this.db.home), "commissions");
@@ -169,6 +172,7 @@ export class Service {
     });
     if (bot) {
       this.db.run("INSERT INTO bot_goals(goal_id,bot_id) VALUES(?,?)",g.id,bot.id);
+      if (folders.length) this.db.run("INSERT INTO bot_goal_folders VALUES(?,?)",g.id,JSON.stringify(folders));
       this.db.run("INSERT INTO bot_profiles VALUES(?,?,?,?)",g.id,bot.name,bot.role,bot.memory);
     }
     if (managed)
@@ -384,7 +388,17 @@ export class Service {
           sameDirectory ? previous?.thread_id || null : null,
           project,
         );
-        return { run, context: this.context(run), blocked: checkBotLimit(db,goal.id,run.id) };
+        const context = this.context(run);
+        try {
+          context.folders = runFolders(db,goal.id,db.runWorkspace(run.id));
+        } catch (error) {
+          if (!(error instanceof Problem)) throw error;
+          db.run("INSERT INTO bot_blocks VALUES(?)",run.id);
+          return {run,context,blocked:error.message};
+        }
+        if (context.folders) context.instruction =
+          "工作目录（只读目录禁止修改，不能申请额外权限）：" + JSON.stringify(context.folders) + "\n" + context.instruction;
+        return { run, context, blocked: checkBotLimit(db,goal.id,run.id) };
       }));
     } catch (e) {
       if (e instanceof DirectoryUnavailable) {

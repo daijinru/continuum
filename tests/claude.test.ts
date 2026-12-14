@@ -1,6 +1,12 @@
 import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  existsSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { setTimeout as wait } from "node:timers/promises";
@@ -42,8 +48,15 @@ if(flags.includes("--json-schema")) {
   if (input.includes("invalid-json")) return send({...result,result:"not structured"});
   return send({...result,structured_output:schema.properties.actions ? {actions} : {items:[]}});
 }
-assert.equal(arg("--tools"),"Read,Glob,Grep,Edit,Write");
-assert.equal(arg("--permission-mode"),"acceptEdits");
+if (input.includes("folder-probe")) {
+  assert.equal(require("node:path").basename(process.cwd()),"source");
+  assert.equal(arg("--add-dir"),require("node:path").resolve(process.cwd(),"../extra folder"));
+  assert.equal(arg("--tools"),"Read,Glob,Grep");
+  assert.equal(arg("--permission-mode"),"dontAsk");
+} else {
+  assert.equal(arg("--tools"),"Read,Glob,Grep,Edit,Write");
+  assert.equal(arg("--permission-mode"),"acceptEdits");
+}
 assert.equal(arg("--input-format"), "stream-json");
 assert.equal(arg("--output-format"), "stream-json");
 const content=JSON.parse(input).message.content;
@@ -230,4 +243,31 @@ test("A linked image resumes its Claude assignment after changing the default", 
   await until(() => s.run(next.id).finished);
   assert.equal(s.run(next.id).status, "succeeded");
   assert.equal(s.run(next.id).thread_id, s.run(first.id).thread_id);
+});
+
+test("Claude launches read-only with a primary and an additional folder on every turn", async (t) => {
+  const { db, send, worker, home } = await fixture(t);
+  const folders = ["source", "extra folder"].map((name) => {
+    const path = join(home, name);
+    mkdirSync(path);
+    return { path, writable: false };
+  });
+  const bot = await send(
+    { name: "Analyst", role: "folder-probe", provider: "claude", folders },
+    "/bots",
+  );
+  assert.equal(bot.statusCode, 200, bot.body);
+  for (let i = 0; i < 2; i++) {
+    const response = await send(
+      { key: uid(), text: "check files" },
+      "/bots/" + bot.json().data + "/messages",
+    );
+    assert.equal(response.statusCode, 200, response.body);
+    await worker.tick();
+    await until(
+      () =>
+        db.all("SELECT * FROM agent_runs WHERE status='succeeded'").length ===
+        i + 1,
+    );
+  }
 });

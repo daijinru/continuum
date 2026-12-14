@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createServer } from "../../apps/api/src/server.ts";
 import { test, expect } from "@playwright/test";
 
 test("create and reopen a Bot with its own CLI and notes", async ({ page }) => {
@@ -64,4 +68,42 @@ test("template suggestions are editable and survive reload without starting a jo
   await page.reload();
   await expect(page.getByRole("log")).toContainText("📚");
   await expect(page.getByRole("log").locator("article")).toHaveCount(0);
+});
+
+test("combine a project with a local folder and switch primary without granting global access", async ({
+  page,
+}) => {
+  const home = mkdtempSync(join(tmpdir(), "bot-folder-ui-"));
+  const server = await createServer({ home, worker: false, seed: false });
+  try {
+    const project = server.db.workspace(mkdtempSync(join(home, "app")), "App");
+    const path = mkdtempSync(join(home, "notes"));
+    const url = await server.app.listen({ host: "127.0.0.1", port: 0 });
+    await page.goto(url + "/#chat");
+    await page.getByRole("button", { name: "新建 Bot" }).click();
+    await page.getByLabel("角色模板").selectOption({ label: "研发工程师" });
+    await page
+      .getByRole("combobox", { name: "已授权项目" })
+      .selectOption(project.path);
+    await page.getByText("添加本地目录", { exact: true }).click();
+    await page.getByLabel("项目目录的绝对路径").fill(path);
+    await page.getByRole("button", { name: "添加目录", exact: true }).click();
+    await page.getByRole("button", { name: "设为主目录" }).click();
+    await page
+      .getByRole("combobox", { name: /目录权限/ })
+      .first()
+      .selectOption("rw");
+    await page.getByRole("button", { name: "创建 Bot" }).click();
+    await expect(page.getByPlaceholder("发消息给 研发工程师")).toBeVisible();
+    await page.reload();
+    await page.getByRole("button", { name: "编辑 Bot" }).click();
+    const access = page.getByRole("combobox", { name: /目录权限/ });
+    await expect(access.first()).toHaveValue("rw");
+    await expect(access.first()).toHaveAccessibleName(/notes/);
+    await expect(access.last()).toHaveValue("ro");
+    expect(server.db.projects()).toHaveLength(1);
+  } finally {
+    await server.app.close();
+    rmSync(home, { recursive: true, force: true });
+  }
 });

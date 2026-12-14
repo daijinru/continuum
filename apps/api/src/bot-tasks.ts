@@ -1,3 +1,4 @@
+import { botFolders, checkDestination } from "./bot-folders.ts";
 import { mentionedBot } from "./bots.ts";
 import { now, uid, Problem, type Store, type Row } from "./db.ts";
 import { say } from "./language.ts";
@@ -34,6 +35,7 @@ export function commissionPlan(
   const { db } = s;
   return db.tx(() => {
     const tasks = steps.map(({ bot, request, stage }) => {
+      checkDestination(botFolders(db,bot.id),project);
       const task = uid();
       const goal = s.createCommission(
         request,
@@ -82,7 +84,7 @@ export function commissionPlan(
       "assistant",
       "ack",
       say("Bot assignment queued. {0}", plan) +
-        (project
+        (project || tasks.some(t=>db.one("SELECT 1 FROM bot_goal_folders WHERE goal_id=?",t.goal.id))
           ? " " + say("Steps in a shared project run one at a time.")
           : ""),
       [root],

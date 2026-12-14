@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { workspacePolicy } from "../packages/codex-adapter/src/index.ts";
+import {
+  realpathSync,
+  renameSync,
+  symlinkSync,
+  mkdtempSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "../apps/api/src/server.ts";
@@ -318,4 +325,120 @@ test("reported token thresholds prevent new dispatch across restarts and reset a
   assert.equal(f.runs.length, 2);
   finish(f.runs[1]);
   assert.equal((await f.request("/bots/" + id)).todayRuns, 1);
+});
+
+test("Bot folders select cwd and Codex write roots across private, assigned and scheduled work", async (t) => {
+  const f = await fixture(t);
+  const paths = ["app", "api", "docs"].map((name) =>
+    realpathSync(mkdtempSync(join(f.api.db.home, name))),
+  );
+  const folders = paths.map((path, i) => ({ path, writable: i !== 2 }));
+  const bot = { ...profile, provider: "codex", folders };
+  const id = await f.request("/bots", bot);
+  assert.deepEqual(f.api.db.projects(), []);
+  await f.restart();
+  assert.deepEqual((await f.request("/bots/" + id)).folders, folders);
+  await f.request("/bots/" + id + "/messages", {
+    key: uid(),
+    text: "check docs",
+  });
+  await f.api.worker.tick();
+  const first = f.runs[0];
+  assert.equal(first.workspace, paths[0]);
+  assert.deepEqual(first.folders, folders);
+  assert.deepEqual(workspacePolicy(first).writableRoots, paths.slice(0, 2));
+  assert.equal(
+    workspacePolicy({
+      ...first,
+      folders: folders.map((f) => ({ ...f, writable: false })),
+    }).type,
+    "readOnly",
+  );
+  assert.throws(() => workspacePolicy({ ...first, workspace: paths[2] }));
+  finish(first);
+  const second = f.api.db.workspace(paths[1]);
+  const unrelated = f.api.db.workspace(
+    mkdtempSync(join(f.api.db.home, "outside")),
+  );
+  await assert.rejects(
+    f.api.conversation.send({
+      key: uid(),
+      text: "@调研员 分析",
+      workspaceId: unrelated.id,
+    }),
+    /Bot/,
+  );
+  await f.api.conversation.send({
+    key: uid(),
+    text: "@调研员 /daily 10:15 分析",
+    workspaceId: second.id,
+  });
+  f.api.agenda.tick(
+    new Date(f.api.db.must("SELECT next_at FROM main_tasks").next_at),
+  );
+  await f.api.worker.tick();
+  assert.equal(f.runs[1].workspace, paths[1]);
+  assert.deepEqual(f.runs[1].folders, folders);
+  finish(f.runs[1]);
+  await f.api.conversation.send({ key: uid(), text: "@调研员 不应运行" });
+  await f.request(
+    "/bots/" + id,
+    { ...bot, folders: folders.slice(0, 1) },
+    "PATCH",
+  );
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 2);
+  assert.equal(f.api.db.all("SELECT * FROM bot_blocks").length, 1);
+});
+
+test("reject incompatible folder permissions, disabled projects, aliases and changed secondary paths", async (t) => {
+  const f = await fixture(t);
+  const make = () => realpathSync(mkdtempSync(join(f.api.db.home, "project")));
+  const a = { path: make(), writable: true },
+    b = { path: make(), writable: false };
+  const alias = join(f.api.db.home, "alias");
+  symlinkSync(a.path, alias);
+  const bot = { ...profile, provider: "codex" };
+  const denied = async (folders: (typeof a)[], provider = "codex") =>
+    f.request("/bots", { ...bot, folders, provider }, undefined, 422);
+  await denied([a, b], "claude");
+  await denied([b, a]);
+  await denied([a, { ...a, path: alias }]);
+  await denied([a, { ...b, path: mkdtempSync(join(a.path, "nested")) }]);
+  const project = f.api.db.workspace(b.path);
+  f.api.db.run("UPDATE workspaces SET enabled=0 WHERE id=?", project.id);
+  await denied([a, b]);
+  assert.equal(f.api.db.one("SELECT id FROM bots"), undefined);
+  assert.equal(f.api.db.projects()[0].enabled, 0);
+  f.api.db.run("UPDATE workspaces SET enabled=1 WHERE id=?", project.id);
+  await f.request("/bots", { ...bot, folders: [a, b] });
+  for (const change of ["disabled", "missing", "redirected"]) {
+    await f.api.conversation.send({ key: uid(), text: "@调研员 分析" });
+    if (change === "disabled")
+      f.api.db.run("UPDATE workspaces SET enabled=0 WHERE id=?", project.id);
+    if (change === "missing") renameSync(b.path, b.path + "-moved");
+    if (change === "redirected") symlinkSync(a.path, b.path);
+    await f.api.worker.tick();
+    assert.equal(f.runs.length, 0);
+    f.api.db.run("UPDATE workspaces SET enabled=1 WHERE id=?", project.id);
+  }
+  assert.equal(f.api.db.all("SELECT * FROM bot_blocks").length, 3);
+});
+
+test("a private chat with a removed folder can be edited without leaking a hold into main chat", async (t) => {
+  const f = await fixture(t);
+  const path = mkdtempSync(join(f.api.db.home, "private"));
+  const id = await f.request("/bots", {
+    ...profile,
+    folders: [{ path, writable: false }],
+  });
+  await f.request("/bots/" + id + "/messages", { key: uid(), text: "check" });
+  renameSync(path, path + "-moved");
+  await f.api.worker.tick();
+  const detail = await f.request("/bots/" + id);
+  assert.equal(detail.messages[0].status, "failed");
+  assert.ok(detail.messages[0].reply);
+  assert.equal(f.api.db.all("SELECT * FROM main_messages").length, 0);
+  assert.equal(f.runs.length, 0);
+  await f.request("/bots/" + id, { ...profile, folders: [] }, "PATCH");
 });

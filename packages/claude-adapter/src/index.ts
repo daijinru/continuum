@@ -188,6 +188,11 @@ export class ClaudeAdapter implements AgentAdapter {
 
   async start(c: Context) {
     const input = userMessage(c);
+    const extra = c.folders?.filter(f=>f.path!==c.workspace).map(f=>f.path) ?? [];
+    const readOnly = c.folders && !c.folders.some(f=>f.writable);
+    if (c.folders && (!c.folders.some(f=>f.path===c.workspace) ||
+      c.folders.some(f=>f.writable) && c.folders.some(f=>!f.writable)))
+      throw Error("Unsupported Claude folder permissions");
     const id = c.thread || randomUUID();
     if (c.beforeTurnStart ? !c.beforeTurnStart() : c.withdrawalRequested?.()) {
       c.emit({
@@ -208,9 +213,10 @@ export class ClaudeAdapter implements AgentAdapter {
         "stream-json",
         "--verbose",
         "--tools",
-        "Read,Glob,Grep,Edit,Write",
+        readOnly ? "Read,Glob,Grep" : "Read,Glob,Grep,Edit,Write",
+        ...(extra.length ? ["--add-dir", ...extra] : []),
         "--permission-mode",
-        "acceptEdits",
+        readOnly ? "dontAsk" : "acceptEdits",
         c.thread ? "--resume" : "--session-id",
         id,
       ],
