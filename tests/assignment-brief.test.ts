@@ -671,6 +671,7 @@ test("Recovered project intake honors a declared enabled folder and otherwise ke
   ] as const) {
     const f = await fixture(t);
     f.app.conversation.route = async () => [{ ...work("Which table did you mean?"), type: "clarify" }];
+    f.app.conversation.parseIntakeMaterial = async () => ({kind:"unrelated"});
     await f.send("Talk about the tables first.");
     const folder = f.app.db.workspace(mkdtempSync(join(f.app.db.home, "east-")), "Jetty, East");
     f.app.db.workspace(mkdtempSync(join(f.app.db.home, "studio-")), "Studio");
@@ -707,6 +708,7 @@ test("An older text-only project question can receive a quoted answer after othe
   const old = await f.send(source);
   assert.equal(old.kind, "question");
   f.app.conversation.route = async () => [{...work("收到。"), type: "talk"}];
+  f.app.conversation.parseIntakeMaterial = async () => ({kind:"unrelated"});
   for (let n = 0; n < 9; n++) await f.send("闲聊 " + n);
   await f.restart();
   let validations = 0;
@@ -777,11 +779,14 @@ test("A question about saving a project preference never commissions the example
   f.app.db.workspace(mkdtempSync(join(f.app.db.home, "project-")), "Cedar");
   f.app.conversation.route = async () => [{...work("应该记住哪个项目？"), type: "clarify"}];
   f.app.conversation.parseProjectIntake = async () => { throw Error("A preference reached project intake"); };
+  f.app.conversation.parseMemory = async () => ({op:"ordinary",kind:"project",subject:"",cue:"",value:""});
   const question = await f.send("以后我说看春潮的送货单时，请记得这个项目归属。");
   assert.equal(question.kind, "question");
   await f.restart();
   f.app.conversation.route = async () => [{...work("收到。"), type: "talk"}];
   f.app.conversation.parseProjectIntake = async () => { throw Error("A saved preference reached project intake"); };
+  f.app.conversation.parseMemory = async () => ({op:"save",kind:"project",subject:"春潮",cue:"送货单",value:""});
+  f.app.conversation.parseMemoryReply = async () => ({decision:"choose",name:"Cedar",evidence:"Use the Cedar project."});
   await f.send("Use the Cedar project.", uid(), question.id);
   assert.deepEqual(await f.run(), []);
   assert.equal(f.app.db.must("SELECT count(*) n FROM main_project_questions").n, 0);

@@ -24,6 +24,7 @@ import {
   DemoAdapter,
   fixture,
 } from "../../../packages/demo-adapter/src/index.ts";
+import { ClaudeAdapter } from "../../../packages/claude-adapter/src/index.ts";
 import { CodexAdapter } from "../../../packages/codex-adapter/src/index.ts";
 import {
   projectStory,
@@ -79,7 +80,7 @@ export class Service {
   constructor(db: Store, delay = 400) {
     this.db = db;
     this.demo = new DemoAdapter(delay);
-    this.adapters = { demo: this.demo, codex: new CodexAdapter() };
+    this.adapters = { demo: this.demo, codex: new CodexAdapter(), claude: new ClaudeAdapter() };
   }
   goal(id: string) {
     return this.db.must("SELECT * FROM goals WHERE id=?", id);
@@ -91,7 +92,7 @@ export class Service {
     return this.db.must("SELECT * FROM inbox_items WHERE id=?", id);
   }
   config() {
-    return { memoryMode: "suggest", ...JSON.parse(this.db.must("SELECT * FROM settings").config) };
+    return { chatProvider: "codex", workProvider: "codex", memoryMode: "suggest", ...JSON.parse(this.db.must("SELECT * FROM settings").config) };
   }
   createGoal(input: GoalInput) {
     this.db.allowed(input.workspaceId);
@@ -159,7 +160,7 @@ export class Service {
       description: extra ? request : combined,
       criteria: ["按原始要求交付可直接使用的结果"],
       constraints: extra ? [extra] : [],
-      provider: "codex",
+      provider: this.config().workProvider,
       priority: 3,
       workspaceId: workspaceId!,
     });
@@ -184,7 +185,9 @@ export class Service {
     const goal = this.goal(run.goal_id);
     const workspaceId = this.db.runWorkspace(run.id);
     const workspace = this.db.allowed(workspaceId);
-    const baseline = run.thread_id
+    // Claude reports each invocation separately, including on resume.
+    const perRun = run.provider === "claude";
+    const baseline = !perRun && run.thread_id
       ? this.db.one("SELECT total FROM token_usage WHERE source=?", "thread:" + run.thread_id)?.total
       : 0;
     return {
@@ -214,10 +217,11 @@ export class Service {
       turn: run.turn_id,
       threadUsage: (thread, counts) => {
         if (!this.closed) this.db.tx(() => {
-          recordUsage(this.db, "thread:" + thread, goal.id, counts);
+          const source = perRun ? "claude:" + run.id : "thread:" + thread;
+          recordUsage(this.db, source, goal.id, counts);
           if (baseline != null) this.db.run(
             "UPDATE model_calls SET total=(SELECT total-? FROM token_usage WHERE source=? AND total>=?) WHERE source=?",
-            baseline, "thread:" + thread, baseline, run.id);
+            baseline, source, baseline, run.id);
         });
       },
       reference: (thread, turn) => {
@@ -257,7 +261,7 @@ export class Service {
       WHERE r.goal_id=t.goal_id AND a.kind='complete'
     ) AS material_request FROM main_tasks t WHERE t.goal_id=?`, key,goal.id);
     if (mainTask && mainTask.mode !== "work")
-      throw new Problem(say("The workspace handles this assignment directly without starting Codex."));
+      throw new Problem(say("The workspace handles this assignment directly without starting an executor."));
     if (goal.state !== "active") throw new Problem(say("Set the goal to active first."));
     if (
       db.one(
@@ -300,7 +304,7 @@ export class Service {
       created,
       created,
     );
-    if (goal.provider === "codex")
+    if (goal.provider !== "demo")
       db.run("INSERT INTO codex_turn_dispatch(run_id) VALUES(?)", id);
     if (project) db.run("INSERT INTO run_projects VALUES(?,?)", id, project);
     this.move(this.run(id), "starting");
@@ -392,7 +396,7 @@ export class Service {
       throw e;
     }
     try {
-      if (goal.provider === "codex") {
+      if (goal.provider !== "demo") {
         const continuing = previous && (message?.source_run || !instruction || /^(继续|接着做|continue)[。.!！]?$/i.test(request.trim()));
         const inherited = continuing ? db.one("SELECT workload FROM model_calls WHERE source=?", previous.id)?.workload : null;
         const workload = dispatchWorkload(instruction || goal.description, message?.workload ?? inherited);
@@ -552,7 +556,7 @@ export class Service {
               open,
             id,
           );
-        else if (r.provider === "codex")
+        else if (r.provider !== "demo")
           db.run(
             "INSERT OR IGNORE INTO inbox_items(id,goal_id,run_id,request_id,status,title,action,reason,scope,risk,created,kind) VALUES(?,?,?,'local-reconcile','pending','核对失联运行的结果','核实原任务已经结束，再登记终态。','执行连接已断开，自动核对未完成前不会启动下一轮。',?,'需要人工核实',?,'decision')",
             uid(),
@@ -950,11 +954,12 @@ export class Service {
     this.verifyRunAfterDecision(item, "审批已过期，正在核对原运行是否已中断");
     await this.adapters[run.provider].interrupt(run.id).catch(() => {});
   }
-  // Wait for the provider's turn ID. Only its terminal event confirms the stop.
+  // Claude can stop its local process before initialization. Codex needs a turn ID.
   async interruptWithdrawn(id: string) {
     if (this.closed || this.withdrawing.has(id)) return;
     const run = this.db.one(`SELECT r.* FROM agent_runs r JOIN run_withdrawals w ON w.run_id=r.id
-      WHERE r.id=? AND r.finished IS NULL AND r.status!='unknown' AND r.turn_id IS NOT NULL`,id);
+      WHERE r.id=? AND r.finished IS NULL AND r.status!='unknown'
+        AND (r.turn_id IS NOT NULL OR r.provider='claude')`,id);
     if (!run) return;
     this.withdrawing.add(id);
     try {

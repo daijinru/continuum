@@ -1,4 +1,5 @@
 export const chinese = {
+  "Could not interpret the message. Check your Claude Code connection and try again.": "暂时无法理解这条消息，请检查 Claude Code 连接后重试。",
   "Use a registered HTTPS or local HTTP callback without credentials, a fragment or OAuth response parameters.": "请填写已在 GitLab 登记的 HTTPS 地址或本机 HTTP 地址。地址中不能包含账号密码、# 片段或 code、state 等授权结果参数。",
   "Enter a local HTTP callback with a path, such as http://127.0.0.1:43891/oauth/gitlab.": "请输入本机 HTTP 回调地址，例如 http://127.0.0.1:43891/oauth/gitlab，可修改端口和路径。",
   "This application changed. Reopen its settings and try again.": "配置已更新，请重新打开编辑页后再保存。",
@@ -170,7 +171,7 @@ export const chinese = {
   "Analyze the attached images.": "请分析随消息发送的图片。",
   "Select the assignment that should receive the images.": "请先选择要接收图片的委托",
   "The approach is waiting for your approval. Add a caption to confirm it or explain what to do with these images.": "这项委托在等你确认方案。请随图写明是否确认，或说明图片的用途。",
-  "Choose a resumable Codex assignment or remove the link to send images.": "请选择可继续执行的 Codex 委托，或取消关联后发送图片",
+  "Choose a resumable assignment or remove the link to send images.": "请选择可继续执行的委托，或取消关联后发送图片",
   "This question can no longer receive information. Remove the link to send images.": "原问题当前不能接收资料，请取消关联后发送图片",
   "Images received and queued for analysis.": "已收到图片，已排队分析。",
   "Project already selected. Reply to the acceptance message.": "项目已确定，请回复接单消息。",
@@ -252,7 +253,7 @@ export const chinese = {
   "Build the web assets first.": "请先构建前端资源",
   "Submission ID already used": "提交编号已使用",
   "Assignment directory changed": "委托目录已改变",
-  "The workspace handles this assignment directly without starting Codex.": "该委托由工作台直接处理，不启动 Codex。",
+  "The workspace handles this assignment directly without starting an executor.": "该委托由工作台直接处理，不启动执行器。",
   "Set the goal to active first.": "请先将目标恢复为进行中",
   "This goal already has a run or an outcome awaiting verification.": "该目标已有运行或需要核对的任务",
   "Confirm this assignment’s project folder in main chat first.": "请先在主对话中确认这项委托的项目目录。",

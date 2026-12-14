@@ -6,7 +6,7 @@ import { monitor, runProgress, workStatus } from "./monitor.ts";
 const id = z.string().uuid(),
   str = z.string(),
   row = (shape: Record<string, ZodTypeAny>) => z.object(shape).passthrough();
-const provider = z.enum(["demo", "codex"]),
+const provider = z.enum(["demo", "codex", "claude"]),
   status = z.enum([
     "queued",
     "starting",

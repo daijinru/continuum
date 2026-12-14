@@ -30,7 +30,7 @@ Continuum 是一个面向单用户、优先支持 macOS 的本地委托工作台
 | 输入一句话、回复归属、查进度、修改/暂停/恢复 | [`apps/api/src/main-conversation.ts`](../apps/api/src/main-conversation.ts)：`MainConversation.handle`、`progress`、`post`。明确归属和常见只读查询先用程序判断；其余由模型提议动作，再由服务校验和写入。 |
 | 自然语言路由、热榜候选筛选 | [`apps/api/src/main-model.ts`](../apps/api/src/main-model.ts)：`interpret` 与 `chooseRepos`。只读研判与执行工作是不同职责，模型不能直接写库或自行扩大权限。 |
 | 提醒、长期关注、重试和静默 | [`apps/api/src/main-agenda.ts`](../apps/api/src/main-agenda.ts)：`MainAgenda`。保存来源快照；先区分已观察与已通知，再决定是否发回主对话。连续三次失败提示一次；投递前检查委托是否仍有效。 |
-| 普通任务、已有项目和恢复 | [`apps/api/src/service.ts`](../apps/api/src/service.ts) 管理运行和事务；[`apps/worker/src/index.ts`](../apps/worker/src/index.ts) 派发普通工作队列、处理旧排期和失联核对；[`packages/codex-adapter/src/`](../packages/codex-adapter/src/) 对接 Codex App Server。不要给同一委托接两套排期。 |
+| 普通任务、已有项目和恢复 | [`apps/api/src/service.ts`](../apps/api/src/service.ts) 管理运行和事务；[`apps/worker/src/index.ts`](../apps/worker/src/index.ts) 派发普通工作队列、处理旧排期和失联核对；[`packages/codex-adapter/src/`](../packages/codex-adapter/src/) 对接 Codex App Server。[Claude Code 适配器](../packages/claude-adapter/src/index.ts)负责临时研判和委托执行。[分流和恢复测试](../tests/claude.test.ts)。不要给同一委托接两套排期。 |
 | 项目目录丢失、审批和撤销 | [目录恢复](../apps/api/src/directory-recovery.ts)保留待派发工作。项目决定工作在哪个目录执行，操作审批决定哪些动作可以执行。委托授权绑定当前委托和项目，可跨轮次。具体批准条件见[本机 API](api.zh-CN.md)。 |
 | 审批范围和失效 | 从[服务](../apps/api/src/service.ts)的 `Service.decide` 开始。用[本轮审批](../tests/run-approvals.test.ts)和[委托授权](../tests/goal-approvals.test.ts)测试验证哪些决定可以沿用。 |
 | 项目目录移动后重启 | 查看[服务](../apps/api/src/service.ts)的 `Service.recover`。[恢复测试](../tests/recovery.test.ts)在 Demo 等待审批时移动项目，重新打开数据库，再检查 API、旧审批和运行次数。[当时的启动故障](history/2026-11-23-spec-assessment.zh-CN.md#按优先级处理) |

@@ -134,3 +134,29 @@ test("紧凑列表突出待处理状态，详细视图保留最近一轮的执�
   await expect(page.locator('a[href="#goal/one"]')).toContainText("已用时 7.0 秒");
   await expect(page.locator('a[href="#goal/two"]')).toContainText("耗时 1 分 13 秒");
 });
+
+test("消息理解和新委托可以分别选择 Claude Code", async ({ page }) => {
+  let saved: Record<string, string> = {};
+  const settings = await (await page.request.get("/api/v1/settings")).json();
+  await page.route("**/api/v1/settings", async (route) => {
+    if (route.request().method() === "PATCH") {
+      saved = route.request().postDataJSON();
+      return route.fulfill({ json: { data: saved } });
+    }
+    await route.fulfill({ json: { data: { ...settings.data, ...saved } } });
+  });
+  await page.goto("/#settings");
+  const section = page.getByRole("group", { name: "执行连接" });
+  const chat = section.getByLabel("消息理解与热榜筛选");
+  const work = section.getByLabel("新委托执行");
+  await expect(chat).toHaveValue("codex");
+  await expect(work).toHaveValue("codex");
+  await chat.selectOption("claude");
+  await section.getByRole("button", { name: "保存执行器设置" }).click();
+  await expect
+    .poll(() => saved)
+    .toEqual({ chatProvider: "claude", workProvider: "codex" });
+  await page.reload();
+  await expect(chat).toHaveValue("claude");
+  await expect(work).toHaveValue("codex");
+});

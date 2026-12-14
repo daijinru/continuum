@@ -85,6 +85,8 @@ importers:
 
   packages/briefing: {}
 
+  packages/claude-adapter: {}
+
   packages/codex-adapter: {}
 
   packages/contracts:

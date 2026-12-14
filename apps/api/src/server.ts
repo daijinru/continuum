@@ -47,6 +47,7 @@ import {
   reports,
 } from "../../../packages/briefing/src/index.ts";
 import { modelCatalog, selectModel } from "../../../packages/codex-adapter/src/models.ts";
+import { checkClaude } from "../../../packages/claude-adapter/src/index.ts";
 import { checkCodex } from "../../../packages/codex-adapter/src/index.ts";
 export async function createServer(
   options: {
@@ -321,7 +322,7 @@ export async function createServer(
       .parse(body);
     return conversation.resolveDirectory(id, path);
   });
-  const processes = processSampler(() => s.adapters.codex.processRoots?.() ?? new Map());
+  const processes = processSampler(() => new Map(Object.values(s.adapters).flatMap(adapter => [...(adapter.processRoots?.() ?? [])])));
   get("/conversation/run-progress", () => conversationRunProgress(db));
   get("/conversation/work-status", () => conversationWorkStatus(db, agenda.active));
   get("/system/monitor", async () => ({
@@ -341,22 +342,25 @@ export async function createServer(
         observe: true,
         continueThread: true,
         interrupt: true,
-        liveApproval: true,
+        liveApproval: c.id !== "claude",
         artifactDiscovery: c.id === "codex",
       },
     })),
   );
-  post("/agent-connections/check", async () => {
-    const check = await checkCodex();
+  post("/agent-connections/check", async ({ body }) => {
+    const { provider } = z.object({ provider: z.enum(["codex", "claude"]).default("codex") }).strict().parse(body ?? {});
+    const check = await (provider === "claude" ? checkClaude() : checkCodex());
     db.run(
-      "UPDATE agent_connections SET state=?,detail=? WHERE id='codex'",
+      "UPDATE agent_connections SET state=?,detail=? WHERE id=?",
       check.ready ? "ready" : "unavailable",
-      [check.version, check.detail].join(" · "),
+      [check.version, check.detail].filter(Boolean).join(" · "),
+      provider,
     );
     return check;
   });
   get("/models", async () => {
-    const models = await modelCatalog();
+    const config = s.config();
+    const models = config.chatProvider === "claude" && config.workProvider === "claude" ? [] : await modelCatalog();
     return {
       models: models.map(m => ({ id: m.model, name: m.displayName || m.model, efforts: m.supportedReasoningEfforts.map(e => e.reasoningEffort) })),
       choices: Object.fromEntries((["light", "standard", "deep"] as const).map(t => [t, selectModel(models, t)])),
@@ -717,7 +721,7 @@ export async function createServer(
   });
   route("PATCH", "/goals/:id/limits", ({ id, body }) => {
     s.goal(id);
-    const cfg = settingsInput.omit({ dailyTime: true, memoryMode: true }).parse(body);
+    const cfg = settingsInput.omit({ dailyTime: true, memoryMode: true, chatProvider: true, workProvider: true }).parse(body);
     db.run(
       "INSERT INTO goal_limits VALUES(?,?) ON CONFLICT(goal_id) DO UPDATE SET config=excluded.config",
       id,

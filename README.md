@@ -7,7 +7,7 @@ Continuum is a local workspace for giving assignments, checking progress, and re
 ## Install on an Apple silicon Mac
 
 1. Open the [latest release](https://github.com/daijinru/continuum/releases/latest) and download the ZIP ending in `-macOS-arm64.zip` under **Assets**. Unzip it, drag `Continuum.app` to **Applications**, and open it. The app includes Node.js and starts with an empty workspace. The build uses an ad hoc signature and macOS may block the first launch because Apple has not notarized it.
-2. You can open Continuum and read saved conversations right away. To run a Codex assignment, [connect a local Codex CLI](#connect-a-local-codex-cli).
+2. You can open Continuum and read saved conversations right away. Connect [Codex CLI](#connect-a-local-codex-cli) (the default) or [Claude Code](#connect-claude-code).
 3. Open **Main chat** and [try two assignments](#try-two-assignments). To work in an existing folder, add it under **Settings → Authorized projects** and mention the project's name in chat.
 
 <picture>
@@ -23,6 +23,14 @@ Continuum is a local workspace for giving assignments, checking progress, and re
 <img src="docs/screenshots/readme/en-mobile.png" width="320" alt="Main chat on a narrow screen with collapsible navigation and a fixed composer">
 
 </details>
+
+### Connect Claude Code
+
+1. Install and sign in to [Claude Code CLI](https://code.claude.com/docs/en/quickstart). Check `claude --version` and `claude auth status`. Use a version supporting `--restricted` and `--safe-mode`. We tested the local protocol with 2.1.336. Continuum searches PATH and `~/.local/bin`.
+2. In **Settings → Executor connections**, click **Check Claude Code** to verify the command and sign-in. To shift routine chat to Claude while keeping Codex for coding, set **Chat and Trending filtering** to Claude Code, leave **New assignments** on Codex, and click **Save executor settings**.
+3. To run new assignments with Claude too, change the second setting. You can also select an executor when creating a goal manually. Existing assignments keep their executor for follow-ups and scheduled runs. The first setting applies to all message interpretation and Trending filtering, including existing watches. Failures never trigger an automatic switch between CLIs.
+
+Claude Code sends the selected content to its model and uses its own quota. Interpretation runs in a temporary directory without file tools or saved CLI sessions. Assignments support images, session resume and direct file reads and edits in the assignment folder. Shell commands, browsing, MCP and interactive approvals are unavailable. Choose Codex for running tests or visiting websites. If Continuum restarts during a Claude run, verify the outcome before starting more work.
 
 ### Connect a local Codex CLI
 
@@ -55,7 +63,7 @@ Click the language icon next to the theme button in the upper-right corner (it s
 
 To restart the service, open **Settings → Local service → Restart service**. Continuum releases the database, starts a new instance on the same port and data directory, and refreshes when it is ready. Active work may be interrupted. Check Run monitor before restarting. This works with launch methods that support Node’s `process.execve`, including macOS launchd and `pnpm start`.
 
-The offline demo works before you connect Codex. For live execution, [connect a local Codex CLI](#connect-a-local-codex-cli). The [protocol guide](docs/protocol.md) records the tested CLI version.
+The offline demo works before you connect Codex. For live execution, connect [Codex](#connect-a-local-codex-cli) or [Claude Code](#connect-claude-code). The [protocol guide](docs/protocol.md) records the tested CLI version.
 
 ## macOS desktop app
 
@@ -136,15 +144,15 @@ An executor can explicitly send an intermediate result or question to chat. Ordi
 
 **Choose a project.** Mention a project name in your request. Continuum matches each assignment to **Settings → Authorized projects** and asks in chat if the project is ambiguous or needs authorization. If a folder disappears before work starts, Continuum posts one notice. Restore the folder or confirm its new location in that notice to continue.
 
-**Handle approvals.** Assignments in existing projects use Codex auto-review by default. Ordinary commands and file changes run in the project sandbox. When an action needs extra permissions, Codex reviews eligible requests and decides whether to allow or deny them. Requests that need your decision appear in chat under **Review**. You can allow once, deny, or choose **Allow future requests** when available to reuse your decision for matching requests in the current session. For a redacted command, choose **View full command locally** before approving it.
+**Handle approvals.** Codex assignments in existing projects use auto-review by default. Ordinary commands and file changes run in the project sandbox. When an action needs extra permissions, Codex reviews eligible requests and decides whether to allow or deny them. Requests that need your decision appear in chat under **Review**. You can allow once, deny, or choose **Allow future requests** when available to reuse your decision for matching requests in the current session. For a redacted command, choose **View full command locally** before approving it.
 
 ## Data and execution
 
 The desktop app stores its database in `~/Library/Application Support/Continuum/data/continuum.sqlite` by default. Running from source with `pnpm dev` uses `.local/continuum.sqlite` in the repository. The API listens on loopback. Independent assignments run in a dedicated writable directory. Existing projects keep their authorized policy. If a run disconnects, Continuum checks the provider’s records before continuing. [Local configuration](.env.example)
 
-The composer shows token usage for interpreting chat. On narrow screens, recorded usage appears to the right of **Check progress**. Draft image thumbnails share one row above the editor. Assignment details show execution and filtering usage. Settings totals the inputs, outputs, and tokens reported by Codex. Missing reports appear as **No usage recorded**. Cached and reasoning tokens are counted once.
+The composer shows token usage for interpreting chat. On narrow screens, recorded usage appears to the right of **Check progress**. Draft image thumbnails share one row above the editor. Assignment details show execution and filtering usage. Settings totals the inputs, outputs, and tokens reported by both CLIs. These totals do not measure cost. Missing reports appear as **No usage recorded**. Cached and reasoning tokens are counted once.
 
-Short-lived model calls read `turn.completed.usage` from `codex exec --json`. Assignment runs track cumulative `thread/tokenUsage/updated` snapshots by thread. For daily, monthly, or session reports from local logs, see [ccusage](https://ccusage.com/guide/codex/).
+Claude Code usage is recorded per invocation, including cache reads and writes in input. Short-lived Codex calls read `turn.completed.usage` from `codex exec --json`. Assignment runs track cumulative `thread/tokenUsage/updated` snapshots by thread. For daily, monthly, or session reports from local logs, see [ccusage](https://ccusage.com/guide/codex/).
 
 ## Development and verification
 

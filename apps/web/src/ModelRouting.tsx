@@ -10,45 +10,59 @@ const labels: Record<string, Message> = {
 export function Selection({ choice }: { choice: Data }) {
   return (
     <>
-      {msg(labels[choice.workload])} · {choice.model || msg("Codex default model")}{" "}
-      {choice.effort}
+      {msg(labels[choice.workload])} ·{" "}
+      {choice.model || msg("Codex default model")} {choice.effort}
       {choice.fallback && choice.model ? msg(" (using defaults)") : ""}
     </>
   );
 }
-function Catalog() {
+type Providers = { chat: string; work: string };
+function Catalog({ chat, work }: Providers) {
   const { data, error } = useData<Data>("/models");
   if (!data) return <Status error={error} />;
   return (
     <>
-      {data.models.length ? (
+      {[chat, work].includes("claude") && (
+        <p>{msg("Claude Code uses its default model.")}</p>
+      )}
+      {(chat !== "claude" || work !== "claude") && (
         <>
-          <dl>
-            {Object.entries(labels).map(([tier, label]) => {
-              const { model, effort } = data.choices[tier];
-              return (
-                <React.Fragment key={tier}>
-                  <dt>{msg(label)}</dt>
-                  <dd>
-                    {model} {effort}
-                  </dd>
-                </React.Fragment>
-              );
-            })}
-          </dl>
-          <details>
-            <summary>{msg("Available text models ({0})", data.models.length)}</summary>
-            <ul>
-              {data.models.map((m: Data) => (
-                <li key={m.id}>
-                  {m.id} · {m.efforts.join(" / ") || msg("Default reasoning effort")}
-                </li>
-              ))}
-            </ul>
-          </details>
+          <h3>{msg("Codex model selection")}</h3>
+          {data.models.length ? (
+            <>
+              <dl>
+                {Object.entries(labels).map(([tier, label]) => {
+                  const { model, effort } = data.choices[tier];
+                  return (
+                    <React.Fragment key={tier}>
+                      <dt>{msg(label)}</dt>
+                      <dd>
+                        {model} {effort}
+                      </dd>
+                    </React.Fragment>
+                  );
+                })}
+              </dl>
+              <details>
+                <summary>
+                  {msg("Available text models ({0})", data.models.length)}
+                </summary>
+                <ul>
+                  {data.models.map((m: Data) => (
+                    <li key={m.id}>
+                      {m.id} ·{" "}
+                      {m.efforts.join(" / ") || msg("Default reasoning effort")}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            </>
+          ) : (
+            <p>
+              {msg("Model catalog unavailable. Runs use the Codex defaults.")}
+            </p>
+          )}
         </>
-      ) : (
-        <p>{msg("Model catalog unavailable. Runs use the Codex defaults.")}</p>
       )}
       <h3>{msg("Recent calls")}</h3>
       {data.recent.length === 0 && <p>{msg("No model calls recorded yet.")}</p>}
@@ -79,12 +93,12 @@ function Catalog() {
     </>
   );
 }
-export function ModelRouting() {
+export function ModelRouting(props: Providers) {
   const [open, setOpen] = useState(false);
   return (
     <details onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>{msg("Model selection and usage")}</summary>
-      {open && <Catalog />}
+      {open && <Catalog {...props} />}
     </details>
   );
 }

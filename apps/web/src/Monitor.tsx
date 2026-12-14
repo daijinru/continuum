@@ -165,7 +165,7 @@ export function Monitor() {
                         {
                           {
                             service: msg("Workspace service and scheduler"),
-                            executor: msg("Codex executor"),
+                            executor: msg("Executor"),
                             helper: msg("Workspace child process"),
                           }[p.role]
                         }
