@@ -104,9 +104,8 @@ async function until(condition: () => unknown) {
 
 test("Claude handles chat, filtering, queued execution and resume with separate usage", async (t) => {
   const { s, app, db, send, worker, conversation } = await fixture(t);
-  assert.equal(s.config().workProvider, "codex");
-  assert.equal(s.config().chatProvider, "codex");
-  assert.equal((await send({ chatProvider: "demo" })).statusCode, 422);
+  assert.equal(s.config().provider, "codex");
+  assert.equal((await send({ provider: "demo" })).statusCode, 422);
   const check = await send({ provider: "claude" }, "/agent-connections/check");
   assert.equal(check.json().data.ready, true);
   assert.doesNotMatch(check.body, /hidden@example/);
@@ -114,9 +113,8 @@ test("Claude handles chat, filtering, queued execution and resume with separate 
     db.must("SELECT state FROM agent_connections WHERE id='codex'").state,
     "unchecked",
   );
-  await send({ chatProvider: "claude" });
-  assert.equal(s.config().workProvider, "codex");
-  await send({ workProvider: "claude" });
+  await send({ provider: "claude" });
+  assert.equal(s.config().provider, "claude");
   const message = { key: uid(), text: "帮我整理这段摘录" };
   await conversation.send(message);
   await conversation.send(message);
@@ -131,7 +129,7 @@ test("Claude handles chat, filtering, queued execution and resume with separate 
     (await app.inject("/api/v1/models")).json().data.models.length,
     0,
   );
-  await send({ workProvider: "codex" });
+  await send({ provider: "codex" });
   await worker.tick();
   await worker.tick();
   const run = db.must("SELECT * FROM agent_runs");
@@ -164,7 +162,7 @@ test("Claude handles chat, filtering, queued execution and resume with separate 
 
 test("Claude rejects malformed replies without leaking diagnostics or falling back", async (t) => {
   const { s, db, send } = await fixture(t);
-  await send({ chatProvider: "claude", workProvider: "claude" });
+  await send({ provider: "claude" });
   await assert.rejects(
     chooseRepos(
       "invalid-json",
@@ -187,7 +185,7 @@ test("Claude rejects malformed replies without leaking diagnostics or falling ba
 
 test("Claude stops on withdrawal and asks for verification after restart without replay", async (t) => {
   const { s, db, send, app, home } = await fixture(t);
-  await send({ workProvider: "claude" });
+  await send({ provider: "claude" });
   const goal = s.commission("hold-open", uid());
   const run = await s.start(goal.id, uid());
   // Withdrawal can arrive before the CLI emits a session ID.
@@ -216,13 +214,13 @@ test("Claude stops on withdrawal and asks for verification after restart without
 
 test("A linked image resumes its Claude assignment after changing the default", async (t) => {
   const { s, send, db, app, token, conversation, worker } = await fixture(t);
-  await send({ workProvider: "claude" });
+  await send({ provider: "claude" });
   const key = uid(),
     goal = s.commission("test", key);
   await worker.tick();
   const first = db.must("SELECT id FROM agent_runs WHERE key=?", key);
   await until(() => s.run(first.id).finished);
-  await send({ workProvider: "codex" });
+  await send({ provider: "codex" });
   const upload = await app.inject({
     url: "/api/v1/conversation/images",
     method: "POST",

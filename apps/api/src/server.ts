@@ -370,7 +370,7 @@ export async function createServer(
   });
   get("/models", async () => {
     const config = s.config();
-    const models = config.chatProvider === "claude" && config.workProvider === "claude" ? [] : await modelCatalog();
+    const models = config.provider === "claude" ? [] : await modelCatalog();
     return {
       models: models.map(m => ({ id: m.model, name: m.displayName || m.model, efforts: m.supportedReasoningEfforts.map(e => e.reasoningEffort) })),
       choices: Object.fromEntries((["light", "standard", "deep"] as const).map(t => [t, selectModel(models, t)])),
@@ -730,7 +730,7 @@ export async function createServer(
   });
   route("PATCH", "/goals/:id/limits", ({ id, body }) => {
     s.goal(id);
-    const cfg = settingsInput.omit({ dailyTime: true, memoryMode: true, chatProvider: true, workProvider: true }).parse(body);
+    const cfg = settingsInput.omit({ dailyTime: true, memoryMode: true, provider: true }).parse(body);
     db.run(
       "INSERT INTO goal_limits VALUES(?,?) ON CONFLICT(goal_id) DO UPDATE SET config=excluded.config",
       id,

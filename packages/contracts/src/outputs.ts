@@ -246,10 +246,11 @@ export const outputs: Record<string, ZodTypeAny> = {
       fallback: z.number(), started: str, finished: str.nullable(), total: z.number().nullable(), outcome: str })),
   }),
   "GET /settings": cfg.extend({
+    provider: mainBotView.shape.provider,
     usage: z.object({ conversation: usage, goals: usage, all: usage }),
     service: z.object({ instance: id, canRestart: z.boolean(), canChooseFolder: z.boolean() }),
   }),
-  "PATCH /settings": cfg,
+  "PATCH /settings": cfg.extend({ provider: mainBotView.shape.provider }),
   "POST /workspaces": workspace,
   "POST /workspaces/choose-folder": row({ path: str }),
   "PATCH /workspaces/:id": row({ id, enabled: z.boolean() }),

@@ -115,13 +115,11 @@ export async function interpretClaude(
   prompt: string,
   schema: object,
   meter: (u: TokenCounts) => void,
-  model?: string,
 ) {
   const invocation = exec(
     "claude",
     [
       ...common,
-      ...(model ? ["--model",model] : []),
       "--output-format",
       "json",
       "--no-session-persistence",

@@ -4,50 +4,7 @@ import { Bot } from "lucide-react";
 import type { MainBot } from "../../../packages/contracts/src/bots.ts";
 import { api, Form, Modal, Status, useData } from "./lib.tsx";
 import { msg } from "./i18n.ts";
-
-function Executor({
-  bot,
-  chat,
-  onProvider,
-}: {
-  bot: MainBot;
-  chat: boolean;
-  onProvider?: (value: string) => void;
-}) {
-  const key = chat ? "chatProvider" : "workProvider";
-  const model = chat ? "chatModel" : "workModel";
-  const [provider, set] = useState<string>(bot[key]);
-  return (
-    <div className="bot-limits">
-      <label>
-        {msg(chat ? "Chat and Trending filtering" : "New assignments")}
-        <select
-          name={key}
-          value={provider}
-          onChange={(e) => {
-            set(e.target.value);
-            onProvider?.(e.target.value);
-          }}
-        >
-          <option value="codex">Codex</option>
-          <option value="claude">
-            {chat ? "Claude Code" : msg("Claude Code · File tools only")}
-          </option>
-        </select>
-      </label>
-      <label>
-        {msg(chat ? "Chat model" : "Work model")}
-        <input
-          key={provider}
-          name={model}
-          placeholder={msg("Automatic model")}
-          defaultValue={bot[key] === provider ? bot[model] : ""}
-          maxLength={128}
-        />
-      </label>
-    </div>
-  );
-}
+import { MainExecutor } from "./MainExecutor.tsx";
 
 function Settings({ close }: { close: () => void }) {
   const { data: bot, error } = useData<MainBot>("/main-bot");
@@ -57,7 +14,7 @@ function Settings({ close }: { close: () => void }) {
 
 function Editor({ bot, close }: { bot: MainBot; close: () => void }) {
   const [folders, setFolders] = useState(bot.folders);
-  const [provider, setProvider] = useState<string>(bot.workProvider);
+  const [provider, setProvider] = useState<string>(bot.provider);
   return (
     <Form
       onSubmit={async (f) => {
@@ -103,13 +60,7 @@ function Editor({ bot, close }: { bot: MainBot; close: () => void }) {
           )}
         />
       </label>
-      <Executor bot={bot} chat />
-      <Executor bot={bot} chat={false} onProvider={setProvider} />
-      <small>
-        {msg(
-          "Use a model ID supported by the selected CLI, or leave it blank. Existing assignments keep their executor.",
-        )}
-      </small>
+      <MainExecutor provider={provider} onChange={setProvider} />
       <BotFolders
         folders={folders}
         change={setFolders}

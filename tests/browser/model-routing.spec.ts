@@ -135,7 +135,7 @@ test("紧凑列表突出待处理状态，详细视图保留最近一轮的执�
   await expect(page.locator('a[href="#goal/two"]')).toContainText("耗时 1 分 13 秒");
 });
 
-test("消息理解和新委托可以分别选择 Claude Code", async ({ page }) => {
+test("执行连接只需选择一次主 Bot 的默认执行器", async ({ page }) => {
   let saved: Record<string, string> = {};
   const settings = await (await page.request.get("/api/v1/settings")).json();
   await page.route("**/api/v1/settings", async (route) => {
@@ -147,16 +147,14 @@ test("消息理解和新委托可以分别选择 Claude Code", async ({ page }) 
   });
   await page.goto("/#settings");
   const section = page.getByRole("group", { name: "执行连接" });
-  const chat = section.getByLabel("消息理解与热榜筛选");
-  const work = section.getByLabel("新委托执行");
-  await expect(chat).toHaveValue("codex");
-  await expect(work).toHaveValue("codex");
-  await chat.selectOption("claude");
+  const executor = section.getByRole("combobox");
+  await expect(executor).toHaveAccessibleName("默认执行器");
+  await expect(executor).toHaveValue("codex");
+  await executor.selectOption("claude");
   await section.getByRole("button", { name: "保存执行器设置" }).click();
   await expect
     .poll(() => saved)
-    .toEqual({ chatProvider: "claude", workProvider: "codex" });
+    .toEqual({ provider: "claude" });
   await page.reload();
-  await expect(chat).toHaveValue("claude");
-  await expect(work).toHaveValue("codex");
+  await expect(executor).toHaveValue("claude");
 });

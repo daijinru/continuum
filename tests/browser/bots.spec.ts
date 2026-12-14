@@ -135,10 +135,12 @@ test("Main Bot settings persist in main chat with no custom Bot", async ({
     await open.click();
     const dialog = page.getByRole("dialog");
     await dialog.getByRole("textbox", { name: "职责" }).fill("项目助手");
-    await dialog
-      .getByRole("combobox", { name: "消息理解与热榜筛选" })
-      .selectOption("claude");
-    await dialog.getByLabel("对话模型").fill("sonnet");
+    const executor = dialog.getByRole("combobox", { name: "默认执行器" });
+    await expect(executor).toHaveValue("codex");
+    await expect(
+      dialog.getByLabel(/对话模型|执行模型|新委托执行|消息理解与热榜筛选/),
+    ).toHaveCount(0);
+    await executor.selectOption("claude");
     await dialog.getByLabel("每日运行上限").fill("10");
     await dialog.getByLabel("每日 token 阈值").fill("3000");
     await dialog
@@ -151,7 +153,7 @@ test("Main Bot settings persist in main chat with no custom Bot", async ({
     await expect(dialog.getByRole("textbox", { name: "职责" })).toHaveValue(
       "项目助手",
     );
-    await expect(dialog.getByLabel("对话模型")).toHaveValue("sonnet");
+    await expect(executor).toHaveValue("claude");
     await expect(dialog.getByLabel("每日运行上限")).toHaveValue("10");
     await expect(dialog.getByLabel("每日 token 阈值")).toHaveValue("3000");
     await expect(dialog.getByText(/对话与筛选 0 次/)).toBeVisible();

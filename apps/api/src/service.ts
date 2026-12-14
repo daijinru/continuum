@@ -97,7 +97,7 @@ export class Service {
     return this.db.must("SELECT * FROM inbox_items WHERE id=?", id);
   }
   config() {
-    return { chatProvider: "codex", workProvider: "codex", memoryMode: "suggest", ...JSON.parse(this.db.must("SELECT * FROM settings").config) };
+    return { memoryMode: "suggest", ...JSON.parse(this.db.must("SELECT * FROM settings").config), provider: mainBot(this.db).provider };
   }
   createGoal(input: GoalInput) {
     this.db.allowed(input.workspaceId);
@@ -181,7 +181,6 @@ export class Service {
     this.db.run("INSERT INTO bot_goals(goal_id,bot_id) VALUES(?,?)",g.id,owner.id);
     if (folders.length) this.db.run("INSERT INTO bot_goal_folders VALUES(?,?)",g.id,JSON.stringify(folders));
     this.db.run("INSERT INTO bot_profiles VALUES(?,?,?,?)",g.id,owner.name,owner.role,owner.memory);
-    if (!bot && owner.workModel) this.db.run("INSERT INTO main_goal_models VALUES(?,?)",g.id,owner.workModel);
     if (managed)
       this.db.run(
         "INSERT INTO managed_commissions(goal_id,workspace_id) VALUES(?,?)",

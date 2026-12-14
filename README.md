@@ -27,8 +27,8 @@ Continuum is a local workspace for giving assignments, checking progress, and re
 ### Connect Claude Code
 
 1. Install and sign in to [Claude Code CLI](https://code.claude.com/docs/en/quickstart). Check `claude --version` and `claude auth status`. Use a version supporting `--restricted` and `--safe-mode`. We tested the local protocol with 2.1.336. Continuum searches PATH and `~/.local/bin`.
-2. In **Settings → Executor connections**, click **Check Claude Code** to verify the command and sign-in. To shift routine chat to Claude while keeping Codex for coding, set **Chat and Trending filtering** to Claude Code, leave **New assignments** on Codex, and click **Save executor settings**.
-3. To run new assignments with Claude too, change the second setting. You can also select an executor when creating a goal manually. Existing assignments keep their executor for follow-ups and scheduled runs. The first setting applies to all message interpretation and Trending filtering, including existing watches. Failures never trigger an automatic switch between CLIs.
+2. In **Settings → Executor connections**, click **Check Claude Code** to verify the command and sign-in. Choose **Claude Code** under **Default executor** and click **Save executor settings**.
+3. Main Bot uses Claude Code for chat, Trending filtering (including existing watches) and new assignments. Existing work keeps its executor for follow-ups and scheduled runs. To use Codex for coding, choose it for a custom Bot or a manually created goal. Failures never switch CLIs automatically.
 
 Claude Code sends the selected content to its model and uses its own quota. Interpretation runs in a temporary directory without file tools or saved CLI sessions. Assignments support images, session resume and direct file reads and edits in the assignment folder. Shell commands, browsing, MCP and interactive approvals are unavailable. Choose Codex for running tests or visiting websites. If Continuum restarts during a Claude run, verify the outcome before starting more work.
 
@@ -181,9 +181,9 @@ Continuum is licensed under the [MIT License](LICENSE).
 
 ## Main Bot and custom Bots
 
-Main chat is the built-in Main Bot. Start with no custom Bots and keep your existing conversations, memory and assignments. Click **Main Bot** beside the chat title to set responsibilities, notes and separate chat and execution models. Leave model IDs blank for automatic selection or provide IDs supported by the selected CLIs. Provider choices are shared with Settings → Executor connections. Changing a provider there clears its model override.
+Main chat is the built-in Main Bot. Start with no custom Bots and keep your existing conversations, memory and assignments. Click **Main Bot** beside the chat title to set responsibilities, notes and the default executor. This choice also appears in **Settings → Executor connections**. Models are selected automatically. When upgrading from separate settings, Main Bot keeps the executor previously selected for new assignments.
 
-Main Bot handles ordinary assignments and can delegate to custom Bots. New work keeps its assigned role, notes and execution model. Keep credentials out of notes. Main Bot is excluded from its own delegation list.
+Main Bot handles ordinary assignments and can delegate to custom Bots. New work keeps its assigned role, notes and executor. Existing assignments retain any pinned model. Keep credentials out of notes. Main Bot is excluded from its own delegation list.
 
 Set working folders in Main Bot settings to give new work a default location. When you select an authorized project outside that list, the assignment uses only that project. Delegated Bots keep their own folders. Changing these defaults does not move earlier assignments. Recreate folder-bound work after changing its access.
 
