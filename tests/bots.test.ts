@@ -117,7 +117,8 @@ test("direct Bot chats isolate instructions, history and sessions across retries
   await f.request("/bots/" + a, { ...profile, memory: "新的偏好" }, "PATCH");
   await send(a);
   await f.api.worker.tick();
-  assert.ok(!f.runs[3].thread);
+  assert.equal(f.runs[3].thread, thread);
+  assert.match(f.runs[3].instruction, /新的偏好/);
   assert.doesNotMatch(f.runs[3].instruction, /用表格/);
   assert.equal((await f.request("/bots/" + a)).messages.length, 3);
 });
@@ -441,4 +442,53 @@ test("a private chat with a removed folder can be edited without leaking a hold 
   assert.equal(f.api.db.all("SELECT * FROM main_messages").length, 0);
   assert.equal(f.runs.length, 0);
   await f.request("/bots/" + id, { ...profile, folders: [] }, "PATCH");
+});
+
+test("Bot preferences preserve private threads, execution environment changes isolate them", async (t) => {
+  const f = await fixture(t);
+  const path = mkdtempSync(join(f.api.db.home, "notes"));
+  const id = await f.request("/bots", profile);
+  const url = "/bots/" + id;
+  const turn = async () => {
+    await f.request(url + "/messages", { key: uid(), text: "hello" });
+    await f.api.worker.tick();
+    const context = f.runs.at(-1)!;
+    finish(context);
+    return context;
+  };
+  const first = await turn();
+  const original = f.api.s.run(first.id).thread_id;
+  const preferences = {
+    ...profile,
+    name: "编辑",
+    avatar: "📚",
+    role: "整理手稿",
+    memory: "保持简短",
+    automatic: true,
+    dailyRuns: 8,
+    dailyTokens: 30000,
+  };
+  await f.request(url, preferences, "PATCH");
+  await f.restart();
+  const next = await turn();
+  assert.equal(next.thread, original);
+  assert.equal(next.workspace, first.workspace);
+  assert.match(next.instruction, /编辑/);
+  assert.match(next.instruction, /保持简短/);
+  assert.doesNotMatch(next.instruction, /调研员|用表格/);
+  const configured = { ...preferences, folders: [{ path, writable: false }] };
+  await f.request(url, configured, "PATCH");
+  const bound = await turn();
+  assert.ok(!bound.thread);
+  assert.equal(bound.workspace, realpathSync(path));
+  await f.request(url, { ...configured, dailyRuns: 9 }, "PATCH");
+  assert.equal((await turn()).thread, f.api.s.run(bound.id).thread_id);
+  const writable = { ...preferences, folders: [{ path, writable: true }] };
+  await f.request(url, writable, "PATCH");
+  assert.ok(!(await turn()).thread);
+  await f.request(url, { ...writable, provider: "codex" }, "PATCH");
+  const switched = await turn();
+  assert.ok(!switched.thread);
+  assert.equal(f.api.s.run(switched.id).provider, "codex");
+  assert.equal((await f.request(url)).messages.length, 6);
 });

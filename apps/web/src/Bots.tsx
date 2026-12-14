@@ -238,9 +238,13 @@ function Editor({ bot, close }: { bot?: BotDetail; close: () => void }) {
             />
           </label>
         </details>
-        <p className="muted">
-          {msg("Saving changes starts a new session and keeps the history.")}
-        </p>
+        {bot && (
+          <p className="muted">
+            {msg(
+              "Changing the executor, folders or access starts a new chat session. Other edits keep the current session. History stays available.",
+            )}
+          </p>
+        )}
         <button className="primary">
           {msg(bot ? "Save settings" : "Create Bot")}
         </button>
@@ -287,13 +291,43 @@ export function BotChat({ id }: { id: string }) {
   const [draft, write] = useState("");
   const pending = useRef({ key: crypto.randomUUID(), text: "" });
   const log = useRef<HTMLDivElement>(null);
+  const composer = useRef<HTMLTextAreaElement>(null);
   const last = bot?.messages.at(-1);
   const busy =
     last && !["failed", "interrupted", "succeeded"].includes(last.status);
   useEffect(() => {
-    if (log.current) log.current.scrollTop = log.current.scrollHeight;
+    if (last && log.current) log.current.scrollTop = log.current.scrollHeight;
   }, [last?.id, last?.status]);
   if (!bot) return <Status error={error} />;
+  const suggestions = bot.folders.length
+    ? [
+        [
+          msg("Explore the folders"),
+          msg(
+            "Read the top-level documentation in each working folder. Explain how they fit together and cite the files. Do not edit anything.",
+          ),
+        ],
+        [
+          msg("Check the documentation"),
+          msg(
+            "Compare the documentation with the files in these folders. List missing or outdated instructions with evidence. Do not edit anything.",
+          ),
+        ],
+      ]
+    : [
+        [
+          msg("Plan a first task"),
+          msg(
+            "Based on your role, suggest a small first task. List the inputs you need and the expected result.",
+          ),
+        ],
+        [
+          msg("Summarize my notes"),
+          msg(
+            "Summarize the notes below into decisions, open questions and next steps.",
+          ) + "\n",
+        ],
+      ];
   return (
     <section className="bot-chat">
       <div className="section-head">
@@ -301,6 +335,10 @@ export function BotChat({ id }: { id: string }) {
           <h2>{bot.name}</h2>
           <small>
             {provider(bot.provider)} ·{" "}
+            {bot.folders.length
+              ? msg("{0} working folders", bot.folders.length)
+              : msg("Separate folder")}{" "}
+            ·{" "}
             {msg(
               "Today · {0} runs · {1} tokens",
               String(bot.todayRuns) +
@@ -325,6 +363,37 @@ export function BotChat({ id }: { id: string }) {
             </div>
             <h2>{bot.name}</h2>
             <p>{bot.role}</p>
+            {!!bot.folders.length && (
+              <ul className="bot-scope">
+                {bot.folders.map(({ path, writable }, i) => (
+                  <li key={path}>
+                    <span>{path}</span>
+                    <small>
+                      {i === 0 && msg("Primary folder") + " · "}
+                      {msg(writable ? "Read and write" : "Read only")}
+                    </small>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <small>
+              {msg("Pick a first task. Review the draft before sending.")}
+            </small>
+            <div className="bot-starters">
+              {suggestions.map(([title, text]) => (
+                <button
+                  type="button"
+                  key={title}
+                  disabled={!!draft.trim()}
+                  onClick={() => {
+                    write(text);
+                    composer.current?.focus();
+                  }}
+                >
+                  {title}
+                </button>
+              ))}
+            </div>
           </div>
         )}
         {bot.messages.map((m) => (
@@ -360,6 +429,7 @@ export function BotChat({ id }: { id: string }) {
       >
         <div className="bot-compose">
           <textarea
+            ref={composer}
             name="text"
             value={draft}
             maxLength={4000}

@@ -67,6 +67,10 @@ test("template suggestions are editable and survive reload without starting a jo
   await expect(page.getByPlaceholder("发消息给 代码审查员")).toBeVisible();
   await page.reload();
   await expect(page.getByRole("log")).toContainText("📚");
+  await page.getByRole("button", { name: "规划第一项任务" }).click();
+  await expect(page.getByPlaceholder("发消息给 代码审查员")).toHaveValue(
+    /预期成果/,
+  );
   await expect(page.getByRole("log").locator("article")).toHaveCount(0);
 });
 
@@ -96,6 +100,13 @@ test("combine a project with a local folder and switch primary without granting 
     await page.getByRole("button", { name: "创建 Bot" }).click();
     await expect(page.getByPlaceholder("发消息给 研发工程师")).toBeVisible();
     await page.reload();
+    await expect(page.getByRole("log")).toContainText("主目录 · 读写");
+    await page.getByRole("button", { name: "了解目录结构" }).click();
+    await expect(page.getByPlaceholder("发消息给 研发工程师")).toHaveValue(
+      /不要修改文件/,
+    );
+    expect(server.db.all("SELECT * FROM user_messages")).toHaveLength(0);
+    expect(server.db.all("SELECT * FROM agent_runs")).toHaveLength(0);
     await page.getByRole("button", { name: "编辑 Bot" }).click();
     const access = page.getByRole("combobox", { name: /目录权限/ });
     await expect(access.first()).toHaveValue("rw");

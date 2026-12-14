@@ -2413,7 +2413,12 @@ dialog.watch-drawer {
 .bot-log article { padding-block:16px; border-top:1px solid var(--rule); }
 .bot-log article>a { font-size:.85rem; text-decoration:underline; }
 .bot-request { margin:6px 0 22px; white-space:pre-wrap; }
-.bot-intro { max-width:400px; margin:12vh auto; text-align:center; color:var(--muted); white-space:pre-wrap; }
+.bot-scope { list-style:none; background:var(--soft); border-radius:10px; text-align:left; padding:5px 12px; font-size:.85rem; }
+.bot-scope li { display:flex; flex-wrap:wrap; gap:6px; padding:7px 0; align-items:center; }
+.bot-scope li+li { border-top:1px solid var(--rule); }
+.bot-scope li span { flex:1; min-width:min(100%,180px); color:var(--ink); }
+.bot-starters { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin-top:12px; }
+.bot-intro { max-width:480px; margin:clamp(12px,6vh,64px) auto; text-align:center; color:var(--muted); white-space:pre-wrap; }
 .bot-compose { display:flex; align-items:flex-end; gap:8px; border:1px solid var(--line); padding:9px; background:var(--paper); border-radius:14px; }
 .bot-compose textarea { resize:vertical; border:0; background:transparent; flex:1; min-width:0; }
 .bot-compose button { padding:8px; border-radius:50%; }
