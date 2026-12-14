@@ -1,3 +1,4 @@
+import { botFolders, saveFolders } from "./bot-folders.ts";
 import { z } from "zod";
 import { botProfile } from "../../../packages/contracts/src/bots.ts";
 import { redact } from "../../../packages/agent-core/src/index.ts";
@@ -24,6 +25,7 @@ export function saveBot(db: Store, body: unknown, id?: string) {
   const {
     name,
     avatar,
+    folders,
     role,
     provider,
     memory,
@@ -78,6 +80,7 @@ export function saveBot(db: Store, body: unknown, id?: string) {
     id,
     avatar,
   );
+  saveFolders(db, id, provider, folders);
   if (automatic) db.run("INSERT OR IGNORE INTO routing_bots VALUES(?)", id);
   else db.run("DELETE FROM routing_bots WHERE bot_id=?", id);
   return id;
@@ -122,10 +125,10 @@ export function botDetail(db: Store, id: string) {
   const bot = db.must("SELECT * FROM bots WHERE id=?", id);
   const messages = db.all(
     `SELECT u.id,u.content,u.created,g.provider,r.id run,coalesce(r.status,u.status) status,
-    (SELECT title FROM raw_events e WHERE e.run_id=r.id AND
+    coalesce((SELECT reason FROM bot_folder_errors WHERE message_id=u.id), (SELECT title FROM raw_events e WHERE e.run_id=r.id AND
       (e.type IN ('run.failed','run.interrupted','system.disconnected') OR
        (e.type='agent.message' AND coalesce(json_extract(e.payload,'$.phase'),'')!='commentary'))
-      ORDER BY seq DESC LIMIT 1) reply
+      ORDER BY seq DESC LIMIT 1)) reply
     FROM bot_goals b JOIN goals g ON g.id=b.goal_id JOIN user_messages u ON u.goal_id=g.id
     LEFT JOIN agent_runs r ON r.goal_id=g.id AND r.key=u.id
     WHERE b.bot_id=? AND b.chat_revision IS NOT NULL ORDER BY u.rowid`,
@@ -134,6 +137,10 @@ export function botDetail(db: Store, id: string) {
   return {
     ...bot,
     ...botUsage(db, id),
+    folders: botFolders(db, id).map(({ path, writable }) => ({
+      path,
+      writable,
+    })),
     avatar: db.one("SELECT avatar FROM bot_avatars WHERE bot_id=?", id)?.avatar,
     automatic: !!db.one("SELECT 1 FROM routing_bots WHERE bot_id=?", id),
     messages,
@@ -162,6 +169,7 @@ export function messageBot(s: Service, id: string, body: unknown) {
         return key;
       throw new Problem(say("Submission ID already used"), 409);
     }
+    for (const folder of botFolders(db, id)) db.allowed(folder.id);
     const chat = db.one(
       "SELECT goal_id FROM bot_goals WHERE bot_id=? AND chat_revision=?",
       id,

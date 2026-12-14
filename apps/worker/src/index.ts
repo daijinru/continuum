@@ -1,3 +1,4 @@
+import { checkPrivateFolders } from "../../api/src/bot-folders.ts";
 import { advancePlans } from "../../api/src/bot-tasks.ts";
 import { post } from "../../api/src/main-messages.ts";
 import { say } from "../../api/src/language.ts";
@@ -73,6 +74,7 @@ export class Worker {
       }
       checkRestoredDirectories(db);
       await s.applyApprovalGrants();
+      checkPrivateFolders(db);
       advancePlans(db);
       for (const msg of db.all(
         `SELECT m.* FROM user_messages m JOIN dispatchable_goals g ON g.id=m.goal_id WHERE m.status IN('queued','dispatching') AND NOT EXISTS (

@@ -1,4 +1,5 @@
 import { botPlan, commissionPlan, pendingPlan, botTasks } from "./bot-tasks.ts";
+import { botFolders, checkDestination } from "./bot-folders.ts";
 import { mentionedBot, routingBots } from "./bots.ts";
 import { recordProjectMatch, type ProjectMatch } from "./project-memory-uses.ts";
 import { declaredAssignmentProject, projectSourceForAction, readsLocalRecords, requestsNextRecordBatch } from "./assignment-source.ts";
@@ -468,6 +469,7 @@ export class MainConversation {
       : summary;
     const bot = explicitBot ?? (a.type==="work" && a.botId
       ? db.must("SELECT bots.* FROM bots JOIN routing_bots ON bot_id=id WHERE id=?",a.botId) : undefined);
+    if (bot) checkDestination(botFolders(db,bot.id),project?.id);
     const g = this.s.createCommission(
       brief?.request ?? a.text, key, project?.id, immediate, a.assignmentName ?? title, brief?.clarification, bot,
     );

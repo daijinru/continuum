@@ -23,6 +23,15 @@ import type { ToolRequestUserInputResponse } from "../generated/v2/ToolRequestUs
 import type { ThreadReadResponse } from "../generated/v2/ThreadReadResponse.ts";
 import type { TurnCompletedNotification } from "../generated/v2/TurnCompletedNotification.ts";
 import type { CommandExecutionRequestApprovalResponse } from "../generated/v2/CommandExecutionRequestApprovalResponse.ts";
+export function workspacePolicy(c: Pick<Context,"workspace"|"folders">) {
+  const roots = c.folders?.filter(f=>f.writable).map(f=>f.path) ?? [c.workspace];
+  if (!roots.length) return {type:"readOnly",networkAccess:false} as const;
+  // Workspace-write always includes cwd, even if omitted from writableRoots.
+  if (!roots.includes(c.workspace)) throw Error("The primary folder must be writable");
+  return {type:"workspaceWrite",writableRoots:roots,networkAccess:false,
+    excludeTmpdirEnvVar:true,excludeSlashTmp:true} as const;
+}
+
 class WithdrawnBeforeTurn extends Error {}
 const exec = promisify(execFile);
 export async function checkCodex() {
@@ -135,11 +144,13 @@ export class CodexAdapter implements AgentAdapter {
       await rpc.init();
       const account = await rpc.call("account/read", { refreshToken: false });
       if (!account.account) throw Error("请先完成本机 Codex 登录");
+      const locked = c.managedCommission || !!c.folders;
+      const sandboxPolicy = workspacePolicy(c);
       const policy = {
         cwd: c.workspace,
-        sandbox: "workspace-write",
-        approvalPolicy: c.managedCommission ? "never" : "on-request",
-        approvalsReviewer: c.managedCommission || process.env.CONTINUUM_MANUAL_APPROVALS === "1"
+        sandbox: sandboxPolicy.type==="readOnly" ? "read-only" : "workspace-write",
+        approvalPolicy: locked ? "never" : "on-request",
+        approvalsReviewer: locked || process.env.CONTINUUM_MANUAL_APPROVALS === "1"
           ? "user" : "auto_review",
       } as const;
       const result = c.thread
@@ -183,13 +194,7 @@ export class CodexAdapter implements AgentAdapter {
           ],
           approvalPolicy: policy.approvalPolicy,
           approvalsReviewer: policy.approvalsReviewer,
-          sandboxPolicy: {
-            type: "workspaceWrite",
-            writableRoots: [c.workspace],
-            networkAccess: false,
-            excludeTmpdirEnvVar: true,
-            excludeSlashTmp: true,
-          },
+          sandboxPolicy,
         });
       };
       const sawTurnStart = () => !!s.turn || !!s.awaitingStart?.some(p => p.method === "turn/started");
@@ -336,7 +341,7 @@ export class CodexAdapter implements AgentAdapter {
       ) {
         // Fail closed even if an app-server version unexpectedly asks for an
         // exception under "never". Do not mint a user decision or mark approval.
-        if (c.managedCommission) {
+        if (c.managedCommission || c.folders) {
           void s.rpc.send({id:p.id,result:{decision:"decline"}}).catch(()=>s.rpc.close());
           c.emit({key:"boundary:"+JSON.stringify(p.id), type:"tool.permission_denied",
             title:"操作需要额外权限，已按委托边界拒绝",method});

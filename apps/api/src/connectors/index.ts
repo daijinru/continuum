@@ -1,3 +1,4 @@
+import { botFolders, checkDestination } from "../bot-folders.ts";
 import { Problem, now, uid, type Row } from "../db.ts";
 import { language, say } from "../language.ts";
 import type { Service } from "../service.ts";
@@ -346,6 +347,7 @@ export class Connectors {
       return this.db.tx(() => {
         if (!this.db.projects().some((p) => p.id === input.project && p.enabled))
           throw new Problem(say("Choose an authorized project."));
+        if (input.botId) checkDestination(botFolders(this.db,input.botId),input.project);
         if (input.id) {
           if (
             !this.db.run(

@@ -1,4 +1,9 @@
 export const chinese = {
+  "Bot folders changed. Start a new assignment.": "Bot 的目录配置已变更，请重新发起委托。",
+  "Select a folder assigned to this Bot.": "请选择这个 Bot 已绑定的工作目录。",
+  "Claude Code needs the same access for all folders.": "Claude Code 的所有目录必须使用同一种权限。",
+  "Choose a writable primary folder for mixed access.": "混合权限下请选择可读写的目录作为主目录。",
+  "Choose separate folders without duplicates or nesting.": "工作目录不能重复，也不能互相包含。",
   "Daily Bot run limit reached. No CLI started.": "该 Bot 今日运行次数已达上限，未启动 CLI。",
   "Daily Bot token threshold reached. No CLI started.": "该 Bot 今日 token 用量已达阈值，未启动 CLI。",
   "Use @Bot /daily 09:00 followed by a single task.": "请使用 @Bot /daily 09:00 加一项任务，定时任务仅支持单个 Bot。",

@@ -6,7 +6,7 @@
 
 | 资源 | 主要操作 |
 | --- | --- |
-| Bot | `GET /bots` 列出 Bot，`POST /bots` 创建，`PATCH /bots/:id` 替换[完整配置](../packages/contracts/src/bots.ts)。`GET /bots/:id` 返回消息、今日运行次数和已上报的 token。向 `POST /bots/:id/messages` 传入 `{key,text}`，每条消息使用独立的 UUID 作为 key。 |
+| Bot | `GET /bots` 列出 Bot，`POST /bots` 创建，`PATCH /bots/:id` 替换[完整配置](../packages/contracts/src/bots.ts)。`folders` 是按顺序排列的 `{path,writable}` 数组，主目录排在第一位。`GET /bots/:id` 返回消息、今日运行次数和已上报的 token。向 `POST /bots/:id/messages` 传入 `{key,text}`，每条消息使用独立的 UUID 作为 key。 |
 | 分派 | `POST /conversation/messages` 支持以 `@名称` 开头，后面可加 `/daily HH:mm`。向 `POST /connector-subscriptions` 传入 `botId` 可指定接收事件的 Bot，省略时使用默认执行器。 |
 | 记忆管理 | `GET /memory/manager` 返回已保存的记忆及来源、项目规则最近的使用、待确认建议和正在累计的选择。向 `/conversation/memory/:id` POST `{"apply":true}` 或 `{"apply":false}` 采纳或忽略建议，响应携带实际回执文本。 |
 | 项目选择的记忆依据 | 主对话消息的 `projectMemories` 列出命中的规则和当时的项目。调用 `GET /conversation/project-memory/:id` 查看来源消息和规则现状。向同一路径 POST `{"workspaceId":"…"}` 更正目录或 `{"forget":true}` 忘记规则；版本冲突返回 HTTP 409。 |

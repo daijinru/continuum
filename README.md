@@ -181,9 +181,17 @@ Continuum is licensed under the [MIT License](LICENSE).
 
 ### Chat directly with a Bot
 
-Click + beside Bots. Start from scratch or pick a role template. Customize the avatar and suggested fields before saving. Expand Advanced settings for notes, automatic routing and limits. Give the Bot a name, responsibilities, a CLI and optional notes. Select its name to chat directly without calling the main interpreter. Each direct chat uses its own folder and CLI session. Editing the profile starts a fresh session and folder while preserving history. Keep credentials out of notes. Direct replies stay out of main chat. Runs remain visible in workspace activity.
+Click + beside Bots. Start from scratch or pick a role template. Customize the avatar and suggested fields before saving. Expand Advanced settings for notes, automatic routing and limits. Give the Bot a name, responsibilities, a CLI and optional notes. Select its name to chat directly without calling the main interpreter. Unbound direct chats use their own folder and CLI session. Editing a profile starts a fresh session and preserves history. Keep credentials out of notes. Direct replies stay out of main chat. Runs remain visible in workspace activity.
 
 Start a new main chat message with `@Editor Summarize these notes` to dispatch an immediate assignment directly. You can also select an authorized project. Reply to the result to follow up. Enable automatic assignment in individual Bot settings to let the main interpreter choose by name and responsibilities in the same call. Bot notes stay out of that catalog. Ambiguous requests use the default executor. Assigned work keeps its original profile and CLI.
+
+### Bot working folders
+
+Pick authorized projects or add local directories in the editor. Local additions belong only to this Bot. The first folder is primary. Choose **Make primary** to switch. Folders are used in place. Duplicate or nested folders are rejected.
+
+The first folder defaults to read-only. Codex supports mixed access with a writable primary, or all read-only. Claude Code uses one access mode across all folders, including new additions. These settings control writes. Codex may read beyond the listed paths.
+
+Direct chats, assignments, schedules and subscriptions use the configured folders. An explicit project must be a valid launch folder in the list. Changing the binding blocks future runs of older folder-bound assignments. Recreate those assignments and stop any running jobs separately. Unavailable, disabled or redirected folders never trigger fallback to another location.
 
 ### Schedule and limit Bot work
 
@@ -201,4 +209,4 @@ Mention a Bot in main chat. Choose **Parallel task** or **Next step** to add ano
 → @Analyst Compare both results and list open questions
 ```
 
-Parallel tasks have independent folders. Steps in one selected project run in sequence to avoid simultaneous writes. Each stage receives the previous stage’s text results. Failures, missing replies and requests for input stop dependent work. Main chat receives one report. Assignment details link each run. The last Bot handles follow-ups. Send images to one Bot at a time.
+Unbound parallel tasks have independent folders. Steps using shared folders run in sequence to avoid simultaneous writes. Each stage receives the previous stage’s text results. Failures, missing replies and requests for input stop dependent work. Main chat receives one report. Assignment details link each run. The last Bot handles follow-ups. Send images to one Bot at a time.

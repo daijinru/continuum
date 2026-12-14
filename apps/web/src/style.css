@@ -2426,3 +2426,15 @@ label.bot-auto { display:flex; align-items:center; gap:8px; }
 label.bot-auto input { width:auto; margin:0; }
 .bot-steps { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:6px; }
 .bot-steps button { font-size:.8rem; padding:4px 8px; }
+.bot-folders { display:grid; grid-template-columns:minmax(0,1fr); gap:7px; margin-top:16px; font-size:.86rem; }
+.bot-folders summary { cursor:pointer; color:var(--accent); padding-block:5px; }
+.bot-folders small { color:var(--muted); line-height:1.5; }
+.bot-folders small.error { color:var(--danger); }
+.bot-folder { background:var(--soft); border-radius:9px; padding:8px 10px; }
+.bot-folder>div,.bot-add { display:flex; align-items:center; gap:8px; justify-content:space-between; }
+.bot-folder>div+div { margin-top:5px; }
+.bot-folder span { flex:1; overflow-wrap:anywhere; }
+.bot-folder button,.bot-folder select { padding:4px 7px; font-size:.8rem; }
+.bot-folder strong { color:var(--accent); font-size:.8rem; }
+.bot-add { margin-bottom:6px; }
+.bot-add input { min-width:0; flex:1; }
