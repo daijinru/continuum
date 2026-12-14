@@ -10,7 +10,7 @@ export function listBots(db: Store) {
   return db
     .all(
       `SELECT id,name,role,provider,revision,(SELECT avatar FROM bot_avatars WHERE bot_id=bots.id) avatar,
-    coalesce(l.daily_runs,0) dailyRuns,coalesce(l.daily_tokens,0) dailyTokens,EXISTS(SELECT 1 FROM routing_bots WHERE bot_id=bots.id) automatic FROM bots LEFT JOIN bot_limits l ON l.bot_id=id ORDER BY bots.rowid`,
+    coalesce(l.daily_runs,0) dailyRuns,coalesce(l.daily_tokens,0) dailyTokens,EXISTS(SELECT 1 FROM routing_bots WHERE bot_id=bots.id) automatic FROM bots LEFT JOIN bot_limits l ON l.bot_id=id WHERE id NOT IN (SELECT bot_id FROM main_bot) ORDER BY bots.rowid`,
     )
     .map((b) => ({
       ...b,
@@ -37,7 +37,7 @@ export function saveBot(db: Store, body: unknown, id?: string) {
     throw new Problem(say("Choose a different Bot name."), 409);
   if (id) {
     const previous = db.must(
-      "SELECT provider,revision FROM bots WHERE id=?",
+      "SELECT provider,revision FROM custom_bots WHERE id=?",
       id,
     );
     if (
@@ -156,7 +156,7 @@ export function checkBotLimit(db: Store, goal: string, run: string) {
 }
 
 export function botDetail(db: Store, id: string) {
-  const bot = db.must("SELECT * FROM bots WHERE id=?", id);
+  const bot = db.must("SELECT * FROM custom_bots WHERE id=?", id);
   const messages = db.all(
     `SELECT u.id,u.content,u.created,g.provider,r.id run,coalesce(r.status,u.status) status,
     coalesce((SELECT reason FROM bot_folder_errors WHERE message_id=u.id), (SELECT title FROM raw_events e WHERE e.run_id=r.id AND
@@ -188,7 +188,7 @@ export function messageBot(s: Service, id: string, body: unknown) {
   const { key, text } = message.parse(body);
   const { db } = s;
   return db.tx(() => {
-    const bot = db.must("SELECT * FROM bots WHERE id=?", id);
+    const bot = db.must("SELECT * FROM custom_bots WHERE id=?", id);
     const prior = db.one(
       `SELECT u.content,b.bot_id,b.chat_revision FROM user_messages u
       LEFT JOIN bot_goals b ON b.goal_id=u.goal_id WHERE u.id=?`,
@@ -258,7 +258,7 @@ export function botInstruction(db: Store, goal: string) {
     goal,
     goal,
   );
-  if (!bot) return "";
+  if (!bot || (!bot.role && !bot.memory)) return "";
   return (
     "Bot: " +
     bot.name +
@@ -272,7 +272,7 @@ export function botInstruction(db: Store, goal: string) {
 
 export function routingBots(db: Store) {
   return db.all(
-    "SELECT id,name,role FROM bots JOIN routing_bots ON bot_id=id ORDER BY name",
+    "SELECT id,name,role FROM custom_bots JOIN routing_bots ON bot_id=id ORDER BY name",
   );
 }
 
@@ -281,7 +281,7 @@ export function mentionedBot(db: Store, text: string) {
   if (!mention) return;
   const bot = db.one("SELECT * FROM bots WHERE name=?", mention[1]);
   if (!bot) {
-    if (db.one("SELECT 1 FROM bots"))
+    if (db.one("SELECT 1 FROM custom_bots"))
       throw new Problem(say("Unknown Bot. Choose a Bot from the list."));
     return;
   }

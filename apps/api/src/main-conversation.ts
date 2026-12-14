@@ -1,4 +1,5 @@
 import { botPlan, commissionPlan, pendingPlan, botTasks } from "./bot-tasks.ts";
+import { mainBot } from "./main-bot.ts";
 import { botFolders, checkDestination } from "./bot-folders.ts";
 import { mentionedBot, routingBots } from "./bots.ts";
 import { recordProjectMatch, type ProjectMatch } from "./project-memory-uses.ts";
@@ -1153,7 +1154,9 @@ export class MainConversation {
       const history = selectionQuestion || selectedProject || separateFromProject ? []
         : quoted ? replyAncestors(db, quoted) : recent;
       const bots = routingBots(db);
+      const {role,memory:notes}=mainBot(db);
       const routing: Parameters<Interpret>[0] = {
+        ...(role || notes ? {mainBot:{role,notes}}:{}),
         ...(bots.length ? {bots:bots.map(({id,name,role})=>({id,name,role}))} : {}),
         text,
         goals: catalog.goals.map(({ id, title, state }) => ({

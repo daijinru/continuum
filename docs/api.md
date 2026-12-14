@@ -6,6 +6,7 @@ All routes use the `/api/v1` prefix. Success returns `{"data": ...}`. Errors ret
 
 | Resource | Operations |
 | --- | --- |
+| Main Bot | `GET /main-bot` returns the built-in identity. `PATCH /main-bot` accepts the [profile](../packages/contracts/src/bots.ts) without its ID. Use `/conversation/messages` to chat. Custom Bot endpoints exclude this identity. |
 | Bots | `GET /bots` lists Bots. `POST /bots` creates a profile and `PATCH /bots/:id` replaces it. Use an ordered array of `{path,writable}` in `folders` with the primary first. See [profile fields](../packages/contracts/src/bots.ts). `GET /bots/:id` includes messages, todayRuns and todayTokens. Send `{key,text}` to `POST /bots/:id/messages` with a unique UUID per message. |
 | Bot assignments | `POST /conversation/messages` supports a leading `@Name` and optional `/daily HH:mm`. Set `botId` on `POST /connector-subscriptions` to assign a subscription to a Bot. Omit it to use the default executor. |
 | Memory manager | `GET /memory/manager` lists saved rules with sources and latest project use, pending chat proposals, and active learning counts. Accept or dismiss a proposal with `POST /conversation/memory/:id` and `{"apply":true}` or `{"apply":false}`. The response includes the recorded receipt text. |

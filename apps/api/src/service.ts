@@ -1,3 +1,4 @@
+import { mainBot } from "./main-bot.ts";
 import { botFolders, runFolders } from "./bot-folders.ts";
 import { handoff, pendingPlan } from "./bot-tasks.ts";
 import { botInstruction, checkBotLimit } from "./bots.ts";
@@ -145,6 +146,7 @@ export class Service {
         throw new Problem(say("Submission ID already used"), 409);
       return this.goal(prior.goal_id);
     }
+    const owner = bot ?? mainBot(this.db);
     const folders = bot ? botFolders(this.db,bot.id) : [];
     workspaceId ??= folders[0]?.id;
     const managed = !workspaceId;
@@ -166,15 +168,14 @@ export class Service {
       description: extra ? request : combined,
       criteria: ["按原始要求交付可直接使用的结果"],
       constraints: extra ? [extra] : [],
-      provider: bot?.provider ?? this.config().workProvider,
+      provider: owner.provider,
       priority: 3,
       workspaceId: workspaceId!,
     });
-    if (bot) {
-      this.db.run("INSERT INTO bot_goals(goal_id,bot_id) VALUES(?,?)",g.id,bot.id);
-      if (folders.length) this.db.run("INSERT INTO bot_goal_folders VALUES(?,?)",g.id,JSON.stringify(folders));
-      this.db.run("INSERT INTO bot_profiles VALUES(?,?,?,?)",g.id,bot.name,bot.role,bot.memory);
-    }
+    this.db.run("INSERT INTO bot_goals(goal_id,bot_id) VALUES(?,?)",g.id,owner.id);
+    if (folders.length) this.db.run("INSERT INTO bot_goal_folders VALUES(?,?)",g.id,JSON.stringify(folders));
+    this.db.run("INSERT INTO bot_profiles VALUES(?,?,?,?)",g.id,owner.name,owner.role,owner.memory);
+    if (!bot && owner.workModel) this.db.run("INSERT INTO main_goal_models VALUES(?,?)",g.id,owner.workModel);
     if (managed)
       this.db.run(
         "INSERT INTO managed_commissions(goal_id,workspace_id) VALUES(?,?)",
@@ -204,6 +205,7 @@ export class Service {
       : 0;
     return {
       id: run.id,
+      model:this.db.one("SELECT model FROM main_goal_models WHERE goal_id=?",goal.id)?.model,
       workspace,
       withdrawalRequested: () => !this.closed && !!this.db.one("SELECT 1 FROM run_withdrawals WHERE run_id=?",run.id),
       // This write precedes every provider turn/start, including a fallback.
@@ -224,7 +226,7 @@ export class Service {
         workspaceId,
       ),
       instruction: profile + run.instruction + handoff(this.db,run.key) + followupInstruction(this.db, run.goal_id, run.key, run.thread_id) +
-        (!profile && !run.thread_id && this.config().memoryMode === "automatic" ? memoryInstruction(this.db,goal.id) : ""),
+        (!run.thread_id && this.config().memoryMode === "automatic" && (!profile || this.db.one("SELECT 1 FROM bot_goals JOIN main_bot USING(bot_id) WHERE goal_id=?",goal.id)) ? memoryInstruction(this.db,goal.id) : ""),
       thread: run.thread_id,
       turn: run.turn_id,
       threadUsage: (thread, counts) => {

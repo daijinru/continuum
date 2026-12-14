@@ -2443,3 +2443,5 @@ label.bot-auto input { width:auto; margin:0; }
 .bot-folder strong { color:var(--accent); font-size:.8rem; }
 .bot-add { margin-bottom:6px; }
 .bot-add input { min-width:0; flex:1; }
+.topbar button.main-bot-button { display:inline-flex; align-items:center; gap:5px; width:auto; border-radius:8px; background:var(--soft); font-size:.8rem; padding:5px 8px; }
+@media (max-width:640px) { .main-bot-button span { display:none; } }

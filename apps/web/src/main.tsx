@@ -23,6 +23,7 @@ import { Monitor, WorkStatusLink } from "./Monitor.tsx";
 import { DevUpdateNotice } from "./DevUpdateNotice.tsx";
 import { Today } from "./Feed.tsx";
 import { MemoryManagerPage } from "./ChatMemory.tsx";
+import { MainBotButton } from "./MainBot.tsx";
 import { BotNavigation, BotChat } from "./Bots.tsx";
 import { Conversation } from "./Conversation.tsx";
 import { Goal, Goals } from "./Goals.tsx";
@@ -190,7 +191,7 @@ function App() {
               >
                 {menu ? <PanelLeftClose size={18} /> : <Menu size={18} />}
               </button>
-              {page === "chat" ? <h1>{label}</h1> : <b>{label}</b>}
+              {page === "chat" ? <><h1>{label}</h1><MainBotButton /></> : <b>{label}</b>}
             </div>
             <div>
               {page === "chat" && (

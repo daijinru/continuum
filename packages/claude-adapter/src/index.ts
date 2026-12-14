@@ -115,11 +115,13 @@ export async function interpretClaude(
   prompt: string,
   schema: object,
   meter: (u: TokenCounts) => void,
+  model?: string,
 ) {
   const invocation = exec(
     "claude",
     [
       ...common,
+      ...(model ? ["--model",model] : []),
       "--output-format",
       "json",
       "--no-session-persistence",
@@ -202,11 +204,12 @@ export class ClaudeAdapter implements AgentAdapter {
       });
       return;
     }
-    c.selection?.({ model: "Claude Code" });
+    c.selection?.({ model: c.model ?? "Claude Code" });
     const child = spawn(
       "claude",
       [
         ...common,
+        ...(c.model ? ["--model",c.model] : []),
         "--input-format",
         "stream-json",
         "--output-format",

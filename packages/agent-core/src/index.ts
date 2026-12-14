@@ -67,6 +67,7 @@ export type Context = {
   beforeTurnStart?: () => boolean;
   id: string;
   workspace: string;
+  model?: string;
   folders?: {path:string; writable:boolean}[];
   managedCommission?: boolean;
   instruction: string;

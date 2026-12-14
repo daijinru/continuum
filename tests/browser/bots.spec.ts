@@ -118,3 +118,35 @@ test("combine a project with a local folder and switch primary without granting 
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("Main Bot settings persist in main chat with no custom Bot", async ({
+  page,
+}) => {
+  const home = mkdtempSync(join(tmpdir(), "main-bot-ui-"));
+  const server = await createServer({ home, worker: false, seed: false });
+  try {
+    const url = await server.app.listen({ host: "127.0.0.1", port: 0 });
+    await page.goto(url + "/#chat");
+    const open = page.getByRole("button", { name: "主 Bot 设置" });
+    await open.click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("textbox", { name: "职责" }).fill("项目助手");
+    await dialog
+      .getByRole("combobox", { name: "消息理解与热榜筛选" })
+      .selectOption("claude");
+    await dialog.getByLabel("对话模型").fill("sonnet");
+    await dialog.getByRole("button", { name: "保存设置" }).click();
+    await expect(dialog).toHaveCount(0);
+    await page.reload();
+    await open.click();
+    await expect(dialog.getByRole("textbox", { name: "职责" })).toHaveValue(
+      "项目助手",
+    );
+    await expect(dialog.getByLabel("对话模型")).toHaveValue("sonnet");
+    expect(server.db.all("SELECT * FROM custom_bots")).toHaveLength(0);
+    expect(server.db.all("SELECT * FROM agent_runs")).toHaveLength(0);
+  } finally {
+    await server.app.close();
+    rmSync(home, { recursive: true, force: true });
+  }
+});
