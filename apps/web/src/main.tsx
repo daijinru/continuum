@@ -23,6 +23,7 @@ import { Monitor, WorkStatusLink } from "./Monitor.tsx";
 import { DevUpdateNotice } from "./DevUpdateNotice.tsx";
 import { Today } from "./Feed.tsx";
 import { MemoryManagerPage } from "./ChatMemory.tsx";
+import { BotNavigation, BotChat } from "./Bots.tsx";
 import { Conversation } from "./Conversation.tsx";
 import { Goal, Goals } from "./Goals.tsx";
 import { Activity, Inbox, Run, Settings } from "./Inspect.tsx";
@@ -101,7 +102,7 @@ function App() {
   }, [notice]);
   const [page, id] = route.split("/"),
     section = page === "goal" ? "goals" : page === "run" ? "activity" : page;
-  const label = msg(routes.find((r) => r[0] === section)?.[1] || "Local workspace");
+  const label = page==="bots" ? "Bots" : msg(routes.find((r) => r[0] === section)?.[1] || "Local workspace");
   return (
     <AppCtx.Provider
       value={{
@@ -137,6 +138,7 @@ function App() {
                 </a>
               ))}
           </nav>
+          <BotNavigation current={page==="bots"?id:undefined} />
           <div className="aside-bottom">
             <details className="secondary-nav">
               <summary>{msg("More tools")}</summary>
@@ -222,6 +224,8 @@ function App() {
           <main key={page}>
             {page === "chat" ? (
               <Conversation focus={id} live={live} />
+            ) : page === "bots" && id ? (
+              <BotChat key={id} id={id}/>
             ) : page === "today" ? (
               <Today />
             ) : page === "goals" ? (

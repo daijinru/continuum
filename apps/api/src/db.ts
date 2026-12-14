@@ -119,6 +119,7 @@ export class Store {
       "044_project_memory_uses.sql",
       "045_project_choice_timestamps.sql",
       "046_claude.sql",
+      "047_bots.sql",
     ].entries()) {
       const version = index + 1;
       const migrated =

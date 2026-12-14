@@ -1,3 +1,4 @@
+import { botDetail,botSummary } from "./bots.ts";
 import { replyQuote } from "./reply-quote.ts";
 import { connectorDraft, connectorHistory, connectorView } from "./connectors.ts";
 import { conversationLogEntry } from "./conversation-log.ts";
@@ -161,6 +162,11 @@ const watchResults = z.array(z.union([
   ]));
 
 export const outputs: Record<string, ZodTypeAny> = {
+  "GET /bots": z.array(botSummary),
+  "POST /bots": id,
+  "GET /bots/:id": botDetail,
+  "PATCH /bots/:id": id,
+  "POST /bots/:id/messages": id,
   "GET /connectors": connectorView,
   "POST /connectors/gitlab/setup": z.object({ base: str, redirect: str }),
   "POST /connectors/gitlab/instances": id,

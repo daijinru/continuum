@@ -1,5 +1,16 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "New Bot": "新建 Bot",
+  "Edit Bot": "编辑 Bot",
+  "Bot name": "Bot 名称",
+  "Use letters, numbers, hyphens or underscores.": "请使用文字、数字、短横线或下划线。",
+  "Responsibilities": "职责",
+  "For example, summarize feedback and flag recurring problems.": "例如，归纳用户反馈，找出反复出现的问题。",
+  "Bot memory": "专属记忆",
+  "Working preferences for this Bot. Leave out passwords and keys.": "写下这个 Bot 应记住的工作偏好，请勿填写密码或密钥。",
+  "Direct chats use a separate folder. Saving changes starts a new session and keeps the history.": "单独对话使用独立目录。修改设置后将开启新会话，旧记录会保留。",
+  "Create Bot": "创建 Bot",
+  "Message {0}": "发消息给 {0}",
   "Repositories watched · {0}": "监听 {0} 个仓库",
   "Projects watched · {0}": "监听 {0} 个项目",
   "Needs attention · {0}": "{0} 项需要处理",
