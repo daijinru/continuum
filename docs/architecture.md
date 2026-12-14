@@ -98,6 +98,7 @@ React assets, Fastify routes, and SSE share a port. The API owns a single SQLite
 | packages/agent-core | Provider interface, events, state transitions, redaction |
 | packages/demo-adapter | Deterministic demo evidence, approvals, and recovery |
 | packages/codex-adapter | Locally generated types, bidirectional JSONL, and live processes |
+| packages/claude-adapter | Claude Code CLI interpretation, file tasks, session resume and per-call usage |
 | packages/briefing | Evidence grouped by unit of work, scoring, immutable snapshots, read cursors |
 | migrations | Ordered SQL migrations and version tracking |
 
@@ -137,6 +138,8 @@ The diagnostic table contains stages, IDs, timestamps, and versions. Message bod
 ### Model selection for each run
 
 Progress shortcuts, reminders, and briefings use local logic. During natural-language interpretation the model labels each assignment light, standard, or deep. Summarization and formatting suit light workloads. Root-cause analysis, cross-module changes, and expensive rework suit deep workloads. Standard covers routine judgment or uncertainty. Schedules retain their tier. A rerun can choose another tier, while supplying information to continue a run reuses its judgment. Older assignments without a tier use the current instruction. The main chat uses the standard tier when its general planner reads an explicitly quoted message and writes the reply. It answers in the language requested by the user or the language of the current question. Other interpretation steps and trending-candidate filtering use the light tier.
+
+The [Claude Code adapter](../packages/claude-adapter/src/index.ts) uses the CLI default model, requests structured output for interpretation and sends text and images over stdin for assignments. The session ID allows resume. Each run ID owns one usage record. A session ID alone cannot prove completion after restart, so Continuum requests manual verification. [Execution and recovery tests](../tests/claude.test.ts)
 
 Codex `model/list` supplies visible general text models across all pages. The catalog is cached per provider and execution directory for five minutes. A failed read can retry after 15 seconds. Runs select from current candidates. Ties preserve catalog order.
 

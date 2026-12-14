@@ -153,7 +153,7 @@ export function DecisionBadge({ value }: { value: string }) {
 }
 export function Provider({ value }: { value: string }) {
   return (
-    <span className="provider">{value === "demo" ? "DEMO" : "CODEX"}</span>
+    <span className="provider">{value.toUpperCase()}</span>
   );
 }
 export function Action({

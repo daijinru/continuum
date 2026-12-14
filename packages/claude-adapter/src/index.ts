@@ -1,0 +1,324 @@
+import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { homedir } from "node:os";
+import { delimiter, join } from "node:path";
+import { createInterface } from "node:readline";
+import { promisify } from "node:util";
+import type {
+  AgentAdapter,
+  Context,
+  TokenCounts,
+} from "../../agent-core/src/index.ts";
+
+function environment() {
+  return {
+    ...process.env,
+    PATH: [
+      process.env.PATH || "/usr/bin:/bin",
+      join(homedir(), ".local/bin"),
+    ].join(delimiter),
+  };
+}
+
+const exec = promisify(execFile);
+export async function checkClaude() {
+  const options = { env: environment(), timeout: 5000 };
+  let version = "";
+  try {
+    version = (await exec("claude", ["--version"], options)).stdout
+      .trim()
+      .slice(0, 100);
+    const help = (await exec("claude", ["--help"], options)).stdout;
+    if (
+      !["--restricted", "--safe-mode", "--json-schema"].every((flag) =>
+        help.includes(flag),
+      )
+    )
+      return {
+        installed: true,
+        ready: false,
+        version,
+        detail: "请升级 Claude Code CLI",
+      };
+    const auth = await exec(
+      "claude",
+      ["--restricted", "--safe-mode", "auth", "status", "--json"],
+      options,
+    );
+    if (JSON.parse(auth.stdout).loggedIn !== true) throw Error();
+    return {
+      installed: true,
+      ready: true,
+      version,
+      detail: "Claude Code 已登录",
+    };
+  } catch {
+    return {
+      installed: !!version,
+      ready: false,
+      version,
+      detail: version
+        ? "请检查 Claude Code 登录状态"
+        : "未找到可运行的 Claude Code CLI",
+    };
+  }
+}
+
+// --bare would also disable subscription login. Keep authentication but isolate
+// tools, hooks and project settings, including in the temporary router directory.
+const common = [
+  "-p",
+  "--restricted",
+  "--safe-mode",
+  "--strict-mcp-config",
+  "--disable-slash-commands",
+];
+type Result = {
+  type: string;
+  subtype: string;
+  is_error: boolean;
+  session_id: string;
+  result?: string;
+  structured_output?: unknown;
+  usage?: Record<string, number>;
+  modelUsage?: Record<string, unknown>;
+};
+
+function counts({ usage }: Result): TokenCounts | undefined {
+  if (!usage) return;
+  const {
+    input_tokens: fresh,
+    cache_creation_input_tokens: created = 0,
+    cache_read_input_tokens: cached = 0,
+    output_tokens: output,
+  } = usage;
+  if (
+    ![fresh, created, cached, output].every(
+      (n) => Number.isSafeInteger(n) && n >= 0,
+    )
+  )
+    return;
+  const input = fresh + created + cached;
+  return { input, output, total: input + output };
+}
+
+function success(event: Result) {
+  return (
+    event.type === "result" &&
+    event.subtype === "success" &&
+    event.is_error === false
+  );
+}
+
+export async function interpretClaude(
+  cwd: string,
+  prompt: string,
+  schema: object,
+  meter: (u: TokenCounts) => void,
+) {
+  const invocation = exec(
+    "claude",
+    [
+      ...common,
+      "--output-format",
+      "json",
+      "--no-session-persistence",
+      "--system-prompt",
+      "Classify the supplied data only. Do not perform the assignment. Return the requested JSON via StructuredOutput.",
+      "--tools",
+      "",
+      "--json-schema",
+      JSON.stringify(schema),
+    ],
+    {
+      cwd,
+      env: environment(),
+      timeout: 75000,
+      killSignal: "SIGKILL",
+      maxBuffer: 512_000,
+    },
+  );
+  invocation.child.stdin?.on("error", () => {});
+  invocation.child.stdin?.end(prompt);
+  let failed = false;
+  const { stdout } = await invocation.catch((error) => {
+    failed = true;
+    return { stdout: error.stdout };
+  });
+  const event: Result = JSON.parse(stdout);
+  const usage = counts(event);
+  if (usage) meter(usage);
+  if (failed || !success(event) || event.structured_output == null)
+    throw Error("Claude Code returned no structured output");
+  return event.structured_output;
+}
+
+function userMessage(c: Context) {
+  const content = [
+    {
+      type: "text",
+      text:
+        c.instruction +
+        "\n\n仅使用当前目录内的文件工具。若无法完成，请说明限制。若需要用户补充资料才能继续，末尾另起一行写「待补充：」和具体问题。",
+    },
+    ...(c.imageUrls ?? []).map((url) => {
+      const match = /^data:(image\/[\w+.-]+);base64,(.+)$/.exec(url);
+      if (!match) throw Error("Claude Code 图片格式无效");
+      return {
+        type: "image",
+        source: { type: "base64", media_type: match[1], data: match[2] },
+      };
+    }),
+  ];
+  return (
+    JSON.stringify({ type: "user", message: { role: "user", content } }) + "\n"
+  );
+}
+
+type Session = { child: ChildProcess; stopped: boolean };
+export class ClaudeAdapter implements AgentAdapter {
+  private sessions = new Map<string, Session>();
+
+  processRoots() {
+    const roots = new Map<number, string>();
+    for (const [run, { child }] of this.sessions)
+      if (child.pid) roots.set(child.pid, run);
+    return roots;
+  }
+
+  async start(c: Context) {
+    const input = userMessage(c);
+    const id = c.thread || randomUUID();
+    if (c.beforeTurnStart ? !c.beforeTurnStart() : c.withdrawalRequested?.()) {
+      c.emit({
+        key: "withdrawn",
+        type: "run.interrupted",
+        title: "委托已撤回，本轮未启动",
+      });
+      return;
+    }
+    c.selection?.({ model: "Claude Code" });
+    const child = spawn(
+      "claude",
+      [
+        ...common,
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--tools",
+        "Read,Glob,Grep,Edit,Write",
+        "--permission-mode",
+        "acceptEdits",
+        c.thread ? "--resume" : "--session-id",
+        id,
+      ],
+      {
+        cwd: c.workspace,
+        env: environment(),
+        stdio: ["pipe", "pipe", "ignore"],
+      },
+    );
+    const session = { child, stopped: false };
+    this.sessions.set(c.id, session);
+    let result: Result | undefined;
+    let missing = false;
+    child.on("error", (e: NodeJS.ErrnoException) => {
+      missing = e.code === "ENOENT";
+    });
+    child.once("spawn", () => {
+      c.emit({
+        key: "start",
+        type: "run.started",
+        title: "Claude Code 已启动",
+      });
+    });
+    // Do not store verbose transcripts, tool arguments, stderr or credentials.
+    createInterface({ input: child.stdout }).on("line", (line) => {
+      let event;
+      try {
+        event = JSON.parse(line);
+      } catch {
+        return;
+      }
+      if (event?.session_id !== id || session.stopped) return;
+      if (event.type === "system" && event.subtype === "init") {
+        c.reference(id, c.id);
+        if (typeof event.model === "string")
+          c.selection?.({ model: event.model });
+      }
+      if (event.type === "result") result = event;
+    });
+    child.once("close", (code) => {
+      this.sessions.delete(c.id);
+      if (session.stopped) {
+        c.emit({
+          key: "stop",
+          type: "run.interrupted",
+          title: "Claude Code 已停止",
+        });
+        return;
+      }
+      if (result) {
+        const usage = counts(result);
+        if (usage) c.threadUsage?.(id, usage);
+        const model = Object.keys(result.modelUsage ?? {})[0];
+        if (model) c.selection?.({ model });
+      }
+      if (
+        code !== 0 ||
+        !result ||
+        !success(result) ||
+        typeof result.result !== "string" ||
+        !result.result.trim()
+      ) {
+        c.emit({
+          key: "error",
+          type: "run.failed",
+          title: missing
+            ? "未找到可运行的 Claude Code CLI"
+            : "Claude Code 未返回有效结果，请检查登录、额度和 CLI 版本",
+        });
+        return;
+      }
+      c.reference(id, c.id);
+      const followup = /(?:^|\n)待补充[：:]\s*([^\n]+)$/.exec(
+        result.result.trim(),
+      )?.[1];
+      c.emit({
+        key: "reply",
+        type: "agent.message",
+        title: result.result,
+        data: { phase: "final_answer", followup },
+      });
+      c.emit({
+        key: "done",
+        type: "run.completed",
+        title: "Claude Code 已完成",
+      });
+    });
+    child.stdin.on("error", () => {});
+    child.stdin.end(input);
+  }
+
+  async interrupt(run: string) {
+    const session = this.sessions.get(run);
+    if (!session || session.stopped) return;
+    session.stopped = true;
+    session.child.kill("SIGTERM");
+    const timeout = setTimeout(() => session.child.kill("SIGKILL"), 3000);
+    timeout.unref();
+    session.child.once("close", () => clearTimeout(timeout));
+  }
+  async respond() {
+    throw Error("Claude Code 不支持交互审批");
+  }
+  // A saved session is resumable, but cannot prove how the last process ended.
+  async reconcile() {
+    return "unknown" as const;
+  }
+  close() {
+    for (const run of this.sessions.keys()) void this.interrupt(run);
+  }
+}

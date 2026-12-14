@@ -720,8 +720,8 @@ export class MainConversation {
       attachImages(db, user, images);
       if (target) {
         const mode = db.one("SELECT mode FROM main_tasks WHERE goal_id=?", target)?.mode;
-        if (goal.state !== "active" || goal.provider !== "codex" || (mode && mode !== "work"))
-          throw new Problem(say("Choose a resumable Codex assignment or remove the link to send images."));
+        if (goal.state !== "active" || goal.provider === "demo" || (mode && mode !== "work"))
+          throw new Problem(say("Choose a resumable assignment or remove the link to send images."));
         if (followup && followup.goal === target) {
           if (!answerFollowup(db, followup, user, instruction))
             throw new Problem(say("This question can no longer receive information. Remove the link to send images."));

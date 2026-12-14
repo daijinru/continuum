@@ -101,6 +101,7 @@ function GoalForm({ close }: { close: () => void }) {
             <label>{msg("Executor")}<select name="provider">
                 <option value="demo">{msg("DEMO · Simulated run")}</option>
                 <option value="codex">{msg("Codex · Live run")}</option>
+                <option value="claude">{msg("Claude Code · File tools only")}</option>
               </select>
             </label>
             <label>{msg("Priority")}<select name="priority" defaultValue="3">
@@ -223,7 +224,7 @@ export function Goals() {
                 </div>
                 {detailed && g.latest && (
                   <div className="meta">
-                    <span>{msg("Latest run · ")}{g.provider === "codex" ? (
+                    <span>{msg("Latest run · ")}{g.provider !== "demo" ? (
                       <>
                         {g.latestModel || msg("Model not recorded")} ·{" "}
                         {g.latestEffort ? msg("Reasoning effort: ") + g.latestEffort : msg("Reasoning effort not recorded")} ·{" "}

@@ -9,8 +9,8 @@
 ## 在 Apple 芯片 Mac 上安装
 
 1. 打开[最新发布页](https://github.com/daijinru/continuum/releases/latest)，在 **Assets** 下下载文件名以 `-macOS-arm64.zip` 结尾的压缩包。解压后，把 `Continuum.app` 拖到「应用程序」并打开。应用自带 Node.js，首次打开是空工作台。安装包使用本机签名，未经 Apple 公证，macOS 可能会拦截首次启动。
-2. 打开 Continuum 就能查看已有对话。要让 Codex 执行委托，请先[连接本机的 Codex CLI](#连接本机的-codex-cli)。
-3. 打开「主对话」，[试着交代两件事](#试着交代两件事)。如果想让 Codex 在已有文件夹里工作，先在「设置 → 已授权项目」中添加文件夹，再在对话里提到项目名称。
+2. 打开 Continuum 就能查看已有对话。可使用默认的 [Codex CLI](#连接本机的-codex-cli)，也可以[接入 Claude Code](#接入-claude-code)。
+3. 打开「主对话」，[试着交代两件事](#试着交代两件事)。如果想在已有文件夹里工作，先在「设置 → 已授权项目」中添加文件夹，再在对话里提到项目名称。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/zh-CN-dark.png">
@@ -25,6 +25,14 @@
 <img src="docs/screenshots/readme/zh-CN-mobile.png" width="320" alt="375 像素窄屏：可折叠的导航和底部输入区">
 
 </details>
+
+### 接入 Claude Code
+
+1. 安装并登录本机的 [Claude Code CLI](https://code.claude.com/docs/zh-CN/quickstart)。在终端用 `claude --version` 和 `claude auth status` 检查。请使用支持 `--restricted` 和 `--safe-mode` 的版本，本项目已用 2.1.336 验证本地协议。工作台会在 PATH 和 `~/.local/bin` 查找命令。
+2. 在「设置 → 执行连接」点「检查 Claude Code」。这一步只检查命令和登录状态。想把日常对话交给 Claude，保留 Codex 执行代码任务，可将「消息理解与热榜筛选」改为 Claude Code，「新委托执行」保留 Codex，然后点「保存执行器设置」。
+3. 如需让 Claude 执行新委托，可把第二项也改为 Claude Code。手动新建目标时也可单独选择执行器。已有委托的执行、续跑和定时重跑沿用原执行器。所有消息理解和热榜筛选都使用第一项，包括对旧委托的追问和已有热榜关注。失败时不会自动切换服务。
+
+选择 Claude 会将相应内容发给本机 Claude Code 使用的模型，消耗其额度。消息理解在临时目录中进行，禁用文件工具，不保存 CLI 会话。委托执行支持图片、续跑和在委托目录内直接读写文件，暂不支持终端命令、网页浏览、MCP 和交互审批。需要运行测试或访问网站的委托请使用 Codex。Claude 执行中工作台意外重启时，请先核对结果，避免重复执行。
 
 ### 连接本机的 Codex CLI
 
@@ -57,7 +65,7 @@ pnpm dev
 
 需要重启时，打开「设置 → 本地服务 → 重启服务」。工作台会释放数据库后以原来的端口和数据目录重新启动，页面确认新实例就绪后自动刷新。运行中的工作可能中断；建议先在「运行监测」查看。适用于支持 Node `process.execve` 的本机启动方式，包括 macOS 的 launchd 和 `pnpm start`。
 
-连接 Codex 前也可以浏览示例。要执行真实委托，请先[连接本机的 Codex CLI](#连接本机的-codex-cli)。已验证的 CLI 版本见 [Codex 协议说明](docs/protocol.zh-CN.md)。
+连接 Codex 前也可以浏览示例。真实委托可以使用 [Codex](#连接本机的-codex-cli) 或 [Claude Code](#接入-claude-code)。已验证的 CLI 版本见 [Codex 协议说明](docs/protocol.zh-CN.md)。
 
 ## macOS 桌面端
 
@@ -138,15 +146,15 @@ Mac 版会在一轮委托完成、失败或中断时发送系统通知。关窗�
 
 **指定项目。** 交代事情时提到项目名即可。每项委托分别匹配「设置 → 已授权项目」，归属不明确或首次需要授权时，工作台会在对话里询问。已经接下的委托如果因项目目录找不到而无法开始，会提醒一次。恢复原目录，或在提醒里为这项委托确认新位置，就能接着做。
 
-**处理审批。** 已有项目中的委托默认使用 Codex 的「帮我批准」。常规命令和文件修改直接在项目沙箱内执行。需要额外权限时，Codex 会自动审核符合条件的请求，决定允许或拒绝。遇到需要你决定的请求，主对话会显示「去处理」。你可以仅允许这一次、拒绝，或在支持时选择「允许后续请求」，让当前会话对匹配的请求沿用这次决定。命令预览有遮盖时，先点「在本机查看完整命令」核对原文。
+**处理审批。** 已有项目中的 Codex 委托默认使用「帮我批准」。常规命令和文件修改直接在项目沙箱内执行。需要额外权限时，Codex 会自动审核符合条件的请求，决定允许或拒绝。遇到需要你决定的请求，主对话会显示「去处理」。你可以仅允许这一次、拒绝，或在支持时选择「允许后续请求」，让当前会话对匹配的请求沿用这次决定。命令预览有遮盖时，先点「在本机查看完整命令」核对原文。
 
 ## 数据与执行边界
 
 桌面版的数据库默认保存在 `~/Library/Application Support/Continuum/data/continuum.sqlite`。从源码运行 `pnpm dev` 时，默认使用仓库里的 `.local/continuum.sqlite`。API 只监听本机回环地址。独立委托在专属目录的写入沙箱内运行，已有项目沿用其授权策略。运行失联时，工作台先核对上次执行到哪一步，再决定如何继续。[本机配置](.env.example)
 
-**查看 token 用量。** 主对话输入框下方显示理解消息的用量。窄屏上有记录时，用量显示在「问进度」右侧。待发送的图片在输入框上方排成一行。委托详情显示该项执行与筛选的用量，「设置」汇总工作台累计的输入、输出和总量。统计来自 Codex 上报的数据。没有用量记录的委托显示「暂无记录」，缓存和推理用量各只计入一次。
+**查看 token 用量。** 主对话输入框下方显示理解消息的用量。窄屏上有记录时，用量显示在「问进度」右侧。待发送的图片在输入框上方排成一行。委托详情显示该项执行与筛选的用量，「设置」汇总工作台累计的输入、输出和总量。统计汇总两个 CLI 上报的数据，不能直接换算成费用。没有用量记录的委托显示「暂无记录」，缓存和推理用量各只计入一次。
 
-临时研判的用量来自 `codex exec --json` 的 `turn.completed.usage`。执行委托时，工作台按线程更新 `thread/tokenUsage/updated` 累计快照。要从本机会话日志生成日、月或会话报告，可以使用 [ccusage](https://ccusage.com/guide/codex/)。
+Claude Code 每次调用单独计量，输入包含缓存读取和写入。Codex 临时研判的用量来自 `codex exec --json` 的 `turn.completed.usage`。执行委托时，工作台按线程更新 `thread/tokenUsage/updated` 累计快照。要从本机会话日志生成日、月或会话报告，可以使用 [ccusage](https://ccusage.com/guide/codex/)。
 
 ## 开发与验证
 

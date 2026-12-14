@@ -8,7 +8,7 @@ export const goalInput = z
     criteria: lines.min(1),
     constraints: lines.default([]),
     workspaceId: z.string().uuid(),
-    provider: z.enum(["demo", "codex"]),
+    provider: z.enum(["demo", "codex", "claude"]),
     priority: z.number().int().min(1).max(5).default(3),
   })
   .strict();
@@ -48,6 +48,8 @@ export const scheduleInput = z
   .strict();
 export const settingsInput = z
   .object({
+    chatProvider: z.enum(["codex", "claude"]),
+    workProvider: z.enum(["codex", "claude"]),
     memoryMode: z.enum(["off","suggest","automatic"]),
     dailyTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
     budget: z.number().int().min(1).max(48),

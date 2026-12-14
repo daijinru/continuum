@@ -1,0 +1,233 @@
+import test, { type TestContext } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { setTimeout as wait } from "node:timers/promises";
+import { createServer } from "../apps/api/src/server.ts";
+import { uid } from "../apps/api/src/db.ts";
+import { chooseRepos } from "../apps/api/src/main-model.ts";
+import { execMeter, workspaceUsage } from "../apps/api/src/usage.ts";
+
+async function fixture(t: TestContext) {
+  const dir = mkdtempSync(join(tmpdir(), "continuum-claude-"));
+  const marker = join(dir, "codex-started");
+  const path = process.env.PATH;
+  writeFileSync(
+    join(dir, "codex"),
+    `#!${process.execPath}
+require('node:fs').writeFileSync(${JSON.stringify(marker)}, "started"); process.exit(1);`,
+    { mode: 0o700 },
+  );
+  writeFileSync(
+    join(dir, "claude"),
+    `#!${process.execPath}
+const fs = require("node:fs"), assert = require("node:assert/strict");
+const flags = process.argv.slice(2);
+const arg = name => flags[flags.indexOf(name)+1];
+const send = o => console.log(JSON.stringify(o));
+if (flags.includes("--version")) return console.log("2.1.336 (Claude Code)");
+if (flags.includes("--help")) return console.log("--restricted --safe-mode --json-schema");
+if (flags.includes("auth")) return send({loggedIn:true,email:"hidden@example.com"});
+for(const f of ["--restricted","--safe-mode","--strict-mcp-config","--disable-slash-commands","-p"]) assert(flags.includes(f));
+const input = fs.readFileSync(0,"utf8");
+const result = {type:"result", subtype:"success",is_error:false,
+  usage:{input_tokens:5,cache_creation_input_tokens:2,cache_read_input_tokens:3,output_tokens:4}};
+if(flags.includes("--json-schema")) {
+  assert(flags.includes("--no-session-persistence"));
+  assert.equal(arg("--tools"), "");
+  assert.equal(arg("--output-format"),"json");
+  const schema=JSON.parse(arg("--json-schema"));
+  const actions=[{type:"work",target:"",text:"整理摘录",at:"",cadence:"once",notify:"always"}];
+  if (input.includes("invalid-json")) return send({...result,result:"not structured"});
+  return send({...result,structured_output:schema.properties.actions ? {actions} : {items:[]}});
+}
+assert.equal(arg("--tools"),"Read,Glob,Grep,Edit,Write");
+assert.equal(arg("--permission-mode"),"acceptEdits");
+assert.equal(arg("--input-format"), "stream-json");
+assert.equal(arg("--output-format"), "stream-json");
+const content=JSON.parse(input).message.content;
+const resumed=flags.includes("--resume");
+const session_id=arg(resumed?"--resume":"--session-id");
+send({type:"system",subtype:"init",session_id,model:"claude-test"});
+if (input.includes("hold-open")) return setInterval(()=>{},1000);
+if (input.includes("读图")) {
+  assert.equal(content[1].source.media_type,"image/png");
+  assert(content[1].source.data.startsWith("iVBOR"));
+}
+if (input.includes("fail-run")) return send({...result,session_id,is_error:true,result:"sensitive diagnostic"});
+if (input.includes("wrong-session")) return send({...result,session_id:"wrong",result:"unrelated"});
+send({...result,session_id,result:resumed?"继续完成":"整理完成"});
+`,
+    { mode: 0o700 },
+  );
+  process.env.PATH = dir + ":" + path;
+  const home = join(dir, "data");
+  const api = await createServer({ home, seed: false, worker: false });
+  t.after(async () => {
+    process.env.PATH = path;
+    await api.app.close();
+    const invoked = existsSync(marker);
+    rmSync(dir, { recursive: true, force: true });
+    assert.equal(invoked, false, "unexpected Codex invocation");
+  });
+  const send = (payload: object, url = "/settings") =>
+    api.app.inject({
+      method: url === "/settings" ? "PATCH" : "POST",
+      url: "/api/v1" + url,
+      payload,
+      headers: { "x-continuum-token": api.token },
+    });
+  return { ...api, send, home };
+}
+
+async function until(condition: () => unknown) {
+  for (let i = 0; i < 250; i++) {
+    if (condition()) return;
+    await wait(20);
+  }
+  assert.fail("Claude run did not reach expected state");
+}
+
+test("Claude handles chat, filtering, queued execution and resume with separate usage", async (t) => {
+  const { s, app, db, send, worker, conversation } = await fixture(t);
+  assert.equal(s.config().workProvider, "codex");
+  assert.equal(s.config().chatProvider, "codex");
+  assert.equal((await send({ chatProvider: "demo" })).statusCode, 422);
+  const check = await send({ provider: "claude" }, "/agent-connections/check");
+  assert.equal(check.json().data.ready, true);
+  assert.doesNotMatch(check.body, /hidden@example/);
+  assert.equal(
+    db.must("SELECT state FROM agent_connections WHERE id='codex'").state,
+    "unchecked",
+  );
+  await send({ chatProvider: "claude" });
+  assert.equal(s.config().workProvider, "codex");
+  await send({ workProvider: "claude" });
+  const message = { key: uid(), text: "帮我整理这段摘录" };
+  await conversation.send(message);
+  await conversation.send(message);
+  const goal = db.must("SELECT * FROM goals");
+  assert.equal(goal.provider, "claude");
+  await chooseRepos(
+    "热榜",
+    [{ id: "a/b", description: "test" }],
+    execMeter(db, goal.id),
+  );
+  assert.equal(
+    (await app.inject("/api/v1/models")).json().data.models.length,
+    0,
+  );
+  await send({ workProvider: "codex" });
+  await worker.tick();
+  await worker.tick();
+  const run = db.must("SELECT * FROM agent_runs");
+  await until(() => s.run(run.id).finished);
+  assert.equal(s.run(run.id).status, "succeeded");
+  assert.equal(
+    db.must("SELECT body FROM main_messages WHERE origin=?", "run:" + run.id)
+      .body,
+    "整理完成",
+  );
+  const next = await s.start(goal.id, uid(), "继续", true);
+  await until(() => s.run(next.id).finished);
+  assert.equal(s.run(next.id).thread_id, s.run(run.id).thread_id);
+  assert.equal(
+    db.must(
+      "SELECT title FROM raw_events WHERE run_id=? AND type='agent.message'",
+      next.id,
+    ).title,
+    "继续完成",
+  );
+  assert.equal(db.all("SELECT * FROM agent_runs").length, 2);
+  assert.equal(workspaceUsage(db).conversation.total, 14);
+  assert.equal(workspaceUsage(db).goals.total, 42);
+  assert.equal(
+    db.must("SELECT total FROM model_calls WHERE source=?", next.id).total,
+    14,
+  );
+  assert.equal(s.commission("新任务", uid()).provider, "codex");
+});
+
+test("Claude rejects malformed replies without leaking diagnostics or falling back", async (t) => {
+  const { s, db, send } = await fixture(t);
+  await send({ chatProvider: "claude", workProvider: "claude" });
+  await assert.rejects(
+    chooseRepos(
+      "invalid-json",
+      [{ id: "a/b", description: "test" }],
+      execMeter(db, null),
+    ),
+    /Claude Code/,
+  );
+  for (const request of ["fail-run", "wrong-session"]) {
+    const goal = s.commission(request, uid());
+    const run = await s.start(goal.id, uid());
+    await until(() => s.run(run.id).finished);
+    assert.equal(s.run(run.id).status, "failed");
+  }
+  assert.doesNotMatch(
+    JSON.stringify(db.all("SELECT * FROM raw_events")),
+    /sensitive diagnostic|unrelated/,
+  );
+});
+
+test("Claude stops on withdrawal and asks for verification after restart without replay", async (t) => {
+  const { s, db, send, app, home } = await fixture(t);
+  await send({ workProvider: "claude" });
+  const goal = s.commission("hold-open", uid());
+  const run = await s.start(goal.id, uid());
+  // Withdrawal can arrive before the CLI emits a session ID.
+  assert.equal(s.run(run.id).turn_id, null);
+  db.run("INSERT INTO run_withdrawals VALUES(?)", run.id);
+  await s.interruptWithdrawn(run.id);
+  await until(() => s.run(run.id).finished);
+  assert.equal(s.run(run.id).status, "interrupted");
+  const lost = await s.start(goal.id, uid());
+  await until(() => s.run(lost.id).turn_id);
+  await app.close();
+  const again = await createServer({ home, seed: false, worker: false });
+  try {
+    assert.equal(again.s.run(lost.id).status, "unknown");
+    assert.equal(
+      again.db.must("SELECT kind FROM inbox_items WHERE run_id=?", lost.id)
+        .kind,
+      "decision",
+    );
+    await again.worker.tick();
+    assert.equal(again.db.all("SELECT * FROM agent_runs").length, 2);
+  } finally {
+    await again.app.close();
+  }
+});
+
+test("A linked image resumes its Claude assignment after changing the default", async (t) => {
+  const { s, send, db, app, token, conversation, worker } = await fixture(t);
+  await send({ workProvider: "claude" });
+  const key = uid(),
+    goal = s.commission("test", key);
+  await worker.tick();
+  const first = db.must("SELECT id FROM agent_runs WHERE key=?", key);
+  await until(() => s.run(first.id).finished);
+  await send({ workProvider: "codex" });
+  const upload = await app.inject({
+    url: "/api/v1/conversation/images",
+    method: "POST",
+    headers: { "x-continuum-token": token, "content-type": "image/png" },
+    payload: Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aousAAAAASUVORK5CYII=",
+      "base64",
+    ),
+  });
+  await conversation.send({
+    key: uid(),
+    text: "读图",
+    focus: goal.id,
+    images: [upload.json().data.id],
+  });
+  await worker.tick();
+  const next = db.must("SELECT id FROM agent_runs WHERE id<>?", first.id);
+  await until(() => s.run(next.id).finished);
+  assert.equal(s.run(next.id).status, "succeeded");
+  assert.equal(s.run(next.id).thread_id, s.run(first.id).thread_id);
+});

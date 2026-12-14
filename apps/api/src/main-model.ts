@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { Problem } from "./db.ts";
+import { interpretClaude } from "../../../packages/claude-adapter/src/index.ts";
 import { codexEnvironment } from "../../../packages/codex-adapter/src/cli.ts";
 import type { TokenCounts } from "../../../packages/agent-core/src/index.ts";
 
@@ -27,6 +28,7 @@ import type {
 } from "../../../packages/agent-core/src/index.ts";
 
 type Meter = ((counts: TokenCounts) => void) & {
+  provider?: "codex" | "claude";
   begin?: (choice: ModelSelection, workload: Workload) => void;
   end?: (ok: boolean) => void;
 };
@@ -82,6 +84,17 @@ async function structured<T>(
 ) {
   const dir = await mkdtemp(join(tmpdir(), "continuum-interpret-"));
   try {
+    if (meter.provider === "claude") {
+      meter.begin?.({model: "Claude Code"}, tier);
+      try {
+        const result = validate(await interpretClaude(dir, prompt, schema, meter));
+        meter.end?.(true);
+        return result;
+      } catch (error) {
+        meter.end?.(false);
+        throw error;
+      }
+    }
     await writeFile(join(dir, "schema.json"), JSON.stringify(schema));
     // Isolated exec ignores user provider configuration and uses OpenAI.
     const choice = selectModel(await modelCatalog("openai"), tier);
@@ -160,6 +173,8 @@ async function structured<T>(
       return await attempt({ fallback: true });
     }
   } catch {
+    if (meter.provider === "claude")
+      throw new Problem(say("Could not interpret the message. Check your Claude Code connection and try again."), 503);
     throw new Problem(say("Could not interpret the message. Check your Codex connection and try again."), 503);
   } finally {
     await rm(dir, { recursive: true, force: true });

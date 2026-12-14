@@ -6,6 +6,7 @@ const chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const home = mkdtempSync(join(tmpdir(), "continuum-browser-"));
 // Keep the offline demo deterministic even when macOS discovers a bundled Codex CLI.
 writeFileSync(join(home, "codex"), "#!/bin/sh\nexit 1\n", { mode: 0o700 });
+writeFileSync(join(home, "claude"), "#!/bin/sh\nexit 1\n", { mode: 0o700 });
 export default defineConfig({
   testDir: "tests/browser",
   workers: 1,

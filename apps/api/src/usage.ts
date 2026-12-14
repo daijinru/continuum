@@ -44,6 +44,7 @@ export function execMeter(db: Store, goal: string | null) {
       });
     },
     {
+      provider: db.must("SELECT json_extract(config,'$.chatProvider') AS provider FROM settings").provider ?? "codex",
       begin(choice: ModelSelection, workload: Workload) {
         source = "exec:" + uid();
         recordChoice(db, source, goal ? "筛选" : "理解消息", workload, choice);

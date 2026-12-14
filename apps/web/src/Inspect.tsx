@@ -516,6 +516,7 @@ export function Activity() {
           <option value="">{msg("All providers")}</option>
           <option value="demo">DEMO</option>
           <option value="codex">Codex</option>
+          <option value="claude">Claude Code</option>
         </select>
         <select
           aria-label={msg("Filter by level")}
@@ -650,31 +651,50 @@ function settingsGroups(d: Data, notice: (message: string) => void, appearance: 
         <TokenUsage label={msg("Workspace total")} usage={d.usage.all} />
         <TokenUsage label={msg("Main chat · Message interpretation")} usage={d.usage.conversation} />
         <TokenUsage label={msg("All assignments · Execution and filtering")} usage={d.usage.goals} />
-        <p className="muted">{msg("Totals cover usage reported by Codex. Missing records may still have incurred usage. Reminders and quick progress checks do not call a model.")}</p>
-        <ModelRouting />
+        <p className="muted">{msg("Totals cover usage reported by the CLIs. Missing records may still have incurred usage. Reminders and quick progress checks do not call a model.")}</p>
+        <ModelRouting chat={d.chatProvider} work={d.workProvider} />
       </>),
-      panel("Executor connections", d.connections.map((connection: Data) => {
-        const label = statusLabel(connection.state);
-        const detail = connectionDetail(connection.detail);
-        const tone = connection.state === "ready" ? "ready" : connection.state === "unavailable" ? "attention" : "neutral";
-        return (
-          <div className="listrow settings-executor-row" key={connection.id}>
-            <div className="grow">
-              <strong>{connection.id === "demo" ? msg("Demo adapter") : "Codex App Server"}</strong>
-              {detail && detail !== label && <p>{detail}</p>}
+      panel("Executor connections", <>
+        {d.connections.map((connection: Data) => {
+          const label = statusLabel(connection.state);
+          const detail = connectionDetail(connection.detail);
+          const tone = connection.state === "ready" ? "ready" : connection.state === "unavailable" ? "attention" : "neutral";
+          return (
+            <div className="listrow settings-executor-row" key={connection.id}>
+              <div className="grow">
+                <strong>{connection.id === "demo" ? msg("Demo adapter") : connection.id === "claude" ? "Claude Code CLI" : "Codex App Server"}</strong>
+                {detail && detail !== label && <p>{detail}</p>}
+              </div>
+              <SettingsStatus tone={tone}>{label}</SettingsStatus>
+              {connection.id !== "demo" && (
+                <Action
+                  run={async () => {
+                    const result = await api("/agent-connections/check", { provider: connection.id });
+                    notice(connectionDetail(result.detail));
+                  }}
+                >{msg(connection.id === "claude" ? "Check Claude Code" : "Check connection")}</Action>
+              )}
             </div>
-            <SettingsStatus tone={tone}>{label}</SettingsStatus>
-            {connection.id === "codex" && (
-              <Action
-                run={async () => {
-                  const result = await api("/agent-connections/check", {});
-                  notice(connectionDetail(result.detail));
-                }}
-              >{msg("Check connection")}</Action>
+          );
+        })}
+        <Form key={d.chatProvider + ":" + d.workProvider} onSubmit={async f => {
+          await api("/settings", { chatProvider: field(f, "chatProvider"), workProvider: field(f, "workProvider") }, "PATCH");
+          notice(msg("Executor settings saved"));
+        }}>
+          <div className="formrow">
+            {(["chatProvider", "workProvider"] as const).map(name =>
+              <label key={name}>{msg(name === "chatProvider" ? "Chat and Trending filtering" : "New assignments")}
+                <select name={name} defaultValue={d[name] ?? "codex"}>
+                  <option value="codex">Codex</option>
+                  <option value="claude">Claude Code</option>
+                </select>
+              </label>
             )}
           </div>
-        );
-      })),
+          <p className="muted">{msg("Existing assignments keep their executor. Claude Code can read and edit project files. Shell commands, browsing and interactive approvals are unavailable.")}</p>
+          <button>{msg("Save executor settings")}</button>
+        </Form>
+      </>),
       panel("Local service", <>
         <a href="#monitor">{msg("View process usage and assignment status →")}</a>
         <dl>

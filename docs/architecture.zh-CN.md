@@ -98,6 +98,7 @@ flowchart LR
 | packages/agent-core | 提供方接口、事件类型、状态转换与脱敏 |
 | packages/demo-adapter | 固定的演示事件、等待审批与恢复 |
 | packages/codex-adapter | 本机生成的类型、双向 JSONL 协议和真实进程 |
+| packages/claude-adapter | 通过 Claude Code CLI 理解消息，执行文件任务，恢复会话并按次统计用量 |
 | packages/briefing | 按工作单元归集证据、评分、生成不可变快照和记录已读位置 |
 | migrations | 顺序 SQL 迁移及版本记录 |
 
@@ -137,6 +138,8 @@ sqlite3 -readonly -header -column continuum.sqlite "SELECT seq,at,client_at,stag
 ### 每轮委托怎样选模型
 
 明确的进度查询、到点提醒和简报生成走本地逻辑。主对话需要理解原话时，在同一次解析中给每项工作标记轻量、常规或深入。摘要、格式整理适合轻量档，根因排查、跨模块修改和高返工成本的任务适合深入档。需要普通判断或拿不准时用常规档。排期保存这项工作的档位，重新交代工作可以改变本轮档位。补充资料后继续原执行时沿用该次判断。没有历史判断的委托按本轮指令选档。主对话需要综合用户引用的内容、决定如何处理并直接作答时，使用常规档。答复优先采用用户明确指定的语言，其次采用本轮提问的语言。其他意图解析和热榜候选筛选使用轻量档。
+
+[Claude Code 适配器](../packages/claude-adapter/src/index.ts)使用 CLI 默认模型。临时研判用 JSON Schema 约束输出，委托通过标准输入传递文字和图片。用会话 ID 续跑，用运行 ID 分别记录每次用量。重启后仅凭会话 ID 无法确定上一轮是否完成，工作台会要求人工核对。[执行与恢复测试](../tests/claude.test.ts)
 
 工作台通过 Codex 的 `model/list` 分页读取可见的通用文本模型。目录按提供方与执行目录缓存五分钟，读取失败后十五秒即可再次查询。每次执行从当前候选里选型，不要求用户维护列表。选择规则如下，同分沿用目录顺序。
 
