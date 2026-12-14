@@ -184,3 +184,15 @@ Continuum is licensed under the [MIT License](LICENSE).
 Click + beside Bots. Give the Bot a name, responsibilities, a CLI and optional notes. Select its name to chat directly without calling the main interpreter. Each direct chat uses its own folder and CLI session. Editing the profile starts a fresh session and folder while preserving history. Keep credentials out of notes. Direct replies stay out of main chat. Runs remain visible in workspace activity.
 
 Start a new main chat message with `@Editor Summarize these notes` to dispatch an immediate assignment directly. You can also select an authorized project. Reply to the result to follow up. Enable automatic assignment in individual Bot settings to let the main interpreter choose by name and responsibilities in the same call. Bot notes stay out of that catalog. Ambiguous requests use the default executor. Assigned work keeps its original profile and CLI.
+
+### Coordinate several Bots
+
+Mention a Bot in main chat. Choose **Parallel task** or **Next step** to add another Bot, or type one step per line.
+
+```text
+@Research Summarize these customer reports…
++ @Editor Extract changes from these release notes…
+→ @Analyst Compare both results and list open questions
+```
+
+Parallel tasks have independent folders. Steps in one selected project run in sequence to avoid simultaneous writes. Each stage receives the previous stage’s text results. Failures, missing replies and requests for input stop dependent work. Main chat receives one report. Assignment details link each run. The last Bot handles follow-ups. Send images to one Bot at a time.

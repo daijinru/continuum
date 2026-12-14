@@ -2419,3 +2419,5 @@ dialog.watch-drawer {
 .bot-compose button { padding:8px; border-radius:50%; }
 label.bot-auto { display:flex; align-items:center; gap:8px; }
 label.bot-auto input { width:auto; margin:0; }
+.bot-steps { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:6px; }
+.bot-steps button { font-size:.8rem; padding:4px 8px; }

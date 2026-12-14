@@ -22,4 +22,10 @@ test("create and reopen a Bot with its own CLI and notes", async ({ page }) => {
   await editor.fill("@编");
   await page.getByRole("option", { name: /编辑.*Bot/ }).click();
   await expect(editor).toHaveValue("@编辑 ");
+  await editor.fill("@编辑 整理材料");
+  await page.getByRole("button", { name: "下一步" }).click();
+  await page.getByRole("option", { name: /编辑.*Bot/ }).click();
+  await expect(editor).toHaveValue("@编辑 整理材料\n→ @编辑 ");
+  await editor.fill("@编辑 整理材料\n→ @编辑 写出摘要");
+  await expect(page.getByRole("button", { name: "并行任务" })).toBeVisible();
 });

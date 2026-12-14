@@ -1,3 +1,4 @@
+import { handoff, pendingPlan } from "./bot-tasks.ts";
 import { botInstruction } from "./bots.ts";
 import { memoryInstruction } from "./chat-memory.ts";
 import { say, requestLanguage } from "./language.ts";
@@ -218,7 +219,7 @@ export class Service {
         goal.id,
         workspaceId,
       ),
-      instruction: profile + run.instruction + followupInstruction(this.db, run.goal_id, run.key, run.thread_id) +
+      instruction: profile + run.instruction + handoff(this.db,run.key) + followupInstruction(this.db, run.goal_id, run.key, run.thread_id) +
         (!profile && !run.thread_id && this.config().memoryMode === "automatic" ? memoryInstruction(this.db,goal.id) : ""),
       thread: run.thread_id,
       turn: run.turn_id,
@@ -333,6 +334,8 @@ export class Service {
       key,
     );
     if (existing) return existing;
+    const plan=pendingPlan(db,goalId);
+    if(plan && (plan.task_key!==key || origin!=="queue")) throw new Problem(say("Wait for the Bot assignment to finish."),409);
     const message =
       origin === "schedule"
         ? undefined

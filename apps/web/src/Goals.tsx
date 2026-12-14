@@ -220,7 +220,7 @@ export function Goals() {
                 {detailed && <AssignmentExcerpt text={g.description} title={g.title} />}
                 <div className="meta goal-status">
                   {!detailed && g.state !== "active" && <Badge value={g.state} />}
-                  <AssignmentActivity goal={g} />
+                  {g.coordinating && g.state==="active" ? <strong>{msg("Bots working together")}</strong> : <AssignmentActivity goal={g} />}
                   <time dateTime={g.updated}>{dt(g.updated)}</time>
                 </div>
                 {detailed && g.latest && (
@@ -320,6 +320,15 @@ export function Goal({ id }: { id: string }) {
             </span>
           )}
         </div>
+        {g.tasks?.length>0 && <section>
+          <h2>{msg("Bot tasks")}</h2>
+          {g.tasks.map((task:Data)=><div className="listrow" key={task.task_key}>
+            <div className="grow"><strong>{task.stage+1} · @{task.name}</strong>
+              <p>{task.description}</p></div>
+            {task.run && <a href={"#run/"+task.run}>{msg("Run details")}</a>}
+            {task.status==="waiting"?<small>{msg(g.coordinating?"Waiting for earlier steps":"Not started")}</small>:<Badge value={task.status}/>}
+          </div>)}
+        </section>}
         <div className="goal-controls">
           {live ? (
             <a className="btn primary" href={"#run/" + live.id}>{msg("View current run")}</a>
@@ -327,7 +336,7 @@ export function Goal({ id }: { id: string }) {
             <Action
               className="primary"
               disabled={
-                !runs.data ||
+                g.coordinating || !runs.data ||
                 !isActive ||
                 (g.arrangement && g.arrangement.mode !== "work")
               }

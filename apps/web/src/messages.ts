@@ -1,5 +1,12 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "Parallel task": "并行任务",
+  "Next step": "下一步",
+  "Shared project steps run in sequence.": "同一项目按顺序执行。",
+  "Bots working together": "Bot 协作中",
+  "Bot tasks": "Bot 分工",
+  "Waiting for earlier steps": "等待前序步骤",
+  "Not started": "未启动",
   "Let main chat assign matching work automatically": "允许主会话按职责自动分派新委托",
   "New Bot": "新建 Bot",
   "Edit Bot": "编辑 Bot",

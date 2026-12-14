@@ -1,3 +1,4 @@
+import { botPlan, commissionPlan, pendingPlan, botTasks } from "./bot-tasks.ts";
 import { mentionedBot, routingBots } from "./bots.ts";
 import { recordProjectMatch, type ProjectMatch } from "./project-memory-uses.ts";
 import { declaredAssignmentProject, projectSourceForAction, readsLocalRecords, requestsNextRecordBatch } from "./assignment-source.ts";
@@ -175,6 +176,7 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
     });
 }
 function currentRunScope(db: Store, r: Row, checkPreferences: boolean) {
+  if (db.one("SELECT 1 FROM bot_tasks WHERE task_key=?",r.key)) return false;
   if (!db.one("SELECT 1 FROM public_goals WHERE id=?", r.goal_id)) return false;
   const goal = db.must("SELECT state,constraints_json FROM goals WHERE id=?", r.goal_id);
   if (goal.state === "paused" || goal.state === "archived") return false;
@@ -290,6 +292,8 @@ export function progress(db: Store, g: Row) {
     archived: say("Archived"),
     blocked: say("Blocked"),
   };
+  const plan=pendingPlan(db,g.id);
+  if(plan) return g.title+" · "+botTasks(db,plan.root).map(t=>"@"+t.name+" "+(labels[t.status]??say("Waiting for earlier steps"))).join(" · ");
   const hold = pendingDirectory(db, g.id);
   if (hold) {
     const enabled = db.must(
@@ -759,6 +763,11 @@ export class MainConversation {
       : undefined;
     const selectedProject = b.workspaceId ? db.projects().find(p => p.id === b.workspaceId && p.enabled) : undefined;
     if (b.workspaceId && !selectedProject) throw new Problem(say("Choose an authorized project."));
+    const plan=!reply && !b.focus && botPlan(db,text);
+    if(plan) {
+      if(b.images?.length) throw new Problem(say("Send images to one Bot at a time."));
+      return commissionPlan(this.s,plan,b.key,text,selectedProject?.id);
+    }
     const directBot = !reply && !b.focus && mentionedBot(db,text);
     if (directBot) return db.tx(()=>{
       const user=post(db,"user","message",text,[],"in:"+b.key,null,b.key);
@@ -1638,11 +1647,10 @@ export class MainConversation {
             g.id,
           );
           if (a.type === "stop") {
-            const live = db.one(
-              "SELECT id,goal_id FROM agent_runs WHERE goal_id=? AND finished IS NULL",
-              g.id,
-            );
-            if (live) {
+            for (const live of db.all(
+              "SELECT id,goal_id FROM agent_runs WHERE (goal_id=? OR goal_id IN (SELECT goal_id FROM bot_tasks WHERE root=?)) AND finished IS NULL",
+              g.id,g.id,
+            )) {
               db.run("INSERT OR IGNORE INTO run_withdrawals(run_id) VALUES(?)", live.id);
               db.run("UPDATE inbox_items SET status='expired',version=version+1 WHERE run_id=? AND kind!='decision' AND status IN ('pending','deferred')", live.id);
               interrupts.push(live);

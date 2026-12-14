@@ -64,7 +64,7 @@ export function execMeter(db: Store, goal: string | null) {
 const sums =
   "SELECT SUM(input) input, SUM(output) output, SUM(total) total FROM token_usage";
 export function goalUsage(db: Store, id: string) {
-  return db.must(sums + " WHERE goal_id=?", id);
+  return db.must(sums + " WHERE goal_id=? OR goal_id IN (SELECT goal_id FROM bot_tasks WHERE root=?)", id,id);
 }
 export function workspaceUsage(db: Store) {
   return {

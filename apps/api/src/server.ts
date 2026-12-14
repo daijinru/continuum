@@ -47,6 +47,7 @@ import {
   reports,
 } from "../../../packages/briefing/src/index.ts";
 import { modelCatalog, selectModel } from "../../../packages/codex-adapter/src/models.ts";
+import { botTasks, pendingPlan } from "./bot-tasks.ts";
 import { listBots, saveBot, botDetail, messageBot } from "./bots.ts";
 import { checkClaude } from "../../../packages/claude-adapter/src/index.ts";
 import { checkCodex } from "../../../packages/codex-adapter/src/index.ts";
@@ -426,7 +427,7 @@ export async function createServer(
   });
   get("/goals", ({ q }) =>
     db.all(
-      `SELECT g.*, (SELECT name FROM bot_profiles WHERE goal_id=g.id) botName, w.name workspace,
+      `SELECT g.*, EXISTS(SELECT 1 FROM bot_tasks t WHERE t.root=g.id AND NOT EXISTS(SELECT 1 FROM main_messages WHERE origin='plan:'||g.id)) coordinating, (SELECT name FROM bot_profiles WHERE goal_id=g.id) botName, w.name workspace,
         CASE WHEN g.state='blocked' OR (g.state='active' AND EXISTS(SELECT 1 FROM directory_holds h WHERE h.goal_id=g.id AND h.resolved_at IS NULL)) THEN 'blocked'
              WHEN EXISTS(SELECT 1 FROM stories st WHERE st.goal_id=g.id AND st.category='risk' AND st.verification='disputed') THEN 'at_risk'
              WHEN EXISTS(SELECT 1 FROM stories st WHERE st.goal_id=g.id AND st.verification='verified') THEN 'on_track'
@@ -482,6 +483,8 @@ export async function createServer(
   });
   get("/goals/:id", ({ id }) => ({
     ...s.goal(id),
+    tasks:botTasks(db,id),
+    coordinating:!!pendingPlan(db,id),
     connectorSource: decisionsForGoal(db, id),
     approvalGrant: s.goalGrant(id),
     maskedCommandGrant: s.maskedCommandGrant(id),

@@ -24,7 +24,7 @@ export function ProjectEntry({editor,text,onChange,onPaste,projects,bots=[],sele
   const [active,setActive] = useState(0);
   const list = useRef<HTMLDivElement>(null);
   const choices = mention ? [
-    ...(mention.start===0 ? bots.filter(bot=>searchable(bot.name).includes(searchable(mention.query))) : []),
+    ...((!mention.start || /\n(?:\+|->|→)[ \t]+$/u.test(text.slice(0,mention.start))) ? bots.filter(bot=>searchable(bot.name).includes(searchable(mention.query))) : []),
     ...projects.filter(p => p.enabled && [p.name,p.path].some(value => searchable(value).includes(searchable(mention.query))))
   ] : [];
   const index = Math.min(active, choices.length - 1);
@@ -35,7 +35,8 @@ export function ProjectEntry({editor,text,onChange,onPaste,projects,bots=[],sele
   function findMention(input: HTMLTextAreaElement) {
     const end = input.selectionStart;
     const match = /(?:^|[\s，。；：、（(]|(?<=[\p{Script=Han}]))@([^@\n，。；：、]*)$/u.exec(input.value.slice(0,end));
-    if (!match || end !== input.selectionEnd) return setMention(null);
+    if (!match || end !== input.selectionEnd ||
+      (bots.some(bot=>match[1].startsWith(bot.name+" ")) && (match.index===0 || /\n(?:\+|->|→)[ \t]+$/u.test(input.value.slice(0,end-match[1].length-1))))) return setMention(null);
     setMention({start:end-match[1].length-1,end,query:match[1]});
     setActive(0);
   }
@@ -43,7 +44,7 @@ export function ProjectEntry({editor,text,onChange,onPaste,projects,bots=[],sele
     if (!mention) return;
     const before = text.slice(0,mention.start), after = text.slice(mention.end);
     const folder=projects.find(p=>p===project);
-    const prefix=folder ? before : "@"+project.name+" ";
+    const prefix=folder ? before : before+"@"+project.name+" ";
     onChange(prefix + after);
     if(folder) onSelect(folder);
     setMention(null);
@@ -52,9 +53,22 @@ export function ProjectEntry({editor,text,onChange,onPaste,projects,bots=[],sele
       editor.current?.setSelectionRange(prefix.length,prefix.length);
     });
   }
+  function addStep(prefix:string) {
+    const next=text.trimEnd()+"\n"+prefix+" @";
+    if(next.length>4000)return;
+    onChange(next);
+    setActive(0);
+    setMention({start:next.length-1,end:next.length,query:""});
+    requestAnimationFrame(()=>{editor.current?.focus();editor.current?.setSelectionRange(next.length,next.length)});
+  }
   const sendsToProject = selection && !mayRequestProjectDefault(text);
   const label = sendsToProject ? msg(continuing ? "Continue in this project" : "Start in this project") : msg("Send");
   return <div className="project-entry">
+    {!mention && bots.some(b=>text.startsWith("@"+b.name+" ")) && <div className="bot-steps">
+      <button type="button" onClick={()=>addStep("+")}>+ {msg("Parallel task")}</button>
+      <button type="button" onClick={()=>addStep("→")}>→ {msg("Next step")}</button>
+      {selection && <small>{msg("Shared project steps run in sequence.")}</small>}
+    </div>}
     {selection && <div className="selected-project" title={selection.path}>
       <Folder size={14}/><span>{selection.name}</span>
       <button type="button" aria-label={msg("Remove project")} onClick={() => {onSelect(null); editor.current?.focus();}}><X size={14}/></button>
