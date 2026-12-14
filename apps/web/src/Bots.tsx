@@ -1,13 +1,93 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Bot as Robot, Plus, SlidersHorizontal, ArrowUp } from "lucide-react";
+import { Plus, SlidersHorizontal, ArrowUp } from "lucide-react";
 import { api, useData, dt, Form, Modal, field, Status, Badge } from "./lib.tsx";
-import type { Bot, BotDetail } from "../../../packages/contracts/src/bots.ts";
+import { avatars } from "../../../packages/contracts/src/bot-avatars.ts";
+import {
+  type Bot,
+  type BotDetail,
+} from "../../../packages/contracts/src/bots.ts";
 import { msg } from "./i18n.ts";
 import { Markdown } from "./Markdown.tsx";
 
 const provider = (id: string) => (id === "claude" ? "Claude Code" : "Codex");
 
 function Editor({ bot, close }: { bot?: BotDetail; close: () => void }) {
+  const templates = [
+    { name: "", role: "", provider: "codex", avatar: avatars[0] },
+    {
+      name: msg("Developer"),
+      role: msg(
+        "Implement changes, run relevant tests and report what changed.",
+      ),
+      provider: "codex",
+      avatar: avatars[1],
+    },
+    {
+      name: msg("Reviewer"),
+      role: msg(
+        "Review changes for correctness and regressions. Report findings with file locations before making edits.",
+      ),
+      provider: "claude",
+      avatar: avatars[2],
+    },
+    {
+      name: msg("Librarian"),
+      role: msg(
+        "Organize notes, link related topics and keep references to the original sources.",
+      ),
+      provider: "claude",
+      avatar: avatars[3],
+    },
+    {
+      name: msg("Writer"),
+      role: msg(
+        "Turn source material into clear documentation. Highlight uncertain details.",
+      ),
+      provider: "claude",
+      avatar: avatars[4],
+    },
+    {
+      name: msg("Product"),
+      role: msg(
+        "Clarify requirements and propose user flows and acceptance criteria.",
+      ),
+      provider: "claude",
+      avatar: avatars[5],
+    },
+    {
+      name: msg("Diagnostics"),
+      role: msg(
+        "Analyze logs, build a timeline and distinguish observations from hypotheses.",
+      ),
+      provider: "claude",
+      avatar: avatars[6],
+    },
+    {
+      name: msg("Secretary"),
+      role: msg(
+        "Summarize progress, decisions and outstanding tasks from supplied materials.",
+      ),
+      provider: "claude",
+      avatar: avatars[7],
+    },
+    {
+      name: msg("Architect"),
+      role: msg(
+        "Map dependencies and explain design alternatives and trade-offs across projects.",
+      ),
+      provider: "claude",
+      avatar: avatars[8],
+    },
+  ];
+  const [index, choose] = useState(0);
+  const [drafts, setDrafts] = useState<
+    Record<number, (typeof templates)[number]>
+  >({});
+  const draft = drafts[index] ?? bot ?? templates[index];
+  function change(part: Partial<typeof draft>) {
+    const { name, role, provider, avatar } = { ...draft, ...part };
+    setDrafts({ ...drafts, [index]: { name, role, provider, avatar } });
+  }
   return (
     <Modal title={msg(bot ? "Edit Bot" : "New Bot")} close={close}>
       <Form
@@ -27,18 +107,50 @@ function Editor({ bot, close }: { bot?: BotDetail; close: () => void }) {
           location.hash = "bots/" + id;
         }}
       >
-        <label>
-          {msg("Bot name")}
-          <input
-            autoFocus
-            required
-            name="name"
-            maxLength={32}
-            pattern="[\p{L}\p{N}_\-]+"
-            title={msg("Use letters, numbers, hyphens or underscores.")}
-            defaultValue={bot?.name}
-          />
-        </label>
+        {!bot && (
+          <label>
+            {msg("Role template")}
+            <select
+              value={index}
+              onChange={(e) => choose(Number(e.target.value))}
+            >
+              {templates.map((t, i) => (
+                <option key={i} value={i}>
+                  {t.name || msg("Start from scratch")}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <div className="bot-identity">
+          <label>
+            {msg("Bot avatar")}
+            <select
+              name="avatar"
+              value={draft.avatar}
+              onChange={(e) =>
+                change({ avatar: avatars[e.target.selectedIndex] })
+              }
+            >
+              {avatars.map((a) => (
+                <option key={a}>{a}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {msg("Bot name")}
+            <input
+              autoFocus
+              required
+              name="name"
+              maxLength={32}
+              pattern="[\p{L}\p{N}_\-]+"
+              title={msg("Use letters, numbers, hyphens or underscores.")}
+              value={draft.name}
+              onChange={(e) => change({ name: e.target.value })}
+            />
+          </label>
+        </div>
         <label>
           {msg("Responsibilities")}
           <textarea
@@ -49,67 +161,75 @@ function Editor({ bot, close }: { bot?: BotDetail; close: () => void }) {
             placeholder={msg(
               "For example, summarize feedback and flag recurring problems.",
             )}
-            defaultValue={bot?.role}
+            value={draft.role}
+            onChange={(e) => change({ role: e.target.value })}
           />
         </label>
         <label>
           {msg("Executor")}
-          <select name="provider" defaultValue={bot?.provider}>
+          <select
+            name="provider"
+            value={draft.provider}
+            onChange={(e) => change({ provider: e.target.value })}
+          >
             <option value="codex">Codex</option>
             <option value="claude">
               {msg("Claude Code · File tools only")}
             </option>
           </select>
         </label>
-        <div className="bot-limits">
-          <label>
-            {msg("Daily run limit")}
-            <input
-              type="number"
-              name="dailyRuns"
-              required
-              min={0}
-              max={1000000}
-              defaultValue={bot?.dailyRuns ?? 0}
-            />
-          </label>
-          <label>
-            {msg("Daily token threshold")}
-            <input
-              type="number"
-              name="dailyTokens"
-              required
-              min={0}
-              max={1000000000000}
-              defaultValue={bot?.dailyTokens ?? 0}
-            />
-          </label>
-        </div>
-        <small>
-          {msg(
-            "Zero means unlimited. Reported tokens only block new runs. Active runs can exceed the threshold.",
-          )}
-        </small>
-        <label className="bot-auto">
-          <input
-            type="checkbox"
-            name="automatic"
-            defaultChecked={bot?.automatic}
-          />
-          {msg("Let main chat assign matching work automatically")}
-        </label>
-        <label>
-          {msg("Bot memory")}
-          <textarea
-            name="memory"
-            rows={4}
-            maxLength={4000}
-            placeholder={msg(
-              "Working preferences for this Bot. Leave out passwords and keys.",
+        <details className="bot-options">
+          <summary>{msg("Advanced settings")}</summary>
+          <div className="bot-limits">
+            <label>
+              {msg("Daily run limit")}
+              <input
+                type="number"
+                name="dailyRuns"
+                required
+                min={0}
+                max={1000000}
+                defaultValue={bot?.dailyRuns ?? 0}
+              />
+            </label>
+            <label>
+              {msg("Daily token threshold")}
+              <input
+                type="number"
+                name="dailyTokens"
+                required
+                min={0}
+                max={1000000000000}
+                defaultValue={bot?.dailyTokens ?? 0}
+              />
+            </label>
+          </div>
+          <small>
+            {msg(
+              "Zero means unlimited. Reported tokens only block new runs. Active runs can exceed the threshold.",
             )}
-            defaultValue={bot?.memory}
-          />
-        </label>
+          </small>
+          <label className="bot-auto">
+            <input
+              type="checkbox"
+              name="automatic"
+              defaultChecked={bot?.automatic}
+            />
+            {msg("Let main chat assign matching work automatically")}
+          </label>
+          <label>
+            {msg("Bot memory")}
+            <textarea
+              name="memory"
+              rows={4}
+              maxLength={4000}
+              placeholder={msg(
+                "Working preferences for this Bot. Leave out passwords and keys.",
+              )}
+              defaultValue={bot?.memory}
+            />
+          </label>
+        </details>
         <p className="muted">
           {msg(
             "Direct chats use a separate folder. Saving changes starts a new session and keeps the history.",
@@ -145,7 +265,7 @@ export function BotNavigation({ current }: { current?: string }) {
             href={"#bots/" + bot.id}
             aria-current={current === bot.id ? "page" : undefined}
           >
-            <Robot size={17} />
+            <span aria-hidden="true">{bot.avatar}</span>
             <span>{bot.name}</span>
           </a>
         ))}
@@ -194,7 +314,9 @@ export function BotChat({ id }: { id: string }) {
       <div className="bot-log" ref={log} role="log">
         {!last && (
           <div className="bot-intro">
-            <Robot size={30} />
+            <div aria-hidden="true" className="bot-portrait">
+              {bot.avatar}
+            </div>
             <h2>{bot.name}</h2>
             <p>{bot.role}</p>
           </div>

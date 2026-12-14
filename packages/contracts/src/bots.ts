@@ -1,11 +1,14 @@
 import { z } from "zod";
 
+import { avatars } from "./bot-avatars.ts";
+
 export const botProfile = z
   .object({
     name: z
       .string()
       .trim()
       .regex(/^[\p{L}\p{N}_-]{1,32}$/u),
+    avatar: z.enum(avatars).default(avatars[0]),
     dailyRuns: z.number().int().min(0).max(1000000).default(0),
     dailyTokens: z.number().int().min(0).max(1000000000000).default(0),
     automatic: z.boolean().default(false),
