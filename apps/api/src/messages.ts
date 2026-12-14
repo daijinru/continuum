@@ -1,4 +1,7 @@
 export const chinese = {
+  "Daily Bot run limit reached. No CLI started.": "该 Bot 今日运行次数已达上限，未启动 CLI。",
+  "Daily Bot token threshold reached. No CLI started.": "该 Bot 今日 token 用量已达阈值，未启动 CLI。",
+  "Use @Bot /daily 09:00 followed by a single task.": "请使用 @Bot /daily 09:00 加一项任务，定时任务仅支持单个 Bot。",
   "Bot assignment queued. {0}": "已安排协作。{0}",
   "Steps in a shared project run one at a time.": "同一项目中的步骤会依次执行。",
   "Stopped at @{0}. Dependent steps were not started.": "协作在 @{0} 处停止，依赖这一步的任务未启动。",

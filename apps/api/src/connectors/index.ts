@@ -327,13 +327,15 @@ export class Connectors {
       if (!event) throw new Problem(say("Unsupported event."));
       if (event.field && !input.filter) throw new Problem(say("Enter a value for the subscription filter."));
       if (!event.field && input.filter) throw new Problem(say("This event does not take a filter."));
-      const prior = !input.id && this.db.one("SELECT * FROM connector_subscriptions WHERE id=?", input.key);
+      if (input.botId) this.db.must("SELECT id FROM bots WHERE id=?",input.botId);
+      const prior = !input.id && this.db.one("SELECT s.*,b.bot_id FROM connector_subscriptions s LEFT JOIN subscription_bots b ON b.subscription_id=s.id WHERE s.id=?", input.key);
       if (prior) {
         if (
           prior.connection_id === c.id &&
           prior.event_type === input.event &&
           prior.filter === input.filter &&
           prior.project_id === input.project &&
+          prior.bot_id === (input.botId ?? null) &&
           prior.instruction === input.instruction
         )
           return input.key;
@@ -360,12 +362,9 @@ export class Connectors {
             ).changes
           )
             throw new Problem(say("Subscription changed. Refresh and try again."), 409);
-          return input.id;
-        }
-        const id = input.key;
-        this.db.run(
+        } else this.db.run(
           "INSERT INTO connector_subscriptions VALUES(?,?,?,?,?,?,?,1,1)",
-          id,
+          input.key,
           c.id,
           input.event,
           input.filter,
@@ -373,6 +372,9 @@ export class Connectors {
           input.instruction,
           language(),
         );
+        const id = input.id ?? input.key;
+        this.db.run("DELETE FROM subscription_bots WHERE subscription_id=?", id);
+        if (input.botId) this.db.run("INSERT INTO subscription_bots VALUES(?,?)", id, input.botId);
         return id;
       });
     });

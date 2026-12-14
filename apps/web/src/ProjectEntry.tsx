@@ -61,13 +61,27 @@ export function ProjectEntry({editor,text,onChange,onPaste,projects,bots=[],sele
     setMention({start:next.length-1,end:next.length,query:""});
     requestAnimationFrame(()=>{editor.current?.focus();editor.current?.setSelectionRange(next.length,next.length)});
   }
+  const daily = /^@\S+ \/daily\b/i.test(text);
+  function scheduleDaily() {
+    const start = text.indexOf(" ") + 1;
+    const next = text.slice(0,start)+"/daily 09:00 "+text.slice(start);
+    if (next.length>4000) return;
+    onChange(next);
+    requestAnimationFrame(()=>{
+      editor.current?.focus();
+      editor.current?.setSelectionRange(start+7,start+12);
+    });
+  }
   const sendsToProject = selection && !mayRequestProjectDefault(text);
   const label = sendsToProject ? msg(continuing ? "Continue in this project" : "Start in this project") : msg("Send");
   return <div className="project-entry">
     {!mention && bots.some(b=>text.startsWith("@"+b.name+" ")) && <div className="bot-steps">
+      {daily ? <small>{msg("Daily at the local time shown. Edit the time in the message.")}</small> : <>
+      {!text.includes("\n") && <button type="button" onClick={scheduleDaily}>{msg("Schedule daily")}</button>}
       <button type="button" onClick={()=>addStep("+")}>+ {msg("Parallel task")}</button>
       <button type="button" onClick={()=>addStep("→")}>→ {msg("Next step")}</button>
       {selection && <small>{msg("Shared project steps run in sequence.")}</small>}
+      </>}
     </div>}
     {selection && <div className="selected-project" title={selection.path}>
       <Folder size={14}/><span>{selection.name}</span>

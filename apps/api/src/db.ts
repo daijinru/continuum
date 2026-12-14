@@ -122,6 +122,7 @@ export class Store {
       "047_bots.sql",
       "048_bot_routing.sql",
       "049_bot_tasks.sql",
+      "050_bot_limits.sql",
     ].entries()) {
       const version = index + 1;
       const migrated =

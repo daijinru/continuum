@@ -506,6 +506,8 @@ function RuleEditor({
 }) {
   const [preview, setPreview] = useState(false);
   const [key] = useState(() => crypto.randomUUID());
+  const { data: bots } = useData<{id:string;name:string;provider:string}[]>("/bots");
+  const [botId,setBotId] = useState(rule?.bot_id ?? "");
   const [filter, setFilter] = useState(rule?.filter || draft?.filter || events[0].example);
   const [project, setProject] = useState(rule?.project_id || draft?.project || "");
   const [instruction, setInstruction] = useState(
@@ -531,6 +533,7 @@ function RuleEditor({
           filter: condition.field ? filter : "",
           project,
           instruction,
+          botId: botId || undefined,
           id: rule?.id,
           revision: rule?.revision,
         });
@@ -570,6 +573,13 @@ function RuleEditor({
           ))}
         </select>
       </label>
+      {!!bots?.length && <label>
+        Bot
+        <select disabled={preview} value={botId} onChange={e=>setBotId(e.target.value)}>
+          <option value="">{msg("Default executor")}</option>
+          {bots.map(bot=><option key={bot.id} value={bot.id}>{bot.name} · {bot.provider}</option>)}
+        </select>
+      </label>}
       <label>
         {msg("Instruction")}
         <textarea

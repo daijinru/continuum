@@ -239,3 +239,83 @@ test("failed shared-folder step cannot start a sibling or dependent work", async
     /@A/,
   );
 });
+
+test("daily work survives restart and shares a run limit with direct chat", async (t) => {
+  const f = await fixture(t);
+  const id = await f.request("/bots", { ...profile, dailyRuns: 1 });
+  const msg = { key: uid(), text: "@调研员 /daily 09:35 整理资料" };
+  await f.api.conversation.send(msg);
+  await f.api.conversation.send(msg);
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 0);
+  await f.restart();
+  const { db, agenda, worker, conversation } = f.api;
+  const due = db.must("SELECT * FROM main_tasks");
+  assert.equal(due.clock, "09:35");
+  assert.equal(due.cadence, "daily");
+  agenda.tick(new Date(due.next_at));
+  agenda.tick(new Date(due.next_at));
+  await worker.tick();
+  assert.equal(f.runs.length, 1);
+  assert.match(f.runs[0].instruction, /用表格/);
+  assert.equal(f.api.s.run(f.runs[0].id).provider, "claude");
+  finish(f.runs[0]);
+  await f.request("/bots/" + id + "/messages", { key: uid(), text: "继续" });
+  await worker.tick();
+  await worker.tick();
+  const bot = await f.request("/bots/" + id);
+  assert.equal(bot.todayRuns, 1);
+  assert.equal(bot.todayTokens, null);
+  assert.equal(bot.messages[0].status, "failed");
+  assert.match(bot.messages[0].reply, /CLI/);
+  assert.equal(f.runs.length, 1);
+  for (const text of [
+    "@调研员 /daily 25:00 task",
+    "@调研员 /daily 09:35 task\n→ @调研员 review",
+  ])
+    await assert.rejects(conversation.send({ key: uid(), text }), /daily/);
+});
+
+test("parallel attempts count in-flight work and explain a blocked handoff", async (t) => {
+  const f = await fixture(t);
+  await f.request("/bots", { ...profile, dailyRuns: 1 });
+  await f.request("/bots", { ...profile, name: "Editor" });
+  await f.api.conversation.send({
+    key: uid(),
+    text: "@调研员 查 A\n+ @调研员 查 B\n→ @Editor 写报告",
+  });
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 1);
+  assert.equal(f.api.db.all("SELECT * FROM bot_blocks").length, 1);
+  finish(f.runs[0]);
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 1);
+  assert.match(
+    f.api.db.must("SELECT body FROM main_messages WHERE kind='problem'").body,
+    /CLI/,
+  );
+});
+
+test("reported token thresholds prevent new dispatch across restarts and reset at local midnight", async (t) => {
+  const f = await fixture(t);
+  const id = await f.request("/bots", { ...profile, dailyTokens: 100 });
+  const send = async () => {
+    await f.api.conversation.send({ key: uid(), text: "@调研员 整理" });
+    await f.api.worker.tick();
+  };
+  await send();
+  const run = f.runs[0];
+  run.selection?.({ model: "Claude Code" });
+  run.threadUsage?.("thread", { input: 90, output: 10, total: 100 });
+  finish(run);
+  await f.restart();
+  await send();
+  assert.equal(f.runs.length, 1);
+  assert.equal((await f.request("/bots/" + id)).todayTokens, 100);
+  assert.equal(f.api.db.all("SELECT * FROM bot_blocks").length, 1);
+  f.api.db.run("UPDATE agent_runs SET created='2000-01-01' WHERE id=?", run.id);
+  await send();
+  assert.equal(f.runs.length, 2);
+  finish(f.runs[1]);
+  assert.equal((await f.request("/bots/" + id)).todayRuns, 1);
+});

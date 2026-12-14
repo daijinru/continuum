@@ -4,7 +4,9 @@
 
 ## Main chat and assignments
 
-One conversation carries the user’s requests and deliveries. Each ongoing assignment is a `Goal` with its own state, instructions, and schedule. “Investigate the update problem in Project A and remind me on Friday to prepare for the weekly meeting” creates two assignments. Reply beneath the investigation result to change that work. The Friday reminder keeps its schedule.
+Main chat carries shared assignments and deliveries. Each [Bot](../apps/api/src/bots.ts) also has a separate conversation. A direct chat uses a private goal per profile revision. Assignments snapshot the Bot’s role, notes and executor. [Coordinated work](../apps/api/src/bot-tasks.ts) reuses the same run queue and passes the preceding stage’s text to the next stage. Only the last goal appears in the assignment list. [Dispatch](../apps/api/src/service.ts) checks current Bot limits for every attempt, including schedules and subscriptions. See [regression tests](../tests/bots.test.ts).
+
+Each ongoing assignment is a `Goal` with its own state, instructions, and schedule. “Investigate the update problem in Project A and remind me on Friday to prepare for the weekly meeting” creates two assignments. Reply beneath the investigation result to change that work. The Friday reminder keeps its schedule.
 
 ```mermaid
 flowchart TD

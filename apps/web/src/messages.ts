@@ -1,5 +1,11 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "Default executor": "默认执行器",
+  "Daily token threshold": "每日 token 阈值",
+  "Zero means unlimited. Reported tokens only block new runs. Active runs can exceed the threshold.": "填 0 表示不限。按已上报的 token 拦截新任务，执行中的任务可能超出阈值。",
+  "Today · {0} runs · {1} tokens": "今日 · {0} 次运行 · {1} token",
+  "Schedule daily": "每天定时",
+  "Daily at the local time shown. Edit the time in the message.": "每天按本地时间执行，可直接修改消息里的时间。",
   "Parallel task": "并行任务",
   "Next step": "下一步",
   "Shared project steps run in sequence.": "同一项目按顺序执行。",

@@ -1,5 +1,5 @@
 import { handoff, pendingPlan } from "./bot-tasks.ts";
-import { botInstruction } from "./bots.ts";
+import { botInstruction, checkBotLimit } from "./bots.ts";
 import { memoryInstruction } from "./chat-memory.ts";
 import { say, requestLanguage } from "./language.ts";
 import { createHash } from "node:crypto";
@@ -374,9 +374,9 @@ export class Service {
       redact(JSON.parse(goal.constraints_json).filter((value: string) => value !== request).join("\n")),
       ...(request === goal.description ? [] : [request]),
     ].join("\n");
-    let run: Row, context: Context;
+    let run: Row, context: Context, blocked: string | undefined;
     try {
-      ({ run, context } = db.tx(() => {
+      ({ run, context, blocked } = db.tx(() => {
         const run = this.reserve(
           goal,
           key,
@@ -384,7 +384,7 @@ export class Service {
           sameDirectory ? previous?.thread_id || null : null,
           project,
         );
-        return { run, context: this.context(run) };
+        return { run, context: this.context(run), blocked: checkBotLimit(db,goal.id,run.id) };
       }));
     } catch (e) {
       if (e instanceof DirectoryUnavailable) {
@@ -404,6 +404,10 @@ export class Service {
         });
       }
       throw e;
+    }
+    if (blocked) {
+      this.event(run.id,{key:"bot-limit",type:"run.failed",title:blocked});
+      return this.run(run.id);
     }
     try {
       if (goal.provider !== "demo") {

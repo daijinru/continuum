@@ -1,3 +1,4 @@
+import { saveBot } from "../../apps/api/src/bots.ts";
 import { test, expect } from "@playwright/test";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -102,6 +103,7 @@ test("create a subscription without a label from either watched source", async (
   });
   try {
     const target = server.db.workspace(home, "Amber");
+    const botId = saveBot(server.db,{name:"Triage",role:"Triage bugs",provider:"claude"});
     await server.connectors.connect("github", "example/sample");
     const gitlab = server.connectors.gitlab;
     const instance = gitlab.saveConfiguration({ base: privateBase, client_id: "team" });
@@ -122,12 +124,14 @@ test("create a subscription without a label from either watched source", async (
       await select.selectOption({ label: "Issue 被创建" });
       await expect(group.getByLabel(field, { exact: true })).toHaveCount(0);
       await group.getByLabel("本地项目").selectOption(target.id);
+      await group.getByRole("combobox",{name:"Bot",exact:true}).selectOption(botId);
       await group.getByRole("button", { name: "预览订阅" }).click();
       await expect(group.getByText(new RegExp("当 " + source + " 中有新 Issue 时"))).toBeVisible();
       await group.getByRole("button", { name: "启用订阅" }).click();
       await expect(group.getByText("Issue 被创建 → Amber", { exact: true })).toBeVisible();
       await group.getByRole("button", { name: "编辑订阅" }).click();
       await expect(select).toHaveValue("issue.created");
+      await expect(group.getByRole("combobox",{name:"Bot",exact:true})).toHaveValue(botId);
       await select.selectOption("issue.labeled");
       await expect(group.getByLabel(field, { exact: true })).toBeVisible();
       await group.getByRole("button", { name: "取消", exact: true }).click();

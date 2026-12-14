@@ -773,8 +773,10 @@ export class MainConversation {
       const user=post(db,"user","message",text,[],"in:"+b.key,null,b.key);
       if (selectedProject) db.run("UPDATE main_messages SET project_id=? WHERE id=?",selectedProject.id,user);
       if (b.images?.length) attachImages(db,user,b.images);
-      const created=this.accept({type:"work",target:"",text:directBot.request,at:"",cadence:"once",notify:"always"},
-        new Date(),selectedProject,b.images?.length?user:undefined,undefined,directBot.bot);
+      const instant=new Date();
+      const at=directBot.daily ? instant.toLocaleDateString("sv-SE")+"T"+directBot.daily : "";
+      const created=this.accept({type:"work",target:"",text:directBot.request,at,cadence:directBot.daily?"daily":"once",notify:"always"},
+        instant,selectedProject,b.images?.length?user:undefined,undefined,directBot.bot);
       db.run("INSERT INTO main_refs VALUES(?,?)",user,created.goal);
       post(db,"assistant","ack",created.answer,[created.goal],"ack:"+user,user);
       return {id:user};

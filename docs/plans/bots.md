@@ -7,4 +7,4 @@ A Bot is a named role with editable notes and a CLI. An assignment owns work and
 3. [Coordinated tasks](https://github.com/daijinru/continuum/issues/400). Support parallel tasks and ordered handoffs with one delivery.
 4. [Limits and automation](https://github.com/daijinru/continuum/issues/401). Enforce limits at dispatch for direct and triggered work.
 
-Open design question for later work: which decisions can safely be delegated between Bots? Keep collaboration explicit until the user can control the scope and cost of each step.
+[Explicit handoffs](../../apps/api/src/bot-tasks.ts) keep the number of steps under user control. A worker reply never schedules more Bots. Daily thresholds use reported usage, so the run count provides a second control when a CLI omits token data. [Tests](../../tests/bots.test.ts) cover restarts, isolation, handoffs and limits.

@@ -173,8 +173,11 @@ test("local GitHub pull → subscription → one ordinary commission → deliver
       project,
       instruction: "Investigate and report.",
     };
-    const ruleId = await api("/connector-subscriptions", rule);
-    assert.equal(await api("/connector-subscriptions", rule), ruleId);
+    const botId = await api("/bots",{name:"Triage",role:"Find regressions",provider:"codex", dailyRuns:1});
+    const ruleId = await api("/connector-subscriptions", {...rule,botId});
+    assert.equal(await api("/connector-subscriptions", {...rule,botId}), ruleId);
+    await api("/connector-subscriptions", rule, 409);
+    assert.equal((await api("/connectors")).subscriptions[0].bot_id,botId);
     assert.equal((await api("/connectors/" + connection + "/history")).length, 0);
     const messageKey = crypto.randomUUID();
     await api("/conversation/messages", {
@@ -224,6 +227,7 @@ test("local GitHub pull → subscription → one ordinary commission → deliver
     let attempts = 0;
     server.s.adapters.codex.start = async (ctx) => {
       attempts++;
+      assert.match(ctx.instruction, /Find regressions/);
       assert.match(ctx.instruction, /Export loses the selected date/);
       ctx.emit({ key: "start", type: "run.started", title: "Started" });
       ctx.emit({ key: "report", type: "agent.message", title: "Date investigation complete" });
@@ -255,6 +259,12 @@ test("local GitHub pull → subscription → one ordinary commission → deliver
       "project_disabled",
     );
     assert.equal(server.db.all("SELECT * FROM goals").length, 1);
+    server.db.run("UPDATE workspaces SET enabled=1 WHERE id=?", project);
+    env.state.events.unshift({ ...fixture, id: 4012 });
+    await api("/connectors/" + connection + "/sync", {});
+    await server.worker.tick();
+    assert.equal(server.db.all("SELECT * FROM bot_blocks").length, 1);
+    assert.equal(attempts, 1);
     await api("/connectors/" + connection + "/disconnect", {});
     assert.equal(env.secrets.size, 0);
     assert.equal((await api("/connectors")).subscriptions[0].enabled, 0);
