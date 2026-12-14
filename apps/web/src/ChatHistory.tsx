@@ -272,6 +272,7 @@ function Message({
             <b>{report && <FileCheck2 size={15} aria-hidden="true" />}
               {report && m.kind === "result" ? msg("Assignment result") : sender(m.role, m.kind)}
             </b>
+            {m.botName && <strong>@{m.botName}</strong>}
             <time dateTime={m.created}>{messageTime(m.created)}</time>
             {m.delivery && (
               <span role="status">

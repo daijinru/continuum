@@ -12,7 +12,7 @@ function Editor({ bot, close }: { bot?: BotDetail; close: () => void }) {
     <Modal title={msg(bot ? "Edit Bot" : "New Bot")} close={close}>
       <Form
         onSubmit={async (f) => {
-          const body = Object.fromEntries(f);
+          const body = {...Object.fromEntries(f),automatic:f.has("automatic")};
           const id = await api(
             bot ? "/bots/" + bot.id : "/bots",
             body,
@@ -55,6 +55,10 @@ function Editor({ bot, close }: { bot?: BotDetail; close: () => void }) {
               {msg("Claude Code · File tools only")}
             </option>
           </select>
+        </label>
+        <label className="bot-auto">
+          <input type="checkbox" name="automatic" defaultChecked={bot?.automatic}/>
+          {msg("Let main chat assign matching work automatically")}
         </label>
         <label>
           {msg("Bot memory")}

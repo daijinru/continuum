@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowUp, Folder, X } from "lucide-react";
+import { ArrowUp, Bot, Folder, X } from "lucide-react";
 import { mayRequestProjectDefault } from "../../../packages/contracts/src/chat-project.ts";
 import { msg } from "./i18n.ts";
 
@@ -9,6 +9,7 @@ type Props = {
   text: string;
   onChange: (text: string) => void;
   onPaste: React.ClipboardEventHandler<HTMLTextAreaElement>;
+  bots?: {id:string;name:string}[];
   projects: ChatProject[];
   selection: ChatProject | null;
   onSelect: (project: ChatProject | null) => void;
@@ -18,12 +19,14 @@ type Props = {
 
 const searchable = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[\s_-]+/gu, "");
 
-export function ProjectEntry({editor,text,onChange,onPaste,projects,selection,onSelect,continuing,disabled}: Props) {
+export function ProjectEntry({editor,text,onChange,onPaste,projects,bots=[],selection,onSelect,continuing,disabled}: Props) {
   const [mention, setMention] = useState<{start:number; end:number; query:string} | null>(null);
   const [active,setActive] = useState(0);
   const list = useRef<HTMLDivElement>(null);
-  const choices = mention ? projects.filter(p => p.enabled &&
-    [p.name,p.path].some(value => searchable(value).includes(searchable(mention.query)))) : [];
+  const choices = mention ? [
+    ...(mention.start===0 ? bots.filter(bot=>searchable(bot.name).includes(searchable(mention.query))) : []),
+    ...projects.filter(p => p.enabled && [p.name,p.path].some(value => searchable(value).includes(searchable(mention.query))))
+  ] : [];
   const index = Math.min(active, choices.length - 1);
   useEffect(() => {
     if (mention) list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({block:"nearest"});
@@ -36,15 +39,17 @@ export function ProjectEntry({editor,text,onChange,onPaste,projects,selection,on
     setMention({start:end-match[1].length-1,end,query:match[1]});
     setActive(0);
   }
-  function choose(project: ChatProject) {
+  function choose(project: {id:string;name:string}) {
     if (!mention) return;
     const before = text.slice(0,mention.start), after = text.slice(mention.end);
-    onChange(before + after);
-    onSelect(project);
+    const folder=projects.find(p=>p===project);
+    const prefix=folder ? before : "@"+project.name+" ";
+    onChange(prefix + after);
+    if(folder) onSelect(folder);
     setMention(null);
     requestAnimationFrame(() => {
       editor.current?.focus();
-      editor.current?.setSelectionRange(before.length,before.length);
+      editor.current?.setSelectionRange(prefix.length,prefix.length);
     });
   }
   const sendsToProject = selection && !mayRequestProjectDefault(text);
@@ -57,7 +62,7 @@ export function ProjectEntry({editor,text,onChange,onPaste,projects,selection,on
     {mention && <div className="project-menu" ref={list} id="composer-projects" role="listbox" aria-label={msg("Authorized projects")}>
       {choices.map((project,i) => <button key={project.id} id={"project-option-"+project.id} type="button" role="option"
         aria-selected={i === index} tabIndex={-1} onMouseDown={e => e.preventDefault()} onClick={() => choose(project)}>
-        <Folder size={16}/><span><strong>{project.name}</strong><small>{project.path}</small></span>
+        {"path" in project ? <Folder size={16}/> : <Bot size={16}/>}<span><strong>{project.name}</strong><small>{"path" in project ? String(project.path) : "Bot"}</small></span>
       </button>)}
       {!choices.length && <small role="status">{msg("No matching enabled projects")}</small>}
     </div>}

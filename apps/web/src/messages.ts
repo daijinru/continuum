@@ -1,5 +1,6 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "Let main chat assign matching work automatically": "允许主会话按职责自动分派新委托",
   "New Bot": "新建 Bot",
   "Edit Bot": "编辑 Bot",
   "Bot name": "Bot 名称",

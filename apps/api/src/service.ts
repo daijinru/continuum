@@ -166,7 +166,10 @@ export class Service {
       priority: 3,
       workspaceId: workspaceId!,
     });
-    if (bot) this.db.run("INSERT INTO bot_goals(goal_id,bot_id) VALUES(?,?)",g.id,bot.id);
+    if (bot) {
+      this.db.run("INSERT INTO bot_goals(goal_id,bot_id) VALUES(?,?)",g.id,bot.id);
+      this.db.run("INSERT INTO bot_profiles VALUES(?,?,?,?)",g.id,bot.name,bot.role,bot.memory);
+    }
     if (managed)
       this.db.run(
         "INSERT INTO managed_commissions(goal_id,workspace_id) VALUES(?,?)",

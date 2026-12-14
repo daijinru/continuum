@@ -1,4 +1,6 @@
 export const chinese = {
+  "Unknown Bot. Choose a Bot from the list.": "找不到这个 Bot，请从列表选择。",
+  "Enter an assignment after the Bot name.": "请在 Bot 名称后写下委托内容。",
   "Choose a different Bot name.": "这个 Bot 名称已被使用。",
   "Wait for the current Bot reply before editing.": "请等 Bot 回复后再编辑。",
   "Wait for the current Bot reply.": "请等 Bot 回复后再发送。",

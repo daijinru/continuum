@@ -1,3 +1,4 @@
+import { mentionedBot, routingBots } from "./bots.ts";
 import { recordProjectMatch, type ProjectMatch } from "./project-memory-uses.ts";
 import { declaredAssignmentProject, projectSourceForAction, readsLocalRecords, requestsNextRecordBatch } from "./assignment-source.ts";
 import { connectorMessage } from "./connectors/conversation.ts";
@@ -57,7 +58,7 @@ type AcceptedBrief = z.infer<typeof acceptedBrief>;
 // routing hints, which must be ignored when the user eventually answers.
 const pendingProjectAssignment = action.pick({
   target: true, text: true, at: true, cadence: true, dailyTimes: true, notify: true,
-  project: true, assignmentName: true, workload: true, subject: true, activity: true, investigation: true,
+  botId:true, project: true, assignmentName: true, workload: true, subject: true, activity: true, investigation: true,
 }).extend({
   type: z.enum(["work", "reminder", "trending"]),
   clause: z.string().optional(),
@@ -129,7 +130,7 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
           min(CASE WHEN status IN ('pending','deferred') THEN seq END) first_pending
         FROM notices GROUP BY goal_id
       )
-      SELECT m.*, picked.name projectName, a.goal_id approvalGoal,a.total approvalTotal,a.pending approvalPending,
+      SELECT m.*, (SELECT p.name FROM agent_runs r JOIN bot_profiles p ON p.goal_id=r.goal_id WHERE m.origin='run:'||r.id AND r.id=substr(m.origin,5)) botName, picked.name projectName, a.goal_id approvalGoal,a.total approvalTotal,a.pending approvalPending,
       CASE WHEN original.id IS NOT NULL THEN json_object(
         'type','message','id',original.id,'role',original.role,'kind',original.kind,'created',original.created,
         'text',substr(coalesce(nullif(original.body,''),'@'||quotedProject.name,''),1,240),'origin',original.origin)
@@ -451,7 +452,7 @@ export class MainConversation {
   async drain() {
     await this.tail;
   }
-  private accept(a: Intent, instant: Date, project?: Row, imageMessage?: string, brief?: AcceptedBrief) {
+  private accept(a: Intent, instant: Date, project?: Row, imageMessage?: string, brief?: AcceptedBrief, explicitBot?: Row) {
     const { db } = this.s;
     const { next, clock, secondClock } = when(a, instant);
     const startNow = !a.at && a.cadence !== "twice_daily";
@@ -461,8 +462,10 @@ export class MainConversation {
     const title = brief && !brief.request.includes(summary) && !brief.clarification?.includes(summary)
       ? (brief.request || brief.clarification || a.text).trimStart().split("\n", 1)[0].slice(0, 80)
       : summary;
+    const bot = explicitBot ?? (a.type==="work" && a.botId
+      ? db.must("SELECT bots.* FROM bots JOIN routing_bots ON bot_id=id WHERE id=?",a.botId) : undefined);
     const g = this.s.createCommission(
-      brief?.request ?? a.text, key, project?.id, immediate, a.assignmentName ?? title, brief?.clarification,
+      brief?.request ?? a.text, key, project?.id, immediate, a.assignmentName ?? title, brief?.clarification, bot,
     );
     if (immediate && imageMessage) db.run("UPDATE user_messages SET image_message=? WHERE id=?", imageMessage, key);
     if (immediate && a.workload) db.run("UPDATE user_messages SET workload=? WHERE id=?", a.workload, key);
@@ -487,7 +490,7 @@ export class MainConversation {
       : a.cadence === "weekdays" ? say(" (weekdays)") : a.cadence === "daily" ? say(" (daily)") : "";
     const schedule = next ? say(" Next {0}: {1}{2}.", a.type === "reminder" ? say("reminder") : say("run"), stamp(next), cadence) : "";
     const answer = say("Accepted “{0}”.{1}{2}{3}", g.title, destination, delivery, schedule);
-    return { goal: g.id as string, answer };
+    return { goal: g.id as string, answer: bot ? "@"+bot.name+" · "+answer : answer };
   }
   async decideProjectCard(id: string, decision: ProjectDecision) {
     const { db } = this.s;
@@ -756,6 +759,17 @@ export class MainConversation {
       : undefined;
     const selectedProject = b.workspaceId ? db.projects().find(p => p.id === b.workspaceId && p.enabled) : undefined;
     if (b.workspaceId && !selectedProject) throw new Problem(say("Choose an authorized project."));
+    const directBot = !reply && !b.focus && mentionedBot(db,text);
+    if (directBot) return db.tx(()=>{
+      const user=post(db,"user","message",text,[],"in:"+b.key,null,b.key);
+      if (selectedProject) db.run("UPDATE main_messages SET project_id=? WHERE id=?",selectedProject.id,user);
+      if (b.images?.length) attachImages(db,user,b.images);
+      const created=this.accept({type:"work",target:"",text:directBot.request,at:"",cadence:"once",notify:"always"},
+        new Date(),selectedProject,b.images?.length?user:undefined,undefined,directBot.bot);
+      db.run("INSERT INTO main_refs VALUES(?,?)",user,created.goal);
+      post(db,"assistant","ack",created.answer,[created.goal],"ack:"+user,user);
+      return {id:user};
+    });
     const connectorReply = connectorMessage(db, b, text, reply);
     if (connectorReply) return connectorReply;
     if (selectedProject && mayRequestProjectDefault(text)) {
@@ -1125,7 +1139,9 @@ export class MainConversation {
       const quoted = !alreadySelected && !separateFromProject ? reply : undefined;
       const history = selectionQuestion || selectedProject || separateFromProject ? []
         : quoted ? replyAncestors(db, quoted) : recent;
+      const bots = routingBots(db);
       const routing: Parameters<Interpret>[0] = {
+        ...(bots.length ? {bots:bots.map(({id,name,role})=>({id,name,role}))} : {}),
         text,
         goals: catalog.goals.map(({ id, title, state }) => ({
           id, title, state,

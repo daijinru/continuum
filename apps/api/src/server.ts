@@ -146,9 +146,9 @@ export async function createServer(
   const offset = (q: Req["q"]) =>
     z.coerce.number().int().nonnegative().default(0).parse(q.offset);
   get("/bots", () => listBots(db));
-  post("/bots", ({body}) => saveBot(db,body));
+  post("/bots", ({body}) => db.tx(()=>saveBot(db,body)));
   get("/bots/:id", ({id}) => botDetail(db,id));
-  route("PATCH","/bots/:id", ({id,body}) => saveBot(db,body,id));
+  route("PATCH","/bots/:id", ({id,body}) => db.tx(()=>saveBot(db,body,id)));
   post("/bots/:id/messages", ({id,body}) => messageBot(s,id,body));
   get("/session", () => ({ token }));
   get("/connectors", () => connectors.view());
@@ -389,6 +389,7 @@ export async function createServer(
   get("/settings", () => ({
     ...s.config(),
     service: { instance, canRestart: !!options.restart, canChooseFolder: process.platform === "darwin" },
+    bots: listBots(db).map(({id,name})=>({id,name})),
     usage: workspaceUsage(db),
     workspaces: db.projects(),
     connections: db.all("SELECT * FROM agent_connections"),
@@ -425,7 +426,7 @@ export async function createServer(
   });
   get("/goals", ({ q }) =>
     db.all(
-      `SELECT g.*, w.name workspace,
+      `SELECT g.*, (SELECT name FROM bot_profiles WHERE goal_id=g.id) botName, w.name workspace,
         CASE WHEN g.state='blocked' OR (g.state='active' AND EXISTS(SELECT 1 FROM directory_holds h WHERE h.goal_id=g.id AND h.resolved_at IS NULL)) THEN 'blocked'
              WHEN EXISTS(SELECT 1 FROM stories st WHERE st.goal_id=g.id AND st.category='risk' AND st.verification='disputed') THEN 'at_risk'
              WHEN EXISTS(SELECT 1 FROM stories st WHERE st.goal_id=g.id AND st.verification='verified') THEN 'on_track'

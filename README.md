@@ -182,3 +182,5 @@ Continuum is licensed under the [MIT License](LICENSE).
 ### Chat directly with a Bot
 
 Click + beside Bots. Give the Bot a name, responsibilities, a CLI and optional notes. Select its name to chat directly without calling the main interpreter. Each direct chat uses its own folder and CLI session. Editing the profile starts a fresh session and folder while preserving history. Keep credentials out of notes. Direct replies stay out of main chat. Runs remain visible in workspace activity.
+
+Start a new main chat message with `@Editor Summarize these notes` to dispatch an immediate assignment directly. You can also select an authorized project. Reply to the result to follow up. Enable automatic assignment in individual Bot settings to let the main interpreter choose by name and responsibilities in the same call. Bot notes stay out of that catalog. Ambiguous requests use the default executor. Assigned work keeps its original profile and CLI.

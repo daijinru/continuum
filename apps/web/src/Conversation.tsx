@@ -322,7 +322,7 @@ export function Conversation({ focus, live }: { focus?: string; live: boolean })
               <button type="button" disabled={uploading} aria-label={msg("Remove image {0}", index + 1)} onClick={() => changeImages(images.filter(i => i.id !== image.id))}><X size={14}/></button>
             </div>)}</div>}
           {uploading && <small role="status">{msg("Reading images…")}</small>}
-          <ProjectEntry editor={editor} text={text} onPaste={pasteImages} selection={project}
+          <ProjectEntry bots={reply||focus?[]:settings?.bots??[]} editor={editor} text={text} onPaste={pasteImages} selection={project}
             onSelect={changeProject} projects={settings?.workspaces ?? []} continuing={projectReply}
             disabled={uploading || !canSend} onChange={value => {
               draftKey.current = crypto.randomUUID();
