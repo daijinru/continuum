@@ -1,4 +1,7 @@
 export const chinese = {
+  "Choose a different Bot name.": "这个 Bot 名称已被使用。",
+  "Wait for the current Bot reply before editing.": "请等 Bot 回复后再编辑。",
+  "Wait for the current Bot reply.": "请等 Bot 回复后再发送。",
   "Could not interpret the message. Check your Claude Code connection and try again.": "暂时无法理解这条消息，请检查 Claude Code 连接后重试。",
   "Use a registered HTTPS or local HTTP callback without credentials, a fragment or OAuth response parameters.": "请填写已在 GitLab 登记的 HTTPS 地址或本机 HTTP 地址。地址中不能包含账号密码、# 片段或 code、state 等授权结果参数。",
   "Enter a local HTTP callback with a path, such as http://127.0.0.1:43891/oauth/gitlab.": "请输入本机 HTTP 回调地址，例如 http://127.0.0.1:43891/oauth/gitlab，可修改端口和路径。",

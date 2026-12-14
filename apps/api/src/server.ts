@@ -47,6 +47,7 @@ import {
   reports,
 } from "../../../packages/briefing/src/index.ts";
 import { modelCatalog, selectModel } from "../../../packages/codex-adapter/src/models.ts";
+import { listBots, saveBot, botDetail, messageBot } from "./bots.ts";
 import { checkClaude } from "../../../packages/claude-adapter/src/index.ts";
 import { checkCodex } from "../../../packages/codex-adapter/src/index.ts";
 export async function createServer(
@@ -144,6 +145,11 @@ export async function createServer(
     z.coerce.number().int().min(1).max(500).default(100).parse(q.limit);
   const offset = (q: Req["q"]) =>
     z.coerce.number().int().nonnegative().default(0).parse(q.offset);
+  get("/bots", () => listBots(db));
+  post("/bots", ({body}) => saveBot(db,body));
+  get("/bots/:id", ({id}) => botDetail(db,id));
+  route("PATCH","/bots/:id", ({id,body}) => saveBot(db,body,id));
+  post("/bots/:id/messages", ({id,body}) => messageBot(s,id,body));
   get("/session", () => ({ token }));
   get("/connectors", () => connectors.view());
   post("/connectors/gitlab/setup", ({ body }) => {
@@ -427,7 +433,7 @@ export async function createServer(
         (SELECT count(*) FROM inbox_items i WHERE i.goal_id=g.id AND i.status IN('pending','deferred')) pending,
         r.status latest, c.model latestModel, c.effort latestEffort, c.total latestTokens,
         r.created latestCreated, r.finished latestFinished
-       FROM goals g JOIN workspaces w ON w.id=g.workspace_id
+       FROM public_goals g JOIN workspaces w ON w.id=g.workspace_id
        LEFT JOIN agent_runs r ON r.rowid=(
          SELECT ar.rowid FROM agent_runs ar WHERE ar.goal_id=g.id ORDER BY ar.created DESC, ar.rowid DESC LIMIT 1
        )

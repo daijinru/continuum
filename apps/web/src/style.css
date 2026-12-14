@@ -2395,3 +2395,25 @@ dialog.watch-drawer {
 .memory-evidence summary { cursor: pointer; }
 .memory-evidence ul { margin-block: 6px; padding-inline-start: 1.25rem; }
 .memory-evidence time { color: var(--muted); }
+
+.bot-label { justify-content:space-between; padding-top:16px; }
+.bot-label button { padding:4px; border:0; background:transparent; }
+.bot-label button:hover { background:var(--soft); }
+.bot-links { min-height:0; overflow:auto; }
+.bot-links span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.bot-links svg { flex:none; }
+.bot-chat {
+  height:calc(100dvh - var(--topbar-height) - 76px);
+  display:grid; grid-template-rows:auto minmax(0,1fr) auto;
+  max-width:760px; margin:auto; gap:16px; overflow-wrap:anywhere;
+}
+.bot-chat h2 { margin:0; }
+.bot-chat fieldset { margin:0; min-width:0; }
+.bot-log { overflow:auto; padding-inline:4px; }
+.bot-log article { padding-block:16px; border-top:1px solid var(--rule); }
+.bot-log article>a { font-size:.85rem; text-decoration:underline; }
+.bot-request { margin:6px 0 22px; white-space:pre-wrap; }
+.bot-intro { max-width:400px; margin:12vh auto; text-align:center; color:var(--muted); white-space:pre-wrap; }
+.bot-compose { display:flex; align-items:flex-end; gap:8px; border:1px solid var(--line); padding:9px; background:var(--paper); border-radius:14px; }
+.bot-compose textarea { resize:vertical; border:0; background:transparent; flex:1; min-width:0; }
+.bot-compose button { padding:8px; border-radius:50%; }

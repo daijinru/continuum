@@ -1,3 +1,4 @@
+import { botInstruction } from "./bots.ts";
 import { memoryInstruction } from "./chat-memory.ts";
 import { say, requestLanguage } from "./language.ts";
 import { createHash } from "node:crypto";
@@ -131,6 +132,7 @@ export class Service {
     queue = true,
     assignmentName?: string,
     clarification?: string,
+    bot?: Row,
   ) {
     const prior = this.db.one(
       "SELECT goal_id,content FROM user_messages WHERE id=?",
@@ -160,10 +162,11 @@ export class Service {
       description: extra ? request : combined,
       criteria: ["按原始要求交付可直接使用的结果"],
       constraints: extra ? [extra] : [],
-      provider: this.config().workProvider,
+      provider: bot?.provider ?? this.config().workProvider,
       priority: 3,
       workspaceId: workspaceId!,
     });
+    if (bot) this.db.run("INSERT INTO bot_goals(goal_id,bot_id) VALUES(?,?)",g.id,bot.id);
     if (managed)
       this.db.run(
         "INSERT INTO managed_commissions(goal_id,workspace_id) VALUES(?,?)",
@@ -186,6 +189,7 @@ export class Service {
     const workspaceId = this.db.runWorkspace(run.id);
     const workspace = this.db.allowed(workspaceId);
     // Claude reports each invocation separately, including on resume.
+    const profile = botInstruction(this.db,goal.id);
     const perRun = run.provider === "claude";
     const baseline = !perRun && run.thread_id
       ? this.db.one("SELECT total FROM token_usage WHERE source=?", "thread:" + run.thread_id)?.total
@@ -211,8 +215,8 @@ export class Service {
         goal.id,
         workspaceId,
       ),
-      instruction: run.instruction + followupInstruction(this.db, run.goal_id, run.key, run.thread_id) +
-        (!run.thread_id && this.config().memoryMode === "automatic" ? memoryInstruction(this.db,goal.id) : ""),
+      instruction: profile + run.instruction + followupInstruction(this.db, run.goal_id, run.key, run.thread_id) +
+        (!profile && !run.thread_id && this.config().memoryMode === "automatic" ? memoryInstruction(this.db,goal.id) : ""),
       thread: run.thread_id,
       turn: run.turn_id,
       threadUsage: (thread, counts) => {

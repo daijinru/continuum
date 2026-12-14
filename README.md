@@ -178,3 +178,7 @@ Start with the [developer handoff](docs/development-handoff.md) to trace a messa
 ## License
 
 Continuum is licensed under the [MIT License](LICENSE).
+
+### Chat directly with a Bot
+
+Click + beside Bots. Give the Bot a name, responsibilities, a CLI and optional notes. Select its name to chat directly without calling the main interpreter. Each direct chat uses its own folder and CLI session. Editing the profile starts a fresh session and folder while preserving history. Keep credentials out of notes. Direct replies stay out of main chat. Runs remain visible in workspace activity.

@@ -1,0 +1,19 @@
+import { test, expect } from "@playwright/test";
+
+test("create and reopen a Bot with its own CLI and notes", async ({ page }) => {
+  await page.goto("/#chat");
+  await page.getByRole("button", { name: "新建 Bot" }).click();
+  await page.getByLabel("Bot 名称").fill("编辑");
+  await page.getByLabel("职责").fill("整理报告");
+  await page.getByLabel("专属记忆").fill("先给结论");
+  await page.getByRole("combobox", { name: "执行方式" }).selectOption("claude");
+  await page.getByRole("button", { name: "创建 Bot" }).click();
+  await expect(page.getByPlaceholder("发消息给 编辑")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("整理报告")).toBeVisible();
+  await page.getByRole("button", { name: "编辑 Bot" }).click();
+  await expect(page.getByLabel("专属记忆")).toHaveValue("先给结论");
+  await expect(page.getByRole("combobox", { name: "执行方式" })).toHaveValue(
+    "claude",
+  );
+});

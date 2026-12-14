@@ -174,6 +174,7 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
     });
 }
 function currentRunScope(db: Store, r: Row, checkPreferences: boolean) {
+  if (!db.one("SELECT 1 FROM public_goals WHERE id=?", r.goal_id)) return false;
   const goal = db.must("SELECT state,constraints_json FROM goals WHERE id=?", r.goal_id);
   if (goal.state === "paused" || goal.state === "archived") return false;
   if (!checkPreferences) return true;
@@ -855,7 +856,7 @@ export class MainConversation {
       if (handled) return handled;
     }
     const goals = db.all(
-      `SELECT g.id,g.title,g.state,g.updated,h.notice_id directoryNotice FROM goals g
+      `SELECT g.id,g.title,g.state,g.updated,h.notice_id directoryNotice FROM public_goals g
        LEFT JOIN directory_holds h ON h.goal_id=g.id AND h.resolved_at IS NULL ORDER BY g.updated DESC`,
     );
     const recent = db
@@ -1196,7 +1197,7 @@ export class MainConversation {
       const explicit = single && requestedControl(text, single, goals, bound, modelFocus);
       if (explicit) {
         const original = matchingGoalNames(goals, explicit.name);
-        const current = matchingGoalNames(db.all("SELECT id,title FROM goals"), explicit.name);
+        const current = matchingGoalNames(db.all("SELECT id,title FROM public_goals"), explicit.name);
         const picked = bound.length === 1 && current.find(g => g.id === bound[0]);
         if (picked && original.some(g => g.id === picked.id)) {
           actions = [{ ...actions[0], type: explicit.type, target: picked.id }];
@@ -1215,7 +1216,7 @@ export class MainConversation {
         actions = [{ type: "clarify", target: "", text: selectionQuestion!.body, at: "", cadence: "once", notify: "always" }];
       }
       if (actions.some(a => directedActions.has(a.type))) {
-        const current = db.all("SELECT id,title,state FROM goals");
+        const current = db.all("SELECT id,title,state FROM public_goals");
         for (const a of actions) {
           if (!directedActions.has(a.type)) continue;
           const scoped = !!a.clause || !!selection;
