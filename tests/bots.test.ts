@@ -176,3 +176,66 @@ test("only opted-in Bot roles are offered to the interpreter, never notes", asyn
   await f.api.worker.tick();
   assert.equal(f.api.s.run(f.runs[0].id).provider, "claude");
 });
+
+test("one plan runs parallel stages once, pauses, restarts and hands off just their results", async (t) => {
+  const f = await fixture(t);
+  for (const name of ["A", "B", "C"])
+    await f.request("/bots", { ...profile, name, memory: name + " notes" });
+  const msg = { key: uid(), text: "@A read x\n+ @B read y\n→ @C compare" };
+  await f.api.conversation.send(msg);
+  await f.api.conversation.send(msg);
+  const goals = await f.request("/goals");
+  assert.equal(goals.length, 1);
+  const root = goals[0].id;
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 2);
+  assert.notEqual(f.runs[0].workspace, f.runs[1].workspace);
+  finish(f.runs[1], "result B");
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 2);
+  finish(f.runs[0], "result A");
+  await f.request("/goals/" + root + "/pause", {});
+  await f.restart();
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 2);
+  await f.request("/goals/" + root + "/resume", {});
+  await f.api.worker.tick();
+  const final = f.runs[2];
+  assert.match(final.instruction, /result A/);
+  assert.match(final.instruction, /result B/);
+  assert.doesNotMatch(final.instruction, /[AB] notes/);
+  finish(final, "final answer");
+  await f.api.worker.tick();
+  await f.api.worker.tick();
+  const results = f.api.db.all(
+    "SELECT body FROM main_messages WHERE kind='result'",
+  );
+  assert.equal(results.length, 1);
+  assert.match(results[0].body, /final answer/);
+  assert.equal(f.runs.length, 3);
+  assert.equal((await f.request("/goals/" + root)).tasks.length, 3);
+});
+
+test("failed shared-folder step cannot start a sibling or dependent work", async (t) => {
+  const f = await fixture(t);
+  const workspaceId = f.api.db.workspace(
+    mkdtempSync(join(f.api.db.home, "sample-")),
+  ).id;
+  for (const name of ["A", "B", "C"])
+    await f.request("/bots", { ...profile, name });
+  await f.api.conversation.send({
+    key: uid(),
+    workspaceId,
+    text: "@A inspect\n+ @B change\n-> @C summarize",
+  });
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 1);
+  f.runs[0].emit({ key: "oops", type: "run.failed", title: "failed" });
+  await f.api.worker.tick();
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 1);
+  assert.match(
+    f.api.db.must("SELECT body FROM main_messages WHERE kind='problem'").body,
+    /@A/,
+  );
+});

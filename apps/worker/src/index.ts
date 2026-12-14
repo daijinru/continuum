@@ -1,3 +1,4 @@
+import { advancePlans } from "../../api/src/bot-tasks.ts";
 import { post } from "../../api/src/main-messages.ts";
 import { say } from "../../api/src/language.ts";
 import { DirectoryUnavailable, now, uid, type Row } from "../../api/src/db.ts";
@@ -72,8 +73,12 @@ export class Worker {
       }
       checkRestoredDirectories(db);
       await s.applyApprovalGrants();
+      advancePlans(db);
       for (const msg of db.all(
-        "SELECT m.* FROM user_messages m JOIN dispatchable_goals g ON g.id=m.goal_id WHERE m.status IN('queued','dispatching') ORDER BY m.created LIMIT 20",
+        `SELECT m.* FROM user_messages m JOIN dispatchable_goals g ON g.id=m.goal_id WHERE m.status IN('queued','dispatching') AND NOT EXISTS (
+            SELECT 1 FROM bot_tasks t WHERE t.goal_id=g.id AND t.task_key<>m.id
+            AND NOT EXISTS(SELECT 1 FROM main_messages WHERE origin='plan:'||t.root)
+          ) ORDER BY m.created LIMIT 20`,
       )) {
         const previous = db.one(
           "SELECT * FROM agent_runs WHERE goal_id=? AND key=?",

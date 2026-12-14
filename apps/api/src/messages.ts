@@ -1,4 +1,10 @@
 export const chinese = {
+  "Bot assignment queued. {0}": "已安排协作。{0}",
+  "Steps in a shared project run one at a time.": "同一项目中的步骤会依次执行。",
+  "Stopped at @{0}. Dependent steps were not started.": "协作在 @{0} 处停止，依赖这一步的任务未启动。",
+  "Wait for the Bot assignment to finish.": "请等待 Bot 协作完成。",
+  "Waiting for earlier steps": "等待前序步骤",
+  "Send images to one Bot at a time.": "带图片的委托请一次发给一个 Bot。",
   "Unknown Bot. Choose a Bot from the list.": "找不到这个 Bot，请从列表选择。",
   "Enter an assignment after the Bot name.": "请在 Bot 名称后写下委托内容。",
   "Choose a different Bot name.": "这个 Bot 名称已被使用。",
