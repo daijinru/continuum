@@ -7,12 +7,12 @@ import { say } from "./language.ts";
 
 export function listBots(db: Store) {
   return db.all(
-    "SELECT id,name,role,provider,revision FROM bots ORDER BY rowid",
-  );
+    `SELECT id,name,role,provider,revision,EXISTS(SELECT 1 FROM routing_bots WHERE bot_id=bots.id) automatic FROM bots ORDER BY rowid`,
+  ).map(b=>({...b,id:b.id,name:b.name,automatic:!!b.automatic}));
 }
 
 export function saveBot(db: Store, body: unknown, id?: string) {
-  const { name, role, provider, memory } = botProfile.parse(body);
+  const { name, role, provider, memory, automatic } = botProfile.parse(body);
   if (db.one("SELECT 1 FROM bots WHERE name=? AND id<>?", name, id ?? ""))
     throw new Problem(say("Choose a different Bot name."), 409);
   if (id) {
@@ -49,6 +49,8 @@ export function saveBot(db: Store, body: unknown, id?: string) {
       provider,
     );
   }
+  if (automatic) db.run("INSERT OR IGNORE INTO routing_bots VALUES(?)", id);
+  else db.run("DELETE FROM routing_bots WHERE bot_id=?", id);
   return id;
 }
 
@@ -65,7 +67,11 @@ export function botDetail(db: Store, id: string) {
     WHERE b.bot_id=? AND b.chat_revision IS NOT NULL ORDER BY u.rowid`,
     id,
   );
-  return { ...bot, messages };
+  return {
+    ...bot,
+    automatic: !!db.one("SELECT 1 FROM routing_bots WHERE bot_id=?", id),
+    messages,
+  };
 }
 
 const message = z
@@ -140,7 +146,8 @@ export function messageBot(s: Service, id: string, body: unknown) {
 
 export function botInstruction(db: Store, goal: string) {
   const bot = db.one(
-    "SELECT name,role,memory FROM bots JOIN bot_goals ON bot_id=bots.id WHERE goal_id=?",
+    `SELECT name,role,memory FROM bot_profiles WHERE goal_id=? UNION ALL SELECT name,role,memory FROM bots JOIN bot_goals ON bot_id=bots.id WHERE goal_id=? AND chat_revision IS NOT NULL`,
+    goal,
     goal,
   );
   if (!bot) return "";
@@ -153,4 +160,25 @@ export function botInstruction(db: Store, goal: string) {
     bot.memory +
     "\n\n"
   );
+}
+
+export function routingBots(db: Store) {
+  return db.all(
+    "SELECT id,name,role FROM bots JOIN routing_bots ON bot_id=id ORDER BY name",
+  );
+}
+
+export function mentionedBot(db: Store, text: string) {
+  const mention = /^@([\p{L}\p{N}_-]+)(?=$|[\s：:,，])/u.exec(text);
+  if (!mention) return;
+  const bot = db.one("SELECT * FROM bots WHERE name=?", mention[1]);
+  if (!bot) {
+    if (db.one("SELECT 1 FROM bots"))
+      throw new Problem(say("Unknown Bot. Choose a Bot from the list."));
+    return;
+  }
+  const request = text.slice(mention[0].length).replace(/^[\s：:,，]+/u, "");
+  if (!request)
+    throw new Problem(say("Enter an assignment after the Bot name."));
+  return { bot, request };
 }

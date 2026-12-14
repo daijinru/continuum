@@ -4,7 +4,7 @@ test("create and reopen a Bot with its own CLI and notes", async ({ page }) => {
   await page.goto("/#chat");
   await page.getByRole("button", { name: "新建 Bot" }).click();
   await page.getByLabel("Bot 名称").fill("编辑");
-  await page.getByLabel("职责").fill("整理报告");
+  await page.getByLabel("职责", { exact: true }).fill("整理报告");
   await page.getByLabel("专属记忆").fill("先给结论");
   await page.getByRole("combobox", { name: "执行方式" }).selectOption("claude");
   await page.getByRole("button", { name: "创建 Bot" }).click();
@@ -16,4 +16,10 @@ test("create and reopen a Bot with its own CLI and notes", async ({ page }) => {
   await expect(page.getByRole("combobox", { name: "执行方式" })).toHaveValue(
     "claude",
   );
+  await page.keyboard.press("Escape");
+  await page.goto("/#chat");
+  const editor = page.getByRole("textbox", { name: "发到主对话" });
+  await editor.fill("@编");
+  await page.getByRole("option", { name: /编辑.*Bot/ }).click();
+  await expect(editor).toHaveValue("@编辑 ");
 });

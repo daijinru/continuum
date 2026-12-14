@@ -6,6 +6,7 @@ export const botProfile = z
       .string()
       .trim()
       .regex(/^[\p{L}\p{N}_-]{1,32}$/u),
+    automatic: z.boolean().default(false),
     role: z.string().trim().min(1).max(1000),
     memory: z.string().trim().max(4000).default(""),
     provider: z.enum(["codex", "claude"]),

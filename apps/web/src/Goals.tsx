@@ -197,6 +197,7 @@ export function Goals() {
               <div className="grow">
                 {detailed && (
                   <div className="meta">
+                    {g.botName && <span>@{g.botName}</span>}
                     <Provider value={g.provider} />
                     <span>{g.workspace}</span>
                   </div>
