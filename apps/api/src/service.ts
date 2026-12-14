@@ -1,5 +1,5 @@
 import { mainBot } from "./main-bot.ts";
-import { botFolders, runFolders } from "./bot-folders.ts";
+import { botFolders, checkDestination, runFolders } from "./bot-folders.ts";
 import { handoff, pendingPlan } from "./bot-tasks.ts";
 import { botInstruction, checkBotLimit } from "./bots.ts";
 import { memoryInstruction } from "./chat-memory.ts";
@@ -136,6 +136,7 @@ export class Service {
     assignmentName?: string,
     clarification?: string,
     bot?: Row,
+    useMainFolders = true,
   ) {
     const prior = this.db.one(
       "SELECT goal_id,content FROM user_messages WHERE id=?",
@@ -147,7 +148,11 @@ export class Service {
       return this.goal(prior.goal_id);
     }
     const owner = bot ?? mainBot(this.db);
-    const folders = bot ? botFolders(this.db,bot.id) : [];
+    const configured = bot || useMainFolders ? botFolders(this.db,owner.id) : [];
+    // An explicitly authorized outside project is a single-project job.
+    // Never attach Main Bot's other roots to that project or a delegated Bot.
+    const folders = !bot && workspaceId && !configured.some(f=>f.id===workspaceId) ? [] : configured;
+    if (!bot) checkDestination(folders,workspaceId);
     workspaceId ??= folders[0]?.id;
     const managed = !workspaceId;
     if (managed) {

@@ -28,6 +28,11 @@ export function saveFolders(
   provider: string,
   folders: BotFolder[],
 ) {
+  validateFolderAccess(provider, folders);
+  writeFolders(db, id, folders);
+}
+
+export function validateFolderAccess(provider: string, folders: BotFolder[]) {
   const mixed =
     folders.some((f) => f.writable) && folders.some((f) => !f.writable);
   if (mixed && provider === "claude")
@@ -38,6 +43,9 @@ export function saveFolders(
     throw new Problem(
       say("Choose a writable primary folder for mixed access."),
     );
+}
+
+function writeFolders(db: Store, id: string, folders: BotFolder[]) {
   const paths: string[] = [];
   db.run("DELETE FROM bot_folders WHERE bot_id=?", id);
   for (const folder of folders) {

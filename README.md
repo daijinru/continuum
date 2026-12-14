@@ -185,6 +185,8 @@ Main chat is the built-in Main Bot. Start with no custom Bots and keep your exis
 
 Main Bot handles ordinary assignments and can delegate to custom Bots. New work keeps its assigned role, notes and execution model. Keep credentials out of notes. Main Bot is excluded from its own delegation list.
 
+Set working folders in Main Bot settings to give new work a default location. When you select an authorized project outside that list, the assignment uses only that project. Delegated Bots keep their own folders. Changing these defaults does not move earlier assignments. Recreate folder-bound work after changing its access.
+
 ### Chat directly with a Bot
 
 Click + beside Bots. Start from scratch or pick a role template. Customize the avatar and suggested fields before saving. Expand Advanced settings for notes, automatic routing and limits. Give the Bot a name, responsibilities, a CLI and optional notes. Select its name to chat directly without calling the main interpreter. Unbound direct chats use their own folder and CLI session. On first opening a chat, review the folders and choose a suggested task to fill the composer. Nothing runs until you send. Changing the executor, folders or access starts a fresh CLI session and preserves history. Names, avatars, limits, routing, role and notes keep the current thread. Updated instructions apply on the next message. Earlier context may still be visible to the CLI. Keep credentials out of notes. Direct replies stay out of main chat. Runs remain visible in workspace activity.

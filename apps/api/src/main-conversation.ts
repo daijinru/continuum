@@ -472,7 +472,7 @@ export class MainConversation {
       ? db.must("SELECT bots.* FROM bots JOIN routing_bots ON bot_id=id WHERE id=?",a.botId) : undefined);
     if (bot) checkDestination(botFolders(db,bot.id),project?.id);
     const g = this.s.createCommission(
-      brief?.request ?? a.text, key, project?.id, immediate, a.assignmentName ?? title, brief?.clarification, bot,
+      brief?.request ?? a.text, key, project?.id, immediate, a.assignmentName ?? title, brief?.clarification, bot, a.type==="work",
     );
     if (immediate && imageMessage) db.run("UPDATE user_messages SET image_message=? WHERE id=?", imageMessage, key);
     if (immediate && a.workload) db.run("UPDATE user_messages SET workload=? WHERE id=?", a.workload, key);
@@ -489,7 +489,8 @@ export class MainConversation {
       language(),
       imageMessage ?? null,
     );
-    const destination = project ? say(" Work will run in “{0}”.", project.name) : "";
+    const location = project ?? db.one("SELECT name FROM workspaces JOIN bot_goal_folders ON goal_id=? WHERE id=?",g.id,g.workspace_id);
+    const destination = location ? say(" Work will run in “{0}”.", location.name) : "";
     const delivery = a.type === "trending"
       ? (a.notify === "changes" ? say(" I will report new matches when I find them.") : say(" I will send the agreed trending report."))
       : immediate ? say(" Queued for execution.") : "";
@@ -1533,7 +1534,9 @@ export class MainConversation {
             remembered = rememberedFolder(withAccountLogProjects(db, activitySource, rules), projects, source, hint);
           }
           let project: Row | undefined = selectedProject;
-          if (!project && hint) {
+          const useDefault = hint==="?" && !needsChoice && a.type==="work" && !a.botId && !remembered &&
+            db.one("SELECT 1 FROM bot_folders JOIN main_bot USING(bot_id)");
+          if (!project && hint && !useDefault) {
             const matches = projects.filter((p) => sameName(p.name, hint));
             if (
               matches.length === 1 &&

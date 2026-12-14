@@ -6,10 +6,12 @@ import { api, useData } from "./lib.tsx";
 
 export function BotFolders({
   folders,
+  main = false,
   change,
   claude,
 }: {
   folders: BotFolder[];
+  main?: boolean;
   change: (next: BotFolder[]) => void;
   claude: boolean;
 }) {
@@ -42,7 +44,9 @@ export function BotFolders({
       <small>
         {msg(
           folders.length
-            ? "Use these folders for direct chats and assigned tasks."
+            ? main
+              ? "Main Bot uses these folders for its own work. An outside project runs separately."
+              : "Use these folders for direct chats and assigned tasks."
             : "No folders selected. Use a separate folder.",
         )}
       </small>
