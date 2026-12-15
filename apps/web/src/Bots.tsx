@@ -13,7 +13,20 @@ import {
   Terminal,
   UserRound,
 } from "lucide-react";
-import { api, useData, dt, Form, Modal, field, Status, Badge } from "./lib.tsx";
+import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
+import { useHistoryViewport } from "./HistoryViewport.tsx";
+import { useHistory } from "./useHistory.ts";
+import {
+  api,
+  useApp,
+  useData,
+  dt,
+  Form,
+  Modal,
+  field,
+  Status,
+  Badge,
+} from "./lib.tsx";
 import { avatars } from "../../../packages/contracts/src/bot-avatars.ts";
 import {
   type Bot,
@@ -286,18 +299,27 @@ export function BotNavigation({ current }: { current?: string }) {
 }
 
 export function BotChat({ id }: { id: string }) {
-  const { data: bot, error } = useData<BotDetail>("/bots/" + id);
+  const { revision } = useApp();
+  const { bot, error, rows, firstIndex, more, offline, loadEarlier, refresh } =
+    useHistory<BotDetail["messages"][number]>("/bots/" + id);
+  const list = useRef<VirtuosoHandle>(null);
+  const { viewport } = useHistoryViewport(list, firstIndex, {
+    more,
+    offline,
+    earlier: loadEarlier,
+  });
+  const seen = useRef(revision);
+  useEffect(() => {
+    if (seen.current !== revision) refresh.current();
+    seen.current = revision;
+  }, [revision, refresh]);
   const [editing, set] = useState(false);
   const [draft, write] = useState("");
   const pending = useRef({ key: crypto.randomUUID(), text: "" });
-  const log = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
-  const last = bot?.messages.at(-1);
+  const last = rows.at(-1);
   const busy =
     last && !["failed", "interrupted", "succeeded"].includes(last.status);
-  useEffect(() => {
-    if (last && log.current) log.current.scrollTop = log.current.scrollHeight;
-  }, [last?.id, last?.status]);
   if (!bot) return <Status error={error} />;
   const suggestions = bot.folders.length
     ? [
@@ -356,8 +378,8 @@ export function BotChat({ id }: { id: string }) {
           {msg("Edit Bot")}
         </button>
       </header>
-      <div className="bot-log" ref={log} role="log">
-        {!last && (
+      {!last ? (
+        <div className="bot-log" role="log">
           <div className="bot-intro">
             <div aria-hidden="true" className="bot-portrait">
               {bot.avatar}
@@ -404,28 +426,40 @@ export function BotChat({ id }: { id: string }) {
               {msg("Pick a first task. Review the draft before sending.")}
             </small>
           </div>
-        )}
-        {bot.messages.map((m) => (
-          <article key={m.id}>
-            <div className="bot-user">
-              <small>
-                {msg("You")} · {dt(m.created)}
-              </small>
-              <p className="bot-request">{m.content}</p>
+        </div>
+      ) : (
+        <Virtuoso
+          ref={list}
+          {...viewport}
+          role="log"
+          className="bot-log bot-history"
+          data={rows}
+          initialTopMostItemIndex={{ index: "LAST", align: "end" }}
+          computeItemKey={(_, m) => m.id}
+          itemContent={(_, m) => (
+            <div data-message-id={m.id}>
+              <article className="bot-turn">
+                <div className="bot-user">
+                  <small>
+                    {msg("You")} · {dt(m.created)}
+                  </small>
+                  <p className="bot-request">{m.content}</p>
+                </div>
+                <div className="bot-reply-head">
+                  <span aria-hidden="true">{bot.avatar}</span>
+                  <strong>{bot.name}</strong>
+                  <small>{provider(m.provider)}</small>
+                  {m.run && <a href={"#run/" + m.run}>{msg("Run details")}</a>}
+                </div>
+                {m.reply && <Markdown text={m.reply} />}
+                {(m.status !== "succeeded" || !m.reply) && (
+                  <Badge value={m.status} />
+                )}
+              </article>
             </div>
-            <div className="bot-reply-head">
-              <span aria-hidden="true">{bot.avatar}</span>
-              <strong>{bot.name}</strong>
-              <small>{provider(m.provider)}</small>
-              {m.run && <a href={"#run/" + m.run}>{msg("Run details")}</a>}
-            </div>
-            {m.reply && <Markdown text={m.reply} />}
-            {(m.status !== "succeeded" || !m.reply) && (
-              <Badge value={m.status} />
-            )}
-          </article>
-        ))}
-      </div>
+          )}
+        />
+      )}
       <Form
         onSubmit={async (f) => {
           const text = field(f, "text").trim();

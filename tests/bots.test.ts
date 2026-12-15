@@ -772,3 +772,53 @@ test("Main Bot checks reported tokens before retry and does not count blocked at
   late.begin({ model: "new day" }, "light");
   late.end(true);
 });
+
+test("10,000 private turns page by stable position and sync only changed replies", async (t) => {
+  const f = await fixture(t);
+  const id = await f.request("/bots", profile);
+  const path = "/bots/" + id;
+  const first = await f.request(path + "/messages", {
+    key: uid(),
+    text: "first",
+  });
+  const db = f.api.db;
+  const goal = db.must(
+    "SELECT goal_id FROM user_messages WHERE id=?",
+    first,
+  ).goal_id;
+  db.run("UPDATE user_messages SET status='failed' WHERE id=?", first);
+  db.run(
+    `WITH RECURSIVE n(i) AS (VALUES(2) UNION ALL SELECT i+1 FROM n WHERE i<10000)
+    INSERT INTO user_messages(id,goal_id,scope,ref,content,created,status)
+    SELECT 'turn-'||i,?,'goal',?,CAST(i AS TEXT),?,'failed' FROM n`,
+    goal,
+    goal,
+    new Date().toISOString(),
+  );
+  const latest = await f.request(path);
+  assert.equal(latest.messages.length, 80);
+  assert.equal(latest.messages[0].content, "9921");
+  assert.equal(latest.more, true);
+  const prev = await f.request(path + "?before=" + latest.messages[0].seq);
+  assert.equal(prev.messages.at(-1).content, "9920");
+  const delta = async (version: number) =>
+    f.request(path + "?since=" + version);
+  assert.deepEqual((await delta(latest.version)).messages, []);
+  const key = await f.request(path + "/messages", {
+    key: uid(),
+    text: "follow up",
+  });
+  const queued = await delta(latest.version);
+  assert.equal(queued.messages.length, 1);
+  assert.equal(queued.messages[0].id, key);
+  await f.api.worker.tick();
+  finish(f.runs[0], "new answer");
+  const done = await delta(queued.version);
+  assert.equal(done.messages.length, 1);
+  assert.equal(done.messages[0].seq, queued.messages[0].seq);
+  assert.equal(done.messages[0].reply, "new answer");
+  assert.equal(done.more, false);
+  const burst = await delta(0);
+  assert.equal(burst.more, true);
+  assert.equal((await delta(burst.version)).messages[0].content, "81");
+});
