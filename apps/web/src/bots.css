@@ -1,0 +1,182 @@
+/* Bot navigation and the shared main-chat controls */
+.bot-label { justify-content: space-between; padding-block: 20px 5px; }
+.bot-label button { padding: 4px; min-height: 26px; border: 0; background: transparent; }
+.bot-label button:hover { background: var(--soft); }
+.bot-links { min-height: 0; overflow: auto; padding: 3px; margin: 0 -3px; }
+.bot-links a { min-width: 0; }
+.bot-links span:first-child { font-size: 1.1rem; flex: none; }
+.bot-links span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bot-steps { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 6px; }
+.bot-steps button { font-size: .8rem; padding: 4px 8px; }
+.topbar button.main-bot-button { gap: 5px; background: var(--side); font-size: .8rem; padding: 5px 9px; min-height: 29px; }
+@media (max-width: 640px) { .main-bot-button span { display: none; } }
+
+/* Keep the header and composer in view. Only the conversation scrolls. */
+.bot-chat {
+  --gutter: clamp(14px, 3vw, 32px);
+  height: 100%;
+  max-width: 848px;
+  margin: auto;
+  display: grid;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.bot-overview, .bot-overview small, .bot-compose-tools, .bot-compose-tools span, .bot-reply-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.bot-overview { justify-content: space-between; padding: 18px var(--gutter) 10px; }
+.bot-overview:has(h1) { border-bottom: 1px solid var(--rule); padding-block: 12px; }
+.bot-overview > div { min-width: 0; }
+.bot-overview h1 { font-size: 1.1rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin-bottom: 4px; }
+.bot-overview h1 span { margin-right: 8px; }
+.bot-overview small { font-variant-numeric: tabular-nums; }
+.bot-overview button { flex: none; border-radius: 10px; box-shadow: var(--surface-shadow); }
+.bot-log { display: flex; flex-direction: column; overflow: auto; padding: 18px var(--gutter); }
+.bot-log > * { flex: none; }
+.bot-intro { width: min(100%, 520px); margin: auto; text-align: center; padding: 12px 0; }
+.bot-portrait {
+  display: grid;
+  place-items: center;
+  margin: 0 auto 18px;
+  width: 76px;
+  aspect-ratio: 1;
+  font-size: 2.65rem;
+  line-height: 1;
+  border-radius: 24px;
+  background: linear-gradient(var(--paper), var(--side));
+  border: 1px solid var(--rule);
+  box-shadow: var(--surface-shadow), 0 0 0 7px var(--bg);
+}
+.bot-intro h1 { font-size: clamp(1.45rem, 2.5vw, 1.85rem); }
+.bot-intro p { margin: 8px auto 0; max-width: 46ch; white-space: pre-wrap; text-wrap: pretty; }
+.bot-scope { list-style: none; margin: 20px auto 0; border-radius: 12px; padding: 4px 14px; background: var(--bg); text-align: start; }
+.bot-scope li { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding: 9px 0; color: var(--muted); }
+.bot-scope li + li { border-top: 1px solid var(--rule); }
+.bot-scope li span { flex: 1; min-width: min(80%, 160px); font: .82rem/1.5 var(--font-code); color: var(--ink); }
+.bot-scope small { margin-left: auto; }
+.bot-starters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 30px auto 12px; }
+.bot-starters button { text-align: start; padding: 16px; border-radius: 13px; gap: 10px; font-weight: 550; box-shadow: var(--surface-shadow); }
+.bot-starters button:hover:not(:disabled) { background: var(--bg); }
+.bot-starters svg:last-child { margin-left: auto; color: var(--muted); }
+.bot-log article { padding: 12px 0 24px; }
+.bot-user { display: grid; justify-items: end; gap: 6px; margin-bottom: 26px; }
+.bot-request { max-width: 86%; white-space: pre-wrap; border-radius: 16px 16px 4px 16px; padding: 10px 15px; color: var(--ink); background: var(--side); }
+.bot-reply-head { margin-bottom: 10px; flex-wrap: wrap; }
+.bot-reply-head span { font-size: 1.25rem; }
+.bot-reply-head a { margin-left: auto; font-size: .82rem; text-decoration: underline; text-underline-offset: 3px; color: var(--muted); }
+.bot-log .markdown-body p { color: inherit; }
+.bot-request, .bot-log .markdown-body, .bot-compose textarea { font-family: var(--font-chat); }
+.bot-chat > form { padding: 10px var(--gutter) clamp(14px, 4vh, 36px); }
+.bot-compose {
+  border: 1px solid var(--line);
+  padding: 14px 14px 10px 16px;
+  box-shadow: 0 3px 14px #00000009;
+  border-radius: 19px;
+}
+.bot-compose:focus-within { border-color: var(--muted); box-shadow: 0 0 0 3px var(--side); }
+.bot-compose textarea {
+  display: block;
+  resize: none;
+  border: 0;
+  padding: 0;
+  font-size: 1rem;
+  line-height: 1.6;
+  field-sizing: content;
+  min-height: 3.2em;
+  max-height: 24dvh;
+}
+.bot-compose textarea:focus-visible { outline: none; }
+.bot-compose-tools { margin-top: 8px; gap: 14px; color: var(--muted); font-size: .81rem; }
+.bot-compose-tools span { gap: 5px; }
+.bot-compose-tools small { margin-left: auto; font-size: .78rem; }
+.bot-compose-tools button { flex: none; padding: 8px; min-width: 35px; border-radius: 50%; margin: 0; }
+@media (max-width: 740px) {
+  .bot-compose-tools small { display: none; }
+  .bot-compose-tools button { margin-left: auto; }
+}
+@media (max-width: 520px) {
+  .bot-overview { padding-block: 12px 4px; }
+  .bot-starters { grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 18px; }
+  .bot-starters button { padding: 12px; }
+  .bot-compose-tools { gap: 8px; }
+  .bot-portrait { width: 62px; font-size: 2.1rem; border-radius: 19px; }
+}
+
+/* The same editor layout is used for creation, updates and the built-in Bot. */
+dialog.bot-dialog {
+  --inset: clamp(16px, 4vw, 26px);
+  width: min(560px, 94vw);
+  border-radius: 18px;
+  overflow: hidden;
+}
+/* Let the fields and fixed actions participate directly in the form layout. */
+.bot-dialog fieldset { display: contents; }
+.bot-dialog :is(.dialog, form) { display: flex; flex-direction: column; min-height: 0; }
+.bot-dialog .dialog { font-size: 1rem; padding: 0; max-height: 92dvh; }
+.bot-dialog .section-head, .bot-actions {
+  flex: none;
+  padding: 14px var(--inset);
+  margin: 0;
+  border-bottom: 1px solid var(--rule);
+}
+.bot-actions { display: flex; justify-content: flex-end; gap: 10px; border-top: 1px solid var(--rule); border-bottom: none; }
+.bot-actions button { margin: 0; padding-inline: 18px; font-weight: 550; border-radius: 9px; }
+.bot-dialog form > .error { padding: 0 var(--inset) 12px; font-size: .86rem; overflow: auto; max-height: 15dvh; overflow-wrap: anywhere; }
+/* Local covers hide the edge shadows when the first or last field is visible. */
+.bot-fields {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 var(--inset);
+  scroll-padding-block: 16px;
+  background:
+    linear-gradient(var(--paper) 45%, transparent) top / 100% 22px no-repeat local,
+    linear-gradient(transparent, var(--paper) 55%) bottom / 100% 22px no-repeat local,
+    linear-gradient(#0001, transparent) top / 100% 8px no-repeat scroll,
+    linear-gradient(transparent, #0001) bottom / 100% 8px no-repeat scroll;
+}
+.bot-fields > section, .bot-extra { display: grid; grid-template-columns: minmax(0, 1fr); padding: 20px 0; gap: 14px; }
+.bot-fields > section + section, .bot-options { border-top: 1px solid var(--rule); }
+.bot-fields h3, .bot-options summary { display: flex; align-items: center; gap: 8px; font-size: .97rem; font-weight: 620; }
+.bot-fields h3 span { font-size: .78rem; background: var(--side); border-radius: 6px; padding: 1px 7px; }
+.bot-fields small, .bot-fields p { font-size: .83rem; line-height: 1.55; color: var(--muted); }
+.bot-fields :is(h3, label, .bot-limits) + :is(small, p) { margin-top: -7px; }
+.bot-fields > p { padding-bottom: 18px; }
+.bot-fields label { min-width: 0; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 0; }
+.bot-fields :is(input, textarea, select) { font-size: .92rem; font-weight: 400; min-width: 0; max-width: 100%; border-radius: 9px; padding: 9px 10px; }
+.bot-fields button { margin: 0; }
+.bot-identity, .bot-limits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: end; }
+.bot-identity { grid-template-columns: 6rem minmax(0, 1fr); }
+.bot-identity :is(input, select) { height: 40px; }
+.bot-identity select { font-size: 1.28rem; padding-block: 5px; }
+.bot-options summary { cursor: pointer; padding-block: 18px; }
+.bot-options summary::after { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; margin: 0 5px 3px auto; transform: rotate(45deg); }
+.bot-options[open] summary::after { transform: rotate(225deg); margin-block: 3px 0; }
+.bot-extra { padding-top: 0; }
+label.bot-auto { display: flex; gap: 8px; align-items: center; }
+.bot-auto input { width: auto; margin: 0; accent-color: var(--ink); }
+.main-bot-usage, .bot-folder { border: 1px solid var(--rule); background: var(--bg); border-radius: 12px; padding: 12px; font-size: .9rem; }
+.main-bot-usage { display: grid; gap: 4px; font-variant-numeric: tabular-nums; }
+.bot-folders summary { cursor: pointer; font-size: .88rem; font-weight: 550; }
+.bot-folders small.error { color: var(--ink); }
+.bot-folder > div, .bot-add { display: flex; align-items: center; gap: 8px; justify-content: space-between; flex-wrap: wrap; }
+.bot-folder > div + div { margin-top: 8px; }
+.bot-folder span { flex: 1; overflow-wrap: anywhere; font: .82rem/1.5 var(--font-code); }
+.bot-folder :is(button, select), .bot-add button { padding: 5px 9px; font-size: .84rem; min-height: 32px; }
+.bot-folder > div:first-child button { padding: 6px; background: transparent; border: 0; color: var(--muted); }
+.bot-folder > div:first-child button:hover { background: var(--soft); }
+.bot-folder strong { font-size: .82rem; }
+@media (min-width: 560px) {
+  .bot-folder { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 8px; padding: 9px 10px; }
+  .bot-folder > div:first-child { display: contents; }
+  .bot-folder > div:first-child button { grid-area: 1 / 4; }
+  .bot-folder > div + div { margin-top: 0; }
+}
+.bot-add { margin-block: 12px 6px; }
+.bot-add input { flex: 1; }
+@media (max-width: 420px) {
+  .bot-limits { grid-template-columns: minmax(0, 1fr); }
+  .bot-identity { grid-template-columns: 5.5rem minmax(0, 1fr); gap: 10px; }
+  .bot-actions button { padding-inline: 12px; }
+}

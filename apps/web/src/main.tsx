@@ -29,6 +29,7 @@ import { Conversation } from "./Conversation.tsx";
 import { Goal, Goals } from "./Goals.tsx";
 import { Activity, Inbox, Run, Settings } from "./Inspect.tsx";
 import "./style.css";
+import "./bots.css";
 const routes = [
   ["chat", "Main chat", MessageCircle],
   ["inbox", "Inbox", Tray],
@@ -179,7 +180,7 @@ function App() {
             aria-label={msg("Close navigation")}
           />
         )}
-        <div className={"surface" + (page === "chat" ? " chat-surface" : page === "inbox" ? " inbox-surface" : "")}>
+        <div className={"surface" + (page === "chat" || page === "bots" ? " chat-surface" : page === "inbox" ? " inbox-surface" : "")}>
           <header className="topbar">
             <div>
               <button

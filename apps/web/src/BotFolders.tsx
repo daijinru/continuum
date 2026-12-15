@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Folder, X } from "lucide-react";
+import { Folder, FolderOpen, X } from "lucide-react";
 import type { BotFolder } from "../../../packages/contracts/src/bots.ts";
 import { msg } from "./i18n.ts";
 import { api, useData } from "./lib.tsx";
@@ -40,7 +40,11 @@ export function BotFolders({
   }
   return (
     <section className="bot-folders" aria-label={msg("Working folders")}>
-      <strong>{msg("Working folders")}</strong>
+      <h3>
+        <FolderOpen size={17} aria-hidden="true" />
+        {msg("Working folders")}
+        {folders.length > 0 && <span>{folders.length}</span>}
+      </h3>
       <small>
         {msg(
           folders.length

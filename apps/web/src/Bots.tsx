@@ -1,5 +1,18 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Plus, SlidersHorizontal, ArrowUp } from "lucide-react";
+import { BotActions, DailyLimits } from "./BotSettings.tsx";
+import {
+  Plus,
+  SlidersHorizontal,
+  ArrowUp,
+  ArrowUpRight,
+  ChartNoAxesColumn,
+  FileText,
+  FolderOpen,
+  ListChecks,
+  Settings2,
+  Terminal,
+  UserRound,
+} from "lucide-react";
 import { api, useData, dt, Form, Modal, field, Status, Badge } from "./lib.tsx";
 import { avatars } from "../../../packages/contracts/src/bot-avatars.ts";
 import {
@@ -91,7 +104,11 @@ function Editor({ bot, close }: { bot?: BotDetail; close: () => void }) {
     setDrafts({ ...drafts, [index]: { name, role, provider, avatar } });
   }
   return (
-    <Modal title={msg(bot ? "Edit Bot" : "New Bot")} close={close}>
+    <Modal
+      className="bot-dialog"
+      title={msg(bot ? "Edit Bot" : "New Bot")}
+      close={close}
+    >
       <Form
         onSubmit={async (f) => {
           const body = {
@@ -110,144 +127,127 @@ function Editor({ bot, close }: { bot?: BotDetail; close: () => void }) {
           location.hash = "bots/" + id;
         }}
       >
-        {!bot && (
-          <label>
-            {msg("Role template")}
-            <select
-              value={index}
-              onChange={(e) => choose(Number(e.target.value))}
-            >
-              {templates.map((t, i) => (
-                <option key={i} value={i}>
-                  {t.name || msg("Start from scratch")}
+        <div className="bot-fields">
+          <section>
+            <h3>
+              <UserRound size={17} aria-hidden="true" />
+              {msg("Bot profile")}
+            </h3>
+            {!bot && (
+              <label>
+                {msg("Role template")}
+                <select
+                  value={index}
+                  onChange={(e) => choose(Number(e.target.value))}
+                >
+                  {templates.map((t, i) => (
+                    <option key={i} value={i}>
+                      {t.name || msg("Start from scratch")}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <div className="bot-identity">
+              <label>
+                {msg("Bot avatar")}
+                <select
+                  name="avatar"
+                  value={draft.avatar}
+                  onChange={(e) =>
+                    change({ avatar: avatars[e.target.selectedIndex] })
+                  }
+                >
+                  {avatars.map((a) => (
+                    <option key={a}>{a}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                {msg("Bot name")}
+                <input
+                  autoFocus
+                  required
+                  name="name"
+                  maxLength={32}
+                  pattern="[\p{L}\p{N}_\-]+"
+                  title={msg("Use letters, numbers, hyphens or underscores.")}
+                  value={draft.name}
+                  onChange={(e) => change({ name: e.target.value })}
+                />
+              </label>
+            </div>
+            <label>
+              {msg("Responsibilities")}
+              <textarea
+                required
+                name="role"
+                maxLength={1000}
+                rows={3}
+                placeholder={msg(
+                  "For example, summarize feedback and flag recurring problems.",
+                )}
+                value={draft.role}
+                onChange={(e) => change({ role: e.target.value })}
+              />
+            </label>
+            <label>
+              {msg("Executor")}
+              <select
+                name="provider"
+                value={draft.provider}
+                onChange={(e) => change({ provider: e.target.value })}
+              >
+                <option value="codex">Codex</option>
+                <option value="claude">
+                  {msg("Claude Code · File tools only")}
                 </option>
-              ))}
-            </select>
-          </label>
-        )}
-        <div className="bot-identity">
-          <label>
-            {msg("Bot avatar")}
-            <select
-              name="avatar"
-              value={draft.avatar}
-              onChange={(e) =>
-                change({ avatar: avatars[e.target.selectedIndex] })
-              }
-            >
-              {avatars.map((a) => (
-                <option key={a}>{a}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            {msg("Bot name")}
-            <input
-              autoFocus
-              required
-              name="name"
-              maxLength={32}
-              pattern="[\p{L}\p{N}_\-]+"
-              title={msg("Use letters, numbers, hyphens or underscores.")}
-              value={draft.name}
-              onChange={(e) => change({ name: e.target.value })}
-            />
-          </label>
-        </div>
-        <label>
-          {msg("Responsibilities")}
-          <textarea
-            required
-            name="role"
-            maxLength={1000}
-            rows={3}
-            placeholder={msg(
-              "For example, summarize feedback and flag recurring problems.",
-            )}
-            value={draft.role}
-            onChange={(e) => change({ role: e.target.value })}
+              </select>
+            </label>
+          </section>
+          <BotFolders
+            folders={folders}
+            change={setFolders}
+            claude={draft.provider === "claude"}
           />
-        </label>
-        <label>
-          {msg("Executor")}
-          <select
-            name="provider"
-            value={draft.provider}
-            onChange={(e) => change({ provider: e.target.value })}
-          >
-            <option value="codex">Codex</option>
-            <option value="claude">
-              {msg("Claude Code · File tools only")}
-            </option>
-          </select>
-        </label>
-        <BotFolders
-          folders={folders}
-          change={setFolders}
-          claude={draft.provider === "claude"}
-        />
-        <details className="bot-options">
-          <summary>{msg("Advanced settings")}</summary>
-          <div className="bot-limits">
-            <label>
-              {msg("Daily run limit")}
-              <input
-                type="number"
-                name="dailyRuns"
-                required
-                min={0}
-                max={1000000}
-                defaultValue={bot?.dailyRuns ?? 0}
-              />
-            </label>
-            <label>
-              {msg("Daily token threshold")}
-              <input
-                type="number"
-                name="dailyTokens"
-                required
-                min={0}
-                max={1000000000000}
-                defaultValue={bot?.dailyTokens ?? 0}
-              />
-            </label>
-          </div>
-          <small>
-            {msg(
-              "Zero means unlimited. Reported tokens only block new runs. Active runs can exceed the threshold.",
-            )}
-          </small>
-          <label className="bot-auto">
-            <input
-              type="checkbox"
-              name="automatic"
-              defaultChecked={bot?.automatic}
-            />
-            {msg("Let main chat assign matching work automatically")}
-          </label>
-          <label>
-            {msg("Bot memory")}
-            <textarea
-              name="memory"
-              rows={4}
-              maxLength={4000}
-              placeholder={msg(
-                "Working preferences for this Bot. Leave out passwords and keys.",
+          <details className="bot-options">
+            <summary>
+              <Settings2 size={17} aria-hidden="true" />
+              {msg("Advanced settings")}
+            </summary>
+            <div className="bot-extra">
+              <label className="bot-auto">
+                <input
+                  type="checkbox"
+                  name="automatic"
+                  defaultChecked={bot?.automatic}
+                />
+                {msg("Let main chat assign matching work automatically")}
+              </label>
+              <label>
+                {msg("Bot memory")}
+                <textarea
+                  name="memory"
+                  rows={4}
+                  maxLength={4000}
+                  placeholder={msg(
+                    "Working preferences for this Bot. Leave out passwords and keys.",
+                  )}
+                  defaultValue={bot?.memory}
+                />
+              </label>
+              <DailyLimits bot={bot} />
+            </div>
+          </details>
+          {bot && (
+            <p className="muted">
+              {msg(
+                "Changing the executor, folders or access starts a new chat session. Other edits keep the current session. History stays available.",
               )}
-              defaultValue={bot?.memory}
-            />
-          </label>
-        </details>
-        {bot && (
-          <p className="muted">
-            {msg(
-              "Changing the executor, folders or access starts a new chat session. Other edits keep the current session. History stays available.",
-            )}
-          </p>
-        )}
-        <button className="primary">
-          {msg(bot ? "Save settings" : "Create Bot")}
-        </button>
+            </p>
+          )}
+        </div>
+        <BotActions close={close} create={!bot} />
       </Form>
     </Modal>
   );
@@ -276,7 +276,7 @@ export function BotNavigation({ current }: { current?: string }) {
             aria-current={current === bot.id ? "page" : undefined}
           >
             <span aria-hidden="true">{bot.avatar}</span>
-            <span>{bot.name}</span>
+            <span title={bot.name}>{bot.name}</span>
           </a>
         ))}
       </nav>
@@ -330,15 +330,16 @@ export function BotChat({ id }: { id: string }) {
       ];
   return (
     <section className="bot-chat">
-      <div className="section-head">
+      <header className="bot-overview">
         <div>
-          <h2>{bot.name}</h2>
+          {last && (
+            <h1 title={bot.name}>
+              <span aria-hidden="true">{bot.avatar}</span>
+              {bot.name}
+            </h1>
+          )}
           <small>
-            {provider(bot.provider)} ·{" "}
-            {bot.folders.length
-              ? msg("{0} working folders", bot.folders.length)
-              : msg("Separate folder")}{" "}
-            ·{" "}
+            <ChartNoAxesColumn size={16} aria-hidden="true" />
             {msg(
               "Today · {0} runs · {1} tokens",
               String(bot.todayRuns) +
@@ -354,19 +355,20 @@ export function BotChat({ id }: { id: string }) {
           <SlidersHorizontal size={15} />
           {msg("Edit Bot")}
         </button>
-      </div>
+      </header>
       <div className="bot-log" ref={log} role="log">
         {!last && (
           <div className="bot-intro">
             <div aria-hidden="true" className="bot-portrait">
               {bot.avatar}
             </div>
-            <h2>{bot.name}</h2>
+            <h1>{bot.name}</h1>
             <p>{bot.role}</p>
             {!!bot.folders.length && (
               <ul className="bot-scope">
                 {bot.folders.map(({ path, writable }, i) => (
                   <li key={path}>
+                    <FolderOpen size={15} aria-hidden="true" />
                     <span>{path}</span>
                     <small>
                       {i === 0 && msg("Primary folder") + " · "}
@@ -376,39 +378,47 @@ export function BotChat({ id }: { id: string }) {
                 ))}
               </ul>
             )}
-            <small>
-              {msg("Pick a first task. Review the draft before sending.")}
-            </small>
             <div className="bot-starters">
-              {suggestions.map(([title, text]) => (
+              {suggestions.map(([title, text], index) => (
                 <button
                   type="button"
                   key={title}
+                  title={text}
                   disabled={!!draft.trim()}
                   onClick={() => {
                     write(text);
                     composer.current?.focus();
                   }}
                 >
+                  {index ? (
+                    <FileText size={18} aria-hidden="true" />
+                  ) : (
+                    <ListChecks size={18} aria-hidden="true" />
+                  )}
                   {title}
+                  <ArrowUpRight size={15} aria-hidden="true" />
                 </button>
               ))}
             </div>
+            <small>
+              {msg("Pick a first task. Review the draft before sending.")}
+            </small>
           </div>
         )}
         {bot.messages.map((m) => (
           <article key={m.id}>
-            <small>
-              {msg("You")} · {dt(m.created)}
-            </small>
-            <p className="bot-request">{m.content}</p>
-            <strong>{bot.name}</strong> <small>{provider(m.provider)}</small>
-            {m.run && (
-              <>
-                {" "}
-                · <a href={"#run/" + m.run}>{msg("Run details")}</a>
-              </>
-            )}
+            <div className="bot-user">
+              <small>
+                {msg("You")} · {dt(m.created)}
+              </small>
+              <p className="bot-request">{m.content}</p>
+            </div>
+            <div className="bot-reply-head">
+              <span aria-hidden="true">{bot.avatar}</span>
+              <strong>{bot.name}</strong>
+              <small>{provider(m.provider)}</small>
+              {m.run && <a href={"#run/" + m.run}>{msg("Run details")}</a>}
+            </div>
             {m.reply && <Markdown text={m.reply} />}
             {(m.status !== "succeeded" || !m.reply) && (
               <Badge value={m.status} />
@@ -448,13 +458,26 @@ export function BotChat({ id }: { id: string }) {
               }
             }}
           />
-          <button
-            className="primary"
-            aria-label={msg("Send")}
-            disabled={busy || !draft.trim()}
-          >
-            <ArrowUp size={17} />
-          </button>
+          <div className="bot-compose-tools">
+            <span>
+              <Terminal size={14} aria-hidden="true" />
+              {provider(bot.provider)}
+            </span>
+            <span>
+              <FolderOpen size={14} aria-hidden="true" />
+              {bot.folders.length
+                ? msg("{0} working folders", bot.folders.length)
+                : msg("Separate folder")}
+            </span>
+            <small>{msg("Shift + Enter for a new line")}</small>
+            <button
+              className="primary"
+              aria-label={msg("Send")}
+              disabled={busy || !draft.trim()}
+            >
+              <ArrowUp size={17} />
+            </button>
+          </div>
         </div>
       </Form>
       {editing && <Editor bot={bot} close={() => set(false)} />}

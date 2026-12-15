@@ -1,5 +1,5 @@
 import { locale, msg, useLanguage, type Message } from "./i18n.ts";
-import { CircleAlert } from "lucide-react";
+import { CircleAlert, X } from "lucide-react";
 import React, {
   useEffect,
   useState,
@@ -247,10 +247,12 @@ export function Form({
 export const field = (f: FormData, key: string) =>
   String(f.get(key) || "").trim();
 export function Modal({
+  className,
   title,
   close,
   children,
 }: {
+  className?: string;
   title: string;
   close: () => void;
   children: React.ReactNode;
@@ -263,6 +265,8 @@ export function Modal({
   }, []);
   return (
     <dialog
+      className={className}
+      aria-label={title}
       ref={ref}
       onCancel={close}
       onClick={(e) => {
@@ -272,7 +276,7 @@ export function Modal({
       <section className="dialog">
         <div className="section-head">
           <h2>{title}</h2>
-          <button aria-label={msg("Close")} onClick={close}>{msg("Close")}</button>
+          <button type="button" aria-label={msg("Close")} title={msg("Close")} onClick={close}><X size={17} /></button>
         </div>
         {children}
       </section>

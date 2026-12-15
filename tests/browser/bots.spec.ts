@@ -135,6 +135,9 @@ test("Main Bot settings persist in main chat with no custom Bot", async ({
     await open.click();
     const dialog = page.getByRole("dialog");
     await dialog.getByRole("textbox", { name: "职责" }).fill("项目助手");
+    await expect(
+      dialog.getByRole("button", { name: "保存设置" }),
+    ).toBeInViewport({ ratio: 1 });
     const executor = dialog.getByRole("combobox", { name: "默认执行器" });
     await expect(executor).toHaveValue("codex");
     await expect(
@@ -167,3 +170,99 @@ test("Main Bot settings persist in main chat with no custom Bot", async ({
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+for (const [width, theme] of [
+  [1120, "light"],
+  [375, "dark"],
+] as const) {
+  test(`Bot chat and editor keep actions visible at ${width}px in ${theme} mode`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width, height: 740 });
+    await page.emulateMedia({ colorScheme: theme });
+    const bot = {
+      id: "00000000-0000-4000-8000-000000000042",
+      name: "研发工程师",
+      avatar: "🧑‍💻",
+      role: "实现需求，运行相关测试，说明改动和验证结果。",
+      provider: "codex",
+      memory: "",
+      folders: [{ path: "/Projects/continuum", writable: true }],
+      dailyRuns: 20,
+      todayRuns: 3,
+      dailyTokens: 0,
+      todayTokens: 14280,
+    };
+    const messages: object[] = [];
+    await page.route("**/api/v1/bots", (r) =>
+      r.fulfill({ json: { data: [bot] } }),
+    );
+    await page.route("**/api/v1/bots/" + bot.id, (r) =>
+      r.fulfill({ json: { data: { ...bot, messages } } }),
+    );
+    await page.goto("/#bots/" + bot.id);
+    const capture = async (view: string) => {
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(width);
+      await page.screenshot({ path: info.outputPath(view + ".png") });
+    };
+    const input = page.getByPlaceholder("发消息给 研发工程师");
+    await expect(input).toBeInViewport({ ratio: 1 });
+    await capture("home");
+    await page.getByRole("button", { name: "了解目录结构" }).click();
+    await expect(input).toBeFocused();
+    await page.getByRole("button", { name: "编辑 Bot" }).click();
+    const dialog = page.getByRole("dialog", { name: "编辑 Bot" });
+    const save = dialog.getByRole("button", { name: "保存设置" });
+    await capture("editor");
+    await expect(save).toBeInViewport({ ratio: 1 });
+    await dialog.getByText("高级设置", { exact: true }).click();
+    await dialog.getByLabel("每日 token 阈值").focus();
+    await expect(dialog.getByLabel("每日 token 阈值")).toBeInViewport({
+      ratio: 1,
+    });
+    await expect(save).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByRole("button", { name: "关闭" })).toBeInViewport({
+      ratio: 1,
+    });
+    await capture("limits");
+    await dialog.getByRole("button", { name: "取消" }).click();
+    await expect(input).toHaveValue(/不要修改文件/);
+    for (let i = 0; i < 8; i++)
+      messages.push({
+        id: String(i),
+        created: "2026-12-15T02:45:00Z",
+        content: "项目的主要模块有哪些？",
+        reply:
+          "**项目结构**\n\n- `apps/web` 负责工作台界面。\n- `apps/api` 提供本地服务。",
+        status: "succeeded",
+        provider: "codex",
+        run: "run-" + i,
+      });
+    await page.reload();
+    await expect(page.getByRole("log").locator("article")).toHaveCount(8);
+    await expect(
+      page.getByRole("log").locator("article").last(),
+    ).toBeInViewport();
+    await expect(input).toBeInViewport({ ratio: 1 });
+    await capture("chat");
+    await page.goto("/#chat");
+    await page.getByRole("button", { name: "主 Bot 设置" }).click();
+    const main = page.getByRole("dialog", { name: "主 Bot 设置" });
+    await expect(main.getByLabel("默认执行器")).toBeVisible();
+    await expect(main.getByRole("button", { name: "保存设置" })).toBeInViewport(
+      { ratio: 1 },
+    );
+    await capture("main");
+    await page.keyboard.press("Escape");
+    await page.goto("/#settings");
+    await expect(
+      page.getByRole("heading", { name: "已授权项目", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "连接器", exact: true }),
+    ).toBeVisible();
+    await capture("workspace");
+  });
+}

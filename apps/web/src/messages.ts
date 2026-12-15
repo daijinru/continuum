@@ -1,5 +1,8 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "Bot profile": "基本信息",
+  "Usage and limits": "用量与限额",
+  "Shift + Enter for a new line": "Shift + Enter 换行",
   "Chat and filtering · {0} · Assignment runs · {1}": "对话与筛选 {0} 次 · 执行委托 {1} 次",
   "Each chat or filtering call and each Main Bot work run counts once. One message may use several calls. Other Bots have their own limits.": "主 Bot 每次理解消息、筛选热榜或执行委托各计一次。一条消息可能用多次，其他 Bot 的执行单独计算。",
   "Main Bot uses these folders for its own work. An outside project runs separately.": "主 Bot 自己执行任务时使用这些目录。另选列表外的项目时，只使用所选项目。",
