@@ -323,6 +323,80 @@ test("automatic teams wait for their stage, stop on failure and keep unrelated r
   assert.equal(f.api.db.all("SELECT * FROM bot_tasks").length, 3);
 });
 
+test("an explicit team continuation retains evidence, forwards the open point and never repeats a run", async (t) => {
+  const f = await fixture(t);
+  const path = realpathSync(mkdtempSync(join(f.api.db.home, "handoff-")));
+  const ids: string[] = [];
+  for (const name of ["分析", "核实", "汇总"])
+    ids.push(await f.request("/bots", { ...profile, name, automatic: true, folders: [{ path, writable: false }] }));
+  const plan = teamWork(ids);
+  plan.team[1].parallel = true;
+  f.api.conversation.route = async () => [{ ...plan, project: "?" }];
+  await f.api.conversation.send({ key: uid(), text: "团队只读评审，无需修改" });
+  const [goal] = await f.request("/goals");
+  const url = "/goals/" + goal.id;
+  await f.api.worker.tick();
+  const open = "请核实缓存上限";
+  f.runs[0].emit({ key: "reply", type: "agent.message", title: "初步结果", data: { followup: open } });
+  f.runs[0].emit({ key: "done", type: "run.completed", title: "done" });
+  await f.api.worker.tick();
+  await f.restart();
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 1);
+  const pause = (await f.request(url)).teamPause;
+  assert.equal(pause.question, open);
+  const action = url + "/continue-team";
+  await f.request(action, { run: uid() }, undefined, 409);
+  await f.request(url + "/pause", {});
+  await f.request(action, { run: pause.run }, undefined, 409);
+  await f.request(url + "/resume", {});
+  await f.request(action, { run: pause.run });
+  await f.request(action, { run: pause.run }, undefined, 409);
+  await f.restart();
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 2);
+  assert.ok(f.runs[1].instruction.includes(open));
+  assert.ok(f.runs[1].instruction.includes("团队只读评审"));
+  finish(f.runs[1], "已核实");
+  await f.api.worker.tick();
+  assert.match(f.runs[2].instruction, /初步结果[\s\S]*请核实缓存上限[\s\S]*已核实/);
+  finish(f.runs[2], "总结");
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 3);
+  assert.equal((await f.request(url)).teamPause, null);
+  assert.equal(f.api.db.all("SELECT id FROM main_messages WHERE kind='problem'").length, 1);
+  assert.match(f.api.db.must("SELECT body FROM main_messages WHERE kind='result'").body, /初步结果[\s\S]*已核实[\s\S]*总结/);
+});
+
+for (const mode of ["manual", "question only", "failed"]) {
+  test("team continuation rejects a blocked step: " + mode, async (t) => {
+    const f = await fixture(t);
+    const ids: string[] = [];
+    for (const name of ["分析", "汇总"])
+      ids.push(await f.request("/bots", { ...profile, name, automatic: true }));
+    f.api.conversation.route = async () => [teamWork(ids)];
+    await f.api.conversation.send({
+      key: uid(),
+      text: mode === "manual" ? "@分析 查看\n→ @汇总 整理" : "请评审后汇总",
+    });
+    const [goal] = await f.request("/goals");
+    const url = "/goals/" + goal.id;
+    await f.api.worker.tick();
+    const run = f.runs[0];
+    run.emit({
+      key: "reply", type: "agent.message",
+      title: mode === "question only" ? "待补充：范围？" : "初步分析",
+      data: { followup: "范围？" },
+    });
+    run.emit({ key: "done", type: mode === "failed" ? "run.failed" : "run.completed", title: "end" });
+    await f.api.worker.tick();
+    assert.equal((await f.request(url)).teamPause, null);
+    await f.request(url + "/continue-team", { run: run.id }, undefined, 409);
+    await f.api.worker.tick();
+    assert.equal(f.runs.length, 1);
+  });
+}
+
 test("a question from the final Bot stays with its thread instead of failing the team", async (t) => {
   const f = await fixture(t);
   const a = await f.request("/bots", { ...profile, automatic: true });
@@ -349,6 +423,8 @@ test("a question from the final Bot stays with its thread instead of failing the
     "SELECT id,kind,body FROM main_messages WHERE origin LIKE 'plan:%'",
   );
   assert.equal(question.kind, "question");
+  const [goal] = await f.request("/goals");
+  await f.request("/goals/" + goal.id + "/continue-team", { run: last.id }, undefined, 409);
   assert.match(question.body, /初步结论[\s\S]*交付给谁/);
   f.api.conversation.route = async (input) => {
     assert.equal(input.followup?.run, last.id);

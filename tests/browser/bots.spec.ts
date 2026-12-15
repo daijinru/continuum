@@ -593,7 +593,8 @@ test("one Bot switches conversations, drafts and read-only archives at phone wid
   }
 });
 
-test("a plain main chat request shows team roles, progress and one combined delivery", async ({
+for (const paused of [false, true])
+test("a plain main chat request shows team roles, progress and one combined delivery" + (paused ? " after a peer question" : ""), async ({
   page,
 }) => {
   const home = mkdtempSync(join(tmpdir(), "bot-team-"));
@@ -629,6 +630,7 @@ test("a plain main chat request shows team roles, progress and one combined deli
         title: c.instruction.includes("分析完成")
           ? "汇总完成，首要问题是缺少进度反馈。"
           : "分析完成，以下是详细证据。".repeat(85),
+        data: paused && !c.instruction.includes("分析完成") ? { followup: "请编辑核实数量" } : {},
       });
       c.emit({ key: "done", type: "run.completed", title: "done" });
     };
@@ -641,6 +643,17 @@ test("a plain main chat request shows team roles, progress and one combined deli
     await expect(page.getByText(/提取关键数据/)).toBeVisible();
     await server.worker.tick();
     await server.worker.tick();
+    if (paused) {
+      const problem = page.locator('.chat-message[data-kind="problem"]');
+      await problem.getByRole("button", { name: "关联记录" }).click();
+      await problem.locator('a[href^="#goal/"]').click();
+      await expect(page.getByText("请编辑核实数量", { exact: true })).toBeVisible();
+      const resume = page.getByRole("button", { name: "保留报告并继续协作" });
+      await resume.click();
+      await expect(resume).toHaveCount(0);
+      await server.worker.tick();
+      await page.goto(url + "/#chat");
+    }
     await server.worker.tick();
     await expect(page.getByText("汇总完成", { exact: false })).toBeVisible();
     const result = page.locator('.chat-message[data-kind="result"]');

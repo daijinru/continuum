@@ -270,6 +270,7 @@ export const outputs: Record<string, ZodTypeAny> = {
   "GET /goals/:id/reports": z.array(report),
   "POST /goals/:id/pause": goal,
   "POST /goals/:id/resume": goal,
+  "POST /goals/:id/continue-team": z.literal(true),
   "POST /goals/:id/check": row({ criterion: str, checked: z.boolean() }),
   "POST /goals/:id/start": run,
   "POST /goals/:id/interrupt": run,
