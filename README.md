@@ -201,11 +201,11 @@ Main chat and direct Bot chats open on the latest 80 entries. Use **Earlier mess
 
 Click + beside Bots. Start from scratch or pick a role template. Customize the avatar and suggested fields before saving. Expand Advanced settings for notes, automatic routing and limits. Give the Bot a name, responsibilities, a CLI and optional notes. Select its name to chat directly without calling the main interpreter. Unbound direct chats use their own folder and CLI session.
 
-Choose **New conversation** to start a separate thread under the same Bot. The title comes from the first message without a model call. Click it to switch, rename, archive, restore or delete conversations and check reported token totals. Archived chats are read-only. Deletion removes a chat from the list permanently and retains local records for run history and usage. Wait for pending work to finish before archiving or deleting.
+Choose **New conversation** to start a separate thread under the same Bot. The title comes from the first message without a model call. Click the title to switch conversations and review reported token totals. Open **…** beside a conversation to rename, archive, restore or delete it. Archived chats are read-only. Deletion removes a chat from the list permanently and retains local records for run history and usage. Wait for pending work to finish before archiving or deleting.
 
 Each conversation has its own draft and CLI context. They share the Bot’s role, notes, authorized folders and daily limits. Changes to files in shared folders are visible across conversations. Upgrading keeps existing messages and the current thread together. Main Bot still has one conversation.
 
-The chat header shows today's usage. The composer shows the executor and folder count. In a new chat, review folder access and choose a suggested task to fill the composer. Nothing runs until you send. Press Shift + Enter for a new line.
+Use the chart icon in the header to see today’s usage and the current conversation’s token total. Use the sliders icon to edit the Bot. The composer shows the executor and folder count. In a new chat, review folder access and choose a suggested task to fill the composer. Nothing runs until you send. Press Shift + Enter for a new line.
 
 Changing the executor, folders or access starts a fresh CLI session and preserves history. Names, avatars, limits, routing, role and notes keep the current thread. Updated instructions apply on the next message. Earlier context may still be visible to the CLI. Keep credentials out of notes. Direct replies stay out of main chat. Runs remain visible in workspace activity.
 
@@ -223,7 +223,7 @@ Direct chats, assignments, schedules and subscriptions use the configured folder
 
 After mentioning a Bot, choose **Schedule daily** and edit the local time, for example `@Editor /daily 09:00 Summarize yesterday’s notes`. Each daily schedule targets one Bot. For GitHub or GitLab events, choose a Bot when setting up a subscription. Each matching event uses the selected Bot’s profile at intake.
 
-Set a daily run limit or token threshold in the Bot editor. Zero leaves that limit off. Direct chat, assignments, collaboration steps and automated work share the same allowance. The Bot header shows usage by local start date. Missing token reports appear as a dash. At the limit, new attempts fail before launching the CLI. A running job can exceed the threshold and some CLIs may omit usage. Main chat interpretation counts toward Main Bot.
+Set a daily run limit or token threshold in the Bot editor. Zero leaves that limit off. Direct chat, assignments, collaboration steps and automated work share the same allowance. **Bot usage** groups runs by local start date. Missing token reports appear as a dash. At the limit, new attempts fail before launching the CLI. A running job can exceed the threshold and some CLIs may omit usage. Main chat interpretation counts toward Main Bot.
 
 ### Coordinate several Bots
 

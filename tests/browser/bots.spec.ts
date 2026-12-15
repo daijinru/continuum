@@ -192,9 +192,31 @@ for (const [width, theme] of [
       dailyRuns: 20,
       todayRuns: 3,
       dailyTokens: 0,
-      todayTokens: 14280,
+      todayTokens: 654321,
     };
     const messages: object[] = [];
+    const current = {
+      id: bot.id,
+      title:
+        "阅读各工作目录的顶层说明，解释它们之间的关系并列出依据的文件。不要修改文件。",
+      tokens: 123456,
+      updated: "2026-12-12T02:15:00Z",
+      archived: false,
+    };
+    const chats = [
+      current,
+      { ...current, id: "two", title: "整理项目的发布计划", tokens: 2138 },
+      {
+        ...current,
+        id: "three",
+        title: "接口文档检查",
+        tokens: null,
+        archived: true,
+      },
+    ];
+    await page.route("**/api/v1/bots/" + bot.id + "/conversations", (r) =>
+      r.fulfill({ json: { data: chats } }),
+    );
     await page.route("**/api/v1/bots", (r) =>
       r.fulfill({ json: { data: [bot] } }),
     );
@@ -204,11 +226,7 @@ for (const [width, theme] of [
           data: {
             ...bot,
             messages,
-            conversation: {
-              id: bot.id,
-              title: "当前项目的结构和后续改进",
-              tokens: 2300,
-            },
+            conversation: current,
           },
         },
       }),
@@ -262,7 +280,52 @@ for (const [width, theme] of [
       page.getByRole("log").locator("article").last(),
     ).toBeInViewport();
     await expect(input).toBeInViewport({ ratio: 1 });
+    await expect(
+      page.getByRole("log").locator('[data-message-id="7"]'),
+    ).toBeVisible();
     await capture("chat");
+    const header = page.locator(".bot-overview");
+    expect(
+      await header.evaluate(
+        (el) => el.scrollWidth <= el.clientWidth && el.clientHeight < 90,
+      ),
+    ).toBe(true);
+    const usage = page.getByRole("button", { name: "Bot 用量" });
+    await usage.click();
+    const totals = page.locator(".bot-usage");
+    await expect(totals).toBeInViewport({ ratio: 1 });
+    await expect(totals).toContainText("654,321");
+    await expect(totals).toContainText("123,456");
+    await capture("usage");
+    await page.keyboard.press("Escape");
+    await expect(totals).not.toBeVisible();
+    await page.getByRole("button", { name: "管理会话" }).click();
+    const manager = page.getByRole("dialog", { name: "管理会话" });
+    await expect(manager.getByText(current.title)).toBeVisible();
+    await expect(manager.getByText("已归档")).toBeVisible();
+    await expect(manager.getByRole("button", { name: "删除" })).toHaveCount(0);
+    expect(
+      await manager
+        .locator(".bot-conversation-list")
+        .evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+    await capture("manager");
+    const trigger = manager.getByRole("button", { name: "会话操作" }).last();
+    await trigger.press("Enter");
+    await expect(manager.getByRole("button", { name: "恢复" })).toBeInViewport({
+      ratio: 1,
+    });
+    await capture("menu");
+    await page.keyboard.press("Escape");
+    await expect(manager).toBeVisible();
+    await expect(manager.getByRole("button", { name: "恢复" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(manager).not.toBeVisible();
+    chats.splice(1);
+    await page.getByRole("button", { name: "管理会话" }).click();
+    await expect(manager.locator(".bot-conversation-entry")).toHaveCount(1);
+    await capture("single");
+    await page.keyboard.press("Escape");
     await page.goto("/#chat");
     await page.getByRole("button", { name: "主 Bot 设置" }).click();
     const main = page.getByRole("dialog", { name: "主 Bot 设置" });
@@ -395,8 +458,9 @@ test("one Bot switches conversations, drafts and read-only archives at phone wid
     await dialog
       .locator(".bot-conversation-entry")
       .filter({ hasText: "未命名会话" })
-      .getByLabel("重命名")
+      .getByLabel("会话操作")
       .click();
+    await button("重命名").click();
     await dialog.getByLabel("会话标题").fill("Project B");
     await button("保存标题").click();
     await expect(dialog.getByText("Project B")).toBeVisible();
@@ -412,8 +476,9 @@ test("one Bot switches conversations, drafts and read-only archives at phone wid
     await dialog
       .locator(".bot-conversation-entry")
       .filter({ hasText: "Project A" })
-      .getByText("归档")
+      .getByLabel("会话操作")
       .click();
+    await button("归档").click();
     await expect(input).toHaveValue("draft B");
     await manage.click();
     await dialog.getByText("Project A").click();
@@ -424,8 +489,9 @@ test("one Bot switches conversations, drafts and read-only archives at phone wid
     await dialog
       .locator(".bot-conversation-entry")
       .filter({ hasText: "Project A" })
-      .getByLabel("删除")
+      .getByLabel("会话操作")
       .click();
+    await button("删除").click();
     await button("确认删除").click();
     await expect(manage).toContainText("Project B");
     await manage.click();

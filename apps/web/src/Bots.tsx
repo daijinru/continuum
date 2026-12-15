@@ -3,10 +3,8 @@ import { BotConversations, draftKey } from "./BotConversations.tsx";
 import { BotActions, DailyLimits } from "./BotSettings.tsx";
 import {
   Plus,
-  SlidersHorizontal,
   ArrowUp,
   ArrowUpRight,
-  ChartNoAxesColumn,
   FileText,
   FolderOpen,
   ListChecks,
@@ -395,33 +393,11 @@ export function BotChat({
       ];
   return (
     <section className="bot-chat">
-      <header className="bot-overview">
-        <div>
-          {last && (
-            <h1 title={bot.name}>
-              <span aria-hidden="true">{bot.avatar}</span>
-              {bot.name}
-            </h1>
-          )}
-          <small>
-            <ChartNoAxesColumn size={16} aria-hidden="true" />
-            {msg(
-              "Today · {0} runs · {1} tokens",
-              String(bot.todayRuns) +
-                (bot.dailyRuns ? " / " + bot.dailyRuns : ""),
-              (bot.todayTokens?.toLocaleString() ?? "—") +
-                (bot.dailyTokens
-                  ? " / " + bot.dailyTokens.toLocaleString()
-                  : ""),
-            )}
-          </small>
-        </div>
-        <button onClick={() => set(true)}>
-          <SlidersHorizontal size={15} />
-          {msg("Edit Bot")}
-        </button>
-        {current && <BotConversations bot={id} current={current} />}
-      </header>
+      <BotConversations
+        bot={bot}
+        hasMessages={!!last}
+        onEdit={() => set(true)}
+      />
       {!last ? (
         <div className="bot-log" role="log">
           <div className="bot-intro">
