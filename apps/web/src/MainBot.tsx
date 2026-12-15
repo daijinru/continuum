@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { BotFolders } from "./BotFolders.tsx";
-import { Bot } from "lucide-react";
+import { BotActions, DailyLimits } from "./BotSettings.tsx";
+import { Bot, ChartNoAxesColumn, UserRound } from "lucide-react";
 import type { MainBot } from "../../../packages/contracts/src/bots.ts";
 import { api, Form, Modal, Status, useData } from "./lib.tsx";
 import { msg } from "./i18n.ts";
@@ -31,95 +32,79 @@ function Editor({ bot, close }: { bot: MainBot; close: () => void }) {
         close();
       }}
     >
-      <p className="muted">
-        {msg(
-          "Main Bot answers in this chat, handles new assignments and can delegate to other Bots.",
-        )}
-      </p>
-      <label>
-        {msg("Responsibilities")}
-        <textarea
-          rows={2}
-          maxLength={1000}
-          name="role"
-          defaultValue={bot.role}
-          placeholder={msg(
-            "For example, help me plan and review engineering work.",
-          )}
-        />
-      </label>
-      <label>
-        {msg("Bot memory")}
-        <textarea
-          rows={2}
-          maxLength={4000}
-          name="memory"
-          defaultValue={bot.memory}
-          placeholder={msg(
-            "Working preferences for this Bot. Leave out passwords and keys.",
-          )}
-        />
-      </label>
-      <MainExecutor provider={provider} onChange={setProvider} />
-      <BotFolders
-        folders={folders}
-        change={setFolders}
-        claude={provider === "claude"}
-        main
-      />
-      <section className="main-bot-usage">
-        <strong>
-          {msg(
-            "Today · {0} runs · {1} tokens",
-            bot.todayRuns,
-            bot.todayTokens?.toLocaleString() ?? "—",
-          )}
-        </strong>
-        <small>
-          {msg(
-            "Chat and filtering · {0} · Assignment runs · {1}",
-            bot.todayChat,
-            bot.todayRuns - bot.todayChat,
-          )}
-        </small>
-        <div className="bot-limits">
+      <div className="bot-fields">
+        <section>
+          <h3>
+            <UserRound size={17} aria-hidden="true" />
+            {msg("Bot profile")}
+          </h3>
+          <p className="muted">
+            {msg(
+              "Main Bot answers in this chat, handles new assignments and can delegate to other Bots.",
+            )}
+          </p>
           <label>
-            {msg("Daily run limit")}
-            <input
-              type="number"
-              name="dailyRuns"
-              required
-              min={0}
-              max={1000000}
-              defaultValue={bot.dailyRuns}
+            {msg("Responsibilities")}
+            <textarea
+              rows={2}
+              maxLength={1000}
+              name="role"
+              defaultValue={bot.role}
+              placeholder={msg(
+                "For example, help me plan and review engineering work.",
+              )}
             />
           </label>
           <label>
-            {msg("Daily token threshold")}
-            <input
-              type="number"
-              name="dailyTokens"
-              required
-              min={0}
-              max={1000000000000}
-              defaultValue={bot.dailyTokens}
+            {msg("Bot memory")}
+            <textarea
+              rows={2}
+              maxLength={4000}
+              name="memory"
+              defaultValue={bot.memory}
+              placeholder={msg(
+                "Working preferences for this Bot. Leave out passwords and keys.",
+              )}
             />
           </label>
-        </div>
-        <small>
-          {msg(
-            "Each chat or filtering call and each Main Bot work run counts once. One message may use several calls. Other Bots have their own limits.",
-          )}
-        </small>
-        <small>
-          {msg(
-            "Zero means unlimited. Reported tokens only block new runs. Active runs can exceed the threshold.",
-          )}
-        </small>
-      </section>
-      <div className="actions">
-        <button className="primary">{msg("Save settings")}</button>
+          <MainExecutor provider={provider} onChange={setProvider} />
+        </section>
+        <BotFolders
+          folders={folders}
+          change={setFolders}
+          claude={provider === "claude"}
+          main
+        />
+        <section>
+          <h3>
+            <ChartNoAxesColumn size={17} aria-hidden="true" />
+            {msg("Usage and limits")}
+          </h3>
+          <div className="main-bot-usage">
+            <strong>
+              {msg(
+                "Today · {0} runs · {1} tokens",
+                bot.todayRuns,
+                bot.todayTokens?.toLocaleString() ?? "—",
+              )}
+            </strong>
+            <small>
+              {msg(
+                "Chat and filtering · {0} · Assignment runs · {1}",
+                bot.todayChat,
+                bot.todayRuns - bot.todayChat,
+              )}
+            </small>
+          </div>
+          <DailyLimits bot={bot} />
+          <small>
+            {msg(
+              "Each chat or filtering call and each Main Bot work run counts once. One message may use several calls. Other Bots have their own limits.",
+            )}
+          </small>
+        </section>
       </div>
+      <BotActions close={close} />
     </Form>
   );
 }
@@ -138,7 +123,11 @@ export function MainBotButton() {
         <span>{msg("Main Bot")}</span>
       </button>
       {open && (
-        <Modal title={msg("Main Bot settings")} close={() => set(false)}>
+        <Modal
+          className="bot-dialog"
+          title={msg("Main Bot settings")}
+          close={() => set(false)}
+        >
           <Settings close={() => set(false)} />
         </Modal>
       )}

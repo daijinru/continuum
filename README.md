@@ -193,7 +193,11 @@ At the limit you can still check progress, pause a selected assignment and send 
 
 ### Chat directly with a Bot
 
-Click + beside Bots. Start from scratch or pick a role template. Customize the avatar and suggested fields before saving. Expand Advanced settings for notes, automatic routing and limits. Give the Bot a name, responsibilities, a CLI and optional notes. Select its name to chat directly without calling the main interpreter. Unbound direct chats use their own folder and CLI session. On first opening a chat, review the folders and choose a suggested task to fill the composer. Nothing runs until you send. Changing the executor, folders or access starts a fresh CLI session and preserves history. Names, avatars, limits, routing, role and notes keep the current thread. Updated instructions apply on the next message. Earlier context may still be visible to the CLI. Keep credentials out of notes. Direct replies stay out of main chat. Runs remain visible in workspace activity.
+Click + beside Bots. Start from scratch or pick a role template. Customize the avatar and suggested fields before saving. Expand Advanced settings for notes, automatic routing and limits. Give the Bot a name, responsibilities, a CLI and optional notes. Select its name to chat directly without calling the main interpreter. Unbound direct chats use their own folder and CLI session.
+
+The chat header shows today's usage. The composer shows the executor and folder count. In a new chat, review folder access and choose a suggested task to fill the composer. Nothing runs until you send. Press Shift + Enter for a new line.
+
+Changing the executor, folders or access starts a fresh CLI session and preserves history. Names, avatars, limits, routing, role and notes keep the current thread. Updated instructions apply on the next message. Earlier context may still be visible to the CLI. Keep credentials out of notes. Direct replies stay out of main chat. Runs remain visible in workspace activity.
 
 Start a new main chat message with `@Editor Summarize these notes` to dispatch an immediate assignment directly. You can also select an authorized project. Reply to the result to follow up. Enable automatic assignment in individual Bot settings to let the main interpreter choose by name and responsibilities in the same call. Bot notes stay out of that catalog. Ambiguous requests use the default executor. Assigned work keeps its original profile and CLI.
 

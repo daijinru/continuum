@@ -1,8 +1,23 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
-import { List } from "lucide-react";
+import {
+  BookOpen, CalendarClock, ChartNoAxesColumn, FileText, FolderOpen,
+  List, Monitor, Plug, Server, Terminal,
+} from "lucide-react";
 import { msg, type Message } from "./i18n.ts";
 
-export type SettingsSection = [title: Message, content: React.ReactNode];
+const sectionIcons = {
+  "Authorized projects": FolderOpen,
+  Connectors: Plug,
+  "Runs and briefings": CalendarClock,
+  "Main chat memory": BookOpen,
+  Appearance: Monitor,
+  "Token usage": ChartNoAxesColumn,
+  "Executor connections": Terminal,
+  "Local service": Server,
+  "Main chat log": FileText,
+} satisfies Partial<Record<Message, typeof List>>;
+
+export type SettingsSection = [title: keyof typeof sectionIcons, content: React.ReactNode];
 export type SettingsGroup = [label: Message, sections: SettingsSection[]];
 
 export function SettingsLayout({ groups }: { groups: SettingsGroup[] }) {
@@ -48,10 +63,15 @@ export function SettingsLayout({ groups }: { groups: SettingsGroup[] }) {
           {groups.map(([label, items]) => (
             <div className="settings-directory-group" role="group" aria-label={msg(label)} key={label}>
               <span className="settings-group-label">{msg(label)}</span>
-              {items.map(([title]) => (
-                <button type="button" key={title} aria-current={sections[current]?.title === title ? "location" : undefined}
-                  onClick={() => jump(title)}>{msg(title)}</button>
-              ))}
+              {items.map(([title]) => {
+                const Icon = sectionIcons[title];
+                return (
+                  <button type="button" key={title} aria-current={sections[current]?.title === title ? "location" : undefined}
+                    onClick={() => jump(title)}>
+                    <Icon size={15} aria-hidden="true" />{msg(title)}
+                  </button>
+                );
+              })}
             </div>
           ))}
         </div>
