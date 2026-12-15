@@ -29,7 +29,16 @@ export const botSummary = botProfile
     id: z.string().uuid(),
     revision: z.number().int(),
   });
+export const botConversation = z.object({
+  id: z.string().uuid(),
+  title: z.string(),
+  updated: z.string(),
+  tokens: z.number().int().nullable(),
+  archived: z.boolean(),
+});
+export type BotConversation = z.infer<typeof botConversation>;
 export const botDetail = botSummary.extend({
+  conversation: botConversation,
   memory: z.string(),
   folders: z.array(folder),
   todayRuns: z.number().int(),

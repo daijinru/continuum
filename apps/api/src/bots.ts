@@ -1,3 +1,4 @@
+import { conversation, newConversation } from "./bot-conversations.ts";
 import { botUsage, saveLimits } from "./bot-budget.ts";
 import { botFolders, saveFolders } from "./bot-folders.ts";
 import { z } from "zod";
@@ -70,12 +71,13 @@ export function saveBot(db: Store, body: unknown, id?: string) {
       id,
     );
     if (!reset) {
-      const chat = db.one(
-        "SELECT goal_id FROM bot_goals WHERE bot_id=? AND chat_revision=?",
+      const chats = db.all(
+        `SELECT g.goal_id FROM bot_conversation_goals g JOIN bot_conversations c ON c.id=g.conversation_id
+         WHERE c.bot_id=? AND c.state<>'deleted' AND g.revision=?`,
         id,
         previous.revision,
       );
-      if (chat) {
+      for (const chat of chats) {
         // Public assignments and historical chats retain their saved profiles.
         db.run(
           "UPDATE bot_profiles SET name=?,role=?,memory=? WHERE goal_id=?",
@@ -104,6 +106,7 @@ export function saveBot(db: Store, body: unknown, id?: string) {
       provider,
     );
     saveFolders(db, id, provider, folders);
+    newConversation(db, id, id);
   }
   saveLimits(db, id, dailyRuns, dailyTokens);
   db.run(
@@ -119,11 +122,16 @@ export function saveBot(db: Store, body: unknown, id?: string) {
 export function botDetail(
   db: Store,
   id: string,
-  { before, since }: { before?: number; since?: number } = {},
+  {
+    before,
+    since,
+    conversationId,
+  }: { before?: number; since?: number; conversationId?: string } = {},
 ) {
   if (before !== undefined && since !== undefined)
     throw new Problem("Choose before or since", 400);
   const bot = db.must("SELECT * FROM custom_bots WHERE id=?", id);
+  const selected = conversation(db, id, conversationId);
   const delta = since !== undefined;
   const page = db.all(
     `SELECT h.seq,h.version,u.id,u.content,u.created,g.provider,r.id run,coalesce(r.status,u.status) status,
@@ -134,7 +142,7 @@ export function botDetail(
     FROM bot_chat_rows h JOIN user_messages u ON u.id=h.message_id JOIN goals g ON g.id=u.goal_id
     LEFT JOIN agent_runs r ON r.goal_id=g.id AND r.key=u.id
     WHERE h.chat_id=? AND ${delta ? "h.version>? ORDER BY h.version" : "h.seq<? ORDER BY h.seq DESC"} LIMIT 81`,
-    id,
+    selected.id,
     since ?? before ?? Number.MAX_SAFE_INTEGER,
   );
   const more = page.length > 80;
@@ -144,7 +152,7 @@ export function botDetail(
       ? page.at(-1)!.version
       : db.must(
           "SELECT coalesce(max(version),0) v FROM bot_chat_rows WHERE chat_id=?",
-          id,
+          selected.id,
         ).v;
   if (!delta) page.reverse();
   const { dailyRuns, dailyTokens, todayRuns, todayTokens } = botUsage(db, id);
@@ -160,6 +168,7 @@ export function botDetail(
     })),
     avatar: db.one("SELECT avatar FROM bot_avatars WHERE bot_id=?", id)?.avatar,
     automatic: !!db.one("SELECT 1 FROM routing_bots WHERE bot_id=?", id),
+    conversation: selected,
     messages: page.map(({ version: _version, ...row }) => row),
     more,
     version,
@@ -167,31 +176,40 @@ export function botDetail(
 }
 
 const message = z
-  .object({ key: z.string().uuid(), text: z.string().trim().min(1).max(4000) })
+  .object({
+    conversationId: z.string().uuid().optional(),
+    key: z.string().uuid(),
+    text: z.string().trim().min(1).max(4000),
+  })
   .strict();
 export function messageBot(s: Service, id: string, body: unknown) {
-  const { key, text } = message.parse(body);
+  const { key, text, conversationId } = message.parse(body);
   const { db } = s;
   return db.tx(() => {
     const bot = db.must("SELECT * FROM custom_bots WHERE id=?", id);
+    const selected = conversation(db, id, conversationId);
     const prior = db.one(
-      `SELECT u.content,b.bot_id,b.chat_revision FROM user_messages u
-      LEFT JOIN bot_goals b ON b.goal_id=u.goal_id WHERE u.id=?`,
+      `SELECT u.content,b.conversation_id FROM user_messages u
+      LEFT JOIN bot_conversation_goals b ON b.goal_id=u.goal_id WHERE u.id=?`,
       key,
     );
     if (prior) {
       if (
-        prior.bot_id === id &&
-        prior.chat_revision != null &&
+        prior.conversation_id === selected.id &&
         prior.content === redact(text)
       )
         return key;
       throw new Problem(say("Submission ID already used"), 409);
     }
+    if (selected.archived)
+      throw new Problem(
+        say("Restore this conversation to send messages."),
+        409,
+      );
     for (const folder of botFolders(db, id)) db.allowed(folder.id);
     const chat = db.one(
-      "SELECT goal_id FROM bot_goals WHERE bot_id=? AND chat_revision=?",
-      id,
+      "SELECT goal_id FROM bot_conversation_goals WHERE conversation_id=? AND revision=?",
+      selected.id,
       bot.revision,
     );
     const goal =
@@ -205,12 +223,21 @@ export function messageBot(s: Service, id: string, body: unknown) {
         undefined,
         bot,
       ).id;
-    if (!chat)
+    if (!chat) {
+      // Legacy bot_goals requires a unique non-null number per private goal.
+      // The actual environment revision is scoped to the conversation.
       db.run(
-        "UPDATE bot_goals SET chat_revision=? WHERE goal_id=?",
-        bot.revision,
+        "UPDATE bot_goals SET chat_revision=(SELECT coalesce(max(chat_revision),0)+1 FROM bot_goals WHERE bot_id=?) WHERE goal_id=?",
+        id,
         goal,
       );
+      db.run(
+        "INSERT INTO bot_conversation_goals(goal_id,conversation_id,revision) VALUES(?,?,?)",
+        goal,
+        selected.id,
+        bot.revision,
+      );
+    }
     const last = db.one(
       "SELECT id,finished,thread_id FROM agent_runs WHERE goal_id=? ORDER BY rowid DESC LIMIT 1",
       goal,

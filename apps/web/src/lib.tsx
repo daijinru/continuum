@@ -29,7 +29,7 @@ export async function api(
   });
   const value = await res.json();
   if (res.status === 403 && method !== "GET") token = "";
-  if (!res.ok) throw Error(value.error || msg("Request failed"));
+  if (!res.ok) throw Object.assign(Error(value.error || msg("Request failed")), { status: res.status });
   readHeaders?.(res.headers);
   return value.data;
 }

@@ -12,7 +12,9 @@ async function readPage(
 ) {
   const query = mode === "latest" ? "" : "?" + mode + "=" + cursor;
   if (path) {
-    const bot: BotDetail = await api(path + query);
+    const bot: BotDetail = await api(
+      path + (path.includes("?") ? query.replace("?", "&") : query),
+    );
     return { rows: bot.messages, more: bot.more, version: bot.version, bot };
   }
   if (mode === "since") {
@@ -91,6 +93,8 @@ export function useHistory<T extends Data = Data>(botPath?: string) {
       older = false,
       version: number | undefined;
     let loadedOnce = false;
+    // Pin the initial selection even if a different tab starts a newer chat.
+    let selectedPath = botPath;
     let retry: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
       if (!alive || document.hidden) return;
@@ -104,7 +108,7 @@ export function useHistory<T extends Data = Data>(botPath?: string) {
         do {
           pending = false;
           if (older && floor.current) {
-            const batch = await readPage(botPath, "before", floor.current);
+            const batch = await readPage(selectedPath, "before", floor.current);
             older = false;
             if (!alive) return;
             merge(batch.rows, "history");
@@ -112,7 +116,7 @@ export function useHistory<T extends Data = Data>(botPath?: string) {
             setMore(!!floor.current);
           }
           const batch = await readPage(
-            botPath,
+            selectedPath,
             version === undefined ? "latest" : "since",
             version,
           );
@@ -146,7 +150,14 @@ export function useHistory<T extends Data = Data>(botPath?: string) {
               pending ||= batch.more;
             }
           }
-          if (batch.bot) setBot(batch.bot);
+          if (batch.bot) {
+            if (batch.bot.conversation)
+              selectedPath =
+                botPath!.split("?")[0] +
+                "?conversationId=" +
+                batch.bot.conversation.id;
+            setBot(batch.bot);
+          }
           setError("");
         } while (pending && !document.hidden);
         setAppliedVersion(version);
@@ -157,6 +168,10 @@ export function useHistory<T extends Data = Data>(botPath?: string) {
         if (alive) {
           if (!botPath) logPage("load_failed");
           setError((error as Error).message);
+          if (botPath && (error as { status?: number }).status === 404) {
+            setBot(undefined);
+            return;
+          }
           setOffline(true);
           retry = setTimeout(load, 2500);
         }

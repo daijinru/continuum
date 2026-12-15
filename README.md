@@ -201,6 +201,10 @@ Main chat and direct Bot chats open on the latest 80 entries. Use **Earlier mess
 
 Click + beside Bots. Start from scratch or pick a role template. Customize the avatar and suggested fields before saving. Expand Advanced settings for notes, automatic routing and limits. Give the Bot a name, responsibilities, a CLI and optional notes. Select its name to chat directly without calling the main interpreter. Unbound direct chats use their own folder and CLI session.
 
+Choose **New conversation** to start a separate thread under the same Bot. The title comes from the first message without a model call. Click it to switch, rename, archive, restore or delete conversations and check reported token totals. Archived chats are read-only. Deletion removes a chat from the list permanently and retains local records for run history and usage. Wait for pending work to finish before archiving or deleting.
+
+Each conversation has its own draft and CLI context. They share the Bot’s role, notes, authorized folders and daily limits. Changes to files in shared folders are visible across conversations. Upgrading keeps existing messages and the current thread together. Main Bot still has one conversation.
+
 The chat header shows today's usage. The composer shows the executor and folder count. In a new chat, review folder access and choose a suggested task to fill the composer. Nothing runs until you send. Press Shift + Enter for a new line.
 
 Changing the executor, folders or access starts a fresh CLI session and preserves history. Names, avatars, limits, routing, role and notes keep the current thread. Updated instructions apply on the next message. Earlier context may still be visible to the CLI. Keep credentials out of notes. Direct replies stay out of main chat. Runs remain visible in workspace activity.

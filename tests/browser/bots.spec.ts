@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { saveBot } from "../../apps/api/src/bots.ts";
 import { createServer } from "../../apps/api/src/server.ts";
 import { test, expect } from "@playwright/test";
 
@@ -197,8 +198,20 @@ for (const [width, theme] of [
     await page.route("**/api/v1/bots", (r) =>
       r.fulfill({ json: { data: [bot] } }),
     );
-    await page.route("**/api/v1/bots/" + bot.id, (r) =>
-      r.fulfill({ json: { data: { ...bot, messages } } }),
+    await page.route("**/api/v1/bots/" + bot.id + "*", (r) =>
+      r.fulfill({
+        json: {
+          data: {
+            ...bot,
+            messages,
+            conversation: {
+              id: bot.id,
+              title: "当前项目的结构和后续改进",
+              tokens: 2300,
+            },
+          },
+        },
+      }),
     );
     await page.goto("/#bots/" + bot.id);
     const capture = async (view: string) => {
@@ -297,6 +310,7 @@ test("Bot keeps the reading position across history pages and live updates in a 
       json: {
         data: {
           id: "long",
+          conversation: { id: "long-chat", title: "长对话", tokens: 123 },
           name: "长对话",
           folders: [],
           provider: "claude",
@@ -340,4 +354,88 @@ test("Bot keeps the reading position across history pages and live updates in a 
       timeout: 500,
     });
   }).toPass({ timeout: 5000 });
+});
+
+test("one Bot switches conversations, drafts and read-only archives at phone width", async ({
+  page,
+}) => {
+  const home = mkdtempSync(join(tmpdir(), "bot-many-"));
+  const server = await createServer({ home, worker: false, seed: false });
+  try {
+    const id = saveBot(server.db, {
+      name: "Editor",
+      provider: "claude",
+      role: "edit",
+    });
+    server.s.adapters.claude.start = async (c) => {
+      c.reference(c.id, c.id);
+      c.emit({ key: "start", type: "run.started", title: "start" });
+      c.emit({ key: "reply", type: "agent.message", title: "Only A" });
+      c.emit({ key: "done", type: "run.completed", title: "done" });
+    };
+    const url = await server.app.listen({ host: "127.0.0.1", port: 0 });
+    await page.setViewportSize({ width: 375, height: 740 });
+    await page.goto(url + "/#bots/" + id);
+    const input = page.getByPlaceholder("发消息给 Editor");
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    const manage = button("管理会话");
+    const dialog = page.getByRole("dialog");
+    await input.fill("Project A");
+    await input.press("Enter");
+    await expect(manage).toContainText("Project A");
+    await server.worker.tick();
+    await expect(page.getByText("Only A")).toBeVisible();
+    await input.fill("draft A");
+    await button("新建会话").click();
+    await expect(input).toHaveValue("");
+    await expect(page.getByText("Only A")).toHaveCount(0);
+    await input.fill("draft B");
+    await manage.click();
+    await dialog
+      .locator(".bot-conversation-entry")
+      .filter({ hasText: "未命名会话" })
+      .getByLabel("重命名")
+      .click();
+    await dialog.getByLabel("会话标题").fill("Project B");
+    await button("保存标题").click();
+    await expect(dialog.getByText("Project B")).toBeVisible();
+    expect(
+      await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+    await dialog.getByText("Project A").click();
+    await expect(input).toHaveValue("draft A");
+    await expect(page.getByText("Only A")).toBeVisible();
+    await page.reload();
+    await expect(manage).toContainText("Project A");
+    await manage.click();
+    await dialog
+      .locator(".bot-conversation-entry")
+      .filter({ hasText: "Project A" })
+      .getByText("归档")
+      .click();
+    await expect(input).toHaveValue("draft B");
+    await manage.click();
+    await dialog.getByText("Project A").click();
+    await expect(input).toHaveCount(0);
+    await button("恢复").click();
+    await expect(input).toHaveValue("draft A");
+    await manage.click();
+    await dialog
+      .locator(".bot-conversation-entry")
+      .filter({ hasText: "Project A" })
+      .getByLabel("删除")
+      .click();
+    await button("确认删除").click();
+    await expect(manage).toContainText("Project B");
+    await manage.click();
+    await expect(dialog.getByText("Project B")).toBeVisible();
+    await expect(dialog.getByText("Project A")).toHaveCount(0);
+  } finally {
+    // The reload can leave a second connection to the isolated test server.
+    const closing = server.app.close();
+    server.app.server.closeAllConnections();
+    await closing;
+    rmSync(home, { recursive: true, force: true });
+  }
 });

@@ -102,7 +102,7 @@ function App() {
       return () => clearTimeout(timer);
     }
   }, [notice]);
-  const [page, id] = route.split("/"),
+  const [page, id, conversationId] = route.split("/"),
     section = page === "goal" ? "goals" : page === "run" ? "activity" : page;
   const label = page==="bots" ? "Bots" : msg(routes.find((r) => r[0] === section)?.[1] || "Local workspace");
   return (
@@ -227,7 +227,7 @@ function App() {
             {page === "chat" ? (
               <Conversation focus={id} live={live} />
             ) : page === "bots" && id ? (
-              <BotChat key={id} id={id}/>
+              <BotChat key={route} id={id} conversationId={conversationId}/>
             ) : page === "today" ? (
               <Today />
             ) : page === "goals" ? (
