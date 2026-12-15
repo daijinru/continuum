@@ -22,6 +22,7 @@ const components = {
   Header,
   Footer: () => <div className="chat-history-foot" />,
 };
+const atBottomThreshold = 65;
 export function useHistoryViewport(
   list: React.RefObject<VirtuosoHandle | null>,
   firstIndex: number,
@@ -106,8 +107,14 @@ export function useHistoryViewport(
       onPointerDown: clearAnchor,
       onKeyDown: clearAnchor,
       firstItemIndex: firstIndex,
-      followOutput: true,
-      atBottomThreshold: 65,
+      // Virtuoso also reports true while scrollToIndex restores an older
+      // row. Check the actual gap before following an incoming message.
+      followOutput: (atBottom: boolean) =>
+        atBottom &&
+        scroller !== null &&
+        scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <=
+          atBottomThreshold,
+      atBottomThreshold,
       defaultItemHeight: 108,
       increaseViewportBy: 360,
       components,
