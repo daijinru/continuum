@@ -33,6 +33,9 @@ async function fixture(t: TestContext) {
       env: {
         ANTHROPIC_AUTH_TOKEN: "fixture-login",
         ANTHROPIC_BASE_URL: "https://fixture.invalid",
+        ANTHROPIC_CUSTOM_HEADERS: "X-Example: fixture-header",
+        ANTHROPIC_MODEL: "fixture-model",
+        ANTHROPIC_DEFAULT_SONNET_MODEL: "fixture-sonnet",
         UNRELATED_SETTING: "not-for-child",
       },
     }),
@@ -51,7 +54,7 @@ const flags = process.argv.slice(2);
 const arg = name => flags[flags.indexOf(name)+1];
 const send = o => console.log(JSON.stringify(o));
 if (flags.includes("--version") || flags.includes("--help"))
-  assert.notEqual(process.env.ANTHROPIC_AUTH_TOKEN,"fixture-login");
+  assert.notEqual(process.env.ANTHROPIC_CUSTOM_HEADERS,"X-Example: fixture-header");
 if (flags.includes("--version")) return console.log("2.1.336 (Claude Code)");
 if (flags.includes("--help")) return console.log("--restricted --safe-mode --json-schema");
 assert(flags.includes("--restricted") && flags.includes("--safe-mode"));
@@ -60,8 +63,20 @@ assert.notEqual(process.env.UNRELATED_SETTING,"not-for-child");
 const {ANTHROPIC_AUTH_TOKEN: token, ANTHROPIC_BASE_URL: base, ANTHROPIC_API_KEY: key} = process.env;
 const loggedIn = key === "explicit" ? !token && !base :
   token === "fixture-login" && base === "https://fixture.invalid" && !key;
-if (flags.includes("auth")) return send({loggedIn,email:"hidden@example.com"});
+if (flags.includes("auth")) {
+  const header = process.env.ANTHROPIC_CUSTOM_HEADERS;
+  if (token === "fixture-login" && base === "https://fixture.invalid")
+    assert.equal(header, "X-Example: fixture-header");
+  if (token === "other" || base === "https://other.invalid")
+    return send({loggedIn:!!token && !header && !process.env.ANTHROPIC_MODEL});
+  if (key === "explicit") assert(!header && !process.env.ANTHROPIC_MODEL);
+  return send({loggedIn,email:"hidden@example.com"});
+}
 assert(loggedIn);
+assert(!flags.join(" ").includes("fixture-header"));
+assert.equal(process.env.ANTHROPIC_CUSTOM_HEADERS,"X-Example: fixture-header");
+assert.equal(process.env.ANTHROPIC_MODEL,"fixture-model");
+assert.equal(process.env.ANTHROPIC_DEFAULT_SONNET_MODEL,"fixture-sonnet");
 for(const f of ["--restricted","--safe-mode","--strict-mcp-config","--disable-slash-commands","-p"]) assert(flags.includes(f));
 const input = fs.readFileSync(0,"utf8");
 const result = {type:"result", subtype:"success",is_error:false,
@@ -90,6 +105,10 @@ const content=JSON.parse(input).message.content;
 const resumed=flags.includes("--resume");
 const session_id=arg(resumed?"--resume":"--session-id");
 send({type:"system",subtype:"init",session_id,model:"claude-test"});
+if(input.includes("denied-by-service")) {
+  send({type:"system",subtype:"api_retry",session_id,error_status:401,error:"authentication_failed"});
+  return send({...result,session_id,is_error:true,result:"fixture-header"});
+}
 if (input.includes("hold-open")) return setInterval(()=>{},1000);
 if (input.includes("读图")) {
   assert.equal(content[1].source.media_type,"image/png");
@@ -137,7 +156,7 @@ test("Claude checks keep process authentication separate from user settings", as
     );
     assert.doesNotMatch(
       response.body,
-      /fixture-login|fixture.invalid|hidden@example/,
+      /fixture-header|fixture-login|fixture\.invalid|hidden@example/,
     );
     return response.json().data.ready;
   };
@@ -145,9 +164,17 @@ test("Claude checks keep process authentication separate from user settings", as
   assert.equal(process.env.ANTHROPIC_AUTH_TOKEN, undefined);
   assert.doesNotMatch(
     JSON.stringify(db.all("SELECT * FROM agent_connections")),
-    /fixture-login|fixture.invalid/,
+    /fixture-header|fixture-login|fixture\.invalid/,
   );
+  process.env.ANTHROPIC_BASE_URL = "https://fixture.invalid";
+  process.env.ANTHROPIC_AUTH_TOKEN = "fixture-login";
+  assert.equal(await check(), true);
+  process.env.ANTHROPIC_AUTH_TOKEN = "other";
+  assert.equal(await check(), true);
+  process.env.ANTHROPIC_AUTH_TOKEN = "fixture-login";
   process.env.ANTHROPIC_BASE_URL = "https://other.invalid";
+  assert.equal(await check(), true);
+  delete process.env.ANTHROPIC_AUTH_TOKEN;
   assert.equal(await check(), false);
   delete process.env.ANTHROPIC_BASE_URL;
   process.env.ANTHROPIC_API_KEY = "explicit";
@@ -233,15 +260,23 @@ test("Claude rejects malformed replies without leaking diagnostics or falling ba
     ),
     /Claude Code/,
   );
-  for (const request of ["fail-run", "wrong-session"]) {
+  for (const request of ["fail-run", "wrong-session", "denied-by-service"]) {
     const goal = s.commission(request, uid());
     const run = await s.start(goal.id, uid());
     await until(() => s.run(run.id).finished);
     assert.equal(s.run(run.id).status, "failed");
+    if (request === "denied-by-service")
+      assert.match(
+        db.must(
+          "SELECT title FROM raw_events WHERE run_id=? AND type='run.failed'",
+          run.id,
+        ).title,
+        /401/,
+      );
   }
   assert.doesNotMatch(
     JSON.stringify(db.all("SELECT * FROM raw_events")),
-    /sensitive diagnostic|unrelated/,
+    /sensitive diagnostic|unrelated|fixture-header/,
   );
 });
 

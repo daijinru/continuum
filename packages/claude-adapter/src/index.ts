@@ -16,26 +16,50 @@ const loginKeys = [
   "ANTHROPIC_API_KEY",
   "CLAUDE_CODE_OAUTH_TOKEN",
 ];
-const connectionKeys = [...loginKeys, "ANTHROPIC_BASE_URL"];
+const connectionKeys = [
+  ...loginKeys,
+  "ANTHROPIC_BASE_URL",
+  "ANTHROPIC_CUSTOM_HEADERS",
+];
+const modelKeys = [
+  "ANTHROPIC_MODEL",
+  "ANTHROPIC_DEFAULT_OPUS_MODEL",
+  "ANTHROPIC_DEFAULT_SONNET_MODEL",
+  "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+];
 
 // --restricted skips user settings as well as project settings. Desktop launches
 // may lack shell exports. Keep credentials and the endpoint from one source.
-function userLogin(): NodeJS.ProcessEnv {
-  if (connectionKeys.some((key) => process.env[key] !== undefined)) return {};
+function userConnection(): NodeJS.ProcessEnv {
   const dir = process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
   if (!isAbsolute(dir)) return {};
   try {
     const settings = readFileSync(join(dir, "settings.json"), "utf8");
     const values = JSON.parse(settings)?.env;
     if (!values || !loginKeys.some((key) => values[key])) return {};
-    const auth: NodeJS.ProcessEnv = {};
-    for (const key of connectionKeys) {
+    // A shell may export the same login and endpoint without the gateway
+    // headers. Never send those headers to a different endpoint or account.
+    const explicit = connectionKeys.filter(
+      (key) => process.env[key] !== undefined,
+    );
+    if (
+      explicit.length &&
+      (!process.env.ANTHROPIC_BASE_URL ||
+        !loginKeys.some((key) => process.env[key]) ||
+        explicit.some((key) => process.env[key] !== values[key]))
+    )
+      return {};
+    const keys = explicit.length
+      ? ["ANTHROPIC_CUSTOM_HEADERS", ...modelKeys]
+      : [...connectionKeys, ...modelKeys];
+    const config: NodeJS.ProcessEnv = {};
+    for (const key of keys) {
       const value = values[key];
       if (value === undefined) continue;
       if (typeof value !== "string" || value.includes("\0")) return {};
-      auth[key] = value;
+      config[key] = value;
     }
-    return auth;
+    return config;
   } catch {
     // A missing or unreadable file still allows native Claude sign-in.
     return {};
@@ -53,7 +77,7 @@ function cliEnvironment() {
 }
 
 function authenticatedEnvironment() {
-  return { ...cliEnvironment(), ...userLogin() };
+  return { ...userConnection(), ...cliEnvironment() };
 }
 
 const exec = promisify(execFile);
@@ -267,6 +291,7 @@ export class ClaudeAdapter implements AgentAdapter {
     this.sessions.set(c.id, session);
     let result: Result | undefined;
     let missing = false;
+    let authRejected = false;
     child.on("error", (e: NodeJS.ErrnoException) => {
       missing = e.code === "ENOENT";
     });
@@ -291,6 +316,8 @@ export class ClaudeAdapter implements AgentAdapter {
         if (typeof event.model === "string")
           c.selection?.({ model: event.model });
       }
+      if (event.type === "system" && event.subtype === "api_retry")
+        authRejected = event.error_status === 401;
       if (event.type === "result") result = event;
     });
     child.once("close", (code) => {
@@ -321,7 +348,9 @@ export class ClaudeAdapter implements AgentAdapter {
           type: "run.failed",
           title: missing
             ? "未找到可运行的 Claude Code CLI"
-            : "Claude Code 未返回有效结果，请检查登录、额度和 CLI 版本",
+            : authRejected
+              ? "Claude Code 服务拒绝了认证（HTTP 401），请检查服务地址、凭据和自定义请求头"
+              : "Claude Code 未返回有效结果，请检查登录、额度和 CLI 版本",
         });
         return;
       }
