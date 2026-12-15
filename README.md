@@ -199,7 +199,7 @@ At the limit you can still check progress, pause a selected assignment and send 
 
 Main chat and direct Bot chats open on the latest 80 entries. Use **Earlier messages** at the top to load another page. New replies keep your place while you read older messages.
 
-Click + beside Bots. Start from scratch or pick a role template. Customize the avatar and suggested fields before saving. Expand Advanced settings for notes, automatic routing and limits. Give the Bot a name, responsibilities, a CLI and optional notes. Select its name to chat directly without calling the main interpreter. Unbound direct chats use their own folder and CLI session.
+Click + beside Bots. Enter a name and responsibilities or pick a role template in the upper right. Click the avatar to change it and choose Codex or Claude Code under **Executor**. Expand Advanced settings for notes, automatic routing and limits. Give the Bot a name, responsibilities, a CLI and optional notes. Select its name to chat directly without calling the main interpreter. Unbound direct chats use their own folder and CLI session.
 
 Choose **New conversation** to start a separate thread under the same Bot. The title comes from the first message without a model call. Click the title to switch conversations and review reported token totals. Open **…** beside a conversation to rename, archive, restore or delete it. Archived chats are read-only. Deletion removes a chat from the list permanently and retains local records for run history and usage. Wait for pending work to finish before archiving or deleting.
 
@@ -213,7 +213,7 @@ Start a new main chat message with `@Editor Summarize these notes` to dispatch a
 
 ### Bot working folders
 
-Pick authorized projects or add local directories in the editor. Local additions belong only to this Bot. The first folder is primary. Choose **Make primary** to switch. Folders are used in place. Duplicate or nested folders are rejected.
+Expand **Working folders** in the editor to pick authorized projects or add local directories. Local additions belong only to this Bot. The first folder is primary. Choose **Make primary** to switch. Folders are used in place. Duplicate or nested folders are rejected.
 
 The first folder defaults to read-only. Codex supports mixed access with a writable primary, or all read-only. Claude Code uses one access mode across all folders, including new additions. These settings control writes. Codex may read beyond the listed paths.
 

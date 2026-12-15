@@ -10,7 +10,10 @@ import {
   ListChecks,
   Settings2,
   Terminal,
-  UserRound,
+  Check,
+  ChevronDown,
+  LayoutTemplate,
+  Info,
 } from "lucide-react";
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
 import { useHistoryViewport } from "./HistoryViewport.tsx";
@@ -116,9 +119,49 @@ function Editor({ bot, close }: { bot?: BotDetail; close: () => void }) {
     const { name, role, provider, avatar } = { ...draft, ...part };
     setDrafts({ ...drafts, [index]: { name, role, provider, avatar } });
   }
+  const writable = folders.filter((f) => f.writable).length;
+  const folderSummary = !folders.length
+    ? msg("Separate folder")
+    : folders.length === 1
+      ? (folders[0].path.split("/").filter(Boolean).at(-1) || "/") +
+        " · " +
+        msg(folders[0].writable ? "Read and write" : "Read only")
+      : msg("{0} folders · {1} writable", folders.length, writable);
+  const resetsContext =
+    bot &&
+    (draft.provider !== bot.provider ||
+      folders.length !== bot.folders.length ||
+      folders.some(
+        (f, i) =>
+          f.path !== bot.folders[i].path ||
+          f.writable !== bot.folders[i].writable,
+      ));
+  function reveal(event: React.ToggleEvent<HTMLDetailsElement>) {
+    if (event.currentTarget.open)
+      event.currentTarget.scrollIntoView({ block: "nearest" });
+  }
   return (
     <Modal
-      className="bot-dialog"
+      className="bot-dialog bot-editor"
+      headerAction={
+        !bot && (
+          <label className="bot-template" title={msg("Role template")}>
+            <LayoutTemplate size={16} aria-hidden="true" />
+            <select
+              aria-label={msg("Role template")}
+              value={index}
+              onChange={(e) => choose(Number(e.target.value))}
+            >
+              {templates.map((t, i) => (
+                <option key={i} value={i}>
+                  {t.name || msg("Start from scratch")}
+                </option>
+              ))}
+            </select>
+            <ChevronDown size={14} aria-hidden="true" />
+          </label>
+        )
+      }
       title={msg(bot ? "Edit Bot" : "New Bot")}
       close={close}
     >
@@ -141,30 +184,11 @@ function Editor({ bot, close }: { bot?: BotDetail; close: () => void }) {
         }}
       >
         <div className="bot-fields">
-          <section>
-            <h3>
-              <UserRound size={17} aria-hidden="true" />
-              {msg("Bot profile")}
-            </h3>
-            {!bot && (
-              <label>
-                {msg("Role template")}
-                <select
-                  value={index}
-                  onChange={(e) => choose(Number(e.target.value))}
-                >
-                  {templates.map((t, i) => (
-                    <option key={i} value={i}>
-                      {t.name || msg("Start from scratch")}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
+          <section className="bot-profile">
             <div className="bot-identity">
-              <label>
-                {msg("Bot avatar")}
+              <label className="bot-avatar-picker" title={msg("Bot avatar")}>
                 <select
+                  aria-label={msg("Bot avatar")}
                   name="avatar"
                   value={draft.avatar}
                   onChange={(e) =>
@@ -175,6 +199,7 @@ function Editor({ bot, close }: { bot?: BotDetail; close: () => void }) {
                     <option key={a}>{a}</option>
                   ))}
                 </select>
+                <ChevronDown size={16} aria-hidden="true" />
               </label>
               <label>
                 {msg("Bot name")}
@@ -182,6 +207,7 @@ function Editor({ bot, close }: { bot?: BotDetail; close: () => void }) {
                   autoFocus
                   required
                   name="name"
+                  placeholder={msg("Name your Bot")}
                   maxLength={32}
                   pattern="[\p{L}\p{N}_\-]+"
                   title={msg("Use letters, numbers, hyphens or underscores.")}
@@ -204,29 +230,55 @@ function Editor({ bot, close }: { bot?: BotDetail; close: () => void }) {
                 onChange={(e) => change({ role: e.target.value })}
               />
             </label>
-            <label>
-              {msg("Executor")}
-              <select
-                name="provider"
-                value={draft.provider}
-                onChange={(e) => change({ provider: e.target.value })}
-              >
-                <option value="codex">Codex</option>
-                <option value="claude">
-                  {msg("Claude Code · File tools only")}
-                </option>
-              </select>
-            </label>
+            <div
+              className="bot-executor"
+              role="radiogroup"
+              aria-label={msg("Executor")}
+            >
+              <span>{msg("Executor")}</span>
+              <div>
+                {["codex", "claude"].map((id) => (
+                  <label key={id}>
+                    <input
+                      type="radio"
+                      name="provider"
+                      value={id}
+                      checked={draft.provider === id}
+                      onChange={() => change({ provider: id })}
+                    />
+                    {draft.provider === id && (
+                      <Check size={15} aria-hidden="true" />
+                    )}
+                    {provider(id)}
+                  </label>
+                ))}
+              </div>
+            </div>
+            {draft.provider === "claude" && (
+              <small className="bot-tool-note">
+                {msg("Claude Code uses file tools only.")}
+              </small>
+            )}
           </section>
-          <BotFolders
-            folders={folders}
-            change={setFolders}
-            claude={draft.provider === "claude"}
-          />
-          <details className="bot-options">
+          <details className="bot-options" onToggle={reveal}>
+            <summary>
+              <FolderOpen size={17} aria-hidden="true" />
+              <span>{msg("Working folders")}</span>
+              <small title={folders[0]?.path}>{folderSummary}</small>
+              <ChevronDown size={16} aria-hidden="true" />
+            </summary>
+            <BotFolders
+              folders={folders}
+              change={setFolders}
+              claude={draft.provider === "claude"}
+            />
+          </details>
+          <details className="bot-options" onToggle={reveal}>
             <summary>
               <Settings2 size={17} aria-hidden="true" />
-              {msg("Advanced settings")}
+              <span>{msg("Advanced settings")}</span>
+              <small>{msg("Routing, memory and limits")}</small>
+              <ChevronDown size={16} aria-hidden="true" />
             </summary>
             <div className="bot-extra">
               <label className="bot-auto">
@@ -252,14 +304,15 @@ function Editor({ bot, close }: { bot?: BotDetail; close: () => void }) {
               <DailyLimits bot={bot} />
             </div>
           </details>
-          {bot && (
-            <p className="muted">
-              {msg(
-                "Changing the executor, folders or access starts a new chat session. Other edits keep the current session. History stays available.",
-              )}
-            </p>
-          )}
         </div>
+        {resetsContext && (
+          <div className="bot-context-note" role="status">
+            <Info size={16} aria-hidden="true" />
+            {msg(
+              "Your next message will start a fresh CLI session. Chat history stays available.",
+            )}
+          </div>
+        )}
         <BotActions close={close} create={!bot} />
       </Form>
     </Modal>
