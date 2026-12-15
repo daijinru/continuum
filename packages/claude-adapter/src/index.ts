@@ -1,7 +1,8 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline";
 import { promisify } from "node:util";
 import type {
@@ -10,7 +11,38 @@ import type {
   TokenCounts,
 } from "../../agent-core/src/index.ts";
 
-function environment() {
+const loginKeys = [
+  "ANTHROPIC_AUTH_TOKEN",
+  "ANTHROPIC_API_KEY",
+  "CLAUDE_CODE_OAUTH_TOKEN",
+];
+const connectionKeys = [...loginKeys, "ANTHROPIC_BASE_URL"];
+
+// --restricted skips user settings as well as project settings. Desktop launches
+// may lack shell exports. Keep credentials and the endpoint from one source.
+function userLogin(): NodeJS.ProcessEnv {
+  if (connectionKeys.some((key) => process.env[key] !== undefined)) return {};
+  const dir = process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
+  if (!isAbsolute(dir)) return {};
+  try {
+    const settings = readFileSync(join(dir, "settings.json"), "utf8");
+    const values = JSON.parse(settings)?.env;
+    if (!values || !loginKeys.some((key) => values[key])) return {};
+    const auth: NodeJS.ProcessEnv = {};
+    for (const key of connectionKeys) {
+      const value = values[key];
+      if (value === undefined) continue;
+      if (typeof value !== "string" || value.includes("\0")) return {};
+      auth[key] = value;
+    }
+    return auth;
+  } catch {
+    // A missing or unreadable file still allows native Claude sign-in.
+    return {};
+  }
+}
+
+function cliEnvironment() {
   return {
     ...process.env,
     PATH: [
@@ -20,9 +52,13 @@ function environment() {
   };
 }
 
+function authenticatedEnvironment() {
+  return { ...cliEnvironment(), ...userLogin() };
+}
+
 const exec = promisify(execFile);
 export async function checkClaude() {
-  const options = { env: environment(), timeout: 5000 };
+  const options = { env: cliEnvironment(), timeout: 5000 };
   let version = "";
   try {
     version = (await exec("claude", ["--version"], options)).stdout
@@ -43,7 +79,7 @@ export async function checkClaude() {
     const auth = await exec(
       "claude",
       ["--restricted", "--safe-mode", "auth", "status", "--json"],
-      options,
+      { ...options, env: authenticatedEnvironment() },
     );
     if (JSON.parse(auth.stdout).loggedIn !== true) throw Error();
     return {
@@ -132,7 +168,7 @@ export async function interpretClaude(
     ],
     {
       cwd,
-      env: environment(),
+      env: authenticatedEnvironment(),
       timeout: 75000,
       killSignal: "SIGKILL",
       maxBuffer: 512_000,
@@ -223,7 +259,7 @@ export class ClaudeAdapter implements AgentAdapter {
       ],
       {
         cwd: c.workspace,
-        env: environment(),
+        env: authenticatedEnvironment(),
         stdio: ["pipe", "pipe", "ignore"],
       },
     );

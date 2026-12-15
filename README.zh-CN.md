@@ -32,6 +32,8 @@
 2. 在「设置 → 执行连接」点「检查 Claude Code」，确认命令可用且已登录。把「默认执行器」改为 Claude Code，点「保存执行器设置」。
 3. 主 Bot 的对话、热榜筛选（包括已有关注）和新委托都会使用 Claude Code。已有委托续跑和定时重跑时沿用原执行器。想用 Codex 写代码，可以为自定义 Bot 或手动新建的目标选择 Codex。调用失败时不会自动切换执行器。
 
+如果终端已登录但桌面端显示「连接不可用」，请先点「检查 Claude Code」刷新。桌面端会优先使用启动时的认证和服务地址。两者都未设置时，会从用户级 `~/.claude/settings.json`（或绝对路径 `CLAUDE_CONFIG_DIR` 下的 `settings.json`）的 `env` 读取已有的 `ANTHROPIC_AUTH_TOKEN`、`ANTHROPIC_API_KEY` 或 `CLAUDE_CODE_OAUTH_TOKEN`，并沿用同一配置的 `ANTHROPIC_BASE_URL`。这些值仅传给 Claude 子进程。请勿把密钥写入项目文件。连接检查不会发送模型请求。
+
 选择 Claude 会将相应内容发给本机 Claude Code 使用的模型，消耗其额度。消息理解在临时目录中进行，禁用文件工具，不保存 CLI 会话。委托执行支持图片、续跑和在委托目录内直接读写文件，暂不支持终端命令、网页浏览、MCP 和交互审批。需要运行测试或访问网站的委托请使用 Codex。Claude 执行中工作台意外重启时，请先核对结果，避免重复执行。
 
 ### 连接本机的 Codex CLI

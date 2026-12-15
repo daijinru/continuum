@@ -30,6 +30,8 @@ Continuum is a local workspace for giving assignments, checking progress, and re
 2. In **Settings → Executor connections**, click **Check Claude Code** to verify the command and sign-in. Choose **Claude Code** under **Default executor** and click **Save executor settings**.
 3. Main Bot uses Claude Code for chat, Trending filtering (including existing watches) and new assignments. Existing work keeps its executor for follow-ups and scheduled runs. To use Codex for coding, choose it for a custom Bot or a manually created goal. Failures never switch CLIs automatically.
 
+If the terminal is signed in but the desktop reports an unavailable connection, click **Check Claude Code** to refresh. An explicit credential or endpoint in the launch environment takes precedence. When both are absent, Continuum checks the `env` section of the user's `~/.claude/settings.json` (or `settings.json` under an absolute `CLAUDE_CONFIG_DIR`). It passes `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` and the same configuration's `ANTHROPIC_BASE_URL` only to Claude child processes. Keep secrets out of project files. The check does not send a model request.
+
 Claude Code sends the selected content to its model and uses its own quota. Interpretation runs in a temporary directory without file tools or saved CLI sessions. Assignments support images, session resume and direct file reads and edits in the assignment folder. Shell commands, browsing, MCP and interactive approvals are unavailable. Choose Codex for running tests or visiting websites. If Continuum restarts during a Claude run, verify the outcome before starting more work.
 
 ### Connect a local Codex CLI
