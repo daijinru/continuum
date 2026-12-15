@@ -328,6 +328,14 @@ export function Goal({ id }: { id: string }) {
             {task.run && <a href={"#run/"+task.run}>{msg("Run details")}</a>}
             {task.status==="waiting"?<small>{msg(g.coordinating?"Waiting for earlier steps":"Not started")}</small>:<Badge value={task.status}/>}
           </div>)}
+          {g.teamPause && <div className="panel">
+            <strong>{msg("Open point from @{0}", g.teamPause.name)}</strong>
+            <p>{g.teamPause.question}</p>
+            <p className="meta">{msg("Continue only if the team can finish without an answer. Completed steps will be kept.")}</p>
+            <Action className="primary" run={() => api("/goals/" + id + "/continue-team", { run: g.teamPause.run })}>
+              {msg("Continue with existing reports")}
+            </Action>
+          </div>}
         </section>}
         <div className="goal-controls">
           {live ? (
@@ -336,7 +344,7 @@ export function Goal({ id }: { id: string }) {
             <Action
               className="primary"
               disabled={
-                g.coordinating || !runs.data ||
+                g.coordinating || !!g.teamPause || !runs.data ||
                 !isActive ||
                 (g.arrangement && g.arrangement.mode !== "work")
               }

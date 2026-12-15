@@ -47,7 +47,7 @@ import {
   reports,
 } from "../../../packages/briefing/src/index.ts";
 import { modelCatalog, selectModel } from "../../../packages/codex-adapter/src/models.ts";
-import { botTasks, pendingPlan } from "./bot-tasks.ts";
+import { teamDetails, pendingPlan, continueTeam } from "./bot-tasks.ts";
 import { mainBotView, saveMainBot, updateSettings } from "./main-bot.ts";
 import { conversations,newConversation,updateConversation } from "./bot-conversations.ts";
 import { listBots, saveBot, botDetail, messageBot } from "./bots.ts";
@@ -488,9 +488,13 @@ export async function createServer(
     }
     return s.goal(id);
   });
+  post("/goals/:id/continue-team", ({ id, body }) => {
+    const { run } = z.object({ run: z.string().uuid() }).strict().parse(body);
+    return continueTeam(db, id, run);
+  });
   get("/goals/:id", ({ id }) => ({
     ...s.goal(id),
-    tasks:botTasks(db,id),
+    ...teamDetails(db, id),
     coordinating:!!pendingPlan(db,id),
     connectorSource: decisionsForGoal(db, id),
     approvalGrant: s.goalGrant(id),

@@ -16,6 +16,8 @@ export const chinese = {
   "Steps in a shared project run one at a time.": "同一项目中的步骤会依次执行。",
   "Stopped at @{0}. Dependent steps were not started.": "协作在 @{0} 处停止，依赖这一步的任务未启动。",
   "Wait for the Bot assignment to finish.": "请等待 Bot 协作完成。",
+  "This team step cannot be continued.": "这一步当前无法继续，请检查最新分工。",
+  "Continuing with @{0}’s report. The open point remains unverified.": "已保留 @{0} 的报告并继续协作，所提问题仍待核实。",
   "Waiting for earlier steps": "等待前序步骤",
   "Send images to one Bot at a time.": "带图片的委托请一次发给一个 Bot。",
   "Unknown Bot. Choose a Bot from the list.": "找不到这个 Bot，请从列表选择。",
