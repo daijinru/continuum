@@ -11,7 +11,7 @@ import {
   rmSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { createServer } from "../apps/api/src/server.ts";
 import { uid } from "../apps/api/src/db.ts";
 import type { Context } from "../packages/agent-core/src/index.ts";
@@ -185,6 +185,285 @@ test("only opted-in Bot roles are offered to the interpreter, never notes", asyn
   assert.equal(calls, 1);
   await f.api.worker.tick();
   assert.equal(f.api.s.run(f.runs[0].id).provider, "claude");
+});
+
+const teamWork = (ids: string[]) => ({
+  type: "work" as const,
+  target: "",
+  text: "评审登录流程",
+  cadence: "once" as const,
+  at: "",
+  notify: "always" as const,
+  team: ids.map((botId, i) => ({ botId, task: "分工 " + i, parallel: false })),
+});
+
+test("one plain-language assignment coordinates five opted-in Bots with the original brief across restarts", async (t) => {
+  const f = await fixture(t);
+  const path = realpathSync(mkdtempSync(join(f.api.db.home, "team-")));
+  const names = ["产品", "架构", "开发", "审查", "汇总"];
+  const ids: string[] = [];
+  for (const name of names)
+    ids.push(
+      await f.request("/bots", {
+        ...profile,
+        name,
+        role: name,
+        automatic: true,
+        memory: "notes-" + name,
+        provider: name === "开发" ? "codex" : "claude",
+        folders: [{ path, writable: name === "开发" }],
+      }),
+    );
+  await f.request("/bots", { ...profile, name: "Private" });
+  let calls = 0;
+  f.api.conversation.route = async (input) => {
+    calls++;
+    assert.equal(input.allowTeam, true);
+    assert.deepEqual(new Set(input.bots?.map((b) => b.id)), new Set(ids));
+    assert.doesNotMatch(JSON.stringify(input.bots), /notes-|Private/);
+    return [{ ...teamWork(ids), project: "?" }];
+  };
+  const message = {
+    key: uid(),
+    text: "组织团队评审登录流程，只读，保留编号 TEAM-001。",
+  };
+  await f.request("/conversation/messages", message);
+  await f.request("/conversation/messages", message);
+  assert.equal(calls, 1);
+  const [goal] = await f.request("/goals");
+  assert.equal((await f.request("/goals")).length, 1);
+  const ack = f.api.db.must(
+    "SELECT body FROM main_messages WHERE kind='ack'",
+  ).body;
+  assert.match(ack, /@产品 → @架构 → @开发 → @审查 → @汇总/);
+  assert.match(ack, /分工 4/);
+  for (let i = 0; i < names.length; i++) {
+    if (i === 2) await f.restart();
+    await f.api.worker.tick();
+    assert.equal(f.runs.length, i + 1);
+    const run = f.runs[i];
+    assert.equal(run.workspace, path);
+    assert.equal(f.api.s.run(run.id).provider, i === 2 ? "codex" : "claude");
+    assert.ok(run.instruction.includes(message.text));
+    assert.ok(run.instruction.includes("分工 " + i));
+    assert.deepEqual(run.instruction.match(/notes-\S+/g), [
+      "notes-" + names[i],
+    ]);
+    for (let j = 0; j < i; j++)
+      assert.ok(run.instruction.includes("result-" + j));
+    finish(run, "result-" + i);
+  }
+  await f.api.worker.tick();
+  await f.api.worker.tick();
+  const details = await f.request("/goals/" + goal.id);
+  assert.equal(details.coordinating, false);
+  assert.deepEqual(
+    details.tasks.map((t: { name: string }) => t.name),
+    names,
+  );
+  const results = f.api.db.all(
+    "SELECT body FROM main_messages WHERE kind='result'",
+  );
+  assert.equal(results.length, 1);
+  for (const name of names) assert.ok(results[0].body.includes("@" + name));
+});
+
+test("a team recognizes its shared project folder under a different display name", async (t) => {
+  const f = await fixture(t);
+  const path = realpathSync(mkdtempSync(join(f.api.db.home, "project-")));
+  const project = f.api.db.workspace(path, "Demo workspace");
+  const ids: string[] = [];
+  for (const name of ["A", "B"])
+    ids.push(
+      await f.request("/bots", {
+        ...profile,
+        name,
+        automatic: true,
+        folders: [{ path, writable: false }],
+      }),
+    );
+  const text = "请团队评审 " + basename(path) + " 项目";
+  f.api.conversation.route = async () => [
+    { ...teamWork(ids), text, project: basename(path) },
+  ];
+  await f.api.conversation.send({ key: uid(), text });
+  const tasks = f.api.db.all("SELECT workspace_id FROM goals");
+  assert.deepEqual(
+    tasks.map((row) => row.workspace_id),
+    [project.id, project.id],
+  );
+});
+
+test("automatic teams wait for their stage, stop on failure and keep unrelated roles out", async (t) => {
+  const f = await fixture(t);
+  const ids = [];
+  for (const name of ["A", "B", "C", "D"])
+    ids.push(await f.request("/bots", { ...profile, name, automatic: true }));
+  const work = teamWork(ids.slice(0, 3));
+  work.team[1].parallel = true;
+  f.api.conversation.route = async () => [work];
+  await f.api.conversation.send({ key: uid(), text: "分析反馈并对比两个方案" });
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 2);
+  finish(f.runs[0]);
+  f.runs[1].emit({ key: "failed", type: "run.failed", title: "failed" });
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 2);
+  assert.match(
+    f.api.db.must("SELECT body FROM main_messages WHERE kind='problem'").body,
+    /@B[\s\S]*failed/,
+  );
+  assert.equal(f.api.db.all("SELECT * FROM bot_tasks").length, 3);
+});
+
+test("a question from the final Bot stays with its thread instead of failing the team", async (t) => {
+  const f = await fixture(t);
+  const a = await f.request("/bots", { ...profile, automatic: true });
+  const b = await f.request("/bots", {
+    ...profile,
+    name: "编辑",
+    automatic: true,
+  });
+  f.api.conversation.route = async () => [teamWork([a, b])];
+  await f.api.conversation.send({ key: uid(), text: "请评审后汇总" });
+  await f.api.worker.tick();
+  finish(f.runs[0], "方案可行");
+  await f.api.worker.tick();
+  const last = f.runs[1];
+  last.emit({
+    key: "summary",
+    type: "agent.message",
+    title: "初步结论",
+    data: { phase: "final_answer", followup: "交付给谁？" },
+  });
+  last.emit({ key: "done", type: "run.completed", title: "done" });
+  await f.api.worker.tick();
+  const question = f.api.db.must(
+    "SELECT id,kind,body FROM main_messages WHERE origin LIKE 'plan:%'",
+  );
+  assert.equal(question.kind, "question");
+  assert.match(question.body, /初步结论[\s\S]*交付给谁/);
+  f.api.conversation.route = async (input) => {
+    assert.equal(input.followup?.run, last.id);
+    assert.equal(input.allowTeam, undefined);
+    return [
+      {
+        type: "supply",
+        target: input.followup!.goal,
+        text: "",
+        cadence: "once",
+        at: "",
+        notify: "always",
+      },
+    ];
+  };
+  await f.api.conversation.send({
+    key: uid(),
+    replyTo: question.id,
+    text: "交给产品团队",
+  });
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 3);
+  assert.equal(f.runs[2].thread, f.api.s.run(last.id).thread_id);
+  assert.match(f.runs[2].instruction, /交给产品团队/);
+});
+
+test("team plans fail closed on invalid members, incompatible projects and scheduled work", async (t) => {
+  const f = await fixture(t);
+  const path = realpathSync(mkdtempSync(join(f.api.db.home, "shared-")));
+  const workspaceId = f.api.db.workspace(path).id;
+  const a = await f.request("/bots", {
+    ...profile,
+    name: "A",
+    automatic: true,
+  });
+  const b = await f.request("/bots", {
+    ...profile,
+    name: "B",
+    automatic: true,
+  });
+  const c = await f.request("/bots", {
+    ...profile,
+    name: "C",
+    automatic: true,
+    folders: [
+      { path: mkdtempSync(join(f.api.db.home, "other-")), writable: false },
+    ],
+  });
+  const hidden = await f.request("/bots", { ...profile, name: "Private" });
+  const pair = teamWork([a, b]);
+  for (const work of [
+    teamWork([a]),
+    teamWork([a, a]),
+    teamWork([a, hidden]),
+    teamWork([a, c]),
+    teamWork([a, uid()]),
+    { ...pair, cadence: "daily" as const },
+    { ...pair, botId: a },
+  ]) {
+    f.api.conversation.route = async (input) => {
+      assert.deepEqual(
+        input.bots?.map((bot) => bot.id),
+        [a, b],
+      );
+      return [work];
+    };
+    await assert.rejects(
+      f.api.conversation.send({ key: uid(), text: work.text, workspaceId }),
+      /协作|组队|工作目录/,
+    );
+  }
+  assert.equal(f.api.db.all("SELECT * FROM goals").length, 0);
+  assert.equal(f.api.db.all("SELECT * FROM user_messages").length, 0);
+});
+
+test("choosing a project retains the plan but rechecks each Bot's opt-in", async (t) => {
+  const f = await fixture(t);
+  const workspaceId = f.api.db.workspace(
+    mkdtempSync(join(f.api.db.home, "choice-")),
+  ).id;
+  const a = await f.request("/bots", {
+    ...profile,
+    name: "A",
+    automatic: true,
+  });
+  const b = await f.request("/bots", {
+    ...profile,
+    name: "B",
+    automatic: true,
+  });
+  f.api.conversation.route = async () => [
+    { ...teamWork([a, b]), project: "?" },
+  ];
+  await f.api.conversation.send({
+    key: uid(),
+    text: "评审项目中的登录流程，给出综合报告",
+  });
+  const question = f.api.db.must(
+    "SELECT id FROM main_messages WHERE kind='project'",
+  );
+  await f.request(
+    "/bots/" + b,
+    { ...profile, name: "B", automatic: false },
+    "PATCH",
+  );
+  const choose = () =>
+    f.api.conversation.resolveProject(question.id, {
+      kind: "select",
+      workspaceId,
+    });
+  assert.throws(choose, /自动分派/);
+  assert.equal(f.api.db.all("SELECT * FROM goals").length, 0);
+  await f.request(
+    "/bots/" + b,
+    { ...profile, name: "B", automatic: true },
+    "PATCH",
+  );
+  choose();
+  choose();
+  assert.equal(f.api.db.all("SELECT * FROM bot_tasks").length, 2);
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 1);
 });
 
 test("one plan runs parallel stages once, pauses, restarts and hands off just their results", async (t) => {

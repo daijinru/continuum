@@ -592,3 +592,65 @@ test("one Bot switches conversations, drafts and read-only archives at phone wid
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("a plain main chat request shows team roles, progress and one combined delivery", async ({
+  page,
+}) => {
+  const home = mkdtempSync(join(tmpdir(), "bot-team-"));
+  const server = await createServer({ home, worker: false, seed: false });
+  try {
+    const team = ["分析员", "编辑"].map((name, i) => ({
+      botId: saveBot(server.db, {
+        name,
+        role: name,
+        automatic: true,
+        provider: "claude",
+      }),
+      task: i ? "整理分析结果" : "提取关键数据",
+      parallel: false,
+    }));
+    server.conversation.route = async () => [
+      {
+        type: "work",
+        team,
+        text: "整理反馈",
+        target: "",
+        at: "",
+        cadence: "once",
+        notify: "always",
+      },
+    ];
+    server.s.adapters.claude.start = async (c) => {
+      c.reference(c.id, c.id);
+      c.emit({ key: "start", type: "run.started", title: "start" });
+      c.emit({
+        key: "reply",
+        type: "agent.message",
+        title: c.instruction.includes("分析完成") ? "汇总完成" : "分析完成",
+      });
+      c.emit({ key: "done", type: "run.completed", title: "done" });
+    };
+    const url = await server.app.listen({ host: "127.0.0.1", port: 0 });
+    await page.goto(url + "/#chat");
+    const input = page.getByRole("textbox", { name: "发到主对话" });
+    await input.fill("请分工分析这批反馈并汇总成一份报告");
+    await input.press("Meta+Enter");
+    await expect(page.getByText(/已安排协作.*@分析员.*@编辑/)).toBeVisible();
+    await expect(page.getByText(/提取关键数据/)).toBeVisible();
+    await server.worker.tick();
+    await server.worker.tick();
+    await server.worker.tick();
+    await expect(page.getByText("汇总完成", { exact: false })).toBeVisible();
+    const result = page.locator('.chat-message[data-kind="result"]');
+    await result.getByRole("button", { name: "关联记录" }).click();
+    await result.locator('a[href^="#goal/"]').click();
+    await expect(page.getByRole("heading", { name: "Bot 分工" })).toBeVisible();
+    await expect(page.getByText("1 · @分析员")).toBeVisible();
+    await expect(page.getByText("2 · @编辑")).toBeVisible();
+  } finally {
+    const closing = server.app.close();
+    server.app.server.closeAllConnections();
+    await closing;
+    rmSync(home, { recursive: true, force: true });
+  }
+});

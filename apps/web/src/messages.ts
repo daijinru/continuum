@@ -93,7 +93,7 @@ export const chinese = {
   "Bot tasks": "Bot 分工",
   "Waiting for earlier steps": "等待前序步骤",
   "Not started": "未启动",
-  "Let main chat assign matching work automatically": "允许主会话按职责自动分派新委托",
+  "Let main chat assign matching work and form teams automatically": "允许主会话按职责自动分派新委托和组队",
   "New Bot": "新建 Bot",
   "Edit Bot": "编辑 Bot",
   "Bot name": "Bot 名称",

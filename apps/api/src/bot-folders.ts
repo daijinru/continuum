@@ -74,7 +74,7 @@ function writeFolders(db: Store, id: string, folders: BotFolder[]) {
   }
 }
 
-export function checkDestination(
+function destinationError(
   folders: ReturnType<typeof botFolders>,
   workspace?: string,
 ) {
@@ -82,11 +82,21 @@ export function checkDestination(
   const target = workspace
     ? folders.find((f) => f.id === workspace)
     : folders[0];
-  if (!target) throw new Problem(say("Select a folder assigned to this Bot."));
+  if (!target) return say("Select a folder assigned to this Bot.");
   if (!target.writable && folders.some((f) => f.writable))
-    throw new Problem(
-      say("Choose a writable primary folder for mixed access."),
-    );
+    return say("Choose a writable primary folder for mixed access.");
+}
+
+export function canUseProject(db: Store, botId: string, project: string) {
+  return !destinationError(botFolders(db, botId), project);
+}
+
+export function checkDestination(
+  folders: ReturnType<typeof botFolders>,
+  workspace?: string,
+) {
+  const error = destinationError(folders, workspace);
+  if (error) throw new Problem(error);
 }
 
 // Never expand an existing CLI session's access when the Bot is edited.
