@@ -40,11 +40,13 @@ export function BotFolders({
   }
   return (
     <section className="bot-folders" aria-label={msg("Working folders")}>
-      <h3>
-        <FolderOpen size={17} aria-hidden="true" />
-        {msg("Working folders")}
-        {folders.length > 0 && <span>{folders.length}</span>}
-      </h3>
+      {main && (
+        <h3>
+          <FolderOpen size={17} aria-hidden="true" />
+          {msg("Working folders")}
+          {folders.length > 0 && <span>{folders.length}</span>}
+        </h3>
+      )}
       <small>
         {msg(
           folders.length

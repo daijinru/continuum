@@ -13,22 +13,26 @@ test("create and reopen a Bot with its own CLI and notes", async ({ page }) => {
     .getByRole("textbox", { name: "职责", exact: true })
     .fill("整理报告");
   await page.getByText("高级设置", { exact: true }).click();
+  await page
+    .getByRole("checkbox", { name: "允许主会话按职责自动分派新委托" })
+    .check();
   await page.getByLabel("每日运行上限").fill("3");
   await page.getByLabel("每日 token 阈值").fill("5000");
   await page.getByLabel("专属记忆").fill("先给结论");
-  await page.getByRole("combobox", { name: "执行方式" }).selectOption("claude");
+  await page.getByRole("radio", { name: "Claude Code" }).check();
   await page.getByRole("button", { name: "创建 Bot" }).click();
   await expect(page.getByPlaceholder("发消息给 编辑")).toBeVisible();
   await page.reload();
   await expect(page.getByText("整理报告")).toBeVisible();
   await page.getByRole("button", { name: "编辑 Bot" }).click();
   await page.getByText("高级设置", { exact: true }).click();
+  await expect(
+    page.getByRole("checkbox", { name: "允许主会话按职责自动分派新委托" }),
+  ).toBeChecked();
   await expect(page.getByLabel("每日运行上限")).toHaveValue("3");
   await expect(page.getByLabel("每日 token 阈值")).toHaveValue("5000");
   await expect(page.getByLabel("专属记忆")).toHaveValue("先给结论");
-  await expect(page.getByRole("combobox", { name: "执行方式" })).toHaveValue(
-    "claude",
-  );
+  await expect(page.getByRole("radio", { name: "Claude Code" })).toBeChecked();
   await page.keyboard.press("Escape");
   await page.goto("/#chat");
   const editor = page.getByRole("textbox", { name: "发到主对话" });
@@ -54,9 +58,7 @@ test("template suggestions are editable and survive reload without starting a jo
   const template = page.getByLabel("角色模板");
   await page.getByLabel("Bot 名称").fill("草稿");
   await template.selectOption({ label: "代码审查员" });
-  await expect(page.getByRole("combobox", { name: "执行方式" })).toHaveValue(
-    "claude",
-  );
+  await expect(page.getByRole("radio", { name: "Claude Code" })).toBeChecked();
   await expect(
     page.getByRole("textbox", { name: "职责", exact: true }),
   ).toHaveValue(/回归/);
@@ -87,6 +89,7 @@ test("combine a project with a local folder and switch primary without granting 
     await page.goto(url + "/#chat");
     await page.getByRole("button", { name: "新建 Bot" }).click();
     await page.getByLabel("角色模板").selectOption({ label: "研发工程师" });
+    await page.getByText("工作目录", { exact: true }).click();
     await page
       .getByRole("combobox", { name: "已授权项目" })
       .selectOption(project.path);
@@ -109,13 +112,29 @@ test("combine a project with a local folder and switch primary without granting 
     expect(server.db.all("SELECT * FROM user_messages")).toHaveLength(0);
     expect(server.db.all("SELECT * FROM agent_runs")).toHaveLength(0);
     await page.getByRole("button", { name: "编辑 Bot" }).click();
+    await page.getByText("工作目录", { exact: true }).click();
     const access = page.getByRole("combobox", { name: /目录权限/ });
     await expect(access.first()).toHaveValue("rw");
     await expect(access.first()).toHaveAccessibleName(/notes/);
     await expect(access.last()).toHaveValue("ro");
+    const notice = page
+      .getByRole("status")
+      .filter({ hasText: "新的 CLI 会话" });
+    await expect(notice).toHaveCount(0);
+    await access.last().selectOption("rw");
+    await expect(notice).toBeVisible();
+    await access.last().selectOption("ro");
+    await expect(notice).toHaveCount(0);
+    await page.getByLabel("Bot 名称").fill("应用研发");
+    await page.getByRole("button", { name: "保存设置" }).click();
+    await expect(page.getByPlaceholder("发消息给 应用研发")).toBeVisible();
+    await page.reload();
+    await expect(page.getByPlaceholder("发消息给 应用研发")).toBeVisible();
     expect(server.db.projects()).toHaveLength(1);
   } finally {
-    await server.app.close();
+    const closing = server.app.close();
+    server.app.server.closeAllConnections();
+    await closing;
     rmSync(home, { recursive: true, force: true });
   }
 });
@@ -246,8 +265,25 @@ for (const [width, theme] of [
     await page.getByRole("button", { name: "编辑 Bot" }).click();
     const dialog = page.getByRole("dialog", { name: "编辑 Bot" });
     const save = dialog.getByRole("button", { name: "保存设置" });
+    const folders = dialog.getByText("工作目录", { exact: true });
+    await expect(folders).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByText("continuum · 读写")).toBeVisible();
+    await expect(dialog.locator(".bot-fields")).toHaveJSProperty(
+      "scrollTop",
+      0,
+    );
+    await expect(dialog.getByText("高级设置", { exact: true })).toBeInViewport({
+      ratio: 1,
+    });
     await capture("editor");
     await expect(save).toBeInViewport({ ratio: 1 });
+    await folders.click();
+    await expect(dialog.getByText("/Projects/continuum")).toBeInViewport({
+      ratio: 1,
+    });
+    await expect(save).toBeInViewport({ ratio: 1 });
+    await capture("folders");
+    await folders.click();
     await dialog.getByText("高级设置", { exact: true }).click();
     await dialog.getByLabel("每日 token 阈值").focus();
     await expect(dialog.getByLabel("每日 token 阈值")).toBeInViewport({
@@ -327,6 +363,28 @@ for (const [width, theme] of [
     await capture("single");
     await page.keyboard.press("Escape");
     await page.goto("/#chat");
+    if (width < 640)
+      await page.getByRole("button", { name: "切换导航" }).click();
+    await page.getByRole("button", { name: "新建 Bot" }).click();
+    const create = page.getByRole("dialog", { name: "新建 Bot" });
+    await create.getByLabel("角色模板").selectOption({ label: "研发工程师" });
+    await expect(create.getByLabel("Bot 名称")).toHaveValue("研发工程师");
+    await expect(
+      create.getByRole("button", { name: "创建 Bot" }),
+    ).toBeInViewport({ ratio: 1 });
+    await expect(create.getByText("高级设置", { exact: true })).toBeInViewport({
+      ratio: 1,
+    });
+    await create.getByLabel("Bot 名称").focus();
+    await capture("create");
+    await create.getByRole("radio", { name: "Codex" }).press("ArrowRight");
+    await expect(
+      create.getByRole("radio", { name: "Claude Code" }),
+    ).toBeChecked();
+    await expect(
+      create.getByText("Claude Code 仅可使用文件工具。"),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "主 Bot 设置" }).click();
     const main = page.getByRole("dialog", { name: "主 Bot 设置" });
     await expect(main.getByLabel("默认执行器")).toBeVisible();

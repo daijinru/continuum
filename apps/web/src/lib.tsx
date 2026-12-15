@@ -249,11 +249,13 @@ export const field = (f: FormData, key: string) =>
 export function Modal({
   className,
   title,
+  headerAction,
   close,
   children,
 }: {
   className?: string;
   title: string;
+  headerAction?: React.ReactNode;
   close: () => void;
   children: React.ReactNode;
 }) {
@@ -276,6 +278,7 @@ export function Modal({
       <section className="dialog">
         <div className="section-head">
           <h2>{title}</h2>
+          {headerAction}
           <button type="button" aria-label={msg("Close")} title={msg("Close")} onClick={close}><X size={17} /></button>
         </div>
         {children}
