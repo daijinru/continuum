@@ -431,7 +431,11 @@ test("Bot keeps the reading position across history pages and live updates in a 
       json: {
         data: {
           id: "long",
-          conversation: { id: "long-chat", title: "长对话", tokens: 123 },
+          conversation: {
+            id: "long-chat",
+            title: "长对话 " + latest,
+            tokens: 123,
+          },
           name: "长对话",
           folders: [],
           provider: "claude",
@@ -459,12 +463,28 @@ test("Bot keeps the reading position across history pages and live updates in a 
     .poll(() => log.evaluate((el) => el.scrollTop))
     .toBeGreaterThan(1000);
   await expect.poll(async () => Math.abs((await top()) - y)).toBeLessThan(5);
-  const sync = page.waitForResponse((r) => r.url().includes("since=10000"));
   latest++;
-  await page.evaluate(() =>
-    document.dispatchEvent(new Event("visibilitychange")),
-  );
-  await sync;
+  const watchScroll = await log.evaluateHandle((el) => {
+    let nearEnd = false;
+    const check = () => {
+      const gap = el.scrollHeight - el.clientHeight - el.scrollTop;
+      if (gap < el.clientHeight) nearEnd = true;
+    };
+    el.addEventListener("scroll", check);
+    document.dispatchEvent(new Event("visibilitychange"));
+    return () => {
+      el.removeEventListener("scroll", check);
+      return nearEnd;
+    };
+  });
+  // Wait for the update to render and the list to measure it. A jump that
+  // corrects itself on the next frame still interrupts reading.
+  await expect(page.getByText("长对话 10001", { exact: true })).toBeVisible();
+  const jumped = await watchScroll.evaluate(async (finish) => {
+    for (let i = 0; i < 4; i++) await new Promise<number>(requestAnimationFrame);
+    return finish();
+  });
+  expect(jumped).toBe(false);
   await expect(anchor).toBeInViewport();
   expect(Math.abs((await top()) - y)).toBeLessThan(5);
   expect(await log.locator("article").count()).toBeLessThan(40);
@@ -474,7 +494,16 @@ test("Bot keeps the reading position across history pages and live updates in a 
     await expect(log.getByText("问题 10001", { exact: true })).toBeInViewport({
       timeout: 500,
     });
+    const gap = await log.evaluate(
+      (el) => el.scrollHeight - el.clientHeight - el.scrollTop,
+    );
+    expect(gap).toBeLessThan(2);
   }).toPass({ timeout: 5000 });
+  latest++;
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
+  await expect(log.locator('[data-message-id="10002"]')).toBeInViewport();
 });
 
 test("one Bot switches conversations, drafts and read-only archives at phone width", async ({

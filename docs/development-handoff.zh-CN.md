@@ -37,7 +37,7 @@ Continuum 是一个面向单用户、优先支持 macOS 的本地委托工作台
 | 项目目录移动后重启 | 查看[服务](../apps/api/src/service.ts)的 `Service.recover`。[恢复测试](../tests/recovery.test.ts)在 Demo 等待审批时移动项目，重新打开数据库，再检查 API、旧审批和运行次数。[当时的启动故障](history/2026-11-23-spec-assessment.zh-CN.md#按优先级处理) |
 | 防止重复执行 | 查看[调度器](../apps/worker/src/index.ts)如何认领租约、生成执行键。[委托测试](../tests/commission.test.ts)重复提交同一请求，[重启测试](../tests/recovery.test.ts)复现已派发的时段在租约过期后再次被检查。 |
 | 消息、记忆与持久化 | [`migrations/007_main_conversation.sql`](../migrations/007_main_conversation.sql)：`main_messages` / `main_refs` 是单一消息流及委托关联；`main_tasks` 保存排期、最近尝试与最近成功；`main_observations` 是观察快照；`main_notified` 是已推荐记录。**已观察、已通知、用户已读是三件不同的事。** |
-| 消息发送、同步和翻历史 | [发送队列](../apps/web/src/conversation-outbox.ts)保留发送键和回复对象。[主对话](../apps/web/src/Conversation.tsx)合并分页和增量数据，[历史列表](../apps/web/src/ChatHistory.tsx)维护阅读位置。[同步接口](api.zh-CN.md#主对话同步)说明旧审批的状态变化如何回到已打开的页面。 |
+| 消息发送、同步和翻历史 | [发送队列](../apps/web/src/conversation-outbox.ts)保留发送键和回复对象。主对话和自定义 Bot 共用[分页与增量合并逻辑](../apps/web/src/useHistory.ts)和[滚动逻辑](../apps/web/src/HistoryViewport.tsx)。恢复阅读位置时，Virtuoso 可能误报已到底部。自动跟随新消息前，要确认页面实际离底部有多远。[同步接口](api.zh-CN.md#主对话同步)说明旧审批的状态变化如何回到已打开的页面。 |
 | 委托详情、简报与历史依据 | [委托详情](../apps/web/src/Goals.tsx)展示授权和交付记录。[今日简报](../apps/web/src/Feed.tsx)和[简报生成](../packages/briefing/src/index.ts)负责简报与历史快照。 |
 
 SQLite 由本机 API 单实例持有写连接。改执行链路时，核对同一条指令重试、并发到达、暂停或重启后的结果。各进程的职责和恢复时序见[架构与数据流](architecture.zh-CN.md)。
@@ -53,7 +53,7 @@ SQLite 由本机 API 单实例持有写连接。改执行链路时，核对同�
 | 一句话交代多件事、问进度、回复和断线后补读 | [主对话测试](../tests/main-conversation.test.ts)，运行 `node --test tests/main-conversation.test.ts`。调整下一次交付要求另见[委托测试](../tests/commission.test.ts)。 |
 | 同一委托跨轮授权，同项目下其他委托仍单独审批 | [委托授权测试](../tests/goal-approvals.test.ts)，运行 `node --test tests/goal-approvals.test.ts`。 |
 | 输入后立即显示、发送失败、审批折叠 | [主对话交互测试](../tests/browser/graphite.spec.ts)。 |
-| 长会话空闲、收到新消息、翻页时的阅读位置 | [同步测试](../tests/browser/conversation-sync.spec.ts)检查空闲时的请求数，[历史列表测试](../tests/browser/conversation-history.spec.ts)用 1,600 条示例消息检查渲染行数和阅读位置，也覆盖窄屏表单。 |
+| 长会话空闲、收到新消息、翻页时的阅读位置 | [同步测试](../tests/browser/conversation-sync.spec.ts)检查空闲时的请求数。[主对话测试](../tests/browser/conversation-history.spec.ts)和 [Bot 测试](../tests/browser/bots.spec.ts)用 1 万条示例消息检查渲染行数、翻页后能否保留阅读位置，以及停在底部时能否自动跟随新消息。 |
 
 运行上表的界面测试时，先 `pnpm build`，再运行 `pnpm test:e2e graphite.spec.ts conversation-sync.spec.ts conversation-history.spec.ts`。测试会启动隔离服务。运行完整浏览器套件时可用 `SCREENSHOT_DIR="$(mktemp -d)" pnpm test:e2e` 把截图写到临时目录。
 
