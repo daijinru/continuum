@@ -1,6 +1,7 @@
-import { botPlan, commissionPlan, pendingPlan, botTasks } from "./bot-tasks.ts";
+import { basename } from "node:path";
+import { acceptTeam, botPlan, commissionPlan, pendingPlan, botTasks } from "./bot-tasks.ts";
 import { mainBot } from "./main-bot.ts";
-import { botFolders, checkDestination } from "./bot-folders.ts";
+import { botFolders, canUseProject, checkDestination } from "./bot-folders.ts";
 import { mentionedBot, routingBots } from "./bots.ts";
 import { recordProjectMatch, type ProjectMatch } from "./project-memory-uses.ts";
 import { declaredAssignmentProject, projectSourceForAction, readsLocalRecords, requestsNextRecordBatch } from "./assignment-source.ts";
@@ -61,7 +62,7 @@ type AcceptedBrief = z.infer<typeof acceptedBrief>;
 // routing hints, which must be ignored when the user eventually answers.
 const pendingProjectAssignment = action.pick({
   target: true, text: true, at: true, cadence: true, dailyTimes: true, notify: true,
-  botId:true, project: true, assignmentName: true, workload: true, subject: true, activity: true, investigation: true,
+  botId:true, team:true, project: true, assignmentName: true, workload: true, subject: true, activity: true, investigation: true,
 }).extend({
   type: z.enum(["work", "reminder", "trending"]),
   clause: z.string().optional(),
@@ -469,6 +470,11 @@ export class MainConversation {
     const title = brief && !brief.request.includes(summary) && !brief.clarification?.includes(summary)
       ? (brief.request || brief.clarification || a.text).trimStart().split("\n", 1)[0].slice(0, 80)
       : summary;
+    if (a.team?.length) {
+      if (!immediate || a.cadence !== "once" || imageMessage || a.botId || a.target)
+        throw new Problem(say("Only new, immediate assignments can use automatic teams."));
+      return acceptTeam(this.s, a.team, brief?.request ?? a.text, a.assignmentName ?? title, project?.id);
+    }
     const bot = explicitBot ?? (a.type==="work" && a.botId
       ? db.must("SELECT bots.* FROM bots JOIN routing_bots ON bot_id=id WHERE id=?",a.botId) : undefined);
     if (bot) checkDestination(botFolders(db,bot.id),project?.id);
@@ -1058,6 +1064,7 @@ export class MainConversation {
             /GitHub.*Trending|热榜/i.test(g.title)),
       );
     const freshRequest = !reply && !b.focus && (!followup || possibleLegacyQuestion);
+    const canPlanTeam = freshRequest && !selection && !followup && !b.images?.length && !intake;
     const oneTimeChoice = freshRequest && declinesProjectLearning(text);
     const observeChoices = freshRequest && !oneTimeChoice && this.s.config().memoryMode !== "off" &&
       !!db.one("SELECT 1 FROM authorized_projects LIMIT 1");
@@ -1155,11 +1162,13 @@ export class MainConversation {
       const quoted = !alreadySelected && !separateFromProject ? reply : undefined;
       const history = selectionQuestion || selectedProject || separateFromProject ? []
         : quoted ? replyAncestors(db, quoted) : recent;
-      const bots = routingBots(db);
+      const bots = routingBots(db).filter(bot =>
+        !selectedProject || canUseProject(db, bot.id, selectedProject.id));
       const {role,memory:notes}=mainBot(db);
       const routing: Parameters<Interpret>[0] = {
         ...(role || notes ? {mainBot:{role,notes}}:{}),
         ...(bots.length ? {bots:bots.map(({id,name,role})=>({id,name,role}))} : {}),
+        ...(bots.length >= 2 && canPlanTeam ? {allowTeam:true} : {}),
         text,
         goals: catalog.goals.map(({ id, title, state }) => ({
           id, title, state,
@@ -1335,6 +1344,10 @@ export class MainConversation {
         if (!(e instanceof Problem) || e.statusCode !== 503) throw e;
       }
     }
+    if (actions.some(a => a.team?.length) &&
+        (!canPlanTeam || actions.length !== 1 || actions[0].type !== "work" ||
+          actions[0].at || actions[0].cadence !== "once" || actions[0].botId || actions[0].target))
+      throw new Problem(say("Only new, immediate assignments can use automatic teams."));
     if (b.images?.length) {
       const jobs = actions.filter(a => a.type === "work");
       if (jobs.length > 1 || (jobs.length && actions.some(a => a.clause && a.type !== "work"))) throw new Problem(say("Select the assignment that should receive the images."));
@@ -1349,7 +1362,9 @@ export class MainConversation {
     const briefs = new Map<Intent, AcceptedBrief>();
     for (const a of actions) {
       if (a.type !== "work") continue;
-      if (material?.kind === "complete" && intake) {
+      if (a.team?.length) {
+        briefs.set(a, { request: text });
+      } else if (material?.kind === "complete" && intake) {
         briefs.set(a,{request:intake.request, clarification:text});
       } else if (a.clause) {
         const sameClause = actions.filter(other => other.clause === a.clause);
@@ -1536,9 +1551,19 @@ export class MainConversation {
           }
           let project: Row | undefined = selectedProject;
           const useDefault = hint==="?" && !needsChoice && a.type==="work" && !a.botId && !remembered &&
-            db.one("SELECT 1 FROM bot_folders JOIN main_bot USING(bot_id)");
+            (a.team?.length
+              ? a.team.every(step => botFolders(db,step.botId).length)
+              : db.one("SELECT 1 FROM bot_folders JOIN main_bot USING(bot_id)"));
           if (!project && hint && !useDefault) {
             const matches = projects.filter((p) => sameName(p.name, hint));
+            // A project can have a display name different from its folder.
+            // Accept the folder name only for an unambiguous, shared default.
+            if (!matches.length && a.team?.length && !needsChoice && !remembered) {
+              const folders = projects.filter(p => sameName(basename(p.path), hint));
+              if (folders.length === 1 &&
+                  a.team.every(step => botFolders(db, step.botId)[0]?.id === folders[0].id))
+                matches.push(folders[0]);
+            }
             if (
               matches.length === 1 &&
               matches[0].enabled &&

@@ -287,7 +287,7 @@ function Editor({ bot, close }: { bot?: BotDetail; close: () => void }) {
                   name="automatic"
                   defaultChecked={bot?.automatic}
                 />
-                {msg("Let main chat assign matching work automatically")}
+                {msg("Let main chat assign matching work and form teams automatically")}
               </label>
               <label>
                 {msg("Bot memory")}

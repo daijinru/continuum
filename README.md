@@ -227,7 +227,11 @@ Set a daily run limit or token threshold in the Bot editor. Zero leaves that lim
 
 ### Coordinate several Bots
 
-Mention a Bot in main chat. Choose **Parallel task** or **Next step** to add another Bot, or type one step per line.
+**Automatic teams**. Enable automatic assignment in the advanced settings of at least two Bots and describe their responsibilities. Pick a project in main chat and describe the outcome. For example, “Have the team review first launch using the requirements and source code. Give me one proposal covering regression risks. Leave files unchanged.”
+
+Main Bot decides whether to form a team while interpreting the request. For a single immediate assignment needing complementary skills, it can select two to six distinct Bots, outline their tasks and ask one member to deliver the combined result. Each member receives the original request and the text results from all earlier stages. Main chat shows the plan and delivery. Open **Related records** to inspect each run. Each member uses its own allowance. Scheduled work, messages with images and follow-ups on existing assignments do not trigger automatic teams.
+
+**Manual teams**. Mention a Bot in main chat. Choose **Parallel task** or **Next step** to add another Bot, or type one step per line.
 
 ```text
 @Research Summarize these customer reports…
@@ -235,4 +239,4 @@ Mention a Bot in main chat. Choose **Parallel task** or **Next step** to add ano
 → @Analyst Compare both results and list open questions
 ```
 
-Unbound parallel tasks have independent folders. Steps using shared folders run in sequence to avoid simultaneous writes. Each stage receives the previous stage’s text results. Failures, missing replies and requests for input stop dependent work. Main chat receives one report. Assignment details link each run. The last Bot handles follow-ups. Send images to one Bot at a time.
+In manual plans, each stage receives only the previous stage’s text results. Both modes keep private chats separate and leave files in place. Unbound parallel tasks have independent folders. Shared project steps run in sequence to avoid simultaneous writes. Failures, missing replies and requests for input stop dependent work. The last Bot handles follow-ups.
