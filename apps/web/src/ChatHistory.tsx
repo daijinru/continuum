@@ -145,20 +145,26 @@ export default memo(function ChatHistory({
   );
 });
 
-function LongMessage({ text, messageId }: { text: string; messageId?: string }) {
+function LongMessage({ text, messageId, teamReporter }: { text: string; messageId?: string; teamReporter?: string }) {
   const [open, setOpen] = useRowState("full-text", false);
+  // Existing automatic deliveries store every member's response in order.
+  // Only split when the pinned final member's section is present.
+  const summary = teamReporter ? text.lastIndexOf("\n\n**@" + teamReporter + "**\n\n") : -1;
+  const hasSummary = summary > 0;
   const excerpt = text.split(/\n\s*\n/, 1)[0].slice(0, 360);
   return (
     <div className="long-message">
-      {!open && <Markdown messageId={messageId} text={text} excerpt={excerpt} />}
+      {hasSummary
+        ? <Markdown text={text.slice(summary + 2)} />
+        : !open && <Markdown messageId={messageId} text={text} excerpt={excerpt} />}
       <details className="read-more" open={open}>
         <summary
           onClick={(e) => {
             e.preventDefault();
             setOpen(!open);
           }}
-        >{msg("Read more")}</summary>
-        {open && <Markdown messageId={messageId} text={text} />}
+        >{hasSummary ? msg("Member reports") : msg("Read more")}</summary>
+        {open && <Markdown messageId={messageId} text={hasSummary ? text.slice(0, summary) : text} />}
       </details>
     </div>
   );
@@ -214,7 +220,7 @@ function Message({
           {m.projectName && <span className="selected-project">@{m.projectName}</span>}
           {m.quote && <Quote quote={m.quote} jump={jump} />}
           {m.body.length > 800 ? (
-            <LongMessage text={m.body} messageId={fileMessageId} />
+            <LongMessage text={m.body} messageId={fileMessageId} teamReporter={m.teamReporter} />
           ) : (
             <Markdown text={m.body} messageId={fileMessageId} />
           )}

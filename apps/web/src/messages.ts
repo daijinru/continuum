@@ -337,6 +337,7 @@ export const chinese = {
   "What would you like me to look after?": "有什么事要我照看？",
   "Give me an assignment or ask how your work is going.": "交代事情，或问问现有委托的进度。",
   "Read more": "阅读全文",
+  "Member reports": "查看成员分析",
   "Queued to send": "等待发送",
   "Sending…": "发送中…",
   "Sent": "已发送",

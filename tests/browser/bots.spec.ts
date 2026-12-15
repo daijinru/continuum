@@ -626,7 +626,9 @@ test("a plain main chat request shows team roles, progress and one combined deli
       c.emit({
         key: "reply",
         type: "agent.message",
-        title: c.instruction.includes("分析完成") ? "汇总完成" : "分析完成",
+        title: c.instruction.includes("分析完成")
+          ? "汇总完成，首要问题是缺少进度反馈。"
+          : "分析完成，以下是详细证据。".repeat(85),
       });
       c.emit({ key: "done", type: "run.completed", title: "done" });
     };
@@ -642,6 +644,10 @@ test("a plain main chat request shows team roles, progress and one combined deli
     await server.worker.tick();
     await expect(page.getByText("汇总完成", { exact: false })).toBeVisible();
     const result = page.locator('.chat-message[data-kind="result"]');
+    await expect(result).not.toContainText("以下是详细证据");
+    await result.getByText("查看成员分析").click();
+    await expect(result).toContainText("以下是详细证据");
+    await expect(result).toContainText("汇总完成");
     await result.getByRole("button", { name: "关联记录" }).click();
     await result.locator('a[href^="#goal/"]').click();
     await expect(page.getByRole("heading", { name: "Bot 分工" })).toBeVisible();

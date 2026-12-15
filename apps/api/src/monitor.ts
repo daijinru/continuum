@@ -86,7 +86,8 @@ export function processSampler(roots: () => Map<number, string>) {
 // command events it produces while carrying out that same step.
 export function conversationRunProgress(db: Store) {
   return db.all(`
-    SELECT r.id runId, g.title, coalesce(
+    SELECT r.id runId, CASE WHEN t.task_key IS NOT NULL
+      THEN '@' || p.name || ' · ' || g.description ELSE g.title END title, coalesce(
       (SELECT substr(e.title,1,240) FROM raw_events e WHERE e.run_id=r.id
        AND e.type='agent.message' AND trim(e.title)!=''
        AND coalesce(json_extract(e.payload,'$.delivery'),'')!='async'
@@ -100,6 +101,8 @@ export function conversationRunProgress(db: Store) {
       CASE r.status WHEN 'starting' THEN '正在启动' ELSE '执行中' END
     ) detail
     FROM agent_runs r JOIN goals g ON g.id=r.goal_id
+    LEFT JOIN bot_tasks t ON t.task_key=r.key AND t.goal_id=r.goal_id
+    LEFT JOIN bot_profiles p ON p.goal_id=t.goal_id
     WHERE r.finished IS NULL AND r.status IN ('starting','running') AND g.state='active'
     ORDER BY r.created,r.rowid`);
 }
@@ -116,7 +119,10 @@ export function conversationWorkStatus(db: Store, watching: ReadonlyMap<string, 
   }
 
   const active = new Set(watching.keys());
-  for (const run of db.all("SELECT goal_id FROM agent_runs WHERE finished IS NULL AND status IN ('starting','running')")) {
+  // Only the root is listed in My assignments and owns the team overview.
+  for (const run of db.all(`SELECT coalesce(t.root,r.goal_id) goal_id
+    FROM agent_runs r LEFT JOIN bot_tasks t ON t.goal_id=r.goal_id
+    WHERE r.finished IS NULL AND r.status IN ('starting','running')`)) {
     active.add(run.goal_id);
   }
   if (!active.size) return null;

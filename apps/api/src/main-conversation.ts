@@ -135,6 +135,9 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
         FROM notices GROUP BY goal_id
       )
       SELECT m.*, (SELECT p.name FROM agent_runs r JOIN bot_profiles p ON p.goal_id=r.goal_id WHERE m.origin='run:'||r.id AND r.id=substr(m.origin,5)) botName, picked.name projectName, a.goal_id approvalGoal,a.total approvalTotal,a.pending approvalPending,
+      CASE WHEN m.kind='result' AND m.origin GLOB 'plan:*' THEN
+        (SELECT p.name FROM bot_team_briefs b JOIN bot_profiles p ON p.goal_id=b.root
+         WHERE b.root=substr(m.origin,6)) END teamReporter,
       CASE WHEN original.id IS NOT NULL THEN json_object(
         'type','message','id',original.id,'role',original.role,'kind',original.kind,'created',original.created,
         'text',substr(coalesce(nullif(original.body,''),'@'||quotedProject.name,''),1,240),'origin',original.origin)

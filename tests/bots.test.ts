@@ -242,6 +242,12 @@ test("one plain-language assignment coordinates five opted-in Bots with the orig
     await f.api.worker.tick();
     assert.equal(f.runs.length, i + 1);
     const run = f.runs[i];
+    assert.deepEqual(await f.request("/conversation/work-status"), {
+      kind: "working", count: 1, targetId: goal.id,
+    });
+    const [progress] = await f.request("/conversation/run-progress");
+    assert.equal(progress.runId, run.id);
+    assert.ok(progress.title.startsWith("@" + names[i] + " · 分工 " + i));
     assert.equal(run.workspace, path);
     assert.equal(f.api.s.run(run.id).provider, i === 2 ? "codex" : "claude");
     assert.ok(run.instruction.includes(message.text));
@@ -266,6 +272,7 @@ test("one plain-language assignment coordinates five opted-in Bots with the orig
   );
   assert.equal(results.length, 1);
   for (const name of names) assert.ok(results[0].body.includes("@" + name));
+  assert.equal(await f.request("/conversation/work-status"), null);
 });
 
 test("a team recognizes its shared project folder under a different display name", async (t) => {
@@ -478,6 +485,9 @@ test("one plan runs parallel stages once, pauses, restarts and hands off just th
   const root = goals[0].id;
   await f.api.worker.tick();
   assert.equal(f.runs.length, 2);
+  assert.deepEqual(await f.request("/conversation/work-status"), {
+    kind: "working", count: 1, targetId: root,
+  });
   assert.notEqual(f.runs[0].workspace, f.runs[1].workspace);
   finish(f.runs[1], "result B");
   await f.api.worker.tick();
