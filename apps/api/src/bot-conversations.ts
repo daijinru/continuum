@@ -1,0 +1,103 @@
+import { z } from "zod";
+import { redact } from "../../../packages/agent-core/src/index.ts";
+import { type Store, now, uid, Problem } from "./db.ts";
+import { say } from "./language.ts";
+
+const fields = "id,title,updated,tokens,state='archived' archived";
+const order = "ORDER BY state,updated DESC,rowid DESC";
+export function conversations(db: Store, bot: string) {
+  db.must("SELECT id FROM custom_bots WHERE id=?", bot);
+  return db
+    .all(
+      `SELECT ${fields} FROM bot_conversations WHERE bot_id=? AND state<>'deleted' ${order}`,
+      bot,
+    )
+    .map((row) => ({ ...row, archived: !!row.archived }));
+}
+
+export function conversation(db: Store, bot: string, id?: string) {
+  const row =
+    id === undefined
+      ? db.must(
+          `SELECT ${fields} FROM bot_conversations WHERE bot_id=? AND state<>'deleted' ${order} LIMIT 1`,
+          bot,
+        )
+      : db.must(
+          `SELECT ${fields} FROM bot_conversations WHERE bot_id=? AND id=? AND state<>'deleted'`,
+          bot,
+          id,
+        );
+  return {
+    id: row.id,
+    title: row.title,
+    updated: row.updated,
+    tokens: row.tokens,
+    archived: !!row.archived,
+  };
+}
+
+export function newConversation(db: Store, bot: string, id: string = uid()) {
+  db.must("SELECT id FROM custom_bots WHERE id=?", bot);
+  db.run(
+    "INSERT INTO bot_conversations(id,bot_id,updated) VALUES(?,?,?)",
+    id,
+    bot,
+    now(),
+  );
+  return id;
+}
+
+const change = z.discriminatedUnion("action", [
+  z
+    .object({
+      id: z.string().uuid(),
+      action: z.literal("rename"),
+      title: z.string().trim().min(1).max(80),
+    })
+    .strict(),
+  z
+    .object({
+      id: z.string().uuid(),
+      action: z.enum(["archive", "restore", "delete"]),
+    })
+    .strict(),
+]);
+
+export function updateConversation(db: Store, bot: string, body: unknown) {
+  const input = change.parse(body);
+  const { id, action } = input;
+  conversation(db, bot, id);
+  if (action === "rename") {
+    db.run(
+      "UPDATE bot_conversations SET title=? WHERE id=?",
+      redact(input.title),
+      id,
+    );
+    return id;
+  }
+  if (
+    action !== "restore" &&
+    db.one(
+      `SELECT 1 FROM bot_conversation_goals c WHERE c.conversation_id=? AND (
+    EXISTS(SELECT 1 FROM agent_runs r WHERE r.goal_id=c.goal_id AND r.finished IS NULL) OR
+    EXISTS(SELECT 1 FROM user_messages u WHERE u.goal_id=c.goal_id AND u.status IN ('queued','dispatching'))
+  )`,
+      id,
+    )
+  )
+    throw new Problem(
+      say("Wait for the current Bot reply before editing."),
+      409,
+    );
+  const state = { archive: "archived", restore: "active", delete: "deleted" }[
+    action
+  ];
+  db.run("UPDATE bot_conversations SET state=? WHERE id=?", state, id);
+  if (action === "restore") return id;
+  // Keep runs and usage for auditing. Never reuse a removed conversation ID.
+  const next = db.one(
+    "SELECT id FROM bot_conversations WHERE bot_id=? AND state='active' ORDER BY updated DESC,rowid DESC LIMIT 1",
+    bot,
+  );
+  return next?.id ?? newConversation(db, bot);
+}

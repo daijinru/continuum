@@ -1,5 +1,18 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "Untitled conversation": "未命名会话",
+  "Back to Bot": "返回 Bot",
+  "New conversation": "新建会话",
+  "Conversations": "会话列表",
+  "Manage conversations": "管理会话",
+  "Conversation title": "会话标题",
+  "This conversation · {0} tokens": "本会话 · {0} tokens",
+  "Rename": "重命名",
+  "Archive": "归档",
+  "Restore": "恢复",
+  "Save title": "保存标题",
+  "Confirm deletion": "确认删除",
+  "Remove this conversation permanently? Run records and usage will be retained.": "删除后无法恢复此会话。运行记录和用量会保留。",
   "Bot profile": "基本信息",
   "Usage and limits": "用量与限额",
   "Shift + Enter for a new line": "Shift + Enter 换行",

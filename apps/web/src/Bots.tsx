@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { BotConversations, draftKey } from "./BotConversations.tsx";
 import { BotActions, DailyLimits } from "./BotSettings.tsx";
 import {
   Plus,
@@ -18,6 +19,7 @@ import { useHistoryViewport } from "./HistoryViewport.tsx";
 import { useHistory } from "./useHistory.ts";
 import {
   api,
+  Action,
   useApp,
   useData,
   dt,
@@ -298,10 +300,22 @@ export function BotNavigation({ current }: { current?: string }) {
   );
 }
 
-export function BotChat({ id }: { id: string }) {
+export function BotChat({
+  id,
+  conversationId,
+}: {
+  id: string;
+  conversationId?: string;
+}) {
   const { revision } = useApp();
   const { bot, error, rows, firstIndex, more, offline, loadEarlier, refresh } =
-    useHistory<BotDetail["messages"][number]>("/bots/" + id);
+    useHistory<BotDetail["messages"][number]>(
+      "/bots/" +
+        id +
+        (conversationId
+          ? "?conversationId=" + encodeURIComponent(conversationId)
+          : ""),
+    );
   const list = useRef<VirtuosoHandle>(null);
   const { viewport } = useHistoryViewport(list, firstIndex, {
     more,
@@ -314,13 +328,42 @@ export function BotChat({ id }: { id: string }) {
     seen.current = revision;
   }, [revision, refresh]);
   const [editing, set] = useState(false);
-  const [draft, write] = useState("");
+  const [draft, setDraft] = useState("");
+  const current = bot?.conversation;
+  const chatId = current?.id;
+  useEffect(() => {
+    if (!chatId) return;
+    setDraft(sessionStorage.getItem(draftKey(chatId)) || "");
+    if (!conversationId && location.hash === "#bots/" + id)
+      history.replaceState(null, "", "#bots/" + id + "/" + chatId);
+  }, [chatId, conversationId, id]);
+  function write(value: string) {
+    setDraft(value);
+    if (chatId) {
+      if (value) sessionStorage.setItem(draftKey(chatId), value);
+      else sessionStorage.removeItem(draftKey(chatId));
+    }
+  }
   const pending = useRef({ key: crypto.randomUUID(), text: "" });
   const composer = useRef<HTMLTextAreaElement>(null);
   const last = rows.at(-1);
   const busy =
     last && !["failed", "interrupted", "succeeded"].includes(last.status);
-  if (!bot) return <Status error={error} />;
+  // A queued turn may fail before it creates a run or a live event.
+  useEffect(() => {
+    if (last?.status !== "queued" && last?.status !== "dispatching") return;
+    const timer = setInterval(() => refresh.current(), 2500);
+    return () => clearInterval(timer);
+  }, [last?.status, refresh]);
+  if (!bot)
+    return (
+      <>
+        <Status error={error} />
+        {error && conversationId && (
+          <a href={"#bots/" + id}>{msg("Back to Bot")}</a>
+        )}
+      </>
+    );
   const suggestions = bot.folders.length
     ? [
         [
@@ -377,6 +420,7 @@ export function BotChat({ id }: { id: string }) {
           <SlidersHorizontal size={15} />
           {msg("Edit Bot")}
         </button>
+        {current && <BotConversations bot={id} current={current} />}
       </header>
       {!last ? (
         <div className="bot-log" role="log">
@@ -406,7 +450,7 @@ export function BotChat({ id }: { id: string }) {
                   type="button"
                   key={title}
                   title={text}
-                  disabled={!!draft.trim()}
+                  disabled={current?.archived || !!draft.trim()}
                   onClick={() => {
                     write(text);
                     composer.current?.focus();
@@ -460,60 +504,80 @@ export function BotChat({ id }: { id: string }) {
           )}
         />
       )}
-      <Form
-        onSubmit={async (f) => {
-          const text = field(f, "text").trim();
-          if (!text || busy) return;
-          if (pending.current.text !== text)
-            pending.current = { key: crypto.randomUUID(), text };
-          await api("/bots/" + id + "/messages", pending.current);
-          pending.current = { key: crypto.randomUUID(), text: "" };
-          write("");
-        }}
-      >
-        <div className="bot-compose">
-          <textarea
-            ref={composer}
-            name="text"
-            value={draft}
-            maxLength={4000}
-            rows={2}
-            aria-label={msg("Message {0}", bot.name)}
-            placeholder={msg("Message {0}", bot.name)}
-            onChange={(e) => write(e.target.value)}
-            onKeyDown={(e) => {
-              if (
-                e.key === "Enter" &&
-                !e.nativeEvent.isComposing &&
-                !e.shiftKey
-              ) {
-                e.preventDefault();
-                e.currentTarget.form?.requestSubmit();
-              }
-            }}
-          />
-          <div className="bot-compose-tools">
-            <span>
-              <Terminal size={14} aria-hidden="true" />
-              {provider(bot.provider)}
-            </span>
-            <span>
-              <FolderOpen size={14} aria-hidden="true" />
-              {bot.folders.length
-                ? msg("{0} working folders", bot.folders.length)
-                : msg("Separate folder")}
-            </span>
-            <small>{msg("Shift + Enter for a new line")}</small>
-            <button
-              className="primary"
-              aria-label={msg("Send")}
-              disabled={busy || !draft.trim()}
-            >
-              <ArrowUp size={17} />
-            </button>
-          </div>
+      {current?.archived ? (
+        <div className="bot-archived">
+          {msg("Archived")}
+          <Action
+            run={() =>
+              api(
+                "/bots/" + id + "/conversations",
+                { action: "restore", id: chatId },
+                "PATCH",
+              )
+            }
+          >
+            {msg("Restore")}
+          </Action>
         </div>
-      </Form>
+      ) : (
+        <Form
+          onSubmit={async (f) => {
+            const text = field(f, "text").trim();
+            if (!text || busy) return;
+            if (pending.current.text !== text)
+              pending.current = { key: crypto.randomUUID(), text };
+            await api("/bots/" + id + "/messages", {
+              ...pending.current,
+              conversationId: chatId,
+            });
+            pending.current = { key: crypto.randomUUID(), text: "" };
+            write("");
+          }}
+        >
+          <div className="bot-compose">
+            <textarea
+              ref={composer}
+              name="text"
+              value={draft}
+              maxLength={4000}
+              rows={2}
+              aria-label={msg("Message {0}", bot.name)}
+              placeholder={msg("Message {0}", bot.name)}
+              onChange={(e) => write(e.target.value)}
+              onKeyDown={(e) => {
+                if (
+                  e.key === "Enter" &&
+                  !e.nativeEvent.isComposing &&
+                  !e.shiftKey
+                ) {
+                  e.preventDefault();
+                  e.currentTarget.form?.requestSubmit();
+                }
+              }}
+            />
+            <div className="bot-compose-tools">
+              <span>
+                <Terminal size={14} aria-hidden="true" />
+                {provider(bot.provider)}
+              </span>
+              <span>
+                <FolderOpen size={14} aria-hidden="true" />
+                {bot.folders.length
+                  ? msg("{0} working folders", bot.folders.length)
+                  : msg("Separate folder")}
+              </span>
+              <small>{msg("Shift + Enter for a new line")}</small>
+              <button
+                className="primary"
+                aria-label={msg("Send")}
+                disabled={busy || !draft.trim()}
+              >
+                <ArrowUp size={17} />
+              </button>
+            </div>
+          </div>
+        </Form>
+      )}
       {editing && <Editor bot={bot} close={() => set(false)} />}
     </section>
   );

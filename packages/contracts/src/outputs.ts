@@ -1,4 +1,4 @@
-import { botDetail,botSummary,mainBotView } from "./bots.ts";
+import { botConversation,botDetail,botSummary,mainBotView } from "./bots.ts";
 import { replyQuote } from "./reply-quote.ts";
 import { connectorDraft, connectorHistory, connectorView } from "./connectors.ts";
 import { conversationLogEntry } from "./conversation-log.ts";
@@ -167,6 +167,9 @@ export const outputs: Record<string, ZodTypeAny> = {
   "GET /bots": z.array(botSummary),
   "POST /bots": id,
   "GET /bots/:id": botDetail,
+  "GET /bots/:id/conversations": z.array(botConversation),
+  "POST /bots/:id/conversations": id,
+  "PATCH /bots/:id/conversations": id,
   "PATCH /bots/:id": id,
   "POST /bots/:id/messages": id,
   "GET /connectors": connectorView,

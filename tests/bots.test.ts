@@ -822,3 +822,144 @@ test("10,000 private turns page by stable position and sync only changed replies
   assert.equal(burst.more, true);
   assert.equal((await delta(burst.version)).messages[0].content, "81");
 });
+
+test("one Bot keeps independent conversations, profiles, usage and lifecycle across restarts", async (t) => {
+  const f = await fixture(t);
+  const bot = await f.request("/bots", profile);
+  const other = await f.request("/bots", { ...profile, name: "Other" });
+  const url = "/bots/" + bot;
+  const list = url + "/conversations";
+  const detail = (id: string) => f.request(url + "?conversationId=" + id);
+  const send = (
+    conversationId: string,
+    text: string,
+    key = uid(),
+    status = 200,
+  ) =>
+    f.request(
+      url + "/messages",
+      { conversationId, text, key },
+      undefined,
+      status,
+    );
+  const change = (id: string, action: string, status = 200) =>
+    f.request(list, { id, action }, "PATCH", status);
+  const a = (await f.request(list))[0].id;
+  const key = await send(a, "first prompt");
+  await change(a, "archive", 409);
+  await f.api.worker.tick();
+  const first = f.runs[0];
+  const b = await f.request(list, {});
+  await send(b, "first prompt", key, 409);
+  await send(b, "other topic");
+  await f.api.worker.tick();
+  await change(a, "delete", 409);
+  const second = f.runs[1];
+  assert.notEqual(first.workspace, second.workspace);
+  assert.ok(!second.thread);
+  assert.doesNotMatch(second.instruction, /first prompt/);
+  first.selection?.({ model: "Claude Code" });
+  first.threadUsage?.("a", { input: 10, output: 2, total: 12 });
+  first.threadUsage?.("a", { input: 10, output: 5, total: 15 });
+  finish(first, "only A");
+  finish(second, "only B");
+  const firstThread = f.api.s.run(first.id).thread_id;
+  const secondThread = f.api.s.run(second.id).thread_id;
+  assert.notEqual(firstThread, secondThread);
+  const initial = await detail(a);
+  assert.equal(initial.conversation.title, "first prompt");
+  assert.equal(initial.conversation.tokens, 15);
+  assert.equal(initial.messages.length, 1);
+  assert.equal(initial.messages[0].reply, "only A");
+  assert.equal((await detail(b)).conversation.tokens, null);
+  assert.equal((await detail(b)).todayTokens, 15);
+  await f.request(
+    "/bots/" + other + "?conversationId=" + a,
+    undefined,
+    undefined,
+    404,
+  );
+  await f.request(
+    "/bots/" + other + "/conversations",
+    { id: a, action: "delete" },
+    "PATCH",
+    404,
+  );
+  await f.request(
+    "/bots/" + other + "/messages",
+    { conversationId: b, key: uid(), text: "wrong" },
+    undefined,
+    404,
+  );
+  await f.request(list, { id: a, action: "rename", title: "Topic A" }, "PATCH");
+  await change(a, "archive");
+  await send(a, "blocked", uid(), 409);
+  assert.equal((await detail(a)).conversation.archived, true);
+  await f.request(url, { ...profile, memory: "new shared notes" }, "PATCH");
+  await f.restart();
+  await change(a, "restore");
+  for (const [id, thread] of [
+    [a, firstThread],
+    [b, secondThread],
+  ]) {
+    await send(id, "follow up");
+    await f.api.worker.tick();
+    const run = f.runs.at(-1)!;
+    assert.equal(run.thread, thread);
+    assert.match(run.instruction, /new shared notes/);
+    finish(run);
+  }
+  assert.equal((await detail(a)).conversation.title, "Topic A");
+  const delta = await f.request(
+    url + "?conversationId=" + a + "&since=" + initial.version,
+  );
+  assert.equal(delta.messages.length, 1);
+  assert.equal(delta.messages[0].content, "follow up");
+  assert.deepEqual(await f.request("/goals"), []);
+  await change(a, "delete");
+  await f.request(url + "?conversationId=" + a, undefined, undefined, 404);
+  await change(a, "restore", 404);
+  assert.equal((await f.request(list)).length, 1);
+  assert.equal((await detail(b)).todayTokens, 15);
+  await f.request(url, { ...profile, provider: "codex" }, "PATCH");
+  await send(b, "new environment");
+  await f.api.worker.tick();
+  assert.ok(!f.runs.at(-1)!.thread);
+  finish(f.runs.at(-1)!);
+  assert.equal((await detail(b)).messages.length, 3);
+  const next = await change(b, "archive");
+  assert.equal((await detail(next)).messages.length, 0);
+});
+
+test("upgrading an existing Bot preserves its history, token count and active CLI thread", async (t) => {
+  const f = await fixture(t);
+  const bot = await f.request("/bots", profile);
+  const url = "/bots/" + bot;
+  const send = async (text: string) => {
+    await f.request(url + "/messages", { key: uid(), text });
+    await f.api.worker.tick();
+    const run = f.runs.at(-1)!;
+    run.threadUsage?.("legacy", { input: 30, output: 4, total: 34 });
+    finish(run, "reply " + text);
+    return run;
+  };
+  const prev = await send("legacy");
+  const thread = f.api.s.run(prev.id).thread_id;
+  const db = f.api.db;
+  for (const name of [
+    "bot_message_added",
+    "bot_tokens_insert",
+    "bot_tokens_update",
+  ])
+    db.run("DROP TRIGGER " + name);
+  db.run("DROP TABLE bot_conversation_goals");
+  db.run("DROP TABLE bot_conversations");
+  db.run("DELETE FROM schema_migrations WHERE version=57");
+  await f.restart();
+  const old = await f.request(url);
+  assert.equal(old.conversation.tokens, 34);
+  assert.equal(old.conversation.title, "legacy");
+  assert.equal(old.messages[0].reply, "reply legacy");
+  assert.equal((await send("again")).thread, thread);
+  assert.equal((await f.request(url)).conversation.tokens, 68);
+});

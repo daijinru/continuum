@@ -49,6 +49,7 @@ import {
 import { modelCatalog, selectModel } from "../../../packages/codex-adapter/src/models.ts";
 import { botTasks, pendingPlan } from "./bot-tasks.ts";
 import { mainBotView, saveMainBot, updateSettings } from "./main-bot.ts";
+import { conversations,newConversation,updateConversation } from "./bot-conversations.ts";
 import { listBots, saveBot, botDetail, messageBot } from "./bots.ts";
 import { checkClaude } from "../../../packages/claude-adapter/src/index.ts";
 import { checkCodex } from "../../../packages/codex-adapter/src/index.ts";
@@ -151,7 +152,11 @@ export async function createServer(
   route("PATCH","/main-bot",({body})=>saveMainBot(s,body));
   get("/bots", () => listBots(db));
   post("/bots", ({body}) => db.tx(()=>saveBot(db,body)));
+  get("/bots/:id/conversations",({id})=>conversations(db,id));
+  post("/bots/:id/conversations",({id})=>db.tx(()=>newConversation(db,id)));
+  route("PATCH","/bots/:id/conversations",({id,body})=>db.tx(()=>updateConversation(db,id,body)));
   get("/bots/:id", ({id,q}) => botDetail(db,id,{
+    conversationId: z.string().uuid().optional().parse(q.conversationId),
     before: q.before === undefined ? undefined : offset({offset:q.before}),
     since: q.since === undefined ? undefined : offset({offset:q.since}),
   }));
