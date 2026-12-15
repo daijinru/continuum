@@ -18,7 +18,25 @@ import { execMeter, workspaceUsage } from "../apps/api/src/usage.ts";
 async function fixture(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), "continuum-claude-"));
   const marker = join(dir, "codex-started");
-  const path = process.env.PATH;
+  const original = process.env;
+  process.env = { ...original, CLAUDE_CONFIG_DIR: dir };
+  for (const name of Object.keys(process.env))
+    if (name.startsWith("ANTHROPIC_") || name.startsWith("CLAUDE_CODE_"))
+      delete process.env[name];
+  t.after(() => {
+    process.env = original;
+  });
+  const settings = join(dir, "settings.json");
+  writeFileSync(
+    settings,
+    JSON.stringify({
+      env: {
+        ANTHROPIC_AUTH_TOKEN: "fixture-login",
+        ANTHROPIC_BASE_URL: "https://fixture.invalid",
+        UNRELATED_SETTING: "not-for-child",
+      },
+    }),
+  );
   writeFileSync(
     join(dir, "codex"),
     `#!${process.execPath}
@@ -32,9 +50,18 @@ const fs = require("node:fs"), assert = require("node:assert/strict");
 const flags = process.argv.slice(2);
 const arg = name => flags[flags.indexOf(name)+1];
 const send = o => console.log(JSON.stringify(o));
+if (flags.includes("--version") || flags.includes("--help"))
+  assert.notEqual(process.env.ANTHROPIC_AUTH_TOKEN,"fixture-login");
 if (flags.includes("--version")) return console.log("2.1.336 (Claude Code)");
 if (flags.includes("--help")) return console.log("--restricted --safe-mode --json-schema");
-if (flags.includes("auth")) return send({loggedIn:true,email:"hidden@example.com"});
+assert(flags.includes("--restricted") && flags.includes("--safe-mode"));
+assert(!flags.includes("--settings") && !flags.join(" ").includes("fixture-login"));
+assert.notEqual(process.env.UNRELATED_SETTING,"not-for-child");
+const {ANTHROPIC_AUTH_TOKEN: token, ANTHROPIC_BASE_URL: base, ANTHROPIC_API_KEY: key} = process.env;
+const loggedIn = key === "explicit" ? !token && !base :
+  token === "fixture-login" && base === "https://fixture.invalid" && !key;
+if (flags.includes("auth")) return send({loggedIn,email:"hidden@example.com"});
+assert(loggedIn);
 for(const f of ["--restricted","--safe-mode","--strict-mcp-config","--disable-slash-commands","-p"]) assert(flags.includes(f));
 const input = fs.readFileSync(0,"utf8");
 const result = {type:"result", subtype:"success",is_error:false,
@@ -74,11 +101,10 @@ send({...result,session_id,result:resumed?"继续完成":"整理完成"});
 `,
     { mode: 0o700 },
   );
-  process.env.PATH = dir + ":" + path;
+  process.env.PATH = dir + ":" + original.PATH;
   const home = join(dir, "data");
   const api = await createServer({ home, seed: false, worker: false });
   t.after(async () => {
-    process.env.PATH = path;
     await api.app.close();
     const invoked = existsSync(marker);
     rmSync(dir, { recursive: true, force: true });
@@ -91,7 +117,7 @@ send({...result,session_id,result:resumed?"继续完成":"整理完成"});
       payload,
       headers: { "x-continuum-token": api.token },
     });
-  return { ...api, send, home };
+  return { ...api, send, home, settings };
 }
 
 async function until(condition: () => unknown) {
@@ -101,6 +127,42 @@ async function until(condition: () => unknown) {
   }
   assert.fail("Claude run did not reach expected state");
 }
+
+test("Claude checks keep process authentication separate from user settings", async (t) => {
+  const { send, settings, db } = await fixture(t);
+  const check = async () => {
+    const response = await send(
+      { provider: "claude" },
+      "/agent-connections/check",
+    );
+    assert.doesNotMatch(
+      response.body,
+      /fixture-login|fixture.invalid|hidden@example/,
+    );
+    return response.json().data.ready;
+  };
+  assert.equal(await check(), true);
+  assert.equal(process.env.ANTHROPIC_AUTH_TOKEN, undefined);
+  assert.doesNotMatch(
+    JSON.stringify(db.all("SELECT * FROM agent_connections")),
+    /fixture-login|fixture.invalid/,
+  );
+  process.env.ANTHROPIC_BASE_URL = "https://other.invalid";
+  assert.equal(await check(), false);
+  delete process.env.ANTHROPIC_BASE_URL;
+  process.env.ANTHROPIC_API_KEY = "explicit";
+  assert.equal(await check(), true);
+  delete process.env.ANTHROPIC_API_KEY;
+  writeFileSync(
+    settings,
+    JSON.stringify({ env: { ANTHROPIC_API_KEY: "explicit" } }),
+  );
+  assert.equal(await check(), true);
+  writeFileSync(settings, "{");
+  assert.equal(await check(), false);
+  rmSync(settings);
+  assert.equal(await check(), false);
+});
 
 test("Claude handles chat, filtering, queued execution and resume with separate usage", async (t) => {
   const { s, app, db, send, worker, conversation } = await fixture(t);
