@@ -34,6 +34,8 @@
 
 如果终端已登录但桌面端显示「连接不可用」，请先点「检查 Claude Code」刷新。桌面端会优先使用启动时的认证和服务地址。两者都未设置时，会从用户级 `~/.claude/settings.json`（或绝对路径 `CLAUDE_CONFIG_DIR` 下的 `settings.json`）的 `env` 读取已有的 `ANTHROPIC_AUTH_TOKEN`、`ANTHROPIC_API_KEY` 或 `CLAUDE_CODE_OAUTH_TOKEN`，并沿用同一配置的 `ANTHROPIC_BASE_URL`。这些值仅传给 Claude 子进程。请勿把密钥写入项目文件。连接检查不会发送模型请求。
 
+部分服务还需要自定义请求头和指定模型。Continuum 在受限模式下会从同一份用户配置中读取 `ANTHROPIC_CUSTOM_HEADERS`、`ANTHROPIC_MODEL` 和 Opus、Sonnet、Haiku 的默认模型变量。如果启动时已指定连接配置，只有服务地址和凭据匹配，才会补充缺少的请求头。运行 `pnpm test:claude` 可用临时 Bot 验证真实对话、追问和两个目录的文件读取。测试使用生成的示例数据，会消耗 Claude 额度。要模拟桌面端启动时没有终端认证和模型变量的情况，可运行 `pnpm test:claude --user-settings`。
+
 选择 Claude 会将相应内容发给本机 Claude Code 使用的模型，消耗其额度。消息理解在临时目录中进行，禁用文件工具，不保存 CLI 会话。委托执行支持图片、续跑和在委托目录内直接读写文件，暂不支持终端命令、网页浏览、MCP 和交互审批。需要运行测试或访问网站的委托请使用 Codex。Claude 执行中工作台意外重启时，请先核对结果，避免重复执行。
 
 ### 连接本机的 Codex CLI
