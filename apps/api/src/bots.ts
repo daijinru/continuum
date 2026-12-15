@@ -116,19 +116,37 @@ export function saveBot(db: Store, body: unknown, id?: string) {
   return id;
 }
 
-export function botDetail(db: Store, id: string) {
+export function botDetail(
+  db: Store,
+  id: string,
+  { before, since }: { before?: number; since?: number } = {},
+) {
+  if (before !== undefined && since !== undefined)
+    throw new Problem("Choose before or since", 400);
   const bot = db.must("SELECT * FROM custom_bots WHERE id=?", id);
-  const messages = db.all(
-    `SELECT u.id,u.content,u.created,g.provider,r.id run,coalesce(r.status,u.status) status,
+  const delta = since !== undefined;
+  const page = db.all(
+    `SELECT h.seq,h.version,u.id,u.content,u.created,g.provider,r.id run,coalesce(r.status,u.status) status,
     coalesce((SELECT reason FROM bot_folder_errors WHERE message_id=u.id), (SELECT title FROM raw_events e WHERE e.run_id=r.id AND
       (e.type IN ('run.failed','run.interrupted','system.disconnected') OR
        (e.type='agent.message' AND coalesce(json_extract(e.payload,'$.phase'),'')!='commentary'))
       ORDER BY seq DESC LIMIT 1)) reply
-    FROM bot_goals b JOIN goals g ON g.id=b.goal_id JOIN user_messages u ON u.goal_id=g.id
+    FROM bot_chat_rows h JOIN user_messages u ON u.id=h.message_id JOIN goals g ON g.id=u.goal_id
     LEFT JOIN agent_runs r ON r.goal_id=g.id AND r.key=u.id
-    WHERE b.bot_id=? AND b.chat_revision IS NOT NULL ORDER BY u.rowid`,
+    WHERE h.chat_id=? AND ${delta ? "h.version>? ORDER BY h.version" : "h.seq<? ORDER BY h.seq DESC"} LIMIT 81`,
     id,
+    since ?? before ?? Number.MAX_SAFE_INTEGER,
   );
+  const more = page.length > 80;
+  if (more) page.pop();
+  const version =
+    delta && more
+      ? page.at(-1)!.version
+      : db.must(
+          "SELECT coalesce(max(version),0) v FROM bot_chat_rows WHERE chat_id=?",
+          id,
+        ).v;
+  if (!delta) page.reverse();
   const { dailyRuns, dailyTokens, todayRuns, todayTokens } = botUsage(db, id);
   return {
     ...bot,
@@ -142,7 +160,9 @@ export function botDetail(db: Store, id: string) {
     })),
     avatar: db.one("SELECT avatar FROM bot_avatars WHERE bot_id=?", id)?.avatar,
     automatic: !!db.one("SELECT 1 FROM routing_bots WHERE bot_id=?", id),
-    messages,
+    messages: page.map(({ version: _version, ...row }) => row),
+    more,
+    version,
   };
 }
 

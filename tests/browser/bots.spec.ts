@@ -232,6 +232,7 @@ for (const [width, theme] of [
     for (let i = 0; i < 8; i++)
       messages.push({
         id: String(i),
+        seq: i + 1,
         created: "2026-12-15T02:45:00Z",
         content: "项目的主要模块有哪些？",
         reply:
@@ -241,7 +242,9 @@ for (const [width, theme] of [
         run: "run-" + i,
       });
     await page.reload();
-    await expect(page.getByRole("log").locator("article")).toHaveCount(8);
+    await expect(
+      page.getByRole("log").locator('[data-message-id="7"]'),
+    ).toBeInViewport();
     await expect(
       page.getByRole("log").locator("article").last(),
     ).toBeInViewport();
@@ -266,3 +269,75 @@ for (const [width, theme] of [
     await capture("workspace");
   });
 }
+
+test("Bot keeps the reading position across history pages and live updates in a 10k chat", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 760, height: 680 });
+  let latest = 10000;
+  const turn = (seq: number) => ({
+    id: String(seq),
+    seq,
+    created: "2026-12-15T02:45:00Z",
+    content: "问题 " + seq,
+    reply: seq % 4 ? "回答 " + seq : "回答 ".repeat(300),
+    provider: "claude",
+    status: "succeeded",
+  });
+  await page.route(/\/api\/v1\/bots\/long(?:\?|$)/, (r) => {
+    const q = new URL(r.request().url()).searchParams;
+    const end = Number(q.get("before") ?? latest + 1) - 1;
+    const changed = q.has("since");
+    const messages = changed
+      ? Number(q.get("since")) < latest
+        ? [turn(latest)]
+        : []
+      : Array.from({ length: 80 }, (_, i) => turn(end - 79 + i));
+    return r.fulfill({
+      json: {
+        data: {
+          id: "long",
+          name: "长对话",
+          folders: [],
+          provider: "claude",
+          messages,
+          version: latest,
+          more: !changed,
+        },
+      },
+    });
+  });
+  await page.goto("/#bots/long");
+  const log = page.getByRole("log");
+  await expect(log.locator('[data-message-id="10000"]')).toBeInViewport();
+  const anchor = log.locator('[data-message-id="9921"]');
+  await expect(async () => {
+    await page
+      .getByRole("button", { name: "查看更早的消息" })
+      .scrollIntoViewIfNeeded();
+    await expect(anchor).toBeInViewport({ timeout: 500 });
+  }).toPass({ timeout: 5000 });
+  const top = () => anchor.evaluate((el) => el.getBoundingClientRect().top);
+  const y = await top();
+  await page.getByRole("button", { name: "查看更早的消息" }).click();
+  await expect
+    .poll(() => log.evaluate((el) => el.scrollTop))
+    .toBeGreaterThan(1000);
+  await expect.poll(async () => Math.abs((await top()) - y)).toBeLessThan(5);
+  const sync = page.waitForResponse((r) => r.url().includes("since=10000"));
+  latest++;
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
+  await sync;
+  await expect(anchor).toBeInViewport();
+  expect(Math.abs((await top()) - y)).toBeLessThan(5);
+  expect(await log.locator("article").count()).toBeLessThan(40);
+  await log.hover();
+  await expect(async () => {
+    await page.mouse.wheel(0, 100000);
+    await expect(log.getByText("问题 10001", { exact: true })).toBeInViewport({
+      timeout: 500,
+    });
+  }).toPass({ timeout: 5000 });
+});

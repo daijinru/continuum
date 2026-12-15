@@ -4,7 +4,7 @@ test("长会话只挂载阅读附近的行，向上加载和收到新消息时�
   page,
 }) => {
   await page.setViewportSize({ width: 760, height: 680 });
-  const total = 1600;
+  const total = 10000;
   let latest = total;
   const make = (seq: number) => ({
     id: "row-" + seq,

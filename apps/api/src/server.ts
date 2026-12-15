@@ -151,7 +151,10 @@ export async function createServer(
   route("PATCH","/main-bot",({body})=>saveMainBot(s,body));
   get("/bots", () => listBots(db));
   post("/bots", ({body}) => db.tx(()=>saveBot(db,body)));
-  get("/bots/:id", ({id}) => botDetail(db,id));
+  get("/bots/:id", ({id,q}) => botDetail(db,id,{
+    before: q.before === undefined ? undefined : offset({offset:q.before}),
+    since: q.since === undefined ? undefined : offset({offset:q.since}),
+  }));
   route("PATCH","/bots/:id", ({id,body}) => db.tx(()=>saveBot(db,body,id)));
   post("/bots/:id/messages", ({id,body}) => messageBot(s,id,body));
   get("/session", () => ({ token }));

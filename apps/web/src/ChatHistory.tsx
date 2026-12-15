@@ -4,7 +4,7 @@ import { locale, useLanguage, msg } from "./i18n.ts";
 import { chatImageUrl } from "../../../packages/contracts/src/chat-images.ts";
 import { ImagePreview } from "./ImagePreview.tsx";
 import { observeMessage } from "./conversation-log.ts";
-import React, { memo, useCallback, useEffect, useState, useLayoutEffect, useRef, type RefObject } from "react";
+import React, { memo, useEffect, useState, useRef, type RefObject } from "react";
 import { ChatTurnNavigation } from "./ChatTurnNavigation.tsx";
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
 import {
@@ -28,21 +28,7 @@ type Actions = {
   replyTo: (message: Data) => void;
   resolved: (id: string) => Promise<void>;
 };
-type HeaderProps = { more: boolean; offline: boolean; earlier: () => void };
-function Header({ context }: { context: HeaderProps }) {
-  return (
-    <div className="chat-column chat-history-head">
-      {context.more && (
-        <button onClick={context.earlier}>{msg("Earlier messages")}</button>
-      )}
-      {context.offline && <p role="status">{msg("Connection lost. Reconnecting…")}</p>}
-    </div>
-  );
-}
-const components = {
-  Header,
-  Footer: () => <div className="chat-history-foot" />,
-};
+import {Header, type HeaderProps, useHistoryViewport} from "./HistoryViewport.tsx";
 export default memo(function ChatHistory({
   rows,
   firstIndex,
@@ -63,58 +49,7 @@ export default memo(function ChatHistory({
   }) {
   useLanguage();
   const memory = useRef(new Map<string, unknown>());
-  const [scroller, setScroller] = useState<HTMLElement | null>(null);
-  const bindScroller = useCallback((el: HTMLElement | Window | null) => {
-    setScroller(el instanceof HTMLElement ? el : null);
-  }, []);
-  const anchor = useRef<{ id: string; top: number } | null>(null);
-  const clearAnchor = () => {
-    anchor.current = null;
-  };
-  const prepend = () => {
-    if (scroller) {
-      const top = scroller.getBoundingClientRect().top;
-      const message = [
-        ...scroller.querySelectorAll<HTMLElement>(
-          ".chat-message, .chat-approvals",
-        ),
-      ].find((el) => el.getBoundingClientRect().bottom > top);
-      const id = message?.closest<HTMLElement>(".chat-row")?.dataset.messageId;
-      if (id && message)
-        anchor.current = { id, top: message.getBoundingClientRect().top - top };
-    }
-    earlier();
-  };
-  useLayoutEffect(() => {
-    // Virtuoso accounts for prepended rows; also preserve the exact position
-    // inside the row when a date divider or the history button disappears.
-    const saved = anchor.current;
-    if (!saved || !scroller) return;
-    let frame = 0,
-      stable = 0,
-      attempts = 0;
-    const settle = () => {
-      if (anchor.current !== saved) return;
-      const row = scroller.querySelector(
-        `[data-message-id="${CSS.escape(saved.id)}"]`,
-      );
-      const message = row?.querySelector(".chat-message, .chat-approvals");
-      if (message) {
-        const delta =
-          message.getBoundingClientRect().top -
-          scroller.getBoundingClientRect().top -
-          saved.top;
-        if (Math.abs(delta) > 1) {
-          scroller.scrollTop += delta;
-          stable = 0;
-        } else stable++;
-      }
-      if (stable < 3 && ++attempts < 30) frame = requestAnimationFrame(settle);
-      else clearAnchor();
-    };
-    frame = requestAnimationFrame(settle);
-    return () => cancelAnimationFrame(frame);
-  }, [firstIndex, more, scroller]);
+  const {scroller,clearAnchor,viewport} = useHistoryViewport(list,firstIndex, {more,offline,earlier});
   const [jump, setJump] = useState<{ id: string; align: "center" | "start" } | null>(null);
   const [position, setPosition] = useState({ revision: 0, index: "LAST" as "LAST" | number, align: "end" as "end" | "center" | "start" });
   const focusOnMount = useRef<string | null>(null);
@@ -154,21 +89,10 @@ export default memo(function ChatHistory({
         key={position.revision}
         ref={list}
         className="chat-stream"
-        scrollerRef={bindScroller}
-        onWheel={clearAnchor}
-        onTouchStart={clearAnchor}
-        onPointerDown={clearAnchor}
-        onKeyDown={clearAnchor}
+        {...viewport}
         data={rows}
-        firstItemIndex={firstIndex}
         initialTopMostItemIndex={{ index: position.index, align: position.align }}
-        followOutput
-        atBottomThreshold={65}
-        defaultItemHeight={108}
-        increaseViewportBy={360}
         computeItemKey={(_, message) => messageKey(message)}
-        components={components}
-        context={{ more, offline, earlier: prepend }}
         itemContent={(index, m) => {
           const previous = rows[index - firstIndex - 1];
           const newDay =

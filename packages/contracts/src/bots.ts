@@ -34,9 +34,12 @@ export const botDetail = botSummary.extend({
   folders: z.array(folder),
   todayRuns: z.number().int(),
   todayTokens: z.number().int().nullable(),
+  version: z.number().int(),
+  more: z.boolean(),
   messages: z.array(
     z.object({
       id: z.string(),
+      seq: z.number().int(),
       content: z.string(),
       created: z.string(),
       provider: z.string(),

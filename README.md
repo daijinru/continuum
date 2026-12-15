@@ -197,6 +197,8 @@ At the limit you can still check progress, pause a selected assignment and send 
 
 ### Chat directly with a Bot
 
+Main chat and direct Bot chats open on the latest 80 entries. Use **Earlier messages** at the top to load another page. New replies keep your place while you read older messages.
+
 Click + beside Bots. Start from scratch or pick a role template. Customize the avatar and suggested fields before saving. Expand Advanced settings for notes, automatic routing and limits. Give the Bot a name, responsibilities, a CLI and optional notes. Select its name to chat directly without calling the main interpreter. Unbound direct chats use their own folder and CLI session.
 
 The chat header shows today's usage. The composer shows the executor and folder count. In a new chat, review folder access and choose a suggested task to fill the composer. Nothing runs until you send. Press Shift + Enter for a new line.
