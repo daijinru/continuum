@@ -1599,17 +1599,17 @@ test("automatic teams preserve evidence and reserve report-only mode for a dedic
   finish(report);
 });
 
-async function developmentTeam(t: TestContext) {
+async function developmentTeam(t: TestContext, summary=false) {
   const f = await fixture(t);
   const path = realpathSync(mkdtempSync(join(f.api.db.home, "delivery-")));
   const ids: string[] = [];
-  for (const name of ["Dev", "QA"]) ids.push(await f.request("/bots", {
+  for (const name of (summary ? ["Dev","QA","Report"] : ["Dev","QA"])) ids.push(await f.request("/bots", {
     ...profile, name, automatic:true, provider: name === "Dev" ? "codex" : "claude",
     folders:[{path,writable:name==="Dev"}],
   }));
   const plan=teamWork(ids);
   f.api.conversation.route=async()=>[{...plan,team:plan.team.map((s,i)=>({
-    ...s,development:i===0,readOnly:i===1,reportOnly:false,
+    ...s,development:i===0,readOnly:i!==0,reportOnly:i===2,
   }))}];
   await f.api.conversation.send({key:uid(),text:"让团队修复导出"});
   await f.api.worker.tick();
@@ -1646,4 +1646,88 @@ test("development delivery needs a current check and a separate review; failures
     assert.equal(result.kind,expected==="passed"?"result":"problem");
     assert.ok(result.body.includes(ack.verification.reason));
   }
+});
+
+function accountTeam(c:Context,total:number) {
+  c.selection?.({});
+  c.threadUsage?.(c.id,{input:total-1,output:1,total});
+}
+
+test("one automatic correction keeps the project, budgets and fresh read-only recheck across restarts",async t=>{
+  for (const outcome of ["pass","second defect","missing test","unresolved failure"]){
+    const f=await developmentTeam(t);
+    const dev=f.runs[0];
+    accountTeam(dev,450000);
+    checkReceipt(dev,"initial",0);
+    if(outcome==="unresolved failure")dev.emit({key:"build",type:"team.activity",title:"build failed",
+      data:{managedCheck:true,command:"build",passed:false,exitCode:1}});
+    finish(dev,"开发完成");
+    await f.api.worker.tick();
+    const qa=f.runs[1];
+    accountTeam(qa,60000);
+    finish(qa,"验收结论：返修｜导出空文件崩溃，见 export.ts");
+    await f.restart();
+    await f.api.worker.tick();
+    assert.equal(f.runs.length,3);
+    const fix=f.runs[2];
+    assert.equal(fix.teamBudget,750000);
+    assert.deepEqual(fix.folders,dev.folders);
+    assert.match(fix.instruction,/返修.*导出空文件崩溃/s);
+    assert.equal(f.api.db.all("SELECT * FROM main_messages WHERE origin LIKE 'plan:%'").length,0);
+    accountTeam(fix,150000);
+    if(outcome!=="missing test")checkReceipt(fix,"retested",0);
+    finish(fix,"已修复导出");
+    await f.restart();
+    await f.api.worker.tick();
+    const recheck=f.runs[3];
+    assert.equal(recheck.teamBudget,180000);
+    assert.equal(workspacePolicy(recheck).type,"readOnly");
+    assert.equal(recheck.workspace,qa.workspace);
+    assert.match(recheck.instruction,/已修复导出/);
+    assert.match(recheck.instruction,/验收结论/);
+    accountTeam(recheck,22000);
+    finish(recheck,outcome==="second defect"?"验收结论：返修｜仍会崩溃":"验收结论：通过");
+    await f.api.worker.tick();
+    await f.api.worker.tick();
+    const rows=await f.request("/conversation");
+    const ack=rows.find((row:any)=>row.team);
+    assert.equal(ack.team.length,4);
+    assert.equal(ack.team.filter((s:any)=>s.correction).length,2);
+    assert.equal(ack.team.reduce((n:number,s:any)=>n+s.usage.total,0),682000);
+    assert.equal(ack.verification.state,outcome==="pass"?"passed":outcome==="missing test"?"missing":"failed");
+    assert.equal(f.runs.length,4);
+  }
+});
+
+test("no repair for environment blocks, missing or exhausted usage, or uncertain reviews",async t=>{
+  for(const mode of ["blocked","unmetered","exhausted","risk","no detail","withdrawn","changed folders"]) {
+    const f=await developmentTeam(t);
+    const dev=f.runs[0];
+    if(mode!=="unmetered") accountTeam(dev,mode==="exhausted"?1200000:100000);
+    checkReceipt(dev,"initial",mode==="blocked"?1:0,mode==="blocked");
+    finish(dev);
+    await f.api.worker.tick();
+    accountTeam(f.runs[1],50000);
+    if(mode==="withdrawn") f.api.db.run("DELETE FROM routing_bots");
+    if(mode==="changed folders") f.api.db.run("DELETE FROM bot_folders");
+    finish(f.runs[1],mode==="risk"?"验收结论：待核实｜疑似缺陷":mode==="no detail"?"验收结论：返修":"验收结论：返修｜发现缺陷");
+    await f.api.worker.tick();
+    assert.equal(f.runs.length,2);
+    assert.equal(f.api.db.must("SELECT kind FROM main_messages WHERE origin LIKE 'plan:%'").kind,"problem");
+  }
+});
+
+test("a dedicated summary runs only after the independent recheck",async t=>{
+  const f=await developmentTeam(t,true);
+  const answers=["v1","验收结论：返修｜打开空文件出错","修复空文件","验收结论：通过","交付总结"];
+  for (const [i,answer] of answers.entries()) {
+    const run=f.runs[i];
+    assert.equal(run.teamStep,i===4?"report":"work");
+    if(i===4)assert.match(run.instruction,/修复空文件.*验收结论：通过/);
+    accountTeam(run,10000);
+    if(i===0||i===2)checkReceipt(run,"checked",0);
+    finish(run,answer);
+    await f.api.worker.tick();
+  }
+  assert.equal(f.api.db.must("SELECT state FROM team_verifications").state,"passed");
 });

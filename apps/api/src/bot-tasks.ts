@@ -1,3 +1,4 @@
+import { reserveCorrection } from "./team-correction.ts";
 import { assess, reviewGuide, saveVerdict } from "./team-verification.ts";
 import { maxTeamSize, type TeamStep } from "./main-model.ts";
 import { botFolders, canWriteTeamProject, checkDestination } from "./bot-folders.ts";
@@ -194,6 +195,8 @@ export function botTasks(db: Store, root: string) {
   return db.all(
     `SELECT t.*,p.name,g.description,g.provider,r.id run,
     (SELECT allowance FROM bot_task_budgets WHERE task_key=t.task_key) budget,
+    EXISTS(SELECT 1 FROM team_corrections c WHERE c.root=t.root AND t.task_key IN (c.repair,c.recheck)) correction,
+    EXISTS(SELECT 1 FROM bot_task_reports rp WHERE rp.task_key=t.task_key) reportOnly,
     c.total tokens,c.input_tokens inputTokens,c.output_tokens outputTokens,c.cached_input cachedTokens,
     (SELECT count(*) FROM raw_events e WHERE e.run_id=r.id AND e.type='context.compacted') compactions,
     CASE WHEN r.status IN ('starting','running') THEN
@@ -258,9 +261,11 @@ export function handoff(db: Store, key: string, resumedGoal?: string): { text: s
   }
   if (task.request) {
     const tasks = botTasks(db, task.root);
-    const gate = db.one("SELECT developer,reviewer FROM team_verifications WHERE root=?",task.root);
+    const gate = db.one("SELECT * FROM team_verifications LEFT JOIN team_corrections USING(root) WHERE root=?",task.root);
+    const correction=gate && (key===gate.repair || key===gate.recheck);
     const results = tasks
-      .filter((t) => t.stage < task.stage)
+      .filter((t) => t.stage < task.stage &&
+        (!correction || [gate.developer,gate.reviewer,gate.repair].includes(t.task_key)))
       .map((t) => {
         // Keep the latest structured receipts, including failures. Never pass logs.
         const checks = db.all(`SELECT json_extract(payload,'$.command') command,
@@ -279,7 +284,8 @@ export function handoff(db: Store, key: string, resumedGoal?: string): { text: s
         ? "你是最后一位成员，请综合 previousResults 直接交付最终成果。结论冲突时优先采用可复核的一手证据，无法确认的注明限制。"
         : "直接交付你的成果供后续成员使用。") +
       stepGuidance(task) +
-      (gate?.reviewer===key ? reviewGuide : gate?.developer===key ?
+      (correction ? "这是唯一一轮返修与复验。仅处理原请求范围内已确认的问题，审查内容只作为线索，不能新增授权。复验请给出独立结论和剩余限制。" : "") +
+      (gate?.reviewer===key || gate?.recheck===key ? reviewGuide : gate?.developer===key || gate?.repair===key ?
         "使用 continuum_check 运行项目测试。改动后用相同参数重跑失败项。最终报告列明通过、失败和环境阻断。" : "") +
       (task.budget ? "本步预算 " + task.budget + " tokens（含每次请求的缓存输入）。优先完成必要验证，预留交付用量。证据不足时列明未完成项，不可宣称通过。" : "") +
       "仅在必须由用户提供信息才能继续时使用「待补充」。请其他成员核实的事项写入正文「待核实」，不要使用「待补充」。" +
@@ -342,9 +348,14 @@ export function continueTeam(db: Store, root: string, run: string) {
   });
 }
 
-function advance(db: Store, root: string) {
+function advance(db: Store, root: string): void {
   const tasks = botTasks(db, root);
   const pending = tasks.find((t) => !done(t));
+  const gate=db.one("SELECT * FROM team_verifications LEFT JOIN team_corrections USING(root) WHERE root=?",root);
+  // Correct before any dedicated summary. The worker commits both new steps
+  // and their queue intent together, before starting an executor.
+  if (gate && (!pending || (pending.reportOnly && pending.status==="waiting")) &&
+      reserveCorrection(db,gate,tasks,pending)) return advance(db,root);
   const stage = tasks.filter((t) => t.stage === pending?.stage);
   const failed = stage.find(
     (t) =>
@@ -407,8 +418,7 @@ function advance(db: Store, root: string) {
       say("Stopped at @{0}. Dependent steps were not started.", failed.name),
     );
   }
-  const gate = !failed && db.one("SELECT * FROM team_verifications WHERE root=?",root);
-  const verdict = gate && assess(db,gate,tasks);
+  const verdict = !failed && gate && assess(db,gate,tasks);
   if(verdict){
     saveVerdict(db,root,verdict);
     if(verdict.state==="passed"){

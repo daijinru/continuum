@@ -14,19 +14,25 @@ export function reviewDecision(text: string) {
   return { decision: match?.[1], detail: match?.[2]?.trim() };
 }
 
-export function checkEvidence(db: Store, run: string) {
+export function checkEvidence(db: Store, run: string, previous?: string) {
   const latest = new Map<string, Row>();
   let lastChange = 0;
   for (const row of db.all(
-    `SELECT seq,type,payload FROM raw_events WHERE run_id=? AND
+    `SELECT seq,type,payload,run_id FROM raw_events WHERE run_id IN (?,?) AND
     (type='file.changed' OR (type='team.activity' AND json_extract(payload,'$.managedCheck')=1))
     ORDER BY seq`,
     run,
+    previous ?? null,
   )) {
     const data = JSON.parse(row.payload);
     if (row.type === "file.changed") {
       if (data.status === "completed") lastChange = row.seq;
-    } else latest.set(data.checkId ?? data.command, { ...data, seq: row.seq });
+    } else
+      latest.set(data.checkId ?? data.command, {
+        ...data,
+        seq: row.seq,
+        run: row.run_id,
+      });
   }
   const checks = [...latest.values()];
   return {
@@ -34,6 +40,7 @@ export function checkEvidence(db: Store, run: string) {
     failed: checks.some((c) => !c.blocked && (c.exitCode !== 0 || !c.passed)),
     tested: checks.some(
       (c) =>
+        c.run === run &&
         c.checkType === "test" &&
         c.passed &&
         c.exitCode === 0 &&
@@ -43,10 +50,17 @@ export function checkEvidence(db: Store, run: string) {
 }
 
 export function assess(db: Store, gate: Row, tasks: Row[]) {
-  const developer = tasks.find((t) => t.task_key === gate.developer);
-  const reviewer = tasks.find((t) => t.task_key === gate.reviewer);
+  const original = tasks.find((t) => t.task_key === gate.developer);
+  const developer = gate.repair
+    ? tasks.find((t) => t.task_key === gate.repair)
+    : original;
+  const reviewer = tasks.find(
+    (t) => t.task_key === (gate.recheck ?? gate.reviewer),
+  );
   const review = reviewDecision(reviewer?.reply ?? "");
-  const evidence = developer?.run && checkEvidence(db, developer.run);
+  const evidence =
+    developer?.run &&
+    checkEvidence(db, developer.run, gate.repair ? original?.run : undefined);
   if (evidence?.blocked || review.decision === "受阻")
     return {
       state: "blocked",
