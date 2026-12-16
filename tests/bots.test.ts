@@ -1603,7 +1603,7 @@ test("automatic teams preserve evidence and reserve report-only mode for a dedic
   finish(report);
 });
 
-async function developmentTeam(t: TestContext, summary=false, testConfig?:object) {
+async function developmentTeam(t: TestContext, summary=false, testConfig?:object, complexity?:"focused"|"standard"|"complex") {
   const f = await fixture(t);
   const path = realpathSync(mkdtempSync(join(f.api.db.home, "delivery-")));
   const ids: string[] = [];
@@ -1617,7 +1617,7 @@ async function developmentTeam(t: TestContext, summary=false, testConfig?:object
   }
   const plan=teamWork(ids);
   f.api.conversation.route=async()=>[{...plan,team:plan.team.map((s,i)=>({
-    ...s,development:i===0,readOnly:i!==0,reportOnly:i===2,
+    ...s,complexity,development:i===0,readOnly:i!==0,reportOnly:i===2,
   }))}];
   await f.api.conversation.send({key:uid(),text:"让团队修复导出"});
   await f.api.worker.tick();
@@ -2507,4 +2507,27 @@ for(const mode of ["unknown","low","manual","repeat","writer","disabled","approv
   await f.api.worker.tick();
   assert.equal(f.runs.length,mode==="repeat"?2:1);
   assert.ok((await f.request("/conversation")).some((m:any)=>m.kind==="problem"));
+});
+
+for (const [tier,first] of [["focused",520000],["standard",720000],["complex",960000]] as const)
+  test("planned "+tier+" steps preserve validation and independent review funds",async t=>{
+    const f=await developmentTeam(t,false,undefined,tier);
+    const dev=f.runs[0];
+    assert.equal(dev.teamBudget,first);
+    assert.equal(dev.validationBudget,240000);
+    checkReceipt(dev,"ok",0);
+    finish(dev,"done");
+    await f.restart();
+    await f.api.worker.tick();
+    assert.equal(f.runs[1].teamBudget,160000);
+    const steps=(await f.request("/conversation")).find((m:any)=>m.team).team;
+    assert.deepEqual(steps.map((x:any)=>[x.budget,x.reserve]),[[first+240000,240000],[240000,80000]]);
+  });
+
+test("read-only research, summaries and older plans have bounded allocations",async ()=>{
+  const {teamAllocation}=await import("../apps/api/src/team-budget.ts");
+  assert.equal(teamAllocation("focused",true,false,false),160000);
+  assert.equal(teamAllocation("standard",true,false,false),200000);
+  assert.equal(teamAllocation(undefined,true,false,false),240000);
+  assert.equal(teamAllocation("complex",true,true,false),48000);
 });

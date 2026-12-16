@@ -70,7 +70,7 @@ For interrupted teams, [dispatch](../apps/api/src/bot-tasks.ts) reads at most 48
 
 [Team recovery](../apps/api/src/team-recovery.ts) atomically queues one same-thread report per plan with at least 48k remaining outside protected allocations, capped at 64k. The dispatch view preserves task identity, stage and folder locks. The ledger debits both invocations. Only the new final answer can satisfy verification. Test with `node --test tests/bots.test.ts tests/claude.test.ts`.
 
-[Team budgets](../apps/api/src/team-budget.ts) persist a follow-up reserve and an in-run validation target in [migration 067](../migrations/067_team_reserves.sql). Subtract only the follow-up reserve for the first CLI threshold. The team total uses original allowances once. Retry and repair eligibility use measured remaining amounts. Map repair, verification and follow-up goals to their original funded step before dispatch. Resumed Codex turns use the stored cumulative token count as their starting point. Claude reports per invocation.
+[Team budgets](../apps/api/src/team-budget.ts) persist a follow-up reserve and an in-run validation target in [migration 067](../migrations/067_team_reserves.sql). The planner selects a complexity tier per step. The server maps it to a fixed allowance and keeps legacy and independent review limits intact. Subtract only the follow-up reserve for the first CLI threshold. The team total uses original allowances once. Retry and repair eligibility use measured remaining amounts. Map repair, verification and follow-up goals to their original funded step before dispatch. Resumed Codex turns use the stored cumulative token count as their starting point. Claude reports per invocation.
 
 ## Verify with isolated data
 

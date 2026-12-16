@@ -1,5 +1,18 @@
 import { say } from "./language.ts";
 import type { Row, Store } from "./db.ts";
+import type { TeamStep } from "./main-model.ts";
+
+// A planner may select a bounded tier, never a token amount. Keep the
+// full independent review allowance even for small implementation steps.
+export function teamAllocation(
+  complexity: TeamStep["complexity"], reader: boolean, report: boolean, reviewer: boolean,
+) {
+  if (report) return 48_000;
+  if (reviewer) return 240_000;
+  if (complexity === "focused") return reader ? 160_000 : 760_000;
+  if (complexity === "standard") return reader ? 200_000 : 960_000;
+  return reader ? 240_000 : 1_200_000;
+}
 
 // The first turn is limited to allowance - followup. The validation portion
 // belongs to that turn, so the executor can still run tests and fix failures.
