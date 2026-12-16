@@ -206,27 +206,38 @@ export function botTasks(db: Store, root: string) {
   );
 }
 
+const waitGuidance = "长测试或构建一次启动，保留退出码和简短结果。支持 yield_time_ms 时按预计耗时等待（如 60000）；若转后台，用原进程的会话等待完成，无新异常不要反复查日志或重启。按项目时限处理超时，核对一次失败现场，保留可复现的命令和未验证项。";
+
 // Keep the original brief and all evidence intact. Limit exploration at
 // the source instead of clipping earlier findings before synthesis.
 function stepGuidance(task: Row) {
   if (task.reportOnly)
     return "本步只依据成员报告汇总，不调用工具、不重复读文件。保留关键证据、未验证项和冲突，不把他人报告写成亲自验证。";
   if (!task.readOnly)
-    return "按前序证据和项目约定定位，批量查符号与局部行，避免整文件和重复读取。补测试确认失败再实现，保留必要的独立测试、回归、构建及审查。长输出只取失败详情和统计，保留退出码，截断或证据不足要定向补查。遇环境权限阻断时，集中检查项目支持的安全替代方案；仍受阻则报告命令和原因，继续其余验证，禁止绕过权限或反复试探。长任务按阶段简报进度，保留用户约束、改动路径、验证命令与结果、遗留项。上下文压缩后核对当前差异，从未完成项继续，改动后重跑受影响检查，不重复已确认的操作。交付证据与限制，勿粘贴整份日志。";
+    return waitGuidance + "按前序证据和项目约定定位，批量查符号与局部行，避免整文件和重复读取。补测试确认失败再实现，保留必要的独立测试、回归、构建及审查。长输出只取失败详情和统计，保留退出码，截断或证据不足要定向补查。遇环境权限阻断时，集中检查项目支持的安全替代方案；仍受阻则报告命令和原因，继续其余验证，禁止绕过权限或反复试探。长任务按阶段简报进度，保留用户约束、改动路径、验证命令与结果、遗留项。上下文压缩后核对当前差异，从未完成项继续，改动后重跑受影响检查，不重复已确认的操作。交付证据与限制，勿粘贴整份日志。";
   if (task.goal_id === task.root)
     return "汇总时复用已有路径和验收依据，独立审查及验证任务须查验原文和实际改动。优先核实影响交付的问题，逐项查找反例，区分已复现缺陷和未验证推测。只查分工范围和关键冲突。合并重复项，不逐人复述；未指定篇幅时用简短结论、验证与风险交付。";
   return "独立核实本步证据，逐项查找反例，区分已复现缺陷和未验证推测。批量查阅前序定位，勿重复全队评审。优先精确检索并仅读取命中位置的局部片段，避免大文件全文、目录清单和重复搜索。" +
     "若用户未要求更多，目标在 6 次工具调用内核实最重要的 1–2 项，证据充分即停止。只交付简短结论、证据定位、建议和验收，默认 300 字以内。涉及源码时给出可复用的文件路径、符号或行号。";
 }
 
-export function handoff(db: Store, key: string): { text: string; teamStep?: "work" | "report" } {
+export function handoff(db: Store, key: string, resumedGoal?: string): { text: string; teamStep?: "work" | "report" } {
   const task = db.one(
     `SELECT stage,root,goal_id,request,ro.task_key readOnly,
       EXISTS(SELECT 1 FROM bot_task_reports rp WHERE rp.task_key=bot_tasks.task_key) reportOnly FROM bot_tasks
       LEFT JOIN bot_team_briefs USING(root) LEFT JOIN bot_task_reads ro USING(task_key) WHERE task_key=?`,
     key,
   );
-  if (!task) return { text: "" };
+  if (!task) {
+    // A follow-up belongs to its own run. Keep the developer budget but
+    // don't re-send other members' reports or start the plan again.
+    if (resumedGoal && db.one(
+      `SELECT 1 FROM bot_tasks t JOIN bot_team_briefs b USING(root)
+       WHERE t.goal_id=? AND NOT EXISTS(SELECT 1 FROM bot_task_reads ro WHERE ro.task_key=t.task_key)`,
+      resumedGoal,
+    )) return { teamStep: "work", text: "\n\n本轮只处理最新补充，不重做已完成的分工。" + waitGuidance };
+    return { text: "" };
+  }
   if (task.request) {
     const tasks = botTasks(db, task.root);
     const results = tasks

@@ -204,7 +204,7 @@ export class Service {
     const workspace = this.db.allowed(workspaceId);
     // Claude reports each invocation separately, including on resume.
     const profile = botInstruction(this.db,goal.id);
-    const transfer = handoff(this.db,run.key);
+    const transfer = handoff(this.db, run.key, run.thread_id ? goal.id : undefined);
     const perRun = run.provider === "claude";
     const baseline = !perRun && run.thread_id
       ? this.db.one("SELECT total FROM token_usage WHERE source=?", "thread:" + run.thread_id)?.total
