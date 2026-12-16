@@ -10,6 +10,8 @@ export type WorkStatus = z.infer<typeof workStatus>;
 
 export const runProgress = z.array(z.object({
   runId: id,
+  teamRoot: id.optional(),
+  member: z.string().optional(),
   title: z.string(),
   detail: z.string(),
 }));

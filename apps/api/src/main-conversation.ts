@@ -138,6 +138,12 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
         FROM notices GROUP BY goal_id
       )
       SELECT m.*, (SELECT p.name FROM agent_runs r JOIN bot_profiles p ON p.goal_id=r.goal_id WHERE m.origin='run:'||r.id AND r.id=substr(m.origin,5)) botName, picked.name projectName, a.goal_id approvalGoal,a.total approvalTotal,a.pending approvalPending,
+      CASE WHEN m.kind='ack' AND m.origin GLOB 'ack:*' THEN (
+        SELECT ref.goal_id FROM main_refs ref WHERE ref.message_id=m.id
+          AND EXISTS(SELECT 1 FROM bot_tasks t WHERE t.root=ref.goal_id)
+          AND m.id=(SELECT first.id FROM main_messages first JOIN main_refs r ON r.message_id=first.id
+            WHERE r.goal_id=ref.goal_id AND first.kind='ack' ORDER BY first.seq LIMIT 1)
+      ) END teamRoot,
       CASE WHEN m.kind='result' AND m.origin GLOB 'plan:*' THEN
         (SELECT p.name FROM bot_team_briefs b JOIN bot_profiles p ON p.goal_id=b.root
          WHERE b.root=substr(m.origin,6)) END teamReporter,
@@ -180,7 +186,13 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
     .map(m => {
       const quote = m.quote && JSON.parse(m.quote);
       if (quote?.type === "message") quote.text = readableMessage(quote.role, quote.kind, quote.text);
-      return {...m, body:readableMessage(m.role,m.kind,m.body), images:JSON.parse(m.images), quote,
+      const { teamRoot, ...row } = m;
+      const team = teamRoot ? botTasks(db, teamRoot).map(t => ({
+        name: t.name, stage: t.stage, description: t.description, run: t.run,
+        status: t.status === "succeeded" && !t.continued && t.question ? "question"
+          : t.status === "succeeded" && !t.reply?.trim() ? "unknown" : t.status,
+      })) : undefined;
+      return {...row, ...(team && {team,teamRoot}), body:readableMessage(m.role,m.kind,m.body), images:JSON.parse(m.images), quote,
         projectMemories:JSON.parse(m.projectMemories), refs:JSON.parse(m.refs), quotedRecords:m.quotedRecords && JSON.parse(m.quotedRecords)};
     });
 }

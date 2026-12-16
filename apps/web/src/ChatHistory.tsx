@@ -1,3 +1,4 @@
+import { TeamActivity } from "./TeamActivity.tsx";
 import { ProjectMemoryReason } from "./ProjectMemoryReason.tsx";
 import type { ProjectMemoryUse } from "../../../packages/contracts/src/outputs.ts";
 import { locale, useLanguage, msg } from "./i18n.ts";
@@ -219,7 +220,7 @@ function Message({
           </div>
           {m.projectName && <span className="selected-project">@{m.projectName}</span>}
           {m.quote && <Quote quote={m.quote} jump={jump} />}
-          {m.body.length > 800 ? (
+          {m.team?.length ? <TeamActivity steps={m.team} root={m.teamRoot} /> : m.body.length > 800 ? (
             <LongMessage text={m.body} messageId={fileMessageId} teamReporter={m.teamReporter} />
           ) : (
             <Markdown text={m.body} messageId={fileMessageId} />

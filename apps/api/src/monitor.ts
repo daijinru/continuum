@@ -86,7 +86,7 @@ export function processSampler(roots: () => Map<number, string>) {
 // command events it produces while carrying out that same step.
 export function conversationRunProgress(db: Store) {
   return db.all(`
-    SELECT r.id runId, CASE WHEN t.task_key IS NOT NULL
+    SELECT r.id runId, t.root teamRoot, p.name member, CASE WHEN t.task_key IS NOT NULL
       THEN '@' || p.name || ' · ' || g.description ELSE g.title END title, coalesce(
       (SELECT substr(e.title,1,240) FROM raw_events e WHERE e.run_id=r.id
        AND e.type='agent.message' AND trim(e.title)!=''
@@ -98,13 +98,14 @@ export function conversationRunProgress(db: Store) {
          ELSE substr(e.title,1,240) END FROM raw_events e WHERE e.run_id=r.id
        AND e.type IN ('plan.updated','tool.started','tool.completed','file.changed','test.completed')
        ORDER BY e.seq DESC LIMIT 1),
-      CASE r.status WHEN 'starting' THEN '正在启动' ELSE '执行中' END
+      CASE WHEN r.status='starting' THEN '正在启动' WHEN t.task_key IS NOT NULL THEN substr(g.description,1,240) ELSE '执行中' END
     ) detail
     FROM agent_runs r JOIN goals g ON g.id=r.goal_id
     LEFT JOIN bot_tasks t ON t.task_key=r.key AND t.goal_id=r.goal_id
     LEFT JOIN bot_profiles p ON p.goal_id=t.goal_id
     WHERE r.finished IS NULL AND r.status IN ('starting','running') AND g.state='active'
-    ORDER BY r.created,r.rowid`);
+    ORDER BY r.created,r.rowid`).map(({teamRoot, member, ...row}) =>
+      teamRoot ? {...row, teamRoot, member} : row);
 }
 
 export function conversationWorkStatus(db: Store, watching: ReadonlyMap<string, unknown>): WorkStatus {
