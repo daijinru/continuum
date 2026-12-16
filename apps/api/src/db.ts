@@ -131,6 +131,7 @@ export class Store {
       "056_bot_history.sql",
       "057_bot_conversations.sql",
       "058_bot_team_briefs.sql",
+      "059_bot_task_reads.sql",
     ].entries()) {
       const version = index + 1;
       const migrated =

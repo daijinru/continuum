@@ -6,7 +6,7 @@ import { say } from "./language.ts";
 import { post } from "./main-messages.ts";
 import type { Service } from "./service.ts";
 
-type Step = { stage: number; bot: Row; request: string };
+type Step = { stage: number; bot: Row; request: string; readOnly?: boolean };
 
 // Only explicit line prefixes create more work. Never parse worker replies.
 export function botPlan(db: Store, text: string) {
@@ -36,9 +36,9 @@ function queuePlan(
   team?: { request: string; title: string },
 ) {
   const { db } = s;
-  for (const { bot } of steps)
-    checkDestination(botFolders(db, bot.id), project);
-  const tasks = steps.map(({ bot, request, stage }, i) => {
+  const tasks = steps.map(({ bot, request, stage, readOnly }, i) => {
+    const folders = botFolders(db, bot.id);
+    checkDestination(folders, project);
     const task = uid();
     const goal = s.createCommission(
       request,
@@ -49,7 +49,8 @@ function queuePlan(
       undefined,
       bot,
     );
-    return { task, goal, stage, name: bot.name };
+    const reader = readOnly === true || (folders.length > 0 && folders.every(f => !f.writable));
+    return { task, goal, stage, name: bot.name, reader };
   });
   const root = tasks.at(-1)!.goal.id;
   if (team)
@@ -58,7 +59,7 @@ function queuePlan(
       root,
       team.request,
     );
-  tasks.forEach(({ task, goal, stage }, i) => {
+  tasks.forEach(({ task, goal, stage, reader }, i) => {
     db.run(
       "INSERT INTO bot_tasks VALUES(?,?,?,?,?)",
       task,
@@ -67,6 +68,7 @@ function queuePlan(
       stage,
       i,
     );
+    if (reader) db.run("INSERT INTO bot_task_reads VALUES(?)", task);
   });
   const plan = tasks
     .map(
@@ -83,7 +85,7 @@ function queuePlan(
     );
   const answer =
     say("Bot assignment queued. {0}", plan) +
-    (shared ? " " + say("Steps in a shared project run one at a time.") : "") +
+    (shared ? " " + say("Independent read-only steps can run together. Writes run separately.") : "") +
     (team
       ? "\n\n" +
         tasks.map((t) => "- @" + t.name + " · " + t.goal.description).join("\n")
@@ -140,7 +142,7 @@ export function acceptTeam(
       say("Invalid team plan. Choose distinct Bots and a final step."),
     );
   let stage = -1;
-  const steps = team.map(({ botId, task, parallel }) => {
+  const steps = team.map(({ botId, task, parallel, readOnly }) => {
     const bot = db.one(
       "SELECT b.* FROM custom_bots b JOIN routing_bots r ON r.bot_id=b.id WHERE b.id=?",
       botId,
@@ -152,7 +154,7 @@ export function acceptTeam(
         ),
       );
     if (!parallel) stage++;
-    return { bot, request: task, stage };
+    return { bot, request: task, stage, readOnly };
   });
   if (
     !project &&
@@ -168,6 +170,7 @@ export function acceptTeam(
 export function botTasks(db: Store, root: string) {
   return db.all(
     `SELECT t.*,p.name,g.description,g.provider,r.id run,
+    EXISTS(SELECT 1 FROM bot_task_reads WHERE task_key=t.task_key) readOnly,
     coalesce(r.status,u.status,'waiting') status,
     EXISTS(SELECT 1 FROM main_messages WHERE origin='plan-continued:'||t.task_key) continued,
     (SELECT e.title FROM raw_events e WHERE e.run_id=r.id AND e.type='agent.message'
@@ -271,8 +274,12 @@ function advance(db: Store, root: string) {
       !done(t) && ["interrupted", "failed", "succeeded"].includes(t.status),
   );
   if (pending && !failed) {
+    // Keep the stage ordered around writers. A reader that already started
+    // still holds its place until its result is durable.
+    let reading = false;
     for (const t of stage) {
       if (done(t)) continue;
+      if (!t.isolated && !t.readOnly && reading) break;
       if (t.status === "waiting")
         db.run(
           `INSERT INTO user_messages(id,goal_id,scope,ref,content,created,status)
@@ -283,8 +290,8 @@ function advance(db: Store, root: string) {
           t.description,
           now(),
         );
-      // A shared project has one writer. Separate managed folders can run concurrently.
-      if (!t.isolated) break;
+      if (!t.isolated && !t.readOnly) break;
+      if (!t.isolated) reading = true;
     }
     return;
   }

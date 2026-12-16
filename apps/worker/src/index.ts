@@ -1,4 +1,4 @@
-import { checkPrivateFolders } from "../../api/src/bot-folders.ts";
+import { checkPrivateFolders, teamFolderBusy } from "../../api/src/bot-folders.ts";
 import { advancePlans } from "../../api/src/bot-tasks.ts";
 import { post } from "../../api/src/main-messages.ts";
 import { say } from "../../api/src/language.ts";
@@ -102,6 +102,7 @@ export class Worker {
           )
         )
           continue;
+        if (teamFolderBusy(db, msg.id)) continue;
         const selectedProject = msg.project_id ?? (msg.source_run && db.one(
           "SELECT workspace_id FROM run_projects WHERE run_id=?", msg.source_run,
         )?.workspace_id);

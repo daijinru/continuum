@@ -398,6 +398,11 @@ export class Service {
         const context = this.context(run);
         try {
           context.folders = runFolders(db,goal.id,db.runWorkspace(run.id));
+          // Only narrow permissions after validating the full folder snapshot.
+          if (db.one("SELECT 1 FROM bot_task_reads WHERE task_key=?", key)) {
+            context.folders = (context.folders ?? [{ path: context.workspace }])
+              .map(({ path }) => ({ path, writable: false }));
+          }
         } catch (error) {
           if (!(error instanceof Problem)) throw error;
           db.run("INSERT INTO bot_blocks VALUES(?)",run.id);

@@ -13,7 +13,7 @@ export const chinese = {
   "A team member is unavailable. Check automatic assignment settings.": "协作成员不可用，请检查 Bot 的自动分派设置。",
   "Select a shared project before assigning this team.": "这些 Bot 的主目录不同，请先选择共同的项目。",
   "Only new, immediate assignments can use automatic teams.": "只有新建的即时单项委托可以自动组队。",
-  "Steps in a shared project run one at a time.": "同一项目中的步骤会依次执行。",
+  "Independent read-only steps can run together. Writes run separately.": "独立的只读步骤可并行，写入步骤单独执行。",
   "Stopped at @{0}. Dependent steps were not started.": "协作在 @{0} 处停止，依赖这一步的任务未启动。",
   "Wait for the Bot assignment to finish.": "请等待 Bot 协作完成。",
   "This team step cannot be continued.": "这一步当前无法继续，请检查最新分工。",
