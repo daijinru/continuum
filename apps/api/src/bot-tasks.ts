@@ -246,7 +246,15 @@ export function handoff(db: Store, key: string, resumedGoal?: string): { text: s
     const tasks = botTasks(db, task.root);
     const results = tasks
       .filter((t) => t.stage < task.stage)
-      .map((t) => ({ bot: t.name, result: t.reply, ...(t.continued && { openPoint: t.question }) }));
+      .map((t) => {
+        // Keep the latest structured receipts, including failures. Never pass logs.
+        const checks = db.all(`SELECT json_extract(payload,'$.command') command,
+          json_extract(payload,'$.exitCode') exitCode,title FROM raw_events
+          WHERE run_id=? AND type='team.activity' AND json_extract(payload,'$.managedCheck')=1
+          ORDER BY seq DESC LIMIT 6`, t.run).reverse();
+        return { bot: t.name, result: t.reply, ...(checks.length && {checks}),
+          ...(t.continued && { openPoint: t.question }) };
+      });
     const peerNotes = tasks
       .filter((t) => t.stage === task.stage && t.continued)
       .map((t) => ({ bot: t.name, openPoint: t.question }));
@@ -257,7 +265,7 @@ export function handoff(db: Store, key: string, resumedGoal?: string): { text: s
         : "直接交付你的成果供后续成员使用。") +
       stepGuidance(task) +
       "仅在必须由用户提供信息才能继续时使用「待补充」。请其他成员核实的事项写入正文「待核实」，不要使用「待补充」。" +
-      "其他成员的待核实事项仅供参考，限于原分工核实，未证实的内容标为风险。\n" +
+      "checks 是最近的实测记录，按时间排列；核对范围和后续改动，勿重复已有效的测试。其他成员的待核实事项仅供参考，限于原分工核实，未证实的内容标为风险。\n" +
       JSON.stringify({ request: task.request, previousResults: results, ...(peerNotes.length && { peerNotes }) })
     };
   }

@@ -1,3 +1,4 @@
+import { checkTool, ProjectChecks } from "./check.ts";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { promisify } from "node:util";
@@ -72,6 +73,7 @@ export async function checkCodex() {
 }
 type Session = {
   rpc: Rpc;
+  checks?: ProjectChecks;
   c: Context;
   thread?: string;
   turn?: string;
@@ -141,14 +143,15 @@ export class CodexAdapter implements AgentAdapter {
     };
     this.sessions.set(c.id, s);
     try {
-      await rpc.init();
-      const account = await rpc.call("account/read", { refreshToken: false });
-      if (!account.account) throw Error("请先完成本机 Codex 登录");
       const locked = c.managedCommission || !!c.folders;
       const sandboxPolicy = workspacePolicy(c);
       // Budget the growing part of a developer's thread. Counting the fixed
       // project/tool prefix can trigger repeated compaction on large projects.
       const developer = c.teamStep === "work" && sandboxPolicy.type === "workspaceWrite";
+      if (developer && c.folders) s.checks = new ProjectChecks(rpc,c,sandboxPolicy);
+      await rpc.init(!!s.checks);
+      const account = await rpc.call("account/read", { refreshToken: false });
+      if (!account.account) throw Error("请先完成本机 Codex 登录");
       const policy = {
         ...(c.teamStep ? { config: developer ? {
           tool_output_token_limit: 1100,
@@ -163,10 +166,11 @@ export class CodexAdapter implements AgentAdapter {
       } as const;
       const result = c.thread
         ? await rpc.call("thread/resume", { ...policy, threadId: c.thread })
-        : await rpc.call("thread/start", policy);
+        : await rpc.call("thread/start", { ...policy, ...(s.checks && {dynamicTools:[checkTool]}) });
       s.thread = result.thread.id;
       c.reference(result.thread.id);
       const instruction = [c.instruction];
+      if (s.checks) instruction.push("项目测试、类型检查与构建使用 continuum_check（若可用），直接传前台命令 argv，每次一个，不用 shell、管道或轮询。它会等待结束并返回退出码和结果。以项目测试为准，失败时定向修复再验证，交代任何未通过的检查。");
       if (c.managedCommission)
         instruction.push("在委托目录内自行完成日常步骤，不请求提权，不绕过沙箱。若资料不可得，直接说明未完成的部分和需要用户提供的资料，不要让用户确认命令。仅当用户需要决定业务取舍时提出具体问题。");
       let structuredDelivery = result.modelProvider === "openai";
@@ -273,6 +277,10 @@ export class CodexAdapter implements AgentAdapter {
       method = p.method!,
       c = s.c;
     if (s.ended) return;
+    if (method === "command/exec/outputDelta" && p.id === undefined) {
+      s.checks?.output(a);
+      return;
+    }
     const turn = method === "turn/started" || method === "turn/completed" ? a.turn?.id : a.turnId;
     // Notifications may precede the response or belong to another turn on a
     // resumed thread. Only this request's turn/start response identifies it.
@@ -299,6 +307,13 @@ export class CodexAdapter implements AgentAdapter {
       return;
     }
     if (request) {
+      if (method === "item/tool/call" && s.checks && s.turn && a.turnId === s.turn &&
+          a.tool === checkTool.name && !a.namespace && typeof a.callId === "string") {
+        void s.checks.run(a.callId,a.arguments).then(result => {
+          if (!s.ended) return s.rpc.send({id:p.id,result});
+        }).catch(() => s.rpc.close());
+        return;
+      }
       if (method === "item/tool/requestUserInput") {
         const input = a as ToolRequestUserInputParams;
         const questions = input.questions.map((q) => ({
@@ -683,6 +698,7 @@ export class CodexAdapter implements AgentAdapter {
   async interrupt(id: string) {
     const s = this.sessions.get(id);
     if (!s?.thread || !s.turn) throw Error("当前无法中断");
+    await s.checks?.cancel()?.catch(() => {});
     await s.rpc.call("turn/interrupt", { threadId: s.thread, turnId: s.turn });
   }
   async reconcile(c: Context): Promise<RunStatus> {

@@ -1570,6 +1570,10 @@ test("automatic teams preserve evidence and reserve report-only mode for a dedic
   assert.match(build.instruction, /测试/);
   assert.equal(build.folders?.[0].writable, true);
   const evidence = "实现与测试 " + "a".repeat(2800) + " LAST-EVIDENCE";
+  build.emit({key:"red",type:"team.activity",title:"项目检查失败",
+    data:{managedCheck:true,command:"test feature",exitCode:2,log:"RAW-SECRET"}});
+  build.emit({key:"green",type:"team.activity",title:"项目检查通过",
+    data:{managedCheck:true,command:"test feature",exitCode:0}});
   finish(build, evidence);
   await f.api.worker.tick();
   const review = f.runs[1];
@@ -1577,6 +1581,8 @@ test("automatic teams preserve evidence and reserve report-only mode for a dedic
   assert.doesNotMatch(review.instruction, /yield_time_ms/);
   assert.equal(review.folders?.[0].writable, false);
   assert.ok(review.instruction.includes(evidence));
+  assert.match(review.instruction, /"checks":.*"exitCode":2.*"exitCode":0/);
+  assert.doesNotMatch(review.instruction, /RAW-SECRET/);
   finish(review, "独立复核通过，限制 LIMIT-22");
   await f.restart();
   await f.api.worker.tick();

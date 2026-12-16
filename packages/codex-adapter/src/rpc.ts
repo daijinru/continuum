@@ -100,10 +100,10 @@ export class Rpc {
       });
     });
   }
-  async init() {
+  async init(dynamicTools = false) {
     const params: InitializeParams = {
       clientInfo: { name: "continuum", title: "Continuum", version: "1.0.0" },
-      capabilities: null,
+      capabilities: dynamicTools ? { experimentalApi: true, requestAttestation: false } : null,
     };
     await this.call("initialize", params);
     await this.send({ method: "initialized" });
