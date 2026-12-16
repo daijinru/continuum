@@ -320,12 +320,33 @@ test("automatic teams wait for their stage, stop on failure and keep unrelated r
   await f.api.worker.tick();
   assert.equal(f.runs.length, 2);
   assert.deepEqual((await changes()).map((step: any) => step.run), [f.runs[0].id, f.runs[1].id, null]);
+  const cursor = () => f.api.db.must("SELECT max(version) v FROM conversation_changes WHERE message_id=?", ack.id).v;
+  const first = f.runs[0];
+  first.selection?.({});
+  const start = cursor();
+  first.threadUsage?.("a", { input: 12000, cachedInput: 9500, output: 500, total: 12500 });
+  assert.ok(cursor() > start);
+  const measured = cursor();
+  first.threadUsage?.("a", { input: 12000, cachedInput: 9500, output: 500, total: 12500 });
+  first.emit({ key: "tool", type: "tool.started", title: "private command" });
+  assert.equal(cursor(), measured);
+  first.emit({ key: "note", type: "agent.message", title: "正在复核", data: {phase:"commentary"} });
+  assert.ok(cursor() > measured);
+  const noted = cursor();
+  first.emit({ key: "compact", type: "context.compacted", title: "上下文已压缩" });
+  assert.ok(cursor() > noted);
+  const [live] = await changes();
+  assert.equal(live.progress, "正在复核");
+  assert.equal(live.compactions, 1);
+  assert.equal(live.usage.total, 12500);
+  assert.equal(live.status, "running");
   finish(f.runs[0]);
   f.runs[1].emit({ key: "failed", type: "run.failed", title: "failed" });
   await f.api.worker.tick();
   assert.equal(f.runs.length, 2);
   assert.deepEqual((await changes()).map((step: any) => step.status), ["succeeded", "failed", "waiting"]);
-  assert.ok((await changes()).every((step: any) => !("reply" in step)));
+  assert.ok((await changes()).every((step: any) => !("reply" in step) && !step.progress));
+  assert.equal((await changes())[0].compactions, 1);
   assert.match(
     f.api.db.must("SELECT body FROM main_messages WHERE kind='problem'").body,
     /@B[\s\S]*failed/,

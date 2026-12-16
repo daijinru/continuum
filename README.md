@@ -239,6 +239,8 @@ Main Bot plans for the roles the job needs, including any you explicitly request
 
 **Team progress** shows the steps in main chat. Members in the same stage share a stage number. Select a task to see its full instructions, a status to inspect the run or **Team details** for the assignment. The live strip above the composer shows current activity. You can collapse the card and revisit completed runs later.
 
+Try a short request such as “Have the team add recent searches”. For a simple change, Main Bot can assign an implementer and have the reviewer deliver the result. During a run the card updates with available usage, public progress and reported compactions. Claude tool activity uses generic labels without arguments or drafts.
+
 Each member’s total covers the original run only. **Token breakdown** shows input, cache reads within that input and output. Partial totals count only members that reported usage. Older runs may only have totals. Token counts do not represent a price.
 
 Main chat counts the team as one assignment and shows the active members and their tasks. When this is the only assignment running, select **1 running** to see the whole team's progress. Long reports from automatic teams show the combined result first. Expand **Member reports** for the other members' original findings or open **Related records** to inspect each run.

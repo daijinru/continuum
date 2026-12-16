@@ -7,7 +7,7 @@ import "./team-activity.css";
 
 type Usage = { total: number; input: number | null; output: number | null; cachedInput: number | null };
 const format = (n: number | null) => n == null ? msg("Not reported") : n.toLocaleString(locale());
-type Step = { usage?: Usage | null; name: string; stage: number; description: string; status: string; run: string | null };
+type Step = { progress?: string; compactions?: number; usage?: Usage | null; name: string; stage: number; description: string; status: string; run: string | null };
 const active = (s: Step) => s.status === "running" || s.status === "starting";
 const pending = (s: Step) => ["waiting", "queued", "dispatching"].includes(s.status);
 
@@ -42,9 +42,13 @@ export function TeamActivity({ steps, root }: { steps: Step[]; root: string }) {
             <b>{step.name}</b>
             <small>{msg("Stage {0}", step.stage + 1)}{parallel && " · " + msg("Parallel task")}</small>
             {step.usage && <small>{msg("{0} tokens", format(step.usage.total))}</small>}
+            {!!step.compactions && <small>{msg("Context compacted ×{0}", step.compactions)}</small>}
           </div>
           <button type="button" className="team-task" aria-expanded={expanded === i}
             onClick={() => expand(expanded === i ? -1 : i)}>{step.description}</button>
+          {active(step) && step.progress && <div className="team-note">
+            {step.progress}
+          </div>}
           {details && <div className="team-usage">
             {step.usage ? <>
               <span>{msg("Input {0}", format(step.usage.input))}</span>
@@ -63,6 +67,7 @@ export function TeamActivity({ steps, root }: { steps: Step[]; root: string }) {
       <button className="team-meter" type="button" aria-expanded={details} onClick={() => showDetails(!details)}>
         {msg("Token breakdown")} <ChevronDown size={13} aria-hidden="true" />
         <span>{measured.length === 0 ? msg("Not reported")
+          : steps.some(active) ? msg("{0} tokens so far", format(total))
           : measured.length === steps.length ? msg("{0} tokens", format(total))
           : msg("{0} tokens reported ({1}/{2})", format(total), measured.length, steps.length)}</span>
       </button>}

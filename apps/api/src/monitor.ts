@@ -96,7 +96,7 @@ export function conversationRunProgress(db: Store) {
       (SELECT CASE e.type WHEN 'tool.started' THEN '正在执行命令'
          WHEN 'tool.completed' THEN '命令已结束' WHEN 'file.changed' THEN '已修改文件'
          ELSE substr(e.title,1,240) END FROM raw_events e WHERE e.run_id=r.id
-       AND e.type IN ('plan.updated','tool.started','tool.completed','file.changed','test.completed')
+       AND e.type IN ('plan.updated','tool.started','tool.completed','file.changed','test.completed','team.activity')
        ORDER BY e.seq DESC LIMIT 1),
       CASE WHEN r.status='starting' THEN '正在启动' WHEN t.task_key IS NOT NULL THEN substr(g.description,1,240) ELSE '执行中' END
     ) detail
