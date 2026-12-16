@@ -406,6 +406,7 @@ test("four independent readers share a project, including a write-capable Bot re
     assert.deepEqual(run.folders, [{ path, writable: false }, { path: extra, writable: false }]);
     assert.equal(workspacePolicy(run).type, "readOnly");
     assert.match(run.instruction, /局部片段/);
+    assert.equal(run.teamStep, "work");
     assert.doesNotMatch(run.instruction, /汇总时复用/);
   }
   assert.equal(f.api.db.all("SELECT * FROM bot_folders WHERE writable=1").length, 2);
@@ -416,6 +417,7 @@ test("four independent readers share a project, including a write-capable Bot re
   await f.api.worker.tick();
   assert.match(f.runs[4].instruction, /report-0.*report-1.*report-2.*report-3/);
   assert.match(f.runs[4].instruction, /汇总时复用/);
+  assert.equal(f.runs[4].teamStep, "work");
   assert.doesNotMatch(f.runs[4].instruction, /局部片段/);
   finish(f.runs[4]);
   await f.api.worker.tick();
@@ -438,6 +440,7 @@ test("shared manual readers join before a writer, then later readers wait for th
   assert.equal(f.runs.length, 3);
   assert.equal(f.runs[2].folders?.[0].writable, true);
   assert.doesNotMatch(f.runs[2].instruction, /局部片段|汇总时复用/);
+  assert.equal(f.runs[2].teamStep, undefined);
   finish(f.runs[2]);
   await f.api.worker.tick();
   assert.equal(f.runs.length, 4);
@@ -1493,4 +1496,39 @@ test("upgrading an existing Bot preserves its history, token count and active CL
   assert.equal(old.messages[0].reply, "reply legacy");
   assert.equal((await send("again")).thread, thread);
   assert.equal((await f.request(url)).conversation.tokens, 68);
+});
+
+test("automatic teams preserve evidence and reserve report-only mode for a dedicated final reader", async t => {
+  const f = await fixture(t);
+  const path = realpathSync(mkdtempSync(join(f.api.db.home, "team-")));
+  const ids: string[] = [];
+  for (const name of ["Build", "Review", "Report"])
+    ids.push(await f.request("/bots", { ...profile, name, automatic: true, folders: [{ path, writable: true }] }));
+  const work = teamWork(ids);
+  f.api.conversation.route = async () => [{ ...work, team: work.team.map((s, i) => ({
+    ...s, readOnly: i !== 0, reportOnly: true,
+  })) }];
+  await f.api.conversation.send({ key: uid(), text: "开发，独立复审，再仅根据报告汇总。KEEP-42" });
+  await f.api.worker.tick();
+  const build = f.runs[0];
+  assert.equal(build.teamStep, "work");
+  assert.match(build.instruction, /批量/);
+  assert.match(build.instruction, /测试/);
+  assert.equal(build.folders?.[0].writable, true);
+  const evidence = "实现与测试 " + "a".repeat(2800) + " LAST-EVIDENCE";
+  finish(build, evidence);
+  await f.api.worker.tick();
+  const review = f.runs[1];
+  assert.equal(review.teamStep, "work");
+  assert.equal(review.folders?.[0].writable, false);
+  assert.ok(review.instruction.includes(evidence));
+  finish(review, "独立复核通过，限制 LIMIT-22");
+  await f.restart();
+  await f.api.worker.tick();
+  const report = f.runs[2];
+  assert.equal(report.teamStep, "report");
+  assert.equal(report.folders?.[0].writable, false);
+  assert.match(report.instruction, /不调用工具/);
+  assert.match(report.instruction, /KEEP-42.*LAST-EVIDENCE.*LIMIT-22/);
+  finish(report);
 });

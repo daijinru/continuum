@@ -204,6 +204,7 @@ export class Service {
     const workspace = this.db.allowed(workspaceId);
     // Claude reports each invocation separately, including on resume.
     const profile = botInstruction(this.db,goal.id);
+    const transfer = handoff(this.db,run.key);
     const perRun = run.provider === "claude";
     const baseline = !perRun && run.thread_id
       ? this.db.one("SELECT total FROM token_usage WHERE source=?", "thread:" + run.thread_id)?.total
@@ -230,7 +231,8 @@ export class Service {
         goal.id,
         workspaceId,
       ),
-      instruction: profile + run.instruction + handoff(this.db,run.key) + followupInstruction(this.db, run.goal_id, run.key, run.thread_id) +
+      teamStep: transfer.teamStep,
+      instruction: profile + run.instruction + transfer.text + followupInstruction(this.db, run.goal_id, run.key, run.thread_id) +
         (!run.thread_id && this.config().memoryMode === "automatic" && (!profile || this.db.one("SELECT 1 FROM bot_goals JOIN main_bot USING(bot_id) WHERE goal_id=?",goal.id)) ? memoryInstruction(this.db,goal.id) : ""),
       thread: run.thread_id,
       turn: run.turn_id,
