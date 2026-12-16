@@ -77,8 +77,11 @@ export const sendInput = z
     replyTo: z.string().uuid().optional(),
     focus: z.string().uuid().optional(),
     workspaceId: z.string().uuid().optional(),
+    teamProjectOnly: z.literal(true).optional(),
   })
-  .strict().refine(input => !!input.text || !!input.images?.length || !!(input.workspaceId && (input.replyTo || input.focus)), "请填写消息或粘贴图片");
+  .strict().refine(input => !input.teamProjectOnly ||
+    (input.workspaceId && !input.replyTo && !input.focus && !input.images?.length && !input.text.startsWith("@")))
+  .refine(input => !!input.text || !!input.images?.length || !!(input.workspaceId && (input.replyTo || input.focus)), "请填写消息或粘贴图片");
 export const projectDecision = z.discriminatedUnion("kind", [
   z
     .object({
@@ -463,7 +466,7 @@ export class MainConversation {
   async drain() {
     await this.tail;
   }
-  private accept(a: Intent, instant: Date, project?: Row, imageMessage?: string, brief?: AcceptedBrief, explicitBot?: Row) {
+  private accept(a: Intent, instant: Date, project?: Row, imageMessage?: string, brief?: AcceptedBrief, explicitBot?: Row, teamProjectOnly = false) {
     const { db } = this.s;
     const { next, clock, secondClock } = when(a, instant);
     const startNow = !a.at && a.cadence !== "twice_daily";
@@ -476,7 +479,7 @@ export class MainConversation {
     if (a.team?.length) {
       if (!immediate || a.cadence !== "once" || imageMessage || a.botId || a.target)
         throw new Problem(say("Only new, immediate assignments can use automatic teams."));
-      return acceptTeam(this.s, a.team, brief?.request ?? a.text, a.assignmentName ?? title, project?.id);
+      return acceptTeam(this.s, a.team, brief?.request ?? a.text, a.assignmentName ?? title, project?.id, teamProjectOnly);
     }
     const bot = explicitBot ?? (a.type==="work" && a.botId
       ? db.must("SELECT bots.* FROM bots JOIN routing_bots ON bot_id=id WHERE id=?",a.botId) : undefined);
@@ -1166,7 +1169,7 @@ export class MainConversation {
       const history = selectionQuestion || selectedProject || separateFromProject ? []
         : quoted ? replyAncestors(db, quoted) : recent;
       const bots = routingBots(db).filter(bot =>
-        !selectedProject || canUseProject(db, bot.id, selectedProject.id));
+        !selectedProject || b.teamProjectOnly || canUseProject(db, bot.id, selectedProject.id));
       const {role,memory:notes}=mainBot(db);
       const routing: Parameters<Interpret>[0] = {
         ...(role || notes ? {mainBot:{role,notes}}:{}),
@@ -1347,6 +1350,8 @@ export class MainConversation {
         if (!(e instanceof Problem) || e.statusCode !== 503) throw e;
       }
     }
+    if (b.teamProjectOnly && (!selectedProject || !actions.some(a => a.team?.length)))
+      throw new Problem(say("Ask for a team assignment to use this project once."));
     if (actions.some(a => a.team?.length) &&
         (!canPlanTeam || actions.length !== 1 || actions[0].type !== "work" ||
           actions[0].at || actions[0].cadence !== "once" || actions[0].botId || actions[0].target))
@@ -1601,7 +1606,7 @@ export class MainConversation {
           }
           const imageMessage = a.type === "work" && (material?.kind === "complete" || b.images?.length || (followup?.clarification && a.target === followup.goal))
             ? db.one("SELECT message_id FROM main_input_images WHERE message_id=? LIMIT 1", user)?.message_id : undefined;
-          const created = this.accept(a, instant, project, imageMessage, brief);
+          const created = this.accept(a, instant, project, imageMessage, brief, undefined, !!b.teamProjectOnly);
           links.push(created.goal);
           if (a.type === "work" && mode === "automatic") rememberAssignmentNotes(db,created.goal,records);
           if (remembered) usedProjects.push({match:remembered, goal:created.goal});

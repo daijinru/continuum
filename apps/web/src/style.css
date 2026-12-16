@@ -795,6 +795,20 @@ main > h2 {
   color: var(--muted);
   overflow-wrap: anywhere;
 }
+.team-project-only {
+  display: flex;
+  align-items: center;
+  margin: 4px 0;
+  cursor: pointer;
+}
+.team-project-only input {
+  width: 1em;
+  height: 1em;
+  margin: 0;
+  padding: 0;
+  flex: none;
+  accent-color: var(--ink);
+}
 .meta a {
   color: var(--muted);
 }

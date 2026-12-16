@@ -401,7 +401,7 @@ export async function createServer(
   get("/settings", () => ({
     ...s.config(),
     service: { instance, canRestart: !!options.restart, canChooseFolder: process.platform === "darwin" },
-    bots: listBots(db).map(({id,name})=>({id,name})),
+    bots: listBots(db).map(({id,name,automatic})=>({id,name,automatic})),
     usage: workspaceUsage(db),
     workspaces: db.projects(),
     connections: db.all("SELECT * FROM agent_connections"),

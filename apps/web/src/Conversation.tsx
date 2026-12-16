@@ -34,7 +34,11 @@ export function Conversation({ focus, live }: { focus?: string; live: boolean })
     try { return JSON.parse(conversationStorage().getItem("main-draft-project") || "null"); }
     catch { return null; }
   });
+  const [teamProjectOnly, setTeamProjectOnly] = useState(false);
+  const canScopeTeam = project && !reply && !focus && !images.length && !text.trim().startsWith("@") &&
+    (settings?.bots?.filter((bot: Data) => bot.automatic).length ?? 0) >= 2;
   function changeProject(value: ChatProject | null) {
+    setTeamProjectOnly(false);
     draftKey.current = crypto.randomUUID();
     setProject(value);
     if (value) conversationStorage().setItem("main-draft-project", JSON.stringify(value));
@@ -141,6 +145,7 @@ export function Conversation({ focus, live }: { focus?: string; live: boolean })
     queueMessage({
       key: quick ? crypto.randomUUID() : draftKey.current, text: quick ? msg("How is everything going?") : text.trim(),
       ...(!quick && project ? {workspaceId:project.id} : {}),
+      ...(!quick && canScopeTeam && teamProjectOnly ? {teamProjectOnly:true} : {}),
       ...(!quick && images.length ? { images: images.map(i => i.id) } : {}),
       ...(quote?.type === "message" ? { replyTo: quote.id } : quote ? { focus: quote.id } : {}),
     }, quote, quick ? undefined : project?.name);
@@ -205,6 +210,13 @@ export function Conversation({ focus, live }: { focus?: string; live: boolean })
               <button type="button" disabled={uploading} aria-label={msg("Remove image {0}", index + 1)} onClick={() => changeImages(images.filter(i => i.id !== image.id))}><X size={14}/></button>
             </div>)}</div>}
           {uploading && <small role="status">{msg("Reading images…")}</small>}
+          {canScopeTeam && <label className="meta team-project-only">
+            <input type="checkbox" checked={teamProjectOnly} onChange={e => {
+              draftKey.current = crypto.randomUUID();
+              setTeamProjectOnly(e.target.checked);
+            }}/>
+            {msg("Use only this project for this team assignment. Bots with write access may edit here.")}
+          </label>}
           <ProjectEntry bots={reply||focus?[]:settings?.bots??[]} editor={editor} text={text} onPaste={pasteImages} selection={project}
             onSelect={changeProject} projects={settings?.workspaces ?? []} continuing={projectReply}
             disabled={uploading || !canSend} onChange={value => {

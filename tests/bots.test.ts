@@ -323,6 +323,53 @@ test("automatic teams wait for their stage, stop on failure and keep unrelated r
   assert.equal(f.api.db.all("SELECT * FROM bot_tasks").length, 3);
 });
 
+test("a one-assignment project respects nested read-only bindings and unconfigured members", async (t) => {
+  const f = await fixture(t);
+  const folder = () => realpathSync(mkdtempSync(join(f.api.db.home, "project-")));
+  const path = folder(), original = folder();
+  const nested = mkdtempSync(join(path, "readonly-"));
+  const workspaceId = f.api.db.workspace(path, "Selected").id;
+  const mixed = await f.request("/bots", { ...profile, name: "Mixed", automatic: true, provider: "codex",
+    folders: [{ path: original, writable: true }, { path: nested, writable: false }] });
+  const unbound = await f.request("/bots", { ...profile, name: "Unbound", automatic: true });
+  f.api.conversation.route = async () => [teamWork([mixed, unbound])];
+  await f.request("/conversation/messages", { key: uid(), text: "组织团队开发", workspaceId, teamProjectOnly: true });
+  for (const i of [0, 1]) {
+    await f.api.worker.tick();
+    assert.deepEqual(f.runs[i].folders, [{ path, writable: false }]);
+    finish(f.runs[i]);
+  }
+});
+
+test("a one-assignment project replaces all team folders without changing Bot profiles", async (t) => {
+  const f = await fixture(t);
+  const folder = () => realpathSync(mkdtempSync(join(f.api.db.home, "project-")));
+  const path = folder(), original = folder();
+  const workspaceId = f.api.db.workspace(path, "Selected").id;
+  const ids: string[] = [];
+  for (const name of ["Read", "Build", "Report"])
+    ids.push(await f.request("/bots", { ...profile, name, automatic: true,
+      folders: [{ path: original, writable: name === "Build" }] }));
+  const snapshot = await f.request("/bots");
+  f.api.conversation.route = async () => [teamWork(ids)];
+  const request = { key: uid(), text: "组织团队开发", workspaceId, teamProjectOnly: true };
+  await f.request("/conversation/messages", { ...request, workspaceId: undefined }, undefined, 422);
+  await f.request("/conversation/messages", request);
+  await f.restart();
+  for (let i = 0; i < 3; i++) {
+    await f.api.worker.tick();
+    assert.equal(f.runs[i].workspace, path);
+    assert.deepEqual(f.runs[i].folders, [{ path, writable: i === 1 }]);
+    assert.ok(!f.runs[i].instruction.includes(original));
+    finish(f.runs[i]);
+  }
+  await f.api.worker.tick();
+  assert.deepEqual(await f.request("/bots"), snapshot);
+  for (const id of ids) assert.equal((await f.request("/bots/" + id)).folders[0].path, original);
+  f.api.conversation.route = async () => [teamWork(ids)];
+  await assert.rejects(f.api.conversation.send({ key: uid(), text: request.text, workspaceId }), /目录/);
+});
+
 test("four independent readers share a project, including a write-capable Bot restricted for this step", async (t) => {
   const f = await fixture(t);
   const path = realpathSync(mkdtempSync(join(f.api.db.home, "team-")));

@@ -12,6 +12,7 @@ type Submission = {
   replyTo?: string;
   focus?: string;
   workspaceId?: string;
+  teamProjectOnly?: true;
 };
 type Entry = {
   submission: Submission;

@@ -50,6 +50,7 @@ export const chinese = {
   "Primary folder": "主目录",
   "Make primary": "设为主目录",
   "Read only": "只读",
+  "Use only this project for this team assignment. Bots with write access may edit here.": "仅本次指派团队使用此项目，有写权限的 Bot 可在此修改文件。",
   "Read and write": "读写",
   "Remove folder": "移除目录",
   "Folder access": "目录权限",
