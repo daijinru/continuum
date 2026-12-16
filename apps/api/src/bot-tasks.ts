@@ -182,6 +182,13 @@ export function botTasks(db: Store, root: string) {
   return db.all(
     `SELECT t.*,p.name,g.description,g.provider,r.id run,
     c.total tokens,c.input_tokens inputTokens,c.output_tokens outputTokens,c.cached_input cachedTokens,
+    (SELECT count(*) FROM raw_events e WHERE e.run_id=r.id AND e.type='context.compacted') compactions,
+    CASE WHEN r.status IN ('starting','running') THEN
+      (SELECT substr(e.title,1,240) FROM raw_events e WHERE e.run_id=r.id AND
+        (e.type='team.activity' OR (e.type='agent.message' AND json_extract(e.payload,'$.phase')='commentary'
+          AND coalesce(json_extract(e.payload,'$.delivery'),'')!='async'
+          AND json_extract(e.payload,'$.followup') IS NULL)) ORDER BY e.seq DESC LIMIT 1)
+    END progress,
     EXISTS(SELECT 1 FROM bot_task_reads WHERE task_key=t.task_key) readOnly,
     coalesce(r.status,u.status,'waiting') status,
     EXISTS(SELECT 1 FROM main_messages WHERE origin='plan-continued:'||t.task_key) continued,
@@ -205,10 +212,10 @@ function stepGuidance(task: Row) {
   if (task.reportOnly)
     return "本步只依据成员报告汇总，不调用工具、不重复读文件。保留关键证据、未验证项和冲突，不把他人报告写成亲自验证。";
   if (!task.readOnly)
-    return "按前序证据和项目约定定位，批量查符号与局部行，避免整文件和重复读取。补测试确认失败再实现，保留必要的独立测试、回归、构建及审查。长输出只取失败详情和统计，保留退出码，截断或证据不足要定向补查。长任务按阶段简报进度，保留用户约束、改动路径、验证命令与结果、遗留项。上下文压缩后核对当前差异，从未完成项继续，改动后重跑受影响检查，不重复已确认的操作。交付证据与限制，勿粘贴整份日志。";
+    return "按前序证据和项目约定定位，批量查符号与局部行，避免整文件和重复读取。补测试确认失败再实现，保留必要的独立测试、回归、构建及审查。长输出只取失败详情和统计，保留退出码，截断或证据不足要定向补查。遇环境权限阻断时，集中检查项目支持的安全替代方案；仍受阻则报告命令和原因，继续其余验证，禁止绕过权限或反复试探。长任务按阶段简报进度，保留用户约束、改动路径、验证命令与结果、遗留项。上下文压缩后核对当前差异，从未完成项继续，改动后重跑受影响检查，不重复已确认的操作。交付证据与限制，勿粘贴整份日志。";
   if (task.goal_id === task.root)
-    return "汇总时复用已有路径和验收依据，独立审查及验证任务须查验原文和实际改动。只查分工范围和关键冲突。按用户篇幅交付，合并重复项，勿逐人复述。";
-  return "独立核实本步证据，批量查阅前序定位，勿重复全队评审。优先精确检索并仅读取命中位置的局部片段，避免大文件全文、目录清单和重复搜索。" +
+    return "汇总时复用已有路径和验收依据，独立审查及验证任务须查验原文和实际改动。优先核实影响交付的问题，逐项查找反例，区分已复现缺陷和未验证推测。只查分工范围和关键冲突。合并重复项，不逐人复述；未指定篇幅时用简短结论、验证与风险交付。";
+  return "独立核实本步证据，逐项查找反例，区分已复现缺陷和未验证推测。批量查阅前序定位，勿重复全队评审。优先精确检索并仅读取命中位置的局部片段，避免大文件全文、目录清单和重复搜索。" +
     "若用户未要求更多，目标在 6 次工具调用内核实最重要的 1–2 项，证据充分即停止。只交付简短结论、证据定位、建议和验收，默认 300 字以内。涉及源码时给出可复用的文件路径、符号或行号。";
 }
 

@@ -814,11 +814,18 @@ export async function createServer(
   });
   db.db.exec(`CREATE TEMP TRIGGER wake_chat AFTER INSERT ON conversation_changes
     BEGIN SELECT wake_conversation(); END`);
-  // Reuse the chat cursor for stage transitions. Tool output stays in the run log.
+  // Invalidate just the parent card on public progress, not on raw tool traffic.
+  const eventKey = "(SELECT key FROM agent_runs WHERE id=NEW.run_id)";
   for (const [name, event, key] of [
     ["queued", "INSERT ON user_messages", "NEW.id"],
     ["started", "INSERT ON agent_runs", "NEW.key"],
     ["changed", "UPDATE OF status ON agent_runs WHEN OLD.status IS NOT NEW.status", "NEW.key"],
+    ["usage", "UPDATE OF total ON model_calls WHEN NEW.total IS NOT OLD.total",
+      "(SELECT key FROM agent_runs WHERE id=NEW.source)"],
+    ["progress", `INSERT ON raw_events WHEN NEW.type IN ('context.compacted','team.activity') OR
+      (NEW.type='agent.message' AND json_extract(NEW.payload,'$.phase')='commentary'
+        AND coalesce(json_extract(NEW.payload,'$.delivery'),'')!='async'
+        AND json_extract(NEW.payload,'$.followup') IS NULL)`, eventKey],
   ]) db.db.exec(`CREATE TEMP TRIGGER chat_team_${name} AFTER ${event}
     BEGIN
       INSERT OR REPLACE INTO conversation_changes(message_id)

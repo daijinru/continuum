@@ -292,6 +292,7 @@ export class ClaudeAdapter implements AgentAdapter {
     let result: Result | undefined;
     let missing = false;
     let authRejected = false;
+    let activity = 0;
     child.on("error", (e: NodeJS.ErrnoException) => {
       missing = e.code === "ENOENT";
     });
@@ -316,8 +317,17 @@ export class ClaudeAdapter implements AgentAdapter {
         if (typeof event.model === "string")
           c.selection?.({ model: event.model });
       }
-      if (event.type === "system" && event.subtype === "api_retry")
+      if (event.type === "system" && event.subtype === "api_retry") {
         authRejected = event.error_status === 401;
+        if (c.teamStep) c.emit({ key: "activity:" + ++activity, type: "team.activity",
+          title: "Claude Code 正在重试请求" });
+      }
+      // Show only a fixed label. Never forward assistant text, tool arguments or results.
+      if (c.teamStep === "work" && event.type === "assistant" && Array.isArray(event.message?.content)) {
+        const tool = event.message.content.find((part: { type?: string } | null) => part?.type === "tool_use");
+        if (tool) c.emit({ key: "activity:" + ++activity, type: "team.activity",
+          title: ["Read", "Glob", "Grep"].includes(tool.name) ? "正在查阅项目文件" : "正在使用工具" });
+      }
       if (event.type === "result") result = event;
     });
     child.once("close", (code) => {

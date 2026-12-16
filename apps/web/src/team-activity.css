@@ -94,6 +94,14 @@
   padding-inline-start: 9px;
 }
 .run-progress .team-current strong { color: var(--ink); }
+.team-note {
+  margin-top: 6px;
+  padding-inline-start: 9px;
+  border-inline-start: 2px solid var(--live);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
 .team-activity .team-meter, .team-usage {
   color: var(--muted);
   font-size: 12px;
@@ -111,7 +119,7 @@
 .team-meter[aria-expanded=true] svg { transform: rotate(180deg); }
 .team-usage { display: flex; gap: 2px 14px; margin-top: 5px; }
 @media (max-width: 520px) {
-  .team-usage { grid-column: 2/-1; grid-row: 3; margin-top: 0; }
+  .team-note, .team-usage { grid-column: 2/-1; margin-top: 0; }
   .team-activity .team-meter { padding-inline: 10px; }
   .team-activity header { padding: 6px 10px; }
   .team-activity li { padding-inline: 10px; gap: 6px; }

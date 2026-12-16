@@ -601,6 +601,7 @@ test("a plain main chat request shows team roles, progress and one combined deli
   const server = await createServer({ home, worker: false, seed: false });
   try {
     const project = server.db.workspace(mkdtempSync(join(home, "review-")), "ReviewFolder");
+    let deliver: (() => void) | undefined;
     const team = ["分析员", "编辑"].map((name, i) => ({
       botId: saveBot(server.db, {
         name,
@@ -629,15 +630,23 @@ test("a plain main chat request shows team roles, progress and one combined deli
         c.threadUsage?.(c.id, { input: 1200, output: 150, total: 1350, cachedInput: 900 });
       c.reference(c.id, c.id);
       c.emit({ key: "start", type: "run.started", title: "start" });
-      c.emit({
-        key: "reply",
-        type: "agent.message",
-        title: c.instruction.includes("分析完成")
-          ? "汇总完成，首要问题是缺少进度反馈。"
-          : "分析完成，以下是详细证据。".repeat(85),
-        data: paused && !c.instruction.includes("分析完成") ? { followup: "请编辑核实数量" } : {},
-      });
-      c.emit({ key: "done", type: "run.completed", title: "done" });
+      if (!c.instruction.includes("分析完成")) {
+        c.emit({ key: "progress", type: "agent.message", title: "正在交叉核对数据", data: {phase:"commentary"} });
+        c.emit({ key: "compact", type: "context.compacted", title: "上下文已压缩" });
+      }
+      const done = () => {
+        c.emit({
+          key: "reply",
+          type: "agent.message",
+          title: c.instruction.includes("分析完成")
+            ? "汇总完成，首要问题是缺少进度反馈。"
+            : "分析完成，以下是详细证据。".repeat(85),
+          data: paused && !c.instruction.includes("分析完成") ? { followup: "请编辑核实数量" } : {},
+        });
+        c.emit({ key: "done", type: "run.completed", title: "done" });
+      };
+      if (c.instruction.includes("分析完成")) done();
+      else deliver = done;
     };
     const url = await server.app.listen({ host: "127.0.0.1", port: 0 });
     await page.goto(url + "/#chat");
@@ -655,8 +664,15 @@ test("a plain main chat request shows team roles, progress and one combined deli
     await expect(activity).toContainText("已完成 0/2");
     await expect(activity.getByRole("listitem")).toHaveCount(2);
     await expect(page.getByText(/提取关键数据/)).toBeVisible();
+    if (paused) await page.setViewportSize({ width: 390, height: 844 });
     await server.worker.tick();
+    await expect(activity).toContainText("正在交叉核对数据");
+    await expect(activity).toContainText("目前已上报 1,350 token");
+    await expect(activity).toContainText("上下文已压缩 1 次");
+    expect(await activity.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    deliver!();
     await server.worker.tick();
+    await expect(activity).not.toContainText("正在交叉核对数据");
     if (paused) {
       const problem = page.locator('.chat-message[data-kind="problem"]');
       await problem.getByRole("button", { name: "关联记录" }).click();

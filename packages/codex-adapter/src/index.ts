@@ -549,6 +549,10 @@ export class CodexAdapter implements AgentAdapter {
         });
       return;
     }
+    if (item.type === "contextCompaction") {
+      c.emit({ key, type: "context.compacted", title: "上下文已压缩", method });
+      return;
+    }
     if (item.type === "agentMessage") {
       const delivery =
         item.phase !== "commentary" ? readDelivery(item.text, c.id) : undefined;
