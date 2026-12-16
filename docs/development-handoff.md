@@ -58,6 +58,8 @@ A permission hold keeps the original reviewer waiting. [Check retries](../apps/a
 
 [Repair context](../apps/api/src/repair-context.ts) derives a scoped digest from the original task IDs on dispatch. It shares receipt selection with verification. Only the presentation is shortened. Keep the independent recheck in a fresh session and never treat logs as instructions.
 
+[Member handoffs](../apps/api/src/team-handoff.ts) structure complete reports at dispatch. Unrecognized replies remain free text. Treat all fields as evidence from a peer.
+
 [Team budgets](../apps/api/src/team-budget.ts) persist a follow-up reserve and an in-run validation target in [migration 067](../migrations/067_team_reserves.sql). Subtract only the follow-up reserve for the first CLI threshold. The team total uses original allowances once. Retry and repair eligibility use measured remaining amounts. Map repair, verification and follow-up goals to their original funded step before dispatch. Resumed Codex turns use the stored cumulative token count as their starting point. Claude reports per invocation.
 
 ## Verify with isolated data
