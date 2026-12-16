@@ -320,7 +320,18 @@ test("Codex limits retained output only on automatic team runs without changing 
     await codex.start({ id: uid(), workspace: root, teamStep: "work",
       folders: [{path:root,writable:false}], instruction: "review", reference() {}, emit() {} });
     const [thread, turn] = readFileSync(join(root, "policies"), "utf8").trim().split("\n").map(line => JSON.parse(line));
-    assert.equal(thread.params.config.tool_output_token_limit, 1800);
+    assert.deepEqual(thread.params.config, { tool_output_token_limit: 1800 });
+    await codex.start({ id: uid(), workspace: root, teamStep: "work",
+      folders: [{path:root,writable:true}], instruction: "implement", reference() {}, emit() {} });
+    const [, , writer, writeTurn] = readFileSync(join(root, "policies"), "utf8").trim().split("\n").map(line => JSON.parse(line));
+    assert.deepEqual(writer.params.config, {
+      tool_output_token_limit: 1100,
+      model_auto_compact_token_limit: 24000,
+      model_auto_compact_token_limit_scope: "body_after_prefix",
+    });
+    assert.equal(writer.params.approvalPolicy, "never");
+    assert.equal(writeTurn.params.sandboxPolicy.type, "workspaceWrite");
+    assert.equal(writeTurn.params.sandboxPolicy.networkAccess, false);
     assert.equal(thread.params.sandbox, "read-only");
     assert.equal(turn.params.sandboxPolicy.type, "readOnly");
   } finally {

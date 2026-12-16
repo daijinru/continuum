@@ -146,10 +146,15 @@ export class CodexAdapter implements AgentAdapter {
       if (!account.account) throw Error("请先完成本机 Codex 登录");
       const locked = c.managedCommission || !!c.folders;
       const sandboxPolicy = workspacePolicy(c);
+      // Budget the growing part of a developer's thread. Counting the fixed
+      // project/tool prefix can trigger repeated compaction on large projects.
+      const developer = c.teamStep === "work" && sandboxPolicy.type === "workspaceWrite";
       const policy = {
-        // Bound retained tool output on automatic team steps. The agent can
-        // still request a focused range, and all project rules remain loaded.
-        ...(c.teamStep ? { config: { tool_output_token_limit: 1800 } } : {}),
+        ...(c.teamStep ? { config: developer ? {
+          tool_output_token_limit: 1100,
+          model_auto_compact_token_limit: 24000,
+          model_auto_compact_token_limit_scope: "body_after_prefix",
+        } : { tool_output_token_limit: 1800 } } : {}),
         cwd: c.workspace,
         sandbox: sandboxPolicy.type==="readOnly" ? "read-only" : "workspace-write",
         approvalPolicy: locked ? "never" : "on-request",

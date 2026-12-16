@@ -1527,6 +1527,8 @@ test("automatic teams preserve evidence and reserve report-only mode for a dedic
   const build = f.runs[0];
   assert.equal(build.teamStep, "work");
   assert.match(build.instruction, /批量/);
+  assert.match(build.instruction, /压缩后.*未完成/);
+  assert.match(build.instruction, /退出码/);
   assert.match(build.instruction, /测试/);
   assert.equal(build.folders?.[0].writable, true);
   const evidence = "实现与测试 " + "a".repeat(2800) + " LAST-EVIDENCE";
