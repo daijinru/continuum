@@ -5,11 +5,11 @@ import {
   maskSecrets,
   type Context,
 } from "../../../packages/agent-core/src/index.ts";
-import { isTestCommand } from "../../../packages/codex-adapter/src/check.ts";
+import { checkKind } from "../../../packages/codex-adapter/src/check.ts";
 import { Problem, uid, type Store } from "./db.ts";
 import { say } from "./language.ts";
 
-const testArguments = z
+const checkArguments = z
   .array(
     z
       .string()
@@ -23,7 +23,7 @@ const testArguments = z
     (a) =>
       a.length > 0 &&
       JSON.stringify(a).length <= 4096 &&
-      isTestCommand(a) &&
+      checkKind(a) !== "other" &&
       !a.some((arg) =>
         /^--?(?:token|api[-_]?key|authorization|password|secret)$/i.test(arg),
       ) &&
@@ -58,12 +58,12 @@ export function setProjectCheck(db: Store, project: string, body: unknown) {
     .union([
       z
         .object({
-          argv: testArguments,
+          argv: checkArguments,
           once: z.boolean(),
           desktop: z.boolean().optional(),
         })
         .strict()
-        .refine((c) => !c.desktop || c.once),
+        .refine((c) => !c.desktop || (c.once && checkKind(c.argv) === "test")),
       z.object({ revoke: z.string().uuid() }).strict(),
     ])
     .parse(body);
@@ -118,10 +118,14 @@ export function requiredTest(
   );
   if (!row) return;
   const id = row.check_id as string;
-  return projectGrant(db,id,project);
+  return projectGrant(db, id, project);
 }
 
-export function projectGrant(db:Store,id:string,project:string):NonNullable<Context["requiredTest"]>{
+export function projectGrant(
+  db: Store,
+  id: string,
+  project: string,
+): NonNullable<Context["requiredTest"]> {
   const get = () =>
     db.one(
       "SELECT * FROM project_checks WHERE id=? AND workspace_id=?",
@@ -133,7 +137,7 @@ export function projectGrant(db:Store,id:string,project:string):NonNullable<Cont
     id,
     command: grant?.argv,
     desktop: !!grant?.desktop,
-    authorize(path) {
+    authorize(path, launch) {
       const current = get();
       if (
         !grant ||
@@ -144,10 +148,14 @@ export function projectGrant(db:Store,id:string,project:string):NonNullable<Cont
         identity(path) !== grant.directory
       )
         return;
-      if (grant.desktop && !desktopReceipt(db.home, id, path, current.argv))
+      if (
+        grant.desktop &&
+        (checkKind(JSON.parse(current.argv)) !== "test" ||
+          !desktopReceipt(db.home, id, path, current.argv, launch))
+      )
         return;
       return {
-        argv: testArguments.parse(JSON.parse(grant.argv)),
+        argv: checkArguments.parse(JSON.parse(grant.argv)),
         desktop: !!grant.desktop,
       };
     },

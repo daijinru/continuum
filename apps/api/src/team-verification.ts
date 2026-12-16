@@ -64,20 +64,17 @@ export function checkEvidence(
         Object.assign(found, { passed: false, exitCode: 1, blocked: false });
     }
   }
+  const fresh = checks.filter(
+    (c) => c.run === run && c.seq > lastChange && c.passed && c.exitCode === 0,
+  );
   return {
     blockedChecks: checks.filter((c) => c.blocked),
     blocked: checks.some((c) => c.blocked),
     blockedCommand: checks.find((c) => c.blocked)?.command,
     failed: checks.some((c) => !c.blocked && (c.exitCode !== 0 || !c.passed)),
-    tested: checks.some(
-      (c) =>
-        c.run === run &&
-        (!requiredId || c.requiredId === requiredId) &&
-        c.checkType === "test" &&
-        c.passed &&
-        c.exitCode === 0 &&
-        c.seq > lastChange,
-    ),
+    tested:
+      fresh.some((c) => c.checkType === "test") &&
+      (!requiredId || fresh.some((c) => c.requiredId === requiredId)),
   };
 }
 

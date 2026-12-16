@@ -734,13 +734,20 @@ test("a blocked project check remains visible on a collapsed team card", async (
       task:name,readOnly:!!i,development:!i,parallel:false,
     }));
     server.conversation.route=async()=>[{type:"work",text:"开发",target:"",cadence:"once",at:"",notify:"always",team}];
+    let finishCheck!:()=>void;
     server.s.adapters.claude.start=async c=>{
       c.reference(c.id,c.id);
       c.emit({key:"start",type:"run.started",title:"start"});
+      const complete=()=>{
       if(c.folders?.[0].writable)c.emit({key:"check",type:"team.activity",title:"检查受阻",
         data:{command:"pnpm test",managedCheck:true,blocked:true,exitCode:1,passed:false}});
       c.emit({key:"reply",type:"agent.message",title:"验收结论：通过"});
       c.emit({key:"end",type:"run.completed",title:"done"});
+      };
+      if(!c.folders?.[0].writable) return complete();
+      finishCheck=complete;
+      c.emit({key:"checking",type:"team.activity",title:"desktop",data:{
+        checkStarted:new Date(Date.now()-65000).toISOString(),environment:"desktop"}});
     };
     const url=await server.app.listen({host:"127.0.0.1",port:0});
     await server.conversation.send({key:crypto.randomUUID(),text:"请团队修复搜索"});
@@ -748,7 +755,11 @@ test("a blocked project check remains visible on a collapsed team card", async (
     await page.goto(url+"/#chat");
     const card=page.getByRole("region",{name:"团队协作"});
     await card.getByRole("button",{name:/团队协作/}).click();
+    await server.worker.tick();
+    await expect(card.getByRole("timer")).toContainText(/正在桌面验收 · 1:/);
+    finishCheck();
     for(let i=0;i<3;i++)await server.worker.tick();
+    await expect(card.getByRole("timer")).toHaveCount(0);
     await expect(card.getByRole("status")).toContainText("验收受阻");
     await expect(card.getByRole("status")).toContainText("pnpm test");
     await expect(card.getByRole("status")).toContainText("已授权项目");

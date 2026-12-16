@@ -14,6 +14,7 @@ import assert from "node:assert/strict";
 import {
   ProjectChecks,
   isTestCommand,
+  checkKind,
 } from "../packages/codex-adapter/src/check.ts";
 import type { Observation } from "../packages/agent-core/src/index.ts";
 
@@ -50,13 +51,13 @@ function setup(t: TestContext) {
               params.env?.TMPDIR,
           );
           scratch = params.env.TMPDIR;
-          assert.equal(dirname(scratch), root);
+          assert.equal(dirname(scratch), realpathSync(tmpdir()));
           writeFileSync(join(scratch, "probe"), "cache");
           assert.deepEqual(params, {
             processId: params.processId,
             command: ["pnpm", "test"],
             cwd: root,
-            sandboxPolicy,
+            sandboxPolicy: { ...sandboxPolicy, writableRoots: [root, scratch] },
             streamStdoutStderr: true,
             disableOutputCap: true,
             timeoutMs: 600000,
@@ -148,7 +149,8 @@ test("a replaced temporary directory is never followed or removed", async (t) =>
   const f = setup(t);
   const pending = f.run();
   const scratch = f.scratch();
-  assert.equal(dirname(scratch), f.root);
+  assert.equal(dirname(scratch), realpathSync(tmpdir()));
+  t.after(() => rmSync(scratch, { force: true }));
   renameSync(scratch, join(f.root, "kept"));
   symlinkSync(join(f.root, "kept"), scratch, "dir");
   f.resolve({ exitCode: 0 });
@@ -212,7 +214,10 @@ test("only the post-turn check can use an owner's exact test environment", async
       sandbox,
     );
     await checks.run("model", { argv, desktop: true });
-    assert.deepEqual(calls[0].params.sandboxPolicy, sandbox);
+    assert.deepEqual(calls[0].params.sandboxPolicy, {
+      ...sandbox,
+      writableRoots: [root, calls[0].params.env.TMPDIR],
+    });
     assert.equal(events.at(-1)?.data?.requiredId, undefined);
     const pending = checks.finishTest();
     if (mode === "cancel") await checks.cancel();
@@ -292,20 +297,118 @@ test("desktop confirmation is bound to one unused grant, directory and exact arg
   assert.equal(desktopReceipt(home, id, path, raw + " "), false);
   assert.equal(desktopReceipt(home, uid(), path, raw), false);
   setProjectCheck(db, project.id, { revoke: id });
-  assert.equal(existsSync(receiptPath(home,id)),false);
-  assert.equal(desktopReceipt(home, register(), path, raw), false);
+  assert.equal(existsSync(receiptPath(home, id)), false);
+  const next = register();
+  assert.equal(desktopReceipt(home, next, path, raw), false);
+  const single = spawnSync(process.execPath, [
+    "scripts/authorize-desktop-test.ts",
+    "--single-run",
+    "--trust-local-code",
+    home,
+    path,
+    "--",
+    ...argv,
+  ]);
+  assert.equal(single.status, 0, single.stderr.toString());
+  const { projectGrant } = await import("../apps/api/src/project-checks.ts");
+  const grant = projectGrant(db, next, project.id);
+  assert.ok(grant.authorize(path));
+  assert.ok(grant.authorize(path, true));
+  assert.equal(existsSync(receiptPath(home, next)), false);
+  assert.equal(grant.authorize(path, true), undefined);
 });
 
-test("permission failures suppress identical attempts and temporary-directory wrappers within this turn",async t=>{
-  const f=setup(t);
-  const run=f.run();
+test("permission failures suppress identical attempts and temporary-directory wrappers within this turn", async (t) => {
+  const f = setup(t);
+  const run = f.run();
   f.output("EPERM: operation not permitted");
-  f.resolve({exitCode:1});
-  assert.equal((await run).success,false);
-  for(const [i,argv] of [["pnpm","test"],["env","TMPDIR=/tmp","pnpm","test"]].entries()){
-    const reply=await f.checks.run("again"+i,{argv});
-    assert.equal(reply.success,false);
-    assert.match(reply.contentItems[0].text,/本轮不再启动/);
+  f.resolve({ exitCode: 1 });
+  assert.equal((await run).success, false);
+  for (const [i, argv] of [
+    ["pnpm", "test"],
+    ["env", "TMPDIR=/tmp", "pnpm", "test"],
+  ].entries()) {
+    const reply = await f.checks.run("again" + i, { argv });
+    assert.equal(reply.success, false);
+    assert.match(reply.contentItems[0].text, /本轮不再启动/);
   }
-  assert.equal(f.methods.length,1);
+  assert.equal(f.methods.length, 1);
+});
+
+test("project checks distinguish sandbox validations from tests and unknown commands", () => {
+  for (const argv of [
+    ["pnpm", "run", "build:client"],
+    ["pnpm", "exec", "tsc", "--noEmit"],
+    ["npm", "run", "lint"],
+    ["cargo", "check"],
+    ["pnpm", "typecheck"],
+  ])
+    assert.equal(checkKind(argv), "validation");
+  for (const argv of [
+    ["pnpm", "lint", "--fix"],
+    ["sh", "-c", "pnpm build"],
+    ["git", "push"],
+    ["tsc"],
+    ["echo", "lint"],
+  ])
+    assert.equal(checkKind(argv), "other");
+});
+
+test("a busy port blocks just that check and independent commands keep their own scratch space", async (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "ct-build-")));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dirs: string[] = [];
+  const events: Observation[] = [];
+  const checks: ProjectChecks = new ProjectChecks(
+    {
+      async call(_method, p: any) {
+        dirs.push(p.env.TMPDIR);
+        assert.deepEqual(p.sandboxPolicy, {
+          ...policy,
+          writableRoots: [root, p.env.TMPDIR],
+        });
+        if (dirs.length === 1)
+          checks.output({
+            processId: p.processId,
+            stream: "stderr",
+            capReached: false,
+            deltaBase64: Buffer.from("listen EADDRINUSE").toString("base64"),
+          });
+        return { exitCode: dirs.length === 1 ? 1 : 0 };
+      },
+    },
+    {
+      workspace: root,
+      id: "build",
+      instruction: "",
+      reference() {},
+      emit: (e) => events.push(e),
+    },
+    { ...policy, writableRoots: [root] },
+  );
+  const args = { argv: ["pnpm", "run", "build"] };
+  assert.equal((await checks.run("first", args)).success, false);
+  assert.equal(events.at(-1)?.data?.blocked, true);
+  assert.equal(events.at(-1)?.data?.checkType, "validation");
+  assert.equal((await checks.run("again", args)).success, false);
+  assert.equal(
+    (await checks.run("other", { argv: ["pnpm", "test"] })).success,
+    true,
+  );
+  assert.equal(new Set(dirs).size, 2);
+  for (const dir of dirs) assert.equal(existsSync(dir), false);
+});
+
+test("a suite directory in the Vitest config slot does not start a process or create a failed receipt", async (t) => {
+  const f = setup(t);
+  const result = await f.checks.run("bad", {
+    argv: ["pnpm", "exec", "vitest", "run", "--config", "."],
+  });
+  assert.equal(result.success, false);
+  assert.match(result.contentItems[0].text, /配置文件/);
+  assert.equal(f.methods.length, 0);
+  assert.deepEqual(f.events, []);
+  const good = f.run();
+  f.resolve({ exitCode: 0 });
+  assert.equal((await good).success, true);
 });

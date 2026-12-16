@@ -1824,16 +1824,18 @@ test("a failed acceptance needs its own fresh pass after correction even with id
   }
 });
 
-async function blockedDelivery(t:TestContext, budget=10000) {
+async function blockedDelivery(t:TestContext, budget=10000, build=false) {
   const {createHash}=await import("node:crypto");
-  const argv=["pnpm","test","specific suite"];
+  const argv=build?["pnpm","run","build"]:["pnpm","test","specific suite"];
   const f=await developmentTeam(t,false,{argv,once:false});
   const dev=f.runs[0];
   const command=JSON.stringify(argv);
   const id=dev.requiredTest!.id;
   accountTeam(dev,20000);
+  if(build)dev.emit({key:"unit",type:"team.activity",title:"unit",data:{
+    managedCheck:true,passed:true,exitCode:0,checkId:"unit",checkType:"test"}});
   dev.emit({key:"auto",type:"team.activity",title:"permission denied",data:{
-    command,managedCheck:true,passed:false,blocked:true,exitCode:1,checkType:"test",
+    command,managedCheck:true,passed:false,blocked:true,exitCode:1,checkType:build?"validation":"test",
     requiredId:id,checkId:createHash("sha256").update(command).digest("hex"),
   }});
   finish(dev,"implementation ready");
@@ -1924,4 +1926,46 @@ test("permission recovery rejects stale credentials, interruption, failed tests 
     assert.equal(f.runs.length,2);
     await f.request(path,payload,undefined,409);
   }
+});
+
+test("a required build needs a fresh test too and cannot opt into desktop privileges",async t=>{
+  for(const tested of [false,true]){
+    const argv=["pnpm","run","build"];
+    const f=await developmentTeam(t,false,{argv,once:true});
+    const dev=f.runs[0];
+    assert.deepEqual(dev.requiredTest!.authorize(dev.workspace),{argv,desktop:false});
+    if(tested)dev.emit({key:"unit",type:"team.activity",title:"test",data:{
+      managedCheck:true,passed:true,exitCode:0,checkId:"unit",checkType:"test"}});
+    dev.emit({key:"auto",type:"team.activity",title:"build",data:{
+      managedCheck:true,passed:true,exitCode:0,checkType:"validation",checkId:"build",requiredId:dev.requiredTest!.id}});
+    finish(dev,"开发完成");
+    await f.api.worker.tick();
+    finish(f.runs[1],"验收结论：通过");
+    await f.api.worker.tick();
+    const ack=(await f.request("/conversation")).find((m:any)=>m.team);
+    assert.equal(ack.verification.state,tested?"passed":"missing");
+    const url="/workspaces/"+f.api.db.projects()[0].id+"/check";
+    await f.request(url,{revoke:dev.requiredTest!.id});
+    await f.request(url,{argv,once:true,desktop:true},undefined,422);
+  }
+});
+
+test("a blocked build can recover in the sandbox without repeating development",async t=>{
+  const {f,card,path,payload,argv}=await blockedDelivery(t,10000,true);
+  const check=(await card()).verification.recovery.checks[0];
+  assert.equal(check.validation,true);
+  assert.equal(check.test,false);
+  f.api.retries.execute=async c=>{
+    assert.deepEqual(c.requiredTest!.authorize(c.workspace),{argv,desktop:false});
+    c.emit({key:"pass",type:"team.activity",title:"build passed",data:{
+      managedCheck:true,requiredId:c.requiredTest!.id,passed:true,exitCode:0}});
+  };
+  await f.request(path,payload);
+  await new Promise(resolve=>setImmediate(resolve));
+  await f.api.worker.tick();
+  assert.equal(f.runs.length,3);
+  assert.equal(workspacePolicy(f.runs[2]).type,"readOnly");
+  finish(f.runs[2],"验收结论：通过");
+  await f.api.worker.tick();
+  assert.equal((await card()).verification.state,"passed");
 });

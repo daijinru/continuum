@@ -5,7 +5,10 @@ import { join } from "node:path";
 import { realpathSync, writeFileSync } from "node:fs";
 import { identity, receiptPath } from "../apps/api/src/desktop-test.ts";
 
-const [flag, home, path, separator, ...args] = process.argv.slice(2);
+const singleRun = process.argv[2] === "--single-run";
+const [flag, home, path, separator, ...args] = process.argv.slice(
+  singleRun ? 3 : 2,
+);
 if (
   flag !== "--trust-local-code" ||
   !home ||
@@ -14,7 +17,7 @@ if (
   !args.length
 )
   throw Error(
-    "Usage: node scripts/authorize-desktop-test.ts --trust-local-code DATA_DIR PROJECT_DIR -- COMMAND ARG...",
+    "Usage: node scripts/authorize-desktop-test.ts [--single-run] --trust-local-code DATA_DIR PROJECT_DIR -- COMMAND ARG...",
   );
 const db = new DatabaseSync(join(home, "continuum.sqlite"), { readOnly: true });
 try {
@@ -34,11 +37,13 @@ try {
   const id = String(row.id);
   writeFileSync(
     receiptPath(home, id),
-    JSON.stringify({ id, directory, argv }),
+    JSON.stringify({ id, directory, argv, ...(singleRun && { singleRun }) }),
     { mode: 0o600, flag: "wx" },
   );
   console.log(
-    "Local desktop test authorized for one development plan including one correction.",
+    singleRun
+      ? "Local desktop test authorized for a single launch."
+      : "Local desktop test authorized for one development plan including one correction.",
     id,
   );
 } finally {

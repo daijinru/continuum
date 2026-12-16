@@ -27,12 +27,12 @@ export function ProjectTest({
   return (
     <details className="project-test">
       <summary>
-        {msg("Acceptance test")}
+        {msg("Acceptance check")}
         {check && <small> · {msg(label)}</small>}
       </summary>
       <p>
         {msg(
-          "Continuum runs this test after Codex development and any correction, before independent review. Each run gets a private temporary directory.",
+          "Sandbox checks support tests, builds, type checks and lint. Each runs with private temporary storage after development or repair. A passing test is still required. Desktop access is for confirmed tests only.",
         )}
       </p>
       {check ? (
@@ -62,7 +62,7 @@ export function ProjectTest({
             </>
           )}
           <Action run={() => api(url, { revoke: check.id })}>
-            {msg("Revoke test")}
+            {msg("Revoke check")}
           </Action>
         </>
       ) : (
@@ -91,7 +91,7 @@ export function ProjectTest({
             )}
           </small>
           <label>
-            {msg("Test environment")}
+            {msg("Execution environment")}
             <select value={mode} onChange={(e) => setMode(e.target.value)}>
               <option value="once">{msg("Sandbox · next plan")}</option>
               <option value="always">{msg("Sandbox · every plan")}</option>
@@ -107,7 +107,7 @@ export function ProjectTest({
               )}
             </p>
           )}
-          <button>{msg("Save test")}</button>
+          <button>{msg("Save check")}</button>
         </Form>
       )}
     </details>
