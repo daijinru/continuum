@@ -422,3 +422,63 @@ test("sandbox failure receipts keep one masked diagnostic for repair",async t=>{
   assert.match(String(f.events.at(-1)?.data?.failure),/file.ts:42 error TS2339/);
   assert.doesNotMatch(JSON.stringify(f.events),/hunter2|private trace|other output/);
 });
+
+test("baseline runs once before development, never consumes desktop permission or replaces acceptance", async (t) => {
+  for (const desktop of [false, true]) {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "ct-base-")));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const events: Observation[] = [];
+    const argv = ["pnpm", "exec", "vitest", "run"];
+    const launches: boolean[] = [];
+    const checks: ProjectChecks = new ProjectChecks(
+      {
+        async call(_method, params) {
+          assert.ok(params && "processId" in params);
+          checks.output({
+            processId: params.processId!,
+            stream: "stdout",
+            capReached: false,
+            deltaBase64: Buffer.from(
+              " FAIL  src/a.test.ts > old case\nAssertionError: expected false to be true\n Tests  1 failed | 3 passed (4)\n",
+            ).toString("base64"),
+          });
+          return { exitCode: 1 };
+        },
+      },
+      {
+        id: "test",
+        workspace: root,
+        reference() {},
+        instruction: "",
+        emit: (e) => events.push(e),
+        requiredTest: {
+          id: "preset",
+          desktop,
+          command: JSON.stringify(argv),
+          authorize(_path, launch) {
+            launches.push(!!launch);
+            return { argv, desktop };
+          },
+        },
+      },
+      { ...policy, writableRoots: [root] },
+    );
+    await checks.baseline();
+    await checks.baseline();
+    assert.deepEqual(launches, desktop ? [] : [false]);
+    assert.ok(!events.some((e) => e.data?.managedCheck));
+    await checks.finishTest();
+    assert.deepEqual(launches, desktop ? [true] : [false, true]);
+    const receipt = events.at(-1)!;
+    assert.equal(receipt.data?.passed, false);
+    assert.equal(receipt.data?.requiredId, "preset");
+    if (!desktop) {
+      const baseline = events.find((e) => e.data?.baselineCheck);
+      assert.ok(baseline?.data?.assertionHash);
+      assert.deepEqual(
+        baseline.data.assertionHash,
+        receipt.data?.assertionHash,
+      );
+    }
+  }
+});

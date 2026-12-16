@@ -172,6 +172,7 @@ export class CodexAdapter implements AgentAdapter {
         : await rpc.call("thread/start", { ...policy, ...(s.checks && {dynamicTools:[checkTool]}) });
       s.thread = result.thread.id;
       c.reference(result.thread.id);
+      if (c.requiredTest?.captureBaseline) await s.checks?.baseline();
       const instruction = [c.instruction];
       if (s.checks) instruction.push("项目测试、类型检查与构建使用 continuum_check（若可用），直接传前台命令 argv，每次一个，不用 shell、管道或轮询。每次自动分配临时目录并等待结果。遇环境限制时保留证据并继续独立检查，不换壳重试。以项目测试为准，失败时定向修复再验证，交代任何未通过的检查。");
       if (c.managedCommission)

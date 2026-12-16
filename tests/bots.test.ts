@@ -2091,3 +2091,31 @@ test("a successful permission retry does not start an underfunded reviewer",asyn
   assert.equal(ack.verification.state,"missing");
   assert.match(ack.verification.reason,/复验剩余额度不足/);
 });
+
+test("review sees the pre-edit assertion, while changed failures and missing coverage still block delivery",async t=>{
+  for(const mode of ["unchanged","different","fewer","missing","owner","late","other command"]){
+    const f=await developmentTeam(t,false,mode==="owner"?{argv:["pnpm","test"],once:true}:undefined);
+    const dev=f.runs[0];
+    const before=()=>dev.emit({key:"base",type:"team.activity",title:"before",data:{
+      ...(mode==="owner"?{baselineCheck:true}:{managedCheck:true}),environment:"sandbox",checkId:"suite",
+      checkType:"test",exitCode:1,passed:false,testsPassed:80,testsFailed:1,assertionHash:"a".repeat(64)
+    }});
+    if(mode!=="late")before();
+    dev.emit({key:"edit",type:"file.changed",title:"edit",data:{status:"completed"}});
+    if(mode==="late")before();
+    dev.emit({key:"after",type:"team.activity",title:"after",data:{
+      managedCheck:true,environment:"sandbox",checkId:mode==="other command"?"other":"suite",checkType:"test",
+      exitCode:1,passed:false,requiredId:dev.requiredTest?.id,
+      testsPassed:mode==="fewer"?79:82,testsFailed:1,assertionHash:(mode==="different"?"b":"a").repeat(64)
+    }});
+    if(mode!=="missing")checkReceipt(dev,"focused",0);
+    finish(dev,"done");
+    await f.api.worker.tick();
+    const matched=["unchanged","missing","owner"].includes(mode);
+    assert.equal(f.runs[1].instruction.includes("开工前已有相同断言失败"),matched,mode);
+    finish(f.runs[1],"验收结论：通过");
+    await f.api.worker.tick();
+    const ack=(await f.request("/conversation")).find((m:any)=>m.team);
+    assert.equal(ack.verification.state,mode==="unchanged"?"passed":mode==="missing"?"missing":"failed",mode);
+  }
+});

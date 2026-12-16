@@ -59,6 +59,7 @@ export function repairContext(db: Store, tasks: Row[], gate: Row, key: string) {
     const item = {
       command: c.command?.length >= 480 ? undefined : c.command,
       owner: !!c.requiredId,
+      baseline: c.baseline,
       status: c.blocked
         ? "受阻"
         : !c.passed || c.exitCode !== 0
