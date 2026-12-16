@@ -158,7 +158,7 @@ export class CodexAdapter implements AgentAdapter {
       const policy = {
         ...(c.teamStep ? { config: developer ? {
           tool_output_token_limit: 1100,
-          model_auto_compact_token_limit: 24000,
+          model_auto_compact_token_limit: 14000,
           model_auto_compact_token_limit_scope: "body_after_prefix",
         } : { tool_output_token_limit: 1800 } } : {}),
         cwd: c.workspace,
@@ -174,7 +174,12 @@ export class CodexAdapter implements AgentAdapter {
       c.reference(result.thread.id);
       if (c.requiredTest?.captureBaseline) await s.checks?.baseline();
       const instruction = [c.instruction];
-      if (s.checks) instruction.push("项目测试、类型检查与构建使用 continuum_check（若可用），直接传前台命令 argv，每次一个，不用 shell、管道或轮询。每次自动分配临时目录并等待结果。遇环境限制时保留证据并继续独立检查，不换壳重试。以项目测试为准，失败时定向修复再验证，交代任何未通过的检查。");
+      if (s.checks) instruction.push(
+        "同一阶段合并独立操作，减少往返。定位先批量查文件与符号，按命中行取局部片段，截断时只补缺口。" +
+        "项目测试、类型检查与构建使用 continuum_check，前台命令直接传 argv，不用 shell 或轮询。" +
+        (!c.thread ? "同一阶段独立检查优先一次提交，用 also 追加最多 3 组 argv，按序执行并逐条返回退出码。分开提交修改前后的检查。" : "") +
+        "遇环境限制不换壳重试。失败时定向修复再验证，交代任何未通过的检查。",
+      );
       if (c.managedCommission)
         instruction.push("在委托目录内自行完成日常步骤，不请求提权，不绕过沙箱。若资料不可得，直接说明未完成的部分和需要用户提供的资料，不要让用户确认命令。仅当用户需要决定业务取舍时提出具体问题。");
       let structuredDelivery = result.modelProvider === "openai";
