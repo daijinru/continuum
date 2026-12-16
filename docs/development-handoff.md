@@ -62,6 +62,8 @@ A permission hold keeps the original reviewer waiting. [Check retries](../apps/a
 
 [Evidence coordination](../apps/api/src/team-evidence.ts) accepts a numbered request only from the designated read-only recipient. Reserve both steps atomically. Retain the original acceptance checks and require a new decision. The team card excludes both derived steps from the original allowance.
 
+[Handoff limits](../apps/api/src/team-handoff.ts) apply to narrative fields. Keep the request, open questions and managed receipts separate. [Evidence allowances](../apps/api/src/team-evidence.ts) use prior spend as a guide and are capped by the available balance. Model usage can arrive in batches.
+
 [Team budgets](../apps/api/src/team-budget.ts) persist a follow-up reserve and an in-run validation target in [migration 067](../migrations/067_team_reserves.sql). Subtract only the follow-up reserve for the first CLI threshold. The team total uses original allowances once. Retry and repair eligibility use measured remaining amounts. Map repair, verification and follow-up goals to their original funded step before dispatch. Resumed Codex turns use the stored cumulative token count as their starting point. Claude reports per invocation.
 
 ## Verify with isolated data

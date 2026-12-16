@@ -65,7 +65,17 @@ export function reserveEvidence(
   const fund = (step: Row) => {
     const remaining = remainingAllocation(db, step.goal_id)?.remaining;
     if (remaining == null || remaining < 48000) return;
-    const reader = { ...step, readOnly: true, budget: step.tokens + remaining };
+    // Gathering one reference is narrower than the original work. Leave
+    // more headroom for the final member to verify and deliver the result.
+    const target =
+      step === source
+        ? Math.min(120000, Math.max(64000, Math.ceil(step.tokens / 2)))
+        : Math.min(180000, Math.max(96000, Math.ceil(step.tokens * 1.25)));
+    const reader = {
+      ...step,
+      readOnly: true,
+      budget: step.tokens + Math.min(remaining, target),
+    };
     if (eligible(db, reader, true)) return reader;
   };
   const from = fund(source),

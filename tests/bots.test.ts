@@ -2376,3 +2376,46 @@ test("an editorial request cannot overspend, renew itself, or pick a member outs
     assert.ok((await f.request("/conversation")).some((m:any)=>m.kind==="problem" && m.body.includes("待核实")));
   }
 });
+
+test("large research reports share a context limit while original sources, gaps and replies remain available",async t=>{
+  const f=await researchTeam(t);
+  const report="成果：首条反馈"+"中".repeat(12000)+"未节选标记"+"文".repeat(12000)+"末条反馈\n位置：records.csv\n验证：抽样\n待核实：口径不同";
+  accountTeam(f.runs[0],100000);
+  finish(f.runs[0],report);
+  await f.api.worker.tick();
+  const [note]=teamInput(f.runs[1]).previousResults;
+  assert.ok(note.omitted>0);
+  assert.match(note.result,/首条反馈.*节选.*末条反馈/);
+  assert.doesNotMatch(note.result,/未节选标记/);
+  assert.equal(note.reference,"records.csv");
+  assert.equal(note.gaps,"口径不同");
+  assert.equal(note.verification,"抽样");
+  accountTeam(f.runs[1],181000);
+  finish(f.runs[1],"补证请求：1｜调查口径");
+  await f.api.worker.tick();
+  const extra=f.runs[2];
+  assert.ok(teamInput(extra).previousResults[0].result.length<note.result.length);
+  assert.equal(extra.teamBudget,64000);
+  accountTeam(extra,30000);
+  finish(extra,"核对了 8 人");
+  await f.api.worker.tick();
+  assert.equal(f.runs[3].teamBudget,59000);
+  finish(f.runs[3],"调查结果\n验收结论：通过");
+  await f.api.worker.tick();
+  assert.ok((await f.request("/conversation")).some((m:any)=>m.body.includes("未节选标记")));
+});
+
+test("very long member reports retain the final caveat and mask secrets before sharing or display",async t=>{
+  const f=await researchTeam(t);
+  finish(f.runs[0],"访谈"+"材".repeat(23984)+" password=never-display-this-value "+"料".repeat(9000)+"\n未覆盖海外样本");
+  await f.api.worker.tick();
+  const note=teamInput(f.runs[1]).previousResults[0];
+  assert.match(note.result,/未覆盖海外样本/);
+  assert.ok(note.result.length<=12000);
+  finish(f.runs[1],"仅供参考");
+  await f.api.worker.tick();
+  const result=(await f.request("/conversation")).find((m:any)=>m.kind==="result");
+  assert.doesNotMatch(result.body,/never-display/);
+  assert.match(result.body,/未覆盖海外样本/);
+  assert.ok(result.body.length<33000);
+});

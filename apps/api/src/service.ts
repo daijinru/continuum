@@ -27,6 +27,7 @@ import {
   canMove,
   redact,
   maskSecrets,
+  teamReport,
 } from "../../../packages/agent-core/src/index.ts";
 import {
   DemoAdapter,
@@ -235,6 +236,7 @@ export class Service {
         workspaceId,
       ),
       teamStep: transfer.teamStep,
+      projectDevelopment: transfer.projectDevelopment,
       teamBudget: transfer.teamBudget,
       threadBaseline: baseline,
       validationBudget: transfer.validationBudget,
@@ -558,7 +560,9 @@ export class Service {
         severity,
         e.method || e.type,
         payload,
-        redact(e.title),
+        e.type === "agent.message" && e.data?.phase !== "commentary" &&
+          db.one("SELECT 1 FROM bot_task_budgets WHERE task_key=?", r.key)
+          ? teamReport(e.title) : redact(e.title),
       );
       const event = db.must("SELECT * FROM raw_events WHERE id=?", eventId);
       const withdrawnRequest = e.approval && db.one("SELECT 1 FROM run_withdrawals WHERE run_id=?", id);

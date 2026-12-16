@@ -12,6 +12,7 @@ import { deliverySchema, readDelivery } from "./delivery.ts";
 import {
   redact,
   maskSecrets,
+  teamReport,
   ApprovalScopeChanged,
   type AgentAdapter,
   type Context,
@@ -174,7 +175,7 @@ export class CodexAdapter implements AgentAdapter {
       c.reference(result.thread.id);
       if (c.requiredTest?.captureBaseline) await s.checks?.baseline();
       const instruction = [c.instruction];
-      if (s.checks) instruction.push(
+      if (s.checks && c.projectDevelopment !== false) instruction.push(
         "同一阶段合并独立操作，减少往返。定位先批量查文件与符号，按命中行取局部片段，截断时只补缺口。" +
         "项目测试、类型检查与构建使用 continuum_check，前台命令直接传 argv，不用 shell 或轮询。" +
         (!c.thread ? "同一阶段独立检查优先一次提交，用 also 追加最多 3 组 argv，按序执行并逐条返回退出码。分开提交修改前后的检查。" : "") +
@@ -629,7 +630,7 @@ export class CodexAdapter implements AgentAdapter {
       c.emit({
         key,
         type: "agent.message",
-        title: redact(title),
+        title: c.teamStep && item.phase !== "commentary" ? teamReport(title) : redact(title),
         data: {
           ...(item.phase ? { phase: item.phase } : {}),
           ...(item.delivery === "async" ? { delivery: "async" } : {}),

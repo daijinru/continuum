@@ -81,6 +81,7 @@ export type Context = {
   checkComparison?: (checkId: string) => string | undefined;
   threadBaseline?: number;
   validationBudget?: number;
+  projectDevelopment?: boolean;
   teamStep?: "work" | "report";
   instruction: string;
   thread?: string;
@@ -127,6 +128,12 @@ export function maskSecrets(value: string) {
       (match, quote, assignment) => quote ? match : assignment + "[已隐藏]",
     )
     .replace(/(https?:\/\/)[^\s/@]+:[^\s/@]+@/gi, "$1[已隐藏]@");
+}
+// Mask before clipping so a split cannot leak a partial credential. Keep
+// trailing qualifications and verdicts even for oversized team reports.
+export function teamReport(value: string) {
+  const text = maskSecrets(value);
+  return text.length <= 32000 ? text : text.slice(0,24000) + "\n…[节选]…\n" + text.slice(-7900);
 }
 export function redact(value: string) {
   return maskSecrets(value).slice(0, 4000);
