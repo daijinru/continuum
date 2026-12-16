@@ -267,11 +267,11 @@ In manual plans, each stage receives only the previous stage’s text results. B
 
 If an intermediate member of an automatic team submits a report and a question stops the team, open **Related records** and review the question under **Bot tasks**. Choose **Continue with existing reports** only if the work can finish without an answer. Remaining members receive the open point and completed steps stay intact. Failed runs, questions without a report and questions from the final member do not support this action.
 
-### Project acceptance tests
+### Project acceptance checks
 
-In **Settings → Authorized projects**, expand **Acceptance test**. Enter the executable and each argument on separate lines. For `pnpm test`, enter `pnpm` and `test` on two lines. Keep arguments containing spaces on one line without shell quotes. Omit secrets. Select the next automatic development plan or every plan. The default sandbox adds a private temporary directory for each run.
+In **Settings → Authorized projects**, expand **Acceptance check**. Enter the executable and each argument on separate lines. For `pnpm test`, enter `pnpm` and `test` on two lines. Keep arguments containing spaces on one line without shell quotes. Omit secrets. Select the next automatic development plan or every plan. The default sandbox adds a private temporary directory for each run.
 
-With one Codex developer, Continuum runs the saved test after development and again after any correction, before independent review. Team progress retains the result. Acceptance requires a current pass after the last recorded edit and independent sign-off. Revoke the grant or disable the project to prevent further starts. Interrupt an active run to stop its test.
+With one Codex developer, Continuum runs the saved check after development and again after any correction, before independent review. Team progress retains the result. Acceptance requires a current pass after the last recorded edit and independent sign-off. Revoke the grant or disable the project to prevent further starts. Interrupt an active run to stop its test.
 
 **Only use desktop tests with trusted projects.** Project scripts, dependencies and Bot changes run with your account permissions, including access to local files, the network and the desktop. Selecting Desktop alone grants no access. This option covers the next plan and one correction, with a single writable project. Before sending the task, confirm from a trusted Continuum source checkout on a system with Unix file permissions. Substitute your data directory, project directory and exact test arguments.
 
@@ -279,14 +279,16 @@ With one Codex developer, Continuum runs the saved test after development and ag
 node scripts/authorize-desktop-test.ts --trust-local-code "/path/to/data" "/path/to/project" -- pnpm test
 ```
 
+For a single launch, insert `--single-run` before `--trust-local-code`. This consumes the receipt at dispatch, even if the command fails. A correction cannot reuse it. The team card shows elapsed time and the environment while the check is running, even when collapsed.
+
 Refresh Settings to check authorization. Revoke and configure again if arguments change. Ordinary Bot tools retain their existing sandbox.
 
 ### Resume a blocked check
 
 Independent work can continue after a permission denial. The developer tool suppresses identical denied commands for the rest of that turn, including simple `env TMPDIR=…` wrappers.
 
-Expand **Resume checks** in the main chat team card. Review the project and command. In **Settings → Authorized projects**, save matching test arguments or renew a spent one-time grant. Desktop checks still require separate local confirmation. Return to the card and select the test to spend the grant on that retry. Continuum preserves the original record and runs only that test. Cancellation and restart never trigger replay. Once all checks pass, the original reviewer can use the remaining budget for a read-only recheck if access is still valid. The new verdict appears in main chat.
+Expand **Resume checks** in the main chat team card. Review the project and command. In **Settings → Authorized projects**, save matching check arguments or renew a spent one-time grant. Desktop checks still require separate local confirmation. Return to the card and select the check to spend the grant on that retry. Continuum preserves the original record and runs only that test. Cancellation and restart never trigger replay. Once all checks pass, the original reviewer can use the remaining budget for a read-only recheck if access is still valid. The new verdict appears in main chat.
 
 Open **Permissions** from the sidebar or Settings to review pending approvals, blocked checks, Bot folder access and project tests. Revoke a run or assignment grant to stop future automatic approvals. This leaves running commands and decisions already handed to the CLI unchanged.
 
-Retries cover managed Codex project tests. For builds, ordinary shell commands, OS permissions and sign-in problems, inspect the run details. Unknown commands never receive automatic approval.
+Managed Codex checks also support sandbox builds, type checks and lint, for example `pnpm run build` and `pnpm exec tsc --noEmit`. The final edit needs both passing tests and the saved check. Desktop authorization remains test-only. Inspect run details for shell commands, OS permissions or sign-in problems. Unknown commands never receive automatic approval.

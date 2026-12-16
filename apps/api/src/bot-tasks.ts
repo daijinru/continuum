@@ -209,6 +209,12 @@ export function botTasks(db: Store, root: string) {
           AND coalesce(json_extract(e.payload,'$.delivery'),'')!='async'
           AND json_extract(e.payload,'$.followup') IS NULL)) ORDER BY e.seq DESC LIMIT 1)
     END progress,
+    CASE WHEN r.status='running' THEN
+      (SELECT CASE WHEN json_extract(e.payload,'$.checkStarted') IS NOT NULL THEN e.payload END
+       FROM raw_events e WHERE e.run_id=r.id AND e.type='team.activity' AND
+        (json_extract(e.payload,'$.checkStarted') IS NOT NULL OR json_extract(e.payload,'$.managedCheck')=1)
+       ORDER BY e.seq DESC LIMIT 1)
+    END liveCheck,
     (SELECT e.title FROM raw_events e WHERE e.run_id=r.id AND e.type='team.activity'
       AND json_extract(e.payload,'$.requiredId') IS NOT NULL ORDER BY e.seq DESC LIMIT 1) acceptance,
     CASE WHEN r.status IN ('starting','running','interrupted') AND c.total IS NULL THEN

@@ -96,6 +96,7 @@ export function recoveryView(
       source: c.seq,
       command: c.command,
       test: c.checkType === "test",
+      validation: c.checkType === "validation",
       run: c.run,
       ...(grant &&
         c.checkId === grant.hash && {
@@ -231,9 +232,9 @@ export class CheckRetries {
         workspace,
         test: {
           ...test,
-          authorize: (path: string) => {
+          authorize: (path: string, launch?:boolean) => {
             validate();
-            return test.authorize(path);
+            return test.authorize(path,launch);
           },
         },
       };

@@ -1,7 +1,7 @@
 import { lstatSync, mkdtempSync, realpathSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { stripVTControlCharacters } from "node:util";
 import { maskSecrets, type Context } from "../../agent-core/src/index.ts";
@@ -43,6 +43,58 @@ export function isTestCommand(argv: string[]) {
   );
 }
 
+// Classification only. The saved argv, directory and grant still have to
+// match at dispatch. These tasks never qualify as desktop or test evidence.
+export function checkKind(argv: string[]) {
+  if (!argv.length) return "other";
+  if (isTestCommand(argv)) return "test";
+  const [runner, ...args] = argv;
+  if (
+    args.some((a) =>
+      /^(?:--fix|--write|--watch|--help|--version)(?:=|$)/.test(a),
+    )
+  )
+    return "other";
+  if (/^(?:pnpm|npm|yarn|bun|make|cargo|go|dotnet)$/.test(runner)) {
+    const task =
+      args[0] === "run" || args[0] === "run-script" ? args[1] : args[0];
+    if (
+      /^(?:build|check|lint|typecheck|type-check|format:check)(?::[a-zA-Z0-9._-]+)*$/.test(
+        task ?? "",
+      )
+    )
+      return "validation";
+  }
+  const cmd =
+    /^(?:pnpm|npm|yarn)$/.test(runner) && args[0] === "exec"
+      ? args.slice(1)
+      : argv;
+  return cmd[0] === "tsc" && cmd.includes("--noEmit") ? "validation" : "other";
+}
+
+// A directory in Vitest's config slot is often a suite path with a missing
+// config argument. Reject it before launch. Never rewrite arguments, infer a
+// passing result or bypass the owner's exact command.
+function invalidVitestConfig(argv: string[], workspace: string) {
+  const runner = /^(pnpm|npm|yarn|bun)$/.test(argv[0])
+    ? argv[1] === "exec"
+      ? 2
+      : 1
+    : 0;
+  if (argv[runner] !== "vitest") return false;
+  const flag = argv.indexOf("--config", runner + 1);
+  if (flag < 0) return false;
+  const value = argv[flag + 1];
+  if (!value || value.startsWith("-")) return true;
+  const path = resolve(workspace, value);
+  if (path !== workspace && !path.startsWith(workspace + sep)) return false;
+  try {
+    return realpathSync(path) === path && lstatSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 export const checkTool = {
   type: "function",
   name: "continuum_check",
@@ -68,8 +120,8 @@ function reply(text: string, success = false) {
 
 // Some project tools use the temporary root itself as a cache. Give each
 // process an owned directory, without granting access to system temp folders.
-function scratchDirectory(root: string) {
-  if (realpathSync(root) !== root) throw Error("项目目录已变更");
+function scratchDirectory() {
+  const root = realpathSync(tmpdir());
   const path = mkdtempSync(join(root, ".continuum-check-"));
   const owned = lstatSync(path);
   return {
@@ -144,13 +196,16 @@ export class ProjectChecks {
     this.finishing = true;
     const test = this.context.requiredTest;
     if (!test || this.cancelled || this.context.withdrawalRequested?.()) return;
+    let kind: ReturnType<typeof checkKind> = "other";
     try {
-      const grant = test.authorize(this.context.workspace);
+      if (test.command) kind = checkKind(JSON.parse(test.command));
+      const grant = test.authorize(this.context.workspace, true);
       if (
         grant &&
         JSON.stringify(grant.argv) === test.command &&
         (!grant.desktop ||
-          (this.policy.writableRoots.length === 1 &&
+          (kind === "test" &&
+            this.policy.writableRoots.length === 1 &&
             this.policy.writableRoots[0] === this.context.workspace))
       ) {
         await this.execute(
@@ -173,7 +228,7 @@ export class ProjectChecks {
           ? createHash("sha256").update(test.command).digest("hex")
           : "required:" + test.id,
         command: test.command && maskSecrets(test.command).slice(0, 480),
-        checkType: "test",
+        checkType: kind,
         requiredId: test.id,
         blocked: true,
         passed: false,
@@ -210,6 +265,10 @@ export class ProjectChecks {
     )
       return reply("Expected a non-empty argument vector.");
     this.calls.add(callId);
+    if (!required && invalidVitestConfig(argv, this.context.workspace))
+      return reply(
+        "Vitest --config 需要配置文件，测试目录应单独传入。请核实项目配置后重试，本次未启动检查。",
+      );
     // Only suppress redundant attempts. Never normalize an authorization
     // or treat wrapped commands as the same successful test.
     let first = 0;
@@ -220,8 +279,10 @@ export class ProjectChecks {
     const retryKey = JSON.stringify(argv.slice(first));
     if (!required && this.denied.has(retryKey))
       return reply(
-        "同一检查已被权限阻止，本轮不再启动。继续其他验证，交付时列明阻断项。",
+        "同一检查已被环境限制阻止，本轮不再启动。继续其他验证，交付时列明阻断项。",
       );
+    const checkType = checkKind(argv);
+    const environment = required?.desktop ? "desktop" : "sandbox";
     const processId = randomUUID();
     this.active = processId;
     this.tail = Buffer.alloc(0);
@@ -230,25 +291,28 @@ export class ProjectChecks {
     this.context.emit({
       key: "checking:" + processId,
       type: "team.activity",
-      title: required
-        ? "正在自动运行项目验收测试"
-        : "正在运行项目检查，等待进程结束",
+      title:
+        (required?.desktop ? "桌面" : "沙箱") +
+        (required ? " · 正在自动验收" : " · 正在运行项目检查"),
+      data: {
+        environment,
+        checkType,
+        checkStarted: new Date(start).toISOString(),
+      },
     });
     let exitCode: number | undefined;
     let diagnostic = "";
     let scratch: ReturnType<typeof scratchDirectory> | undefined;
     try {
-      scratch = scratchDirectory(
-        required ? realpathSync(tmpdir()) : this.context.workspace,
-      );
-      const sandboxPolicy: SandboxPolicy = !required
-        ? this.policy
-        : required.desktop
-          ? { type: "dangerFullAccess" }
-          : {
-              ...this.policy,
-              writableRoots: [this.context.workspace, scratch.path],
-            };
+      if (realpathSync(this.context.workspace) !== this.context.workspace)
+        throw Error("项目目录已变更");
+      scratch = scratchDirectory();
+      const roots = required
+        ? [this.context.workspace]
+        : this.policy.writableRoots;
+      const sandboxPolicy: SandboxPolicy = required?.desktop
+        ? { type: "dangerFullAccess" }
+        : { ...this.policy, writableRoots: [...roots, scratch.path] };
       const result = await this.rpc.call(
         "command/exec",
         {
@@ -293,7 +357,11 @@ export class ProjectChecks {
             : "失败";
     const passed = !this.cancelled && exitCode === 0;
     const label =
-      (required ? "预设测试" : "项目检查") +
+      (required
+        ? checkType === "test"
+          ? "预设测试"
+          : "预设检查"
+        : "项目检查") +
       status +
       " · " +
       Math.ceil(elapsedMs / 1000) +
@@ -316,19 +384,13 @@ export class ProjectChecks {
     const blocked =
       !passed &&
       (exitCode == null ||
-        /\b(?:EACCES|EPERM|EROFS|ENOSPC|ENETUNREACH)\b|operation not permitted|permission denied/i.test(
+        /\b(?:EACCES|EPERM|EROFS|ENOSPC|ENETUNREACH|EADDRINUSE|EAI_AGAIN)\b|operation not permitted|permission denied/i.test(
           log + " " + diagnostic,
         ));
-    if (
-      !required &&
-      blocked &&
-      /\b(?:EACCES|EPERM|EROFS)\b|operation not permitted|permission denied/i.test(
-        log + " " + diagnostic,
-      )
-    ) {
+    if (!required && blocked && exitCode != null) {
       this.denied.add(retryKey);
     }
-    const checkType = isTestCommand(argv) ? "test" : "other";
+
     const checkId = createHash("sha256")
       .update(JSON.stringify(argv))
       .digest("hex");
@@ -341,6 +403,7 @@ export class ProjectChecks {
         exitCode,
         passed,
         elapsedMs,
+        environment,
         managedCheck: true,
         checkId,
         ...(required && {
@@ -352,7 +415,7 @@ export class ProjectChecks {
         blocked,
       },
     });
-    const limit = passed ? 650 : 2000;
+    const limit = passed ? 360 : 1800;
     return reply(
       [
         title,

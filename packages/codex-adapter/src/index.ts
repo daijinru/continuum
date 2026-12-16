@@ -173,7 +173,7 @@ export class CodexAdapter implements AgentAdapter {
       s.thread = result.thread.id;
       c.reference(result.thread.id);
       const instruction = [c.instruction];
-      if (s.checks) instruction.push("项目测试、类型检查与构建使用 continuum_check（若可用），直接传前台命令 argv，每次一个，不用 shell、管道或轮询。它会等待结束并返回退出码和结果。以项目测试为准，失败时定向修复再验证，交代任何未通过的检查。");
+      if (s.checks) instruction.push("项目测试、类型检查与构建使用 continuum_check（若可用），直接传前台命令 argv，每次一个，不用 shell、管道或轮询。每次自动分配临时目录并等待结果。遇环境限制时保留证据并继续独立检查，不换壳重试。以项目测试为准，失败时定向修复再验证，交代任何未通过的检查。");
       if (c.managedCommission)
         instruction.push("在委托目录内自行完成日常步骤，不请求提权，不绕过沙箱。若资料不可得，直接说明未完成的部分和需要用户提供的资料，不要让用户确认命令。仅当用户需要决定业务取舍时提出具体问题。");
       let structuredDelivery = result.modelProvider === "openai";

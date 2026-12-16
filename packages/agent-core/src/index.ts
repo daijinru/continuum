@@ -64,7 +64,7 @@ export type Context = {
     id: string;
     command?: string;
     desktop?: boolean;
-    authorize: (path: string) => {argv:string[]; desktop:boolean} | undefined;
+    authorize: (path: string, launch?: boolean) => {argv:string[]; desktop:boolean} | undefined;
   };
   imageUrls?: string[];
   workload?: Workload;

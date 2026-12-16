@@ -1,4 +1,10 @@
-import { lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
+import {
+  lstatSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  unlinkSync,
+} from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { z } from "zod";
 
@@ -17,20 +23,28 @@ export function desktopReceipt(
   id: string,
   path: string,
   argv: string,
+  launch = false,
 ) {
   try {
     const file = receiptPath(home, id);
     const stat = lstatSync(file);
     const rel = relative(path, realpathSync(file));
-    return (
+    const valid =
       stat.isFile() &&
       stat.size < 100000 &&
       (rel.startsWith(".." + sep) || isAbsolute(rel)) &&
       stat.uid === process.getuid?.() &&
-      (stat.mode & 0o077) === 0 &&
-      readFileSync(file, "utf8") ===
-        JSON.stringify({ id, directory: identity(path), argv })
-    );
+      (stat.mode & 0o077) === 0;
+    if (!valid) return false;
+    const receipt = readFileSync(file, "utf8");
+    const expected = { id, directory: identity(path), argv };
+    if (receipt === JSON.stringify(expected)) return true;
+    if (receipt !== JSON.stringify({ ...expected, singleRun: true }))
+      return false;
+    // Consume before dispatch, never on settings reads or retry preflight.
+    // A failed launch cannot restore permission or trigger another launch.
+    if (launch) unlinkSync(file);
+    return true;
   } catch {
     return false;
   }

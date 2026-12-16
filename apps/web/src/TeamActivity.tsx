@@ -7,14 +7,28 @@ import "./team-activity.css";
 
 type Usage = { provisional?: boolean; total: number; input: number | null; output: number | null; cachedInput: number | null };
 const format = (n: number | null) => n == null ? msg("Not reported") : n.toLocaleString(locale());
-type Step = { retryReview?:boolean; acceptance?:string; correction?:boolean; budget?: number; progress?: string; compactions?: number; usage?: Usage | null; name: string; stage: number; description: string; status: string; run: string | null };
+type LiveCheck = { environment:string; checkStarted:string };
+type Step = { liveCheck?:LiveCheck; retryReview?:boolean; acceptance?:string; correction?:boolean; budget?: number; progress?: string; compactions?: number; usage?: Usage | null; name: string; stage: number; description: string; status: string; run: string | null };
 const active = (s: Step) => s.status === "running" || s.status === "starting";
 const pending = (s: Step) => ["waiting", "queued", "dispatching"].includes(s.status);
+
+function CheckProgress({check}:{check:LiveCheck}) {
+  const [time,setTime] = React.useState(Date.now);
+  React.useEffect(()=>{
+    const timer = window.setInterval(()=>setTime(Date.now()),1000);
+    return ()=>window.clearInterval(timer);
+  },[]);
+  const seconds = Math.max(0,Math.floor((time-Date.parse(check.checkStarted))/1000));
+  return <div className="team-note" role="timer">
+    {msg(check.environment==="desktop" ? "Desktop verification" : "Sandbox check")}
+    {" · "}{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,"0")}
+  </div>;
+}
 
 type Recovery = {
   project:string;
   last?: {id:string;state:string;title:string;review?:string};
-  checks: {source:number;run:string;test:boolean;command?:string;grant?:string;desktop?:boolean}[];
+  checks: {source:number;run:string;test:boolean;validation?:boolean;command?:string;grant?:string;desktop?:boolean}[];
 };
 
 export function RecoveryActions({root,recovery,configure}:{root:string;recovery:Recovery;configure?:()=>void}) {
@@ -26,13 +40,13 @@ export function RecoveryActions({root,recovery,configure}:{root:string;recovery:
       ? <Action run={()=>api("/check-retries/"+last.id+"/cancel",{})}>{msg("Cancel check")}</Action>
       : <details>
           <summary>{msg("Resume checks in {0} ({1})",project,checks.length)}</summary>
-          <p>{msg("Only the saved test can run. After all checks pass, the reviewer uses its remaining budget.")}</p>
+          <p>{msg("Only the saved check can run. After all checks pass, the reviewer uses its remaining budget.")}</p>
           {checks.map(item=><div key={item.source}>
             {item.command && <code>{item.command}</code>}
             {item.grant ? <Action run={()=>api("/goals/"+root+"/retry-check",
               {source:item.source,grant:item.grant,last:last?.id??null})}>
               {msg(item.desktop?"Retry authorized desktop test":"Retry in sandbox")}
-            </Action> : item.test && item.command ? configure ? <button type="button" onClick={configure}>{msg("Check project permissions")}</button> : <a href="#permissions">{msg("Check project permissions")}</a>
+            </Action> : (item.test || item.validation) && item.command ? configure ? <button type="button" onClick={configure}>{msg("Check project permissions")}</button> : <a href="#permissions">{msg("Check project permissions")}</a>
               : <a href={"#run/"+item.run}>{msg("Run details")}</a>}
           </div>)}
         </details>}
@@ -57,6 +71,7 @@ export function TeamActivity({ steps, root, verification }: { steps: Step[]; roo
       </button>
       <a href={"#goal/" + root}>{msg("Team details")} <ArrowUpRight size={14}/></a>
     </header>
+    {steps.map((step,i)=>active(step) && step.liveCheck && <CheckProgress key={i} check={step.liveCheck}/>)}
     {verification && <div role="status" className="team-verification" data-state={verification.state}>
       {verification.state === "passed" ? <Check size={15} aria-hidden="true"/> : <CircleAlert size={15} aria-hidden="true"/>}
       <span>{verification.reason}{verification.retried && <small className="retry-note">{msg("Latest retry · {0}",verification.retried)}</small>}</span>
@@ -83,7 +98,7 @@ export function TeamActivity({ steps, root, verification }: { steps: Step[]; roo
           <button type="button" className="team-task" aria-expanded={expanded === i}
             onClick={() => expand(expanded === i ? -1 : i)}>{step.description}</button>
           {step.acceptance && <div className="team-note">{step.acceptance}</div>}
-          {!step.acceptance && active(step) && step.progress && <div className="team-note">
+          {!step.acceptance && !step.liveCheck && active(step) && step.progress && <div className="team-note">
             {step.progress}
           </div>}
           {details && <div className="team-usage">

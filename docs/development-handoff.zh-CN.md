@@ -27,7 +27,7 @@ Continuum 是一个面向单用户、优先支持 macOS 的本地委托工作台
 | 要改的行为 | 先读哪里 |
 |---|---|
 | 主 Bot 自动组队 | [消息理解](../apps/api/src/main-model.ts)同时规划分工和执行顺序。[受理委托](../apps/api/src/main-conversation.ts)保留用户原话和等待选择项目的计划。[分派](../apps/api/src/bot-tasks.ts)重新核对成员资格，将先前各阶段成果传给后续成员。可离线运行 [Bot 测试](../tests/bots.test.ts)。`node tests/team-live.mjs --user-settings` 会在临时只读项目中调用两个真实执行器，消耗额度。去掉参数可使用终端中的 Claude 环境配置。 |
-| 项目验收测试 | [项目设置](../apps/web/src/ProjectTest.tsx)保存精确参数。[组队时绑定授权编号](../apps/api/src/project-checks.ts)，撤销授权后仍保留验收要求。桌面测试要求用[本机脚本](../scripts/authorize-desktop-test.ts)在项目外确认，单凭 HTTP 会话无法开启。[执行器](../packages/codex-adapter/src/check.ts)只在交卷后使用预设权限。参见[进程测试](../tests/project-checks.test.ts)和[协作测试](../tests/bots.test.ts)。|
+| 项目验收检查 | [项目设置](../apps/web/src/ProjectTest.tsx)保存精确参数。[组队时绑定授权编号](../apps/api/src/project-checks.ts)，撤销授权后仍保留验收要求。桌面测试要求用[本机脚本](../scripts/authorize-desktop-test.ts)在项目外确认，单凭 HTTP 会话无法开启。[执行器](../packages/codex-adapter/src/check.ts)只在交卷后使用预设权限。参见[进程测试](../tests/project-checks.test.ts)和[协作测试](../tests/bots.test.ts)。|
 | 侧栏有 Bot 但打不开对话 | [Bot 详情](../apps/api/src/bots.ts)即使没有消息也会查询 `bot_folder_errors`。部分开发版数据库记录了第 52 次升级却缺少这张表。[第 55 次升级](../migrations/055_bot_folder_errors.sql)会在启动时补齐。见[旧数据库升级测试](../tests/bots.test.ts)。 |
 | 新增事件来源或追查某条订阅为什么没有触发 | 先读[平台接口](../apps/api/src/connectors/provider.ts)，在[连接器清单](../apps/api/src/connectors/index.ts)登记。首个实现参考 [GitHub 模块](../apps/api/src/connectors/github/)和[脱敏样例](../apps/api/src/connectors/github/issue-labeled.json)。验证入口是 `node --test tests/connectors.test.ts` 和 `pnpm build && pnpm test:e2e connectors.spec.ts`。 自建 GitLab 的入口见[授权与读取模块](../apps/api/src/connectors/gitlab/)、[脱敏事件样例](../apps/api/src/connectors/gitlab/issue-label-added.json)和 [PKCE 与重启回归测试](../tests/gitlab.test.ts)。 |
 | 输入一句话、回复归属、查进度、修改/暂停/恢复 | [`apps/api/src/main-conversation.ts`](../apps/api/src/main-conversation.ts)：`MainConversation.handle`、`progress`、`post`。明确归属和常见只读查询先用程序判断；其余由模型提议动作，再由服务校验和写入。 |
@@ -43,6 +43,8 @@ Continuum 是一个面向单用户、优先支持 macOS 的本地委托工作台
 | 委托详情、简报与历史依据 | [委托详情](../apps/web/src/Goals.tsx)展示授权和交付记录。[今日简报](../apps/web/src/Feed.tsx)和[简报生成](../packages/briefing/src/index.ts)负责简报与历史快照。 |
 
 SQLite 由本机 API 单实例持有写连接。改执行链路时，核对同一条指令重试、并发到达、暂停或重启后的结果。各进程的职责和恢复时序见[架构与数据流](architecture.zh-CN.md)。
+
+每次受管检查都在项目之外分配私有临时目录，结束时核对目录身份再清理。沙箱可补跑构建和类型检查。[验收逻辑](../apps/api/src/team-verification.ts)要求最终改动后同时具备预设命令和实际测试的成功记录。
 
 [权限中心](../apps/web/src/Permissions.tsx)通过[权限接口](../apps/api/src/permissions.ts)汇总待审批请求、可恢复的检查和项目权限。命令预览仍在收件箱查看。撤销时核对原审批 ID，避免旧页面撤销新授权。参见[审批测试](../tests/goal-approvals.test.ts)。
 

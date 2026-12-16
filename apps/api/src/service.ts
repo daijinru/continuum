@@ -422,7 +422,7 @@ export class Service {
         if (run.provider==="codex" && context.folders?.some(f=>f.path===context.workspace && f.writable)) {
           context.requiredTest=requiredTest(db,key,db.runWorkspace(run.id));
           if(context.requiredTest?.desktop) context.instruction+="\n本次已预设桌面测试，由 Continuum 托管。不要自行重复运行桌面或端到端测试及其变体，范围不足时明确报告缺口。";
-          if(context.requiredTest) context.instruction+="\n交卷后 Continuum 自动执行项目验收测试，含返修后复测。无需手动启动同一测试或重复运行其全套模块。保留必要的相关单测与构建。优先聚焦本次修改，勿修改预设验收断言。注明自动验收待运行。预设参数仅作范围说明："+(context.requiredTest.command ?? "授权已撤销");
+          if(context.requiredTest) context.instruction+="\n交卷后 Continuum 自动执行项目验收检查，含返修后复测。不要手动重复预设命令。若预设为构建或静态检查，改动后仍须运行相关单测。优先聚焦本次修改，勿修改预设验收断言。注明自动验收待运行。预设参数仅作范围说明："+(context.requiredTest.command ?? "授权已撤销");
         }
         if (context.folders) context.instruction =
           "工作目录（只读目录禁止修改，不能申请额外权限）：" + JSON.stringify(context.folders) + "\n" + context.instruction;
