@@ -19,6 +19,7 @@ export function checkEvidence(
   run: string,
   previous?: string,
   requiredId?: string,
+  root?: string,
 ) {
   const latest = new Map<string, Row>();
   let lastChange = 0;
@@ -50,7 +51,21 @@ export function checkEvidence(
     }
   }
   const checks = [...latest.values()];
+  if (root) {
+    for (const retry of db.all(
+      "SELECT source,state FROM check_retries WHERE root=? ORDER BY rowid",
+      root,
+    )) {
+      const found = checks.find((c) => c.seq === retry.source);
+      if (!found || !found.blocked) continue;
+      if (retry.state === "passed")
+        Object.assign(found, { passed: true, exitCode: 0, blocked: false });
+      if (retry.state === "failed")
+        Object.assign(found, { passed: false, exitCode: 1, blocked: false });
+    }
+  }
   return {
+    blockedChecks: checks.filter((c) => c.blocked),
     blocked: checks.some((c) => c.blocked),
     blockedCommand: checks.find((c) => c.blocked)?.command,
     failed: checks.some((c) => !c.blocked && (c.exitCode !== 0 || !c.passed)),
@@ -83,6 +98,7 @@ export function assess(db: Store, gate: Row, tasks: Row[]) {
       gate.repair ? original?.run : undefined,
       db.one("SELECT check_id FROM team_checks WHERE root=?", gate.root)
         ?.check_id,
+      gate.root,
     );
   if (evidence?.blocked || review.decision === "受阻")
     return {

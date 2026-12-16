@@ -385,6 +385,7 @@ export class Service {
         : null;
     if (continuation && !previous) throw new Problem(say("No thread available to resume"));
     const project = message?.project_id ?? previous?.project_id;
+    if(db.one("SELECT 1 FROM check_retries WHERE state='running' AND workspace_id=?",project??goal.workspace_id))throw new Problem(say("Check unavailable. Verify the project grant and wait for running work."),409);
     const sameDirectory = !message?.project_id || previous?.workspace_id === project;
     const prompt = [
       ...(goal.description.startsWith(goal.title) ? [] : [goal.title]),

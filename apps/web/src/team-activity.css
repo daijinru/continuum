@@ -141,3 +141,9 @@
 }
 .team-verification svg { flex: none; margin-top: 2px; }
 .team-verification[data-state=passed] { color: var(--done); }
+
+.team-retry { padding: 8px 14px; border-top: 1px solid var(--rule); font-size: .9rem; }
+.team-retry summary { cursor: pointer; font-weight: 500; }
+.team-retry p, .team-retry small { color: var(--muted); display: block; margin: 4px 0; }
+.team-retry code { overflow-wrap: anywhere; white-space: pre-wrap; display: block; padding: 8px; margin: 8px 0; background: var(--side); border-radius: 8px; }
+.team-verification .retry-note { display: block; margin-top: 3px; color: var(--muted); }

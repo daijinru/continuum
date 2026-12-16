@@ -2,22 +2,50 @@ import React from "react";
 import { ArrowUpRight, Check, ChevronDown, CircleAlert, CircleDot, Clock3, Users } from "lucide-react";
 import { useRowState } from "./chat-row-state.ts";
 import { locale, msg } from "./i18n.ts";
-import { statusLabel } from "./lib.tsx";
+import { Action, api, statusLabel } from "./lib.tsx";
 import "./team-activity.css";
 
 type Usage = { provisional?: boolean; total: number; input: number | null; output: number | null; cachedInput: number | null };
 const format = (n: number | null) => n == null ? msg("Not reported") : n.toLocaleString(locale());
-type Step = { acceptance?:string; correction?:boolean; budget?: number; progress?: string; compactions?: number; usage?: Usage | null; name: string; stage: number; description: string; status: string; run: string | null };
+type Step = { retryReview?:boolean; acceptance?:string; correction?:boolean; budget?: number; progress?: string; compactions?: number; usage?: Usage | null; name: string; stage: number; description: string; status: string; run: string | null };
 const active = (s: Step) => s.status === "running" || s.status === "starting";
 const pending = (s: Step) => ["waiting", "queued", "dispatching"].includes(s.status);
 
-export function TeamActivity({ steps, root, verification }: { steps: Step[]; root: string; verification?: {state:string;reason:string} }) {
+type Recovery = {
+  project:string;
+  last?: {id:string;state:string;title:string;review?:string};
+  checks: {source:number;run:string;test:boolean;command?:string;grant?:string;desktop?:boolean}[];
+};
+
+function RecoveryActions({root,recovery}:{root:string;recovery:Recovery}) {
+  const {checks,last,project}=recovery;
+  if(!checks.length || last?.review)return null;
+  return <div className="team-retry">
+    {last && <small role="status">{last.title}</small>}
+    {last?.state==="running"
+      ? <Action run={()=>api("/check-retries/"+last.id+"/cancel",{})}>{msg("Cancel check")}</Action>
+      : <details>
+          <summary>{msg("Resume checks in {0} ({1})",project,checks.length)}</summary>
+          <p>{msg("Only the saved test can run. After all checks pass, the reviewer uses its remaining budget.")}</p>
+          {checks.map(item=><div key={item.source}>
+            {item.command && <code>{item.command}</code>}
+            {item.grant ? <Action run={()=>api("/goals/"+root+"/retry-check",
+              {source:item.source,grant:item.grant,last:last?.id??null})}>
+              {msg(item.desktop?"Retry authorized desktop test":"Retry in sandbox")}
+            </Action> : item.test && item.command ? <a href="#settings">{msg("Check project permissions")}</a>
+              : <a href={"#run/"+item.run}>{msg("Run details")}</a>}
+          </div>)}
+        </details>}
+  </div>;
+}
+
+export function TeamActivity({ steps, root, verification }: { steps: Step[]; root: string; verification?: {state:string;reason:string;retried?:string;recovery?:Recovery} }) {
   const [open, setOpen] = useRowState("team-activity", true);
   const [expanded, expand] = useRowState("team-step", -1);
   const [details, showDetails] = useRowState("team-usage", false);
   const measured = steps.filter(s => s.usage != null);
   const total = measured.reduce((sum, s) => sum + s.usage!.total, 0);
-  const budget = steps.reduce((sum, s) => sum + (s.correction ? 0 : s.budget ?? 0), 0);
+  const budget = steps.reduce((sum, s) => sum + (s.correction || s.retryReview ? 0 : s.budget ?? 0), 0);
   const done = steps.filter(s => s.status === "succeeded").length;
   const trouble = steps.some(s => !pending(s) && !active(s) && s.status !== "succeeded");
   return <section className="team-activity" aria-label={msg("Team progress")}>
@@ -31,8 +59,9 @@ export function TeamActivity({ steps, root, verification }: { steps: Step[]; roo
     </header>
     {verification && <div role="status" className="team-verification" data-state={verification.state}>
       {verification.state === "passed" ? <Check size={15} aria-hidden="true"/> : <CircleAlert size={15} aria-hidden="true"/>}
-      <span>{verification.reason}</span>
+      <span>{verification.reason}{verification.retried && <small className="retry-note">{msg("Latest retry · {0}",verification.retried)}</small>}</span>
     </div>}
+    {verification?.recovery && <RecoveryActions root={root} recovery={verification.recovery} />}
     {open && <ol>{steps.map((step, i) => {
       const finished = step.status === "succeeded";
       const parallel = steps.some(other => other !== step && other.stage === step.stage);
@@ -45,6 +74,7 @@ export function TeamActivity({ steps, root, verification }: { steps: Step[]; roo
         <div>
           <div className="team-member">
             <b>{step.name}</b>
+            {step.retryReview && <small>{msg("Independent recheck")}</small>}
             {step.correction && <small>{msg(steps[i-1]?.correction ? "Independent recheck" : "Automatic repair")}</small>}
             <small>{msg("Stage {0}", step.stage + 1)}{parallel && " · " + msg("Parallel task")}</small>
             {step.usage && <small>{msg(step.usage.provisional ? "Interim {0} tokens" : "{0} tokens", format(step.usage.total))}</small>}
@@ -57,7 +87,7 @@ export function TeamActivity({ steps, root, verification }: { steps: Step[]; roo
             {step.progress}
           </div>}
           {details && <div className="team-usage">
-            {step.budget && <span>{msg(step.correction ? "Remaining allocation {0}" : "Step budget {0}", format(step.budget))}</span>}
+            {step.budget && <span>{msg(step.correction || step.retryReview ? "Remaining allocation {0}" : "Step budget {0}", format(step.budget))}</span>}
             {step.usage ? <>
               <span>{msg("Input {0}", format(step.usage.input))}</span>
               <span>{msg("Of which cached {0}", format(step.usage.cachedInput))}</span>

@@ -99,6 +99,7 @@ export class ProjectChecks {
   private cancelled = false;
   private finishing = false;
   private calls = new Set<string>();
+  private denied = new Set<string>();
   private tail = Buffer.alloc(0);
   private truncated = false;
 
@@ -168,7 +169,11 @@ export class ProjectChecks {
       title: "项目验收受阻，请核对项目目录与测试授权",
       data: {
         managedCheck: true,
-        checkId: "required:" + test.id,
+        checkId: test.command
+          ? createHash("sha256").update(test.command).digest("hex")
+          : "required:" + test.id,
+        command: test.command && maskSecrets(test.command).slice(0, 480),
+        checkType: "test",
         requiredId: test.id,
         blocked: true,
         passed: false,
@@ -205,6 +210,18 @@ export class ProjectChecks {
     )
       return reply("Expected a non-empty argument vector.");
     this.calls.add(callId);
+    // Only suppress redundant attempts. Never normalize an authorization
+    // or treat wrapped commands as the same successful test.
+    let first = 0;
+    if (argv[0] === "env" && /^(TMPDIR|TEMP|TMP)=/.test(argv[1])) {
+      first = 1;
+      while (/^(TMPDIR|TEMP|TMP)=/.test(argv[first])) first++;
+    }
+    const retryKey = JSON.stringify(argv.slice(first));
+    if (!required && this.denied.has(retryKey))
+      return reply(
+        "同一检查已被权限阻止，本轮不再启动。继续其他验证，交付时列明阻断项。",
+      );
     const processId = randomUUID();
     this.active = processId;
     this.tail = Buffer.alloc(0);
@@ -302,6 +319,15 @@ export class ProjectChecks {
         /\b(?:EACCES|EPERM|EROFS|ENOSPC|ENETUNREACH)\b|operation not permitted|permission denied/i.test(
           log + " " + diagnostic,
         ));
+    if (
+      !required &&
+      blocked &&
+      /\b(?:EACCES|EPERM|EROFS)\b|operation not permitted|permission denied/i.test(
+        log + " " + diagnostic,
+      )
+    ) {
+      this.denied.add(retryKey);
+    }
     const checkType = isTestCommand(argv) ? "test" : "other";
     const checkId = createHash("sha256")
       .update(JSON.stringify(argv))

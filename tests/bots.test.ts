@@ -1823,3 +1823,105 @@ test("a failed acceptance needs its own fresh pass after correction even with id
     assert.equal(ack.verification.state,retest?"passed":"failed");
   }
 });
+
+async function blockedDelivery(t:TestContext, budget=10000) {
+  const {createHash}=await import("node:crypto");
+  const argv=["pnpm","test","specific suite"];
+  const f=await developmentTeam(t,false,{argv,once:false});
+  const dev=f.runs[0];
+  const command=JSON.stringify(argv);
+  const id=dev.requiredTest!.id;
+  accountTeam(dev,20000);
+  dev.emit({key:"auto",type:"team.activity",title:"permission denied",data:{
+    command,managedCheck:true,passed:false,blocked:true,exitCode:1,checkType:"test",
+    requiredId:id,checkId:createHash("sha256").update(command).digest("hex"),
+  }});
+  finish(dev,"implementation ready");
+  await f.api.worker.tick();
+  accountTeam(f.runs[1],budget);
+  finish(f.runs[1],"验收结论：受阻｜需要权限");
+  await f.api.worker.tick();
+  const card=async()=>(await f.request("/conversation")).find((m:any)=>m.team);
+  const ack=await card();
+  assert.equal(ack.verification.state,"blocked");
+  const check=ack.verification.recovery.checks[0];
+  assert.equal(check.grant,id);
+  const path="/goals/"+ack.teamRoot+"/retry-check";
+  const payload={grant:id,source:check.source,last:null};
+  const config="/workspaces/"+f.api.db.projects()[0].id+"/check";
+  return {f,dev,card,config,argv,path,payload};
+}
+
+test("permission recovery runs only the authorized command and a fresh independent read-only review",async t=>{
+  const {f,card,dev,path,payload}=await blockedDelivery(t);
+  let calls=0;
+  let release!:()=>void;
+  const wait=new Promise<void>(resolve=>{release=resolve;});
+  f.api.retries.execute=async c=>{
+    calls++;
+    assert.equal(c.workspace,dev.workspace);
+    assert.deepEqual(c.requiredTest!.authorize(c.workspace),{argv:["pnpm","test","specific suite"],desktop:false});
+    await wait;
+    c.emit({key:"pass",type:"team.activity",title:"check passed",data:{
+      managedCheck:true,requiredId:c.requiredTest!.id,passed:true,exitCode:0}});
+  };
+  await f.request(path,{...payload,source:payload.source+1},undefined,409);
+  await f.request(path,{...payload,argv:["something"]},undefined,422);
+  await f.request(path,payload);
+  await f.request(path,payload,undefined,409);
+  assert.equal((await card()).verification.recovery.last.state,"running");
+  assert.equal(calls,1);
+  release();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal((await card()).verification.recovery.last.state,"passed");
+  await f.restart();
+  await f.api.worker.tick();
+  assert.equal(f.runs.length,3);
+  const review=f.runs[2];
+  assert.equal(workspacePolicy(review).type,"readOnly");
+  assert.match(review.instruction,/check passed/);
+  assert.match(review.instruction,/验收结论/);
+  assert.equal(review.teamBudget,230000);
+  finish(review,"验收结论：通过");
+  await f.api.worker.tick();
+  assert.equal((await card()).verification.state,"passed");
+  assert.equal((await card()).team[2].retryReview,true);
+  await f.request(path,payload,undefined,409);
+  await f.api.worker.tick();
+  assert.equal(f.runs.length,3);
+  assert.equal(f.api.db.all("SELECT * FROM main_messages WHERE origin LIKE 'check-review:%'").length,1);
+});
+
+test("permission recovery rejects stale credentials, interruption, failed tests and unbudgeted review",async t=>{
+  for(const mode of ["cancel","revoke","failed","exhausted","restart","moved"]){
+    const {f,card,dev,path,payload,config,argv}=await blockedDelivery(t,mode==="exhausted"?240000:11000);
+    if(mode==="revoke"){
+      await f.request(config,{revoke:payload.grant});
+      const other=await f.request(config,{argv:[...argv,"other"],once:true});
+      await f.request(path,payload,undefined,409);
+      await f.request(path,{...payload,grant:other.id},undefined,409);
+      assert.equal((await card()).verification.recovery.checks[0].grant,undefined);
+      continue;
+    }
+    if(mode==="moved"){
+      renameSync(dev.workspace,dev.workspace+".old");
+      await f.request(path,payload,undefined,422);
+      continue;
+    }
+    f.api.retries.execute=async(c,signal)=>{
+      if(mode==="cancel"||mode==="restart")await new Promise(resolve=>signal.addEventListener("abort",resolve,{once:true}));
+      c.emit({key:"result",type:"team.activity",title:"finished",data:{
+        managedCheck:true,requiredId:c.requiredTest!.id,passed:mode!=="failed",exitCode:mode==="failed"?1:0}});
+    };
+    const {id}=await f.request(path,payload);
+    if(mode==="cancel")await f.request("/check-retries/"+id+"/cancel",{});
+    if(mode==="restart")await f.restart();
+    await new Promise(resolve=>setImmediate(resolve));
+    await f.api.worker.tick();
+    const ack=await card();
+    assert.equal(ack.verification.state,mode==="failed"?"failed":mode==="exhausted"?"missing":"blocked");
+    if(mode==="restart"||mode==="cancel")assert.equal(ack.verification.recovery.last.state,"interrupted");
+    assert.equal(f.runs.length,2);
+    await f.request(path,payload,undefined,409);
+  }
+});

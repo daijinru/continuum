@@ -23,7 +23,8 @@ try {
   const row = db
     .prepare(
       `SELECT id FROM project_checks c WHERE directory=? AND argv=? AND desktop=1
-    AND once_only=1 AND NOT EXISTS(SELECT 1 FROM team_checks WHERE check_id=c.id)`,
+    AND once_only=1 AND NOT EXISTS(SELECT 1 FROM team_checks WHERE check_id=c.id)
+    AND NOT EXISTS(SELECT 1 FROM check_retries WHERE grant_id=c.id)`,
     )
     .get(directory, argv);
   if (!row)

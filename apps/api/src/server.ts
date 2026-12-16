@@ -1,3 +1,4 @@
+import { CheckRetries } from "./check-retries.ts";
 import { desktopReceipt } from "./desktop-test.ts";
 import { revokeProjectCheck, setProjectCheck } from "./project-checks.ts";
 import { memoryManager } from "./memory-manager.ts";
@@ -70,6 +71,7 @@ export async function createServer(
 ) {
   const db = new Store(options.home),
     s = new Service(db, options.delay),
+    retries = new CheckRetries(db),
     worker = new Worker(s),
     conversation = new MainConversation(s),
     agenda = new MainAgenda(s),
@@ -407,9 +409,10 @@ export async function createServer(
     usage: workspaceUsage(db),
     workspaces: db.projects().map(w=>{
       const check=db.one(`SELECT id,argv,desktop,once_only,
-      EXISTS(SELECT 1 FROM team_checks t WHERE t.check_id=c.id) claimed,
-      EXISTS(SELECT 1 FROM team_checks t JOIN main_messages m ON m.origin='plan:'||t.root
-        WHERE t.check_id=c.id) finished
+      (EXISTS(SELECT 1 FROM team_checks t WHERE t.check_id=c.id)
+        OR EXISTS(SELECT 1 FROM check_retries WHERE grant_id=c.id)) claimed,
+      (EXISTS(SELECT 1 FROM check_retries WHERE grant_id=c.id AND state!='running') OR EXISTS(SELECT 1 FROM team_checks t JOIN main_messages m ON m.origin='plan:'||t.root
+        WHERE t.check_id=c.id)) finished
       FROM project_checks c WHERE workspace_id=?`,w.id);
       if(check?.desktop) check.trusted=desktopReceipt(db.home,check.id,w.path,check.argv);
       return {...w,check};
@@ -444,6 +447,11 @@ export async function createServer(
     if(!enabled)revokeProjectCheck(db,id);
     return { id, enabled };
   });
+  post("/goals/:id/retry-check",({id,body})=>{
+    const request=z.object({source:z.number().int().positive(),grant:z.string().uuid(),last:z.string().uuid().nullable()}).strict().parse(body);
+    return retries.start(id,request.source,request.grant,request.last);
+  });
+  post("/check-retries/:id/cancel",({id})=>{retries.cancel(id);return true;});
   get("/goals", ({ q }) =>
     db.all(
       `SELECT g.*, EXISTS(SELECT 1 FROM bot_tasks t WHERE t.root=g.id AND NOT EXISTS(SELECT 1 FROM main_messages WHERE origin='plan:'||g.id)) coordinating, (SELECT name FROM bot_profiles WHERE goal_id=g.id) botName, w.name workspace,
@@ -957,7 +965,8 @@ export async function createServer(
     await Promise.all([worker.stop(), agenda.stop(), connectors.stop(), conversation.drain()]);
     if (chatWake) clearImmediate(chatWake);
     stopNotices?.();
+    await retries.close();
     s.close();
   });
-  return { app, s, db, worker, token, conversation, agenda, connectors };
+  return { app, s, db, retries, worker, token, conversation, agenda, connectors };
 }

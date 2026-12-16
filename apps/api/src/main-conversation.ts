@@ -1,3 +1,4 @@
+import { recoveryView } from "./check-retries.ts";
 import { basename } from "node:path";
 import { acceptTeam, botPlan, commissionPlan, pendingPlan, botTasks } from "./bot-tasks.ts";
 import { mainBot } from "./main-bot.ts";
@@ -187,12 +188,14 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
       const quote = m.quote && JSON.parse(m.quote);
       if (quote?.type === "message") quote.text = readableMessage(quote.role, quote.kind, quote.text);
       const { teamRoot, ...row } = m;
-      const team = teamRoot ? botTasks(db, teamRoot).map(t => ({
+      const tasks = teamRoot ? botTasks(db,teamRoot) : [];
+      const team = teamRoot ? tasks.map(t => ({
         name: t.name, stage: t.stage, description: t.description, run: t.run,
         ...(t.progress && {progress: t.progress}),
         ...(t.acceptance && {acceptance:t.acceptance}),
         ...(t.budget && {budget: t.budget}),
         ...(t.correction && {correction:true}),
+        ...(t.retryReview && {retryReview:true}),
         ...(t.compactions && {compactions: t.compactions}),
         usage: t.tokens == null ? (t.preview && { ...JSON.parse(t.preview), provisional: true }) : {
           total: t.tokens, input: t.inputTokens, output: t.outputTokens, cachedInput: t.cachedTokens,
@@ -201,6 +204,8 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
           : t.status === "succeeded" && !t.reply?.trim() ? "unknown" : t.status,
       })) : undefined;
       const verification = teamRoot && db.one("SELECT state,reason FROM team_verifications WHERE root=? AND state IS NOT NULL",teamRoot);
+      if(verification?.state==="blocked")verification.recovery=recoveryView(db,teamRoot,tasks);
+      if(verification) verification.retried = db.one("SELECT title FROM check_retries WHERE root=? AND state IN ('passed','failed') ORDER BY rowid DESC LIMIT 1",teamRoot)?.title;
       return {...row, ...(team && {team,teamRoot}), ...(verification && {verification}), body:readableMessage(m.role,m.kind,m.body), images:JSON.parse(m.images), quote,
         projectMemories:JSON.parse(m.projectMemories), refs:JSON.parse(m.refs), quotedRecords:m.quotedRecords && JSON.parse(m.quotedRecords)};
     });

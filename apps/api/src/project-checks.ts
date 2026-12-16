@@ -96,7 +96,8 @@ export function reserveProjectCheck(db: Store, root: string, project: string) {
   db.run(
     `INSERT INTO team_checks
     SELECT ?,id FROM project_checks c WHERE workspace_id=? AND
-      (once_only=0 OR NOT EXISTS(SELECT 1 FROM team_checks t WHERE t.check_id=c.id))`,
+      (once_only=0 OR (NOT EXISTS(SELECT 1 FROM team_checks t WHERE t.check_id=c.id)
+      AND NOT EXISTS(SELECT 1 FROM check_retries WHERE grant_id=c.id)))`,
     root,
     project,
   );
@@ -117,6 +118,10 @@ export function requiredTest(
   );
   if (!row) return;
   const id = row.check_id as string;
+  return projectGrant(db,id,project);
+}
+
+export function projectGrant(db:Store,id:string,project:string):NonNullable<Context["requiredTest"]>{
   const get = () =>
     db.one(
       "SELECT * FROM project_checks WHERE id=? AND workspace_id=?",
