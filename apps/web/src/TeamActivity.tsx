@@ -11,7 +11,7 @@ type Step = { budget?: number; progress?: string; compactions?: number; usage?: 
 const active = (s: Step) => s.status === "running" || s.status === "starting";
 const pending = (s: Step) => ["waiting", "queued", "dispatching"].includes(s.status);
 
-export function TeamActivity({ steps, root }: { steps: Step[]; root: string }) {
+export function TeamActivity({ steps, root, verification }: { steps: Step[]; root: string; verification?: {state:string;reason:string} }) {
   const [open, setOpen] = useRowState("team-activity", true);
   const [expanded, expand] = useRowState("team-step", -1);
   const [details, showDetails] = useRowState("team-usage", false);
@@ -29,6 +29,10 @@ export function TeamActivity({ steps, root }: { steps: Step[]; root: string }) {
       </button>
       <a href={"#goal/" + root}>{msg("Team details")} <ArrowUpRight size={14}/></a>
     </header>
+    {verification && <div role="status" className="team-verification" data-state={verification.state}>
+      {verification.state === "passed" ? <Check size={15} aria-hidden="true"/> : <CircleAlert size={15} aria-hidden="true"/>}
+      <span>{verification.reason}</span>
+    </div>}
     {open && <ol>{steps.map((step, i) => {
       const finished = step.status === "succeeded";
       const parallel = steps.some(other => other !== step && other.stage === step.stage);

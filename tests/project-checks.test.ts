@@ -11,7 +11,10 @@ import {
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
-import { ProjectChecks } from "../packages/codex-adapter/src/check.ts";
+import {
+  ProjectChecks,
+  isTestCommand,
+} from "../packages/codex-adapter/src/check.ts";
 import type { Observation } from "../packages/agent-core/src/index.ts";
 
 const policy = {
@@ -101,6 +104,7 @@ test("one sandboxed check waits without polling, passes only exit zero and retai
     const pending = f.run();
     assert.equal((await f.run()).success, false);
     f.output("x".repeat(40000) + "\npassword=do-not-store\nsummary");
+    if (exitCode === 1) f.output(" EPERM: operation not permitted");
     f.output("other-process", "wrong");
     f.resolve({ exitCode });
     const result = await pending;
@@ -112,6 +116,8 @@ test("one sandboxed check waits without polling, passes only exit zero and retai
     assert.doesNotMatch(text, /do-not-store|other-process/);
     if (exitCode === 124) assert.match(text, /超时/);
     assert.equal(f.events[1].data?.exitCode, exitCode);
+    assert.equal(f.events[1].data?.blocked, exitCode === 1);
+    assert.equal(f.events[1].data?.checkType, "test");
     assert.doesNotMatch(JSON.stringify(f.events), /summary|do-not-store/);
     assert.equal((await f.run()).success, false);
     assert.deepEqual(f.methods, ["command/exec"]);
@@ -149,4 +155,21 @@ test("a replaced temporary directory is never followed or removed", async (t) =>
   const result = await pending;
   assert.equal(existsSync(join(scratch, "probe")), true);
   assert.match(result.contentItems[0].text, /临时目录/);
+});
+
+test("only a test invocation can supply managed test evidence", () => {
+  for (const argv of [
+    ["pnpm", "run", "test:client"],
+    ["node", "--test"],
+    ["pnpm", "exec", "vitest", "run"],
+    ["go", "test", "./..."],
+  ])
+    assert.ok(isTestCommand(argv));
+  for (const argv of [
+    ["echo", "test"],
+    ["pnpm", "lint", "foo.test.ts"],
+    ["vitest", "--help"],
+    ["pnpm", "build"],
+  ])
+    assert.ok(!isTestCommand(argv));
 });

@@ -1598,3 +1598,52 @@ test("automatic teams preserve evidence and reserve report-only mode for a dedic
   assert.match(report.instruction, /KEEP-42.*LAST-EVIDENCE.*LIMIT-22/);
   finish(report);
 });
+
+async function developmentTeam(t: TestContext) {
+  const f = await fixture(t);
+  const path = realpathSync(mkdtempSync(join(f.api.db.home, "delivery-")));
+  const ids: string[] = [];
+  for (const name of ["Dev", "QA"]) ids.push(await f.request("/bots", {
+    ...profile, name, automatic:true, provider: name === "Dev" ? "codex" : "claude",
+    folders:[{path,writable:name==="Dev"}],
+  }));
+  const plan=teamWork(ids);
+  f.api.conversation.route=async()=>[{...plan,team:plan.team.map((s,i)=>({
+    ...s,development:i===0,readOnly:i===1,reportOnly:false,
+  }))}];
+  await f.api.conversation.send({key:uid(),text:"让团队修复导出"});
+  await f.api.worker.tick();
+  return f;
+}
+
+function checkReceipt(c:Context, key:string, exitCode:number, blocked=false) {
+  c.emit({key,type:"team.activity",title:"项目检查",data:{
+    managedCheck:true,command:"pnpm test",exitCode,passed:exitCode===0,blocked,checkType:"test",
+  }});
+}
+
+test("development delivery needs a current check and a separate review; failures survive restart",async t=>{
+  for (const expected of ["passed","failed","blocked","missing","stale","unreviewed"]) {
+    const f=await developmentTeam(t);
+    const dev=f.runs[0];
+    if(expected!=="missing"){
+      checkReceipt(dev,"red",1);
+      dev.emit({key:"edit",type:"file.changed",title:"edit",data:{status:"completed"}});
+      checkReceipt(dev,"last",["failed","blocked"].includes(expected)?1:0,expected==="blocked");
+      if(expected==="stale")dev.emit({key:"edit2",type:"file.changed",title:"edit2",data:{status:"completed"}});
+    }
+    finish(dev,"已开发");
+    await f.api.worker.tick();
+    assert.match(f.runs[1].instruction,/验收结论/);
+    finish(f.runs[1],expected==="unreviewed"?"看起来不错":"验收结论：通过");
+    await f.api.worker.tick();
+    if(expected==="blocked")await f.restart();
+    const rows=await f.request("/conversation");
+    const ack=rows.find((m:any)=>m.team);
+    const state=expected==="stale"||expected==="unreviewed"?"missing":expected;
+    assert.equal(ack.verification.state,state);
+    const result=rows.find((m:any)=>m.kind==="result"||m.kind==="problem");
+    assert.equal(result.kind,expected==="passed"?"result":"problem");
+    assert.ok(result.body.includes(ack.verification.reason));
+  }
+});

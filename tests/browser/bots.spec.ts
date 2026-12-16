@@ -723,3 +723,41 @@ test("a plain main chat request shows team roles, progress and one combined deli
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("a blocked project check remains visible on a collapsed team card", async ({page})=>{
+  const home=mkdtempSync(join(tmpdir(),"team-verify-"));
+  const server=await createServer({home,worker:false,seed:false});
+  try{
+    const path=mkdtempSync(join(home,"project-"));
+    const team=["开发","审查"].map((name,i)=>({
+      botId:saveBot(server.db,{name,role:name,provider:"claude",automatic:true,folders:[{path,writable:!i}]}),
+      task:name,readOnly:!!i,development:!i,parallel:false,
+    }));
+    server.conversation.route=async()=>[{type:"work",text:"开发",target:"",cadence:"once",at:"",notify:"always",team}];
+    server.s.adapters.claude.start=async c=>{
+      c.reference(c.id,c.id);
+      c.emit({key:"start",type:"run.started",title:"start"});
+      if(c.folders?.[0].writable)c.emit({key:"check",type:"team.activity",title:"检查受阻",
+        data:{command:"pnpm test",managedCheck:true,blocked:true,exitCode:1,passed:false}});
+      c.emit({key:"reply",type:"agent.message",title:"验收结论：通过"});
+      c.emit({key:"end",type:"run.completed",title:"done"});
+    };
+    const url=await server.app.listen({host:"127.0.0.1",port:0});
+    await server.conversation.send({key:crypto.randomUUID(),text:"请团队修复搜索"});
+    await page.setViewportSize({width:390,height:844});
+    await page.goto(url+"/#chat");
+    const card=page.getByRole("region",{name:"团队协作"});
+    await card.getByRole("button",{name:/团队协作/}).click();
+    for(let i=0;i<3;i++)await server.worker.tick();
+    await expect(card.getByRole("status")).toContainText("验收受阻");
+    await expect(page.locator('.chat-message[data-kind="problem"]')).toContainText("验收受阻");
+    expect(await card.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+    await page.reload();
+    await expect(card.getByRole("status")).toContainText("验收受阻");
+  }finally{
+    const closing=server.app.close();
+    server.app.server.closeAllConnections();
+    await closing;
+    rmSync(home,{recursive:true,force:true});
+  }
+});

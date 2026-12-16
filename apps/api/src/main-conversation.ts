@@ -198,7 +198,8 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
         status: t.status === "succeeded" && !t.continued && t.question ? "question"
           : t.status === "succeeded" && !t.reply?.trim() ? "unknown" : t.status,
       })) : undefined;
-      return {...row, ...(team && {team,teamRoot}), body:readableMessage(m.role,m.kind,m.body), images:JSON.parse(m.images), quote,
+      const verification = teamRoot && db.one("SELECT state,reason FROM team_verifications WHERE root=? AND state IS NOT NULL",teamRoot);
+      return {...row, ...(team && {team,teamRoot}), ...(verification && {verification}), body:readableMessage(m.role,m.kind,m.body), images:JSON.parse(m.images), quote,
         projectMemories:JSON.parse(m.projectMemories), refs:JSON.parse(m.refs), quotedRecords:m.quotedRecords && JSON.parse(m.quotedRecords)};
     });
 }

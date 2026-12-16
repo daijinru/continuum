@@ -128,3 +128,16 @@
   .team-activity .team-task { grid-column: 2/-1; grid-row: 2; margin-top: 0; }
   .team-activity li > span, .team-activity li > a { grid-column: 3; grid-row: 1; }
 }
+
+.team-verification {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 9px 14px;
+  border-top: 1px solid var(--rule);
+  color: light-dark(#944312, #ffbd92);
+  background: color-mix(in srgb, currentColor 5%, var(--paper));
+  overflow-wrap: anywhere;
+}
+.team-verification svg { flex: none; margin-top: 2px; }
+.team-verification[data-state=passed] { color: var(--done); }

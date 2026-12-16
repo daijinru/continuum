@@ -234,7 +234,7 @@ function Message({
           {folded ? <div className="outbox-preview">{m.body.slice(0,120)}</div> : <>
             {m.projectName && <span className="selected-project">@{m.projectName}</span>}
             {m.quote && <Quote quote={m.quote} jump={jump} />}
-            {m.team?.length ? <TeamActivity steps={m.team} root={m.teamRoot} /> : m.body.length > 800 ? (
+            {m.team?.length ? <TeamActivity steps={m.team} root={m.teamRoot} verification={m.verification} /> : m.body.length > 800 ? (
               <LongMessage text={m.body} messageId={fileMessageId} teamReporter={m.teamReporter} />
             ) : (
               <Markdown text={m.body} messageId={fileMessageId} />
