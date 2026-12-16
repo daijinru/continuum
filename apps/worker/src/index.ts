@@ -78,7 +78,7 @@ export class Worker {
       advancePlans(db);
       for (const msg of db.all(
         `SELECT m.* FROM user_messages m JOIN dispatchable_goals g ON g.id=m.goal_id WHERE m.status IN('queued','dispatching') AND NOT EXISTS (
-            SELECT 1 FROM bot_tasks t WHERE t.goal_id=g.id AND t.task_key<>m.id
+            SELECT 1 FROM team_dispatch t WHERE t.goal_id=g.id AND t.dispatch_key<>m.id
             AND NOT EXISTS(SELECT 1 FROM main_messages WHERE origin='plan:'||t.root)
           ) ORDER BY m.created LIMIT 20`,
       )) {

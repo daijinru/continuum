@@ -791,6 +791,10 @@ for (const evidence of [false,true]) test((evidence ? "evidence and recheck" : "
       c.selection?.({});
       c.emit({key:"start",type:"run.started",title:"start"});
       c.threadUsage?.(c.id,{total:10000,input:9000,output:1000});
+      if(!evidence && attempt===1 && !c.thread) {
+        c.emit({key:"stop",type:"run.interrupted",title:"limit",data:{budgetStop:true}});
+        return;
+      }
       if(c.folders?.[0].writable)c.emit({key:"check",type:"team.activity",title:"项目检查通过",
         data:{command:"pnpm test",managedCheck:true,checkType:"test",exitCode:0,passed:true}});
       c.emit({key:"reply",type:"agent.message",title:(evidence ? ["报告","补证请求：1｜原始依据\n验收结论：待核实｜原始依据","表格第 4 行","验收结论：通过"] : ["初步实现","验收结论：返修｜空值出错","已修复空值","验收结论：通过"])[attempt++]});
@@ -802,14 +806,15 @@ for (const evidence of [false,true]) test((evidence ? "evidence and recheck" : "
     await page.goto(url+"/#chat");
     const card=page.getByRole("region",{name:"团队协作"});
     await expect(card).toContainText("团队预算 1,440,000");
-    for(let i=0;i<5;i++)await server.worker.tick();
+    for(let i=0;i<6;i++)await server.worker.tick();
     await expect(card.getByRole("status")).toContainText("验收通过");
     await expect(card).toContainText(evidence ? "补充依据" : "自动返修");
     await expect(card).toContainText("独立复验");
     await expect(card).toContainText("团队预算 1,440,000");
-    await expect(card).toContainText("40,000 token");
+    if(!evidence)await expect(card).toContainText("自动补交");
+    await expect(card).toContainText(evidence?"40,000 token":"50,000 token");
     await card.getByRole("button",{name:/用量明细/}).click();
-    await expect(card).toContainText(evidence ? "沿用剩余额度 96,000" : "沿用剩余额度 230,000");
+    await expect(card).toContainText(evidence ? "沿用剩余额度 96,000" : "沿用剩余额度 220,000");
     await expect(card).toContainText("首轮可用 960,000");
     await expect(card).toContainText("返修预留 240,000");
     await expect(card).toContainText("复验预留 80,000");

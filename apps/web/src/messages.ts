@@ -140,6 +140,7 @@ export const chinese = {
   "Team progress": "团队协作",
   "Additional evidence": "补充依据",
   "Independent recheck": "独立复验",
+  "Automatic hand-in": "自动补交",
   "Automatic repair": "自动返修",
   "Remaining allocation {0}": "沿用剩余额度 {0}",
   "Team budget {0}": "团队预算 {0}",

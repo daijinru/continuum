@@ -31,16 +31,16 @@ export function canWriteTeamProject(folders: BotFolder[], project: string) {
 // Include secondary roots and nested paths across separate team assignments.
 export function teamFolderBusy(db: Store, key: string) {
   const scope = `SELECT w.path,f.folders,ro.task_key reader
-    FROM bot_tasks t JOIN goals g ON g.id=t.goal_id JOIN workspaces w ON w.id=g.workspace_id
+    FROM team_dispatch t JOIN goals g ON g.id=t.goal_id JOIN workspaces w ON w.id=g.workspace_id
     LEFT JOIN bot_goal_folders f ON f.goal_id=g.id
     LEFT JOIN bot_task_reads ro ON ro.task_key=t.task_key`;
-  const next = db.one(scope + " WHERE t.task_key=?", key);
+  const next = db.one(scope + " WHERE t.dispatch_key=?", key);
   if (!next) return false;
   const paths = (row: Row): string[] => [
     row.path, ...(JSON.parse(row.folders ?? "[]") as BotFolder[]).map(f => f.path),
   ];
   const incoming = paths(next);
-  const active = db.all(scope + ` JOIN agent_runs r ON r.goal_id=t.goal_id AND r.key=t.task_key
+  const active = db.all(scope + ` JOIN agent_runs r ON r.goal_id=t.goal_id AND r.key=t.dispatch_key
     WHERE r.finished IS NULL AND (? IS NULL OR ro.task_key IS NULL)`, next.reader);
   return active.some(row => paths(row).some(path =>
     incoming.some(other => contains(path, other) || contains(other, path))));

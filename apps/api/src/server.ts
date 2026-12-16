@@ -619,6 +619,7 @@ export async function createServer(
       "SELECT * FROM agent_runs WHERE goal_id=? AND status IN('running','waiting_approval')",
       id,
     );
+    if (pendingPlan(db,id)) s.event(r.id,{key:"manual-stop",type:"team.stop",title:"用户请求停止"});
     await s.adapters[r.provider].interrupt(r.id);
     return s.run(r.id);
   });

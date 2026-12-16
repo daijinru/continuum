@@ -55,6 +55,10 @@ require("node:readline").createInterface({input:process.stdin}).on("line", line 
     send({method:"turn/started",params:{threadId:"thread",turn}});
     send({id,result:{turn}});
     if (fs.existsSync("budget-scenario")) {
+      if (fs.readFileSync("budget-scenario","utf8")==="recovery") {
+        send({method:"item/started",params:{...base,item:{id:"extra",type:"commandExecution",command:"ls"}}});
+        return;
+      }
       if (fs.readFileSync("budget-scenario","utf8")==="reader") {
         send({method:"thread/tokenUsage/updated",params:{...base,tokenUsage:{total:{inputTokens:69999,outputTokens:1,totalTokens:70000}}}});
         return;
@@ -425,20 +429,20 @@ test("resumed developer turns enforce only the increment since the saved usage b
   }finally{codex.close();rmSync(root,{recursive:true,force:true});}
 });
 
-test("a reader starting another command after the finish steer stops with remaining funds",async t=>{
+for (const recovery of [false,true]) test("stop extra exploration during "+(recovery?"automatic hand-in":"reader finish"),async t=>{
   t.mock.property(process,"env",{...process.env});
   const root=mkdtempSync(join(tmpdir(),"ct-reader-"));
   installCodex(root);
-  writeFileSync(join(root,"budget-scenario"),"reader");
+  writeFileSync(join(root,"budget-scenario"),recovery?"recovery":"reader");
   process.env.PATH=root+":"+process.env.PATH;
   const { CodexAdapter }=await import("../packages/codex-adapter/src/index.ts");
   const codex=new CodexAdapter();
   let limit=false;
   try {
-    await codex.start({id:uid(),workspace:root,teamStep:"work",teamBudget:100000,
+    await codex.start({id:uid(),workspace:root,teamStep:recovery?"report":"work",teamBudget:100000,teamRecovery:recovery,
       folders:[{path:root,writable:false}],instruction:"research",reference(){},
       emit(e){if(e.type==="run.interrupted")limit=e.data?.budgetStop===true;}});
     await until(()=>limit);
-    assert.equal(readFileSync(join(root,"budget-events"),"utf8"),"turn/steer turn;turn/interrupt turn;");
+    assert.equal(readFileSync(join(root,"budget-events"),"utf8"),recovery?"turn/interrupt turn;":"turn/steer turn;turn/interrupt turn;");
   }finally{codex.close();rmSync(root,{recursive:true,force:true});}
 });
