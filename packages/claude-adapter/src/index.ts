@@ -293,6 +293,8 @@ export class ClaudeAdapter implements AgentAdapter {
     let missing = false;
     let authRejected = false;
     let activity = 0;
+    const seen = new Set<string>();
+    let preview: TokenCounts = { input: 0, output: 0, total: 0, cachedInput: 0 };
     child.on("error", (e: NodeJS.ErrnoException) => {
       missing = e.code === "ENOENT";
     });
@@ -325,8 +327,29 @@ export class ClaudeAdapter implements AgentAdapter {
       // Show only a fixed label. Never forward assistant text, tool arguments or results.
       if (c.teamStep === "work" && event.type === "assistant" && Array.isArray(event.message?.content)) {
         const tool = event.message.content.find((part: { type?: string } | null) => part?.type === "tool_use");
-        if (tool) c.emit({ key: "activity:" + ++activity, type: "team.activity",
-          title: ["Read", "Glob", "Grep"].includes(tool.name) ? "正在查阅项目文件" : "正在使用工具" });
+        const messageId = event.message.id;
+        const usage = counts(event.message);
+        // One assistant message may arrive in multiple content blocks.
+        // The result event remains the sole source of recorded usage.
+        if (typeof messageId === "string" && messageId && usage) {
+          if (seen.has(messageId)) return;
+          seen.add(messageId);
+          if (Number.isSafeInteger(preview.total + usage.total)) {
+            preview = {
+              input: preview.input + usage.input,
+              output: preview.output + usage.output,
+              total: preview.total + usage.total,
+              cachedInput: preview.cachedInput == null || usage.cachedInput == null
+                ? undefined : preview.cachedInput + usage.cachedInput,
+            };
+          }
+        }
+        if (tool || (messageId && usage)) c.emit({
+          key: "activity:" + ++activity, type: "team.activity",
+          title: !tool ? "正在整理结果"
+            : ["Read", "Glob", "Grep"].includes(tool.name) ? "正在查阅项目文件" : "正在使用工具",
+          ...(seen.size && { data: { ...preview } }),
+        });
       }
       if (event.type === "result") result = event;
     });

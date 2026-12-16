@@ -626,15 +626,18 @@ test("a plain main chat request shows team roles, progress and one combined deli
     server.s.adapters.claude.start = async (c) => {
       if (!paused) expect(c.folders).toEqual([{ path: project.path, writable: false }]);
       c.selection?.({});
-      if (!paused || !c.instruction.includes("分析完成"))
-        c.threadUsage?.(c.id, { input: 1200, output: 150, total: 1350, cachedInput: 900 });
+      const reportUsage = () => c.threadUsage?.(c.id, { input: 1200, output: 150, total: 1350, cachedInput: 900 });
+      if (!paused) reportUsage();
       c.reference(c.id, c.id);
       c.emit({ key: "start", type: "run.started", title: "start" });
       if (!c.instruction.includes("分析完成")) {
+        if (paused) c.emit({ key: "partial", type: "team.activity", title: "正在查阅项目文件",
+          data: { input: 800, output: 50, total: 850, cachedInput: 450 } });
         c.emit({ key: "progress", type: "agent.message", title: "正在交叉核对数据", data: {phase:"commentary"} });
         c.emit({ key: "compact", type: "context.compacted", title: "上下文已压缩" });
       }
       const done = () => {
+        if (paused && !c.instruction.includes("分析完成")) reportUsage();
         c.emit({
           key: "reply",
           type: "agent.message",
@@ -667,12 +670,13 @@ test("a plain main chat request shows team roles, progress and one combined deli
     if (paused) await page.setViewportSize({ width: 390, height: 844 });
     await server.worker.tick();
     await expect(activity).toContainText("正在交叉核对数据");
-    await expect(activity).toContainText("目前已上报 1,350 token");
+    await expect(activity).toContainText(paused ? "暂计 850 token" : "目前已上报 1,350 token");
     await expect(activity).toContainText("上下文已压缩 1 次");
     expect(await activity.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     deliver!();
     await server.worker.tick();
     await expect(activity).not.toContainText("正在交叉核对数据");
+    await expect(activity).not.toContainText("暂计");
     if (paused) {
       const problem = page.locator('.chat-message[data-kind="problem"]');
       await problem.getByRole("button", { name: "关联记录" }).click();

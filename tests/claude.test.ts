@@ -109,8 +109,13 @@ const content=JSON.parse(input).message.content;
 const resumed=flags.includes("--resume");
 const session_id=arg(resumed?"--resume":"--session-id");
 send({type:"system",subtype:"init",session_id,model:"claude-test"});
-if(input.includes("writer")) send({type:"assistant",session_id,message:{content:[
-  {type:"text",text:"internal draft"},{type:"tool_use",name:"Read",input:{path:"private path"}}]}});
+if(input.includes("writer")) {
+  const event = {type:"assistant",session_id,message:{id:"unique",usage:result.usage,content:[
+    {type:"text",text:"internal draft"},{type:"tool_use",name:"Read",input:{path:"private path"}}]}};
+  send(event);
+  send(event);
+  send({...event,message:{...event.message,id:"second"}});
+}
 if(input.includes("denied-by-service")) {
   send({type:"system",subtype:"api_retry",session_id,error_status:401,error:"authentication_failed"});
   return send({...result,session_id,is_error:true,result:"fixture-header"});
@@ -394,6 +399,8 @@ test("Claude gets no file tools on a dedicated team synthesis step", async t => 
     assert.deepEqual([call.input_tokens, call.output_tokens, call.cached_input, call.total], [10, 4, 3, 14]);
   }
   const activities = db.all("SELECT title,payload FROM raw_events WHERE type='team.activity'");
-  assert.deepEqual(activities.map(row => row.title), ["正在查阅项目文件"]);
+  assert.deepEqual(activities.map(row => row.title), ["正在查阅项目文件", "正在查阅项目文件"]);
+  assert.deepEqual(activities.map(row => JSON.parse(row.payload).total), [14,28]);
+  assert.equal(db.must("SELECT sum(total) n FROM token_usage").n, 28);
   assert.doesNotMatch(JSON.stringify(activities), /private path|internal draft/);
 });

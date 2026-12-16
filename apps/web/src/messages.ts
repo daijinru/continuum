@@ -93,6 +93,7 @@ export const chinese = {
   "Bots working together": "Bot 协作中",
   "Team progress": "团队协作",
   "Token breakdown": "用量明细",
+  "Interim {0} tokens": "暂计 {0} token",
   "Context compacted ×{0}": "上下文已压缩 {0} 次",
   "{0} tokens so far": "目前已上报 {0} token",
   "Not reported": "未上报",

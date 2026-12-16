@@ -243,6 +243,8 @@ When a development check takes time, the Bot is asked to wait on the existing pr
 
 Try a short request such as “Have the team add recent searches”. For a simple change, Main Bot can assign an implementer and have the reviewer deliver the result. During a run the card updates with available usage, public progress and reported compactions. Claude tool activity uses generic labels without arguments or drafts.
 
+Claude Code can report interim counts during a team step. They are deduplicated by message and shown while the run is active. Only the final reported usage counts toward the budget. Reviewers focus on changed behavior and related tests, expanding when risk or missing evidence warrants it.
+
 Each member’s total covers the original run only. **Token breakdown** shows input, cache reads within that input and output. Partial totals count only members that reported usage. Older runs may only have totals. Token counts do not represent a price.
 
 Main chat counts the team as one assignment and shows the active members and their tasks. When this is the only assignment running, select **1 running** to see the whole team's progress. Long reports from automatic teams show the combined result first. Expand **Member reports** for the other members' original findings or open **Related records** to inspect each run.
