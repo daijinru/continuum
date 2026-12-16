@@ -94,6 +94,13 @@ try {
       "plan:" + goal.id,
     );
     if (done) {
+      const counts = db.all(
+        `SELECT t.position, sum(u.total) tokens FROM bot_tasks t
+         LEFT JOIN token_usage u ON u.goal_id=t.goal_id WHERE t.root=?
+         GROUP BY t.position ORDER BY t.position`,
+        goal.id,
+      );
+      console.log("Elapsed ms", Date.now() - start, "Member token counts", counts);
       for (const row of rows)
         console.log(row.name, row.status, {
           hasReply: !!row.reply,
