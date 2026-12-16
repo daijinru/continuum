@@ -430,43 +430,58 @@ export class ProjectChecks {
       this.active = undefined;
     }
     const elapsedMs = Date.now() - start;
-    const status = this.cancelled
-      ? "已取消"
-      : exitCode === 0
-        ? "通过"
-        : exitCode === 124 || /timed? ?out|超时/i.test(diagnostic)
-          ? "超时或退出码 124"
-          : exitCode == null
-            ? "未能确认结果"
-            : "失败";
-    const passed = !this.cancelled && exitCode === 0;
-    const label =
-      (required?.baseline
-        ? "开工基线"
-        : required
-          ? checkType === "test"
-            ? "预设测试"
-            : "预设检查"
-          : "项目检查") +
-      status +
-      " · " +
-      Math.ceil(elapsedMs / 1000) +
-      "s";
-    const command = maskSecrets(JSON.stringify(argv)).slice(0, 480);
     const log = maskSecrets(
       stripVTControlCharacters(this.tail.toString()),
     ).trim();
     const counts =
       required &&
-      passed &&
+      exitCode === 0 &&
       log.match(/^\s*Tests\s+(\d+) passed(?:\s*\|\s*(\d+) skipped)?/m);
-    const title = counts
-      ? label +
-        " · " +
-        counts[1] +
-        " 项通过" +
-        (counts[2] ? "，" + counts[2] + " 项跳过" : "")
-      : label;
+    const focused =
+      required?.desktop &&
+      argv.includes("vitest") &&
+      argv.some((a) =>
+        /^(?:-t|--testNamePattern|--test-name-pattern)(?:=|$)/.test(a),
+      );
+    const empty =
+      focused && exitCode === 0 && (!counts || Number(counts[1]) < 1);
+    if (empty)
+      diagnostic = "未确认有通过的 Vitest 用例，请核对筛选条件和测试报告。";
+    const status = this.cancelled
+      ? "已取消"
+      : empty
+        ? "未确认有通过用例"
+        : exitCode === 0
+          ? "通过"
+          : exitCode === 124 || /timed? ?out|超时/i.test(diagnostic)
+            ? "超时或退出码 124"
+            : exitCode == null
+              ? "未能确认结果"
+              : "失败";
+    const passed = !this.cancelled && !empty && exitCode === 0;
+    const label =
+      (focused
+        ? "定向桌面测试"
+        : required?.baseline
+          ? "开工基线"
+          : required
+            ? checkType === "test"
+              ? "预设测试"
+              : "预设检查"
+            : "项目检查") +
+      status +
+      " · " +
+      Math.ceil(elapsedMs / 1000) +
+      "s";
+    const command = maskSecrets(JSON.stringify(argv)).slice(0, 480);
+    const title =
+      passed && counts
+        ? label +
+          " · " +
+          counts[1] +
+          " 项通过" +
+          (counts[2] ? "，" + counts[2] + " 项跳过" : "")
+        : label;
     const blocked =
       !passed &&
       (exitCode == null ||

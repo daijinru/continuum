@@ -38,6 +38,8 @@ export const chinese = {
   "Before sending the task, confirm the same arguments from a trusted Continuum checkout. Refresh Settings to verify.": "发送任务前，请在可信的 Continuum 源码目录中用相同参数确认授权，然后刷新设置页核对。",
   "Revoke check": "撤销检查授权",
   "Command and arguments, one per line": "检查命令与参数，每行一项",
+  "Only run matching Vitest tests (optional)": "仅运行匹配的 Vitest 用例（可选）",
+  "Use a test name or regular expression. Confirm the saved -t argument locally. A run without a reported pass cannot verify this task.": "可填用例名或正则表达式。请在本机核对保存后的 -t 参数。未报告通过用例时，验收不会通过。",
   "Keep spaces inside arguments. Omit shell quotes and secrets.": "保留参数内部空格，无需添加引号。请勿填写密钥。",
   "Execution environment": "执行环境",
   "Sandbox · next plan": "沙箱 · 仅下一轮",

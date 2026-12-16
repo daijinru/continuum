@@ -10,6 +10,14 @@ export function ProjectTest({
   home: string;
 }) {
   const [mode, setMode] = useState("once");
+  const [command, setCommand] = useState("");
+  const parts = command.trim().split(/\r?\n/);
+  const canFocus =
+    mode === "desktop" &&
+    parts.includes("vitest") &&
+    !parts.some((a) =>
+      /^(?:-t|--testNamePattern|--test-name-pattern)(?:=|$)/.test(a),
+    );
   const check = project.check;
   const url = "/workspaces/" + project.id + "/check";
   const label =
@@ -69,6 +77,8 @@ export function ProjectTest({
         <Form
           onSubmit={async (f) => {
             const argv = field(f, "argv").split(/\r?\n/);
+            const filter = field(f, "testPattern");
+            if (canFocus && filter) argv.push("-t", filter);
             await api(url, {
               argv,
               once: mode !== "always",
@@ -80,6 +90,7 @@ export function ProjectTest({
             {msg("Command and arguments, one per line")}
             <textarea
               name="argv"
+              onChange={(event) => setCommand(event.target.value)}
               rows={3}
               required
               placeholder={"pnpm\nrun\ntest"}
@@ -100,6 +111,21 @@ export function ProjectTest({
               </option>
             </select>
           </label>
+          {canFocus && (
+            <label>
+              {msg("Only run matching Vitest tests (optional)")}
+              <input
+                name="testPattern"
+                placeholder="draft Escape"
+                maxLength={1024}
+              />
+              <small>
+                {msg(
+                  "Use a test name or regular expression. Confirm the saved -t argument locally. A run without a reported pass cannot verify this task.",
+                )}
+              </small>
+            </label>
+          )}
           {mode === "desktop" && (
             <p>
               {msg(
