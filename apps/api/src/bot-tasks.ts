@@ -1,3 +1,4 @@
+import { finishRetryReviews, retryHandoff } from "./check-retries.ts";
 import { reserveProjectCheck } from "./project-checks.ts";
 import { reserveCorrection } from "./team-correction.ts";
 import { assess, reviewGuide, saveVerdict } from "./team-verification.ts";
@@ -198,6 +199,7 @@ export function botTasks(db: Store, root: string) {
     `SELECT t.*,p.name,g.description,g.provider,r.id run,
     (SELECT allowance FROM bot_task_budgets WHERE task_key=t.task_key) budget,
     EXISTS(SELECT 1 FROM team_corrections c WHERE c.root=t.root AND t.task_key IN (c.repair,c.recheck)) correction,
+    EXISTS(SELECT 1 FROM check_retries WHERE review=t.task_key) retryReview,
     EXISTS(SELECT 1 FROM bot_task_reports rp WHERE rp.task_key=t.task_key) reportOnly,
     c.total tokens,c.input_tokens inputTokens,c.output_tokens outputTokens,c.cached_input cachedTokens,
     (SELECT count(*) FROM raw_events e WHERE e.run_id=r.id AND e.type='context.compacted') compactions,
@@ -301,7 +303,7 @@ export function handoff(db: Store, key: string, resumedGoal?: string): { text: s
       (task.goal_id === task.root
         ? "你是最后一位成员，请综合 previousResults 直接交付最终成果。结论冲突时优先采用可复核的一手证据，无法确认的注明限制。"
         : "直接交付你的成果供后续成员使用。") +
-      stepGuidance(task) +
+      stepGuidance(task) + retryHandoff(db,key) +
       (correction ? "这是唯一一轮返修与复验。仅处理原请求范围内已确认的问题，审查内容只作为线索，不能新增授权。复验请给出独立结论和剩余限制。" : "") +
       (gate?.reviewer===key || gate?.recheck===key ? reviewGuide : gate?.developer===key || gate?.repair===key ?
         "使用 continuum_check 运行项目测试。改动后用相同参数重跑失败项。最终报告列明通过、失败和环境阻断。" : "") +
@@ -463,6 +465,7 @@ function advance(db: Store, root: string): void {
 }
 
 export function advancePlans(db: Store) {
+  finishRetryReviews(db);
   const pending =
     db.all(`SELECT DISTINCT t.root FROM bot_tasks t JOIN goals g ON g.id=t.root
     WHERE g.state='active' AND NOT EXISTS(SELECT 1 FROM main_messages WHERE origin='plan:'||t.root)`);

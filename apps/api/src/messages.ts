@@ -1,4 +1,11 @@
 export const chinese = {
+  "Some checks still need permission.": "仍有检查需要授权，已保留其他检查结果。",
+  "Check interrupted. No automatic replay.": "补测中断，未自动重试。",
+  "Check unavailable. Verify the project grant and wait for running work.": "暂时无法补测。请确认项目授权有效，并等待正在运行的任务完成。",
+  "Running the authorized check…": "正在补跑已授权的检查…",
+  "The repeated check failed.": "补测未通过，请查看测试结果。",
+  "Check passed. Independent review is still required.": "补测通过，仍需独立审查。",
+  "Check passed. Independent review queued.": "补测通过，已安排独立复验。",
   "Verification blocked on {0}. Review test permissions in Settings → Authorized projects.": "验收受阻。{0} 未能完成，可在「设置 → 已授权项目」核对测试权限。",
   "The project test changed. Refresh Settings.": "项目测试已变更，请刷新设置。",
   "Revoke the current project test first.": "请先撤销当前项目测试。",

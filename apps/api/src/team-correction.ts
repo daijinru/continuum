@@ -2,7 +2,7 @@ import { now, uid, Problem, type Row, type Store } from "./db.ts";
 import { runFolders } from "./bot-folders.ts";
 import { reviewDecision, checkEvidence } from "./team-verification.ts";
 
-function eligible(db: Store, t: Row) {
+export function eligible(db: Store, t: Row) {
   if (
     t.status !== "succeeded" ||
     t.question ||
@@ -32,7 +32,7 @@ function eligible(db: Store, t: Row) {
 
 // A fresh CLI session keeps the old project snapshot and role, without
 // inheriting a large thread or treating a reviewer's text as an instruction.
-function reserveStep(
+export function reserveStep(
   db: Store,
   source: Row,
   position: number,

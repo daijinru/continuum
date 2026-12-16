@@ -295,3 +295,17 @@ test("desktop confirmation is bound to one unused grant, directory and exact arg
   assert.equal(existsSync(receiptPath(home,id)),false);
   assert.equal(desktopReceipt(home, register(), path, raw), false);
 });
+
+test("permission failures suppress identical attempts and temporary-directory wrappers within this turn",async t=>{
+  const f=setup(t);
+  const run=f.run();
+  f.output("EPERM: operation not permitted");
+  f.resolve({exitCode:1});
+  assert.equal((await run).success,false);
+  for(const [i,argv] of [["pnpm","test"],["env","TMPDIR=/tmp","pnpm","test"]].entries()){
+    const reply=await f.checks.run("again"+i,{argv});
+    assert.equal(reply.success,false);
+    assert.match(reply.contentItems[0].text,/本轮不再启动/);
+  }
+  assert.equal(f.methods.length,1);
+});

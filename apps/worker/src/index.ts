@@ -103,6 +103,8 @@ export class Worker {
         )
           continue;
         if (teamFolderBusy(db, msg.id)) continue;
+        if(db.one(`SELECT 1 FROM check_retries r JOIN goals g ON g.id=? WHERE r.state='running'
+          AND r.workspace_id=coalesce(?,g.workspace_id)`,msg.goal_id,msg.project_id??null))continue;
         const selectedProject = msg.project_id ?? (msg.source_run && db.one(
           "SELECT workspace_id FROM run_projects WHERE run_id=?", msg.source_run,
         )?.workspace_id);
