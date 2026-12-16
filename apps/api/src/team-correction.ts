@@ -14,6 +14,10 @@ export function eligible(db: Store, t: Row, evidenceOnly = false) {
     insufficientBudget(t)
   )
     return false;
+  return availableMember(db,t,evidenceOnly);
+}
+
+export function availableMember(db: Store, t: Row, evidenceOnly = false) {
   const original = db.one(
     `SELECT g.workspace_id FROM goals g JOIN bot_goals bg ON bg.goal_id=g.id
     JOIN custom_bots b ON b.id=bg.bot_id AND b.provider=g.provider

@@ -200,9 +200,10 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
         ...(t.evidence && {evidence:t.evidence}),
         ...(t.correction && {correction:true}),
         ...(t.retryReview && {retryReview:true}),
+        ...(t.interrupted_run && {recovered:true}),
         ...(t.compactions && {compactions: t.compactions}),
         ...(t.followupTokens && {followupTokens:t.followupTokens}),
-        usage: t.tokens == null ? (t.preview && { ...JSON.parse(t.preview), provisional: true }) : {
+        usage: t.tokens == null ? t.priorTokens ? {total:t.priorTokens, provisional:true} : (t.preview && { ...JSON.parse(t.preview), provisional: true }) : {
           total: t.tokens, input: t.inputTokens, output: t.outputTokens, cachedInput: t.cachedTokens,
         },
         status: t.status === "succeeded" && !t.continued && t.question ? "question"
@@ -216,7 +217,7 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
     });
 }
 function currentRunScope(db: Store, r: Row, checkPreferences: boolean) {
-  if (db.one("SELECT 1 FROM bot_tasks WHERE task_key=?",r.key)) return false;
+  if (db.one("SELECT 1 FROM team_dispatch WHERE task_key=? OR dispatch_key=?",r.key,r.key)) return false;
   if (!db.one("SELECT 1 FROM public_goals WHERE id=?", r.goal_id)) return false;
   const goal = db.must("SELECT state,constraints_json FROM goals WHERE id=?", r.goal_id);
   if (goal.state === "paused" || goal.state === "archived") return false;

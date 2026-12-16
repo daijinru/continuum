@@ -101,7 +101,7 @@ export function conversationRunProgress(db: Store) {
       CASE WHEN r.status='starting' THEN '正在启动' WHEN t.task_key IS NOT NULL THEN substr(g.description,1,240) ELSE '执行中' END
     ) detail
     FROM agent_runs r JOIN goals g ON g.id=r.goal_id
-    LEFT JOIN bot_tasks t ON t.task_key=r.key AND t.goal_id=r.goal_id
+    LEFT JOIN team_dispatch t ON t.dispatch_key=r.key AND t.goal_id=r.goal_id
     LEFT JOIN bot_profiles p ON p.goal_id=t.goal_id
     WHERE r.finished IS NULL AND r.status IN ('starting','running') AND g.state='active'
     ORDER BY r.created,r.rowid`).map(({teamRoot, member, ...row}) =>

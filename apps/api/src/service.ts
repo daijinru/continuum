@@ -1,4 +1,5 @@
 import { checkEvidence } from "./team-verification.ts";
+import { recoveryBudget } from "./team-recovery.ts";
 import { followupBudget } from "./team-budget.ts";
 import { requiredTest } from "./project-checks.ts";
 import { mainBot } from "./main-bot.ts";
@@ -413,12 +414,14 @@ export class Service {
           project,
         );
         const context = this.context(run);
-        const followup = followupBudget(db,run,context.threadBaseline);
+        const recovery = recoveryBudget(db,run,context.threadBaseline);
+        const followup = followupBudget(db,run,context.threadBaseline,recovery);
         if(followup?.blocked){
           db.run("INSERT INTO bot_blocks VALUES(?)",run.id);
           return {run,context,blocked:followup.blocked};
         }
         if(followup){
+          if(recovery) context.teamRecovery=true;
           context.teamBudget=followup.teamBudget;
           context.validationBudget=followup.validationBudget;
           context.teamStep=followup.teamStep;
@@ -522,6 +525,8 @@ export class Service {
         )
       )
         return;
+      if (e.data?.budgetStop && db.one("SELECT 1 FROM run_withdrawals WHERE run_id=?",id))
+        e = {...e,data:{...e.data,budgetStop:false}};
       const stamp = now(),
         eventId = uid(),
         payload = JSON.stringify(

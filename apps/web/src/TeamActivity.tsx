@@ -8,7 +8,7 @@ import "./team-activity.css";
 type Usage = { provisional?: boolean; total: number; input: number | null; output: number | null; cachedInput: number | null };
 const format = (n: number | null) => n == null ? msg("Not reported") : n.toLocaleString(locale());
 type LiveCheck = { environment:string; checkStarted:string };
-type Step = { evidence?:"supply"|"verify"; followupTokens?:number; reserve?:number; validation?:number; liveCheck?:LiveCheck; retryReview?:boolean; acceptance?:string; correction?:boolean; budget?: number; progress?: string; compactions?: number; usage?: Usage | null; name: string; stage: number; description: string; status: string; run: string | null };
+type Step = { recovered?:boolean; evidence?:"supply"|"verify"; followupTokens?:number; reserve?:number; validation?:number; liveCheck?:LiveCheck; retryReview?:boolean; acceptance?:string; correction?:boolean; budget?: number; progress?: string; compactions?: number; usage?: Usage | null; name: string; stage: number; description: string; status: string; run: string | null };
 const active = (s: Step) => s.status === "running" || s.status === "starting";
 const pending = (s: Step) => ["waiting", "queued", "dispatching"].includes(s.status);
 
@@ -90,6 +90,7 @@ export function TeamActivity({ steps, root, verification }: { steps: Step[]; roo
           <div className="team-member">
             <b>{step.name}</b>
             {step.evidence && <small>{msg(step.evidence==="supply" ? "Additional evidence" : "Independent recheck")}</small>}
+            {step.recovered && <small>{msg("Automatic hand-in")}</small>}
             {step.retryReview && <small>{msg("Independent recheck")}</small>}
             {step.correction && <small>{msg(steps[i-1]?.correction ? "Independent recheck" : "Automatic repair")}</small>}
             <small>{msg("Stage {0}", step.stage + 1)}{parallel && " · " + msg("Parallel task")}</small>

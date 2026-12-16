@@ -4,6 +4,7 @@ import { finishRetryReviews, retryHandoff } from "./check-retries.ts";
 import { reserveProjectCheck } from "./project-checks.ts";
 import { reserveVerification, budgetInstruction } from "./team-budget.ts";
 import { repairContext } from "./repair-context.ts";
+import { reserveRecovery } from "./team-recovery.ts";
 import { reserveCorrection } from "./team-correction.ts";
 import { assess, checkEvidence, reviewDecision, reviewGuide, saveVerdict } from "./team-verification.ts";
 import { maxTeamSize, type TeamStep } from "./main-model.ts";
@@ -209,8 +210,11 @@ export function botTasks(db: Store, root: string) {
     EXISTS(SELECT 1 FROM check_retries WHERE review=t.task_key) retryReview,
     EXISTS(SELECT 1 FROM bot_task_reports rp WHERE rp.task_key=t.task_key) reportOnly,
     (SELECT sum(mc.total) FROM agent_runs ar JOIN model_calls mc ON mc.source=ar.id
-      WHERE ar.goal_id=t.goal_id AND ar.key<>t.task_key AND EXISTS(SELECT 1 FROM bot_task_budgets b WHERE b.task_key=t.task_key)) followupTokens,
-    c.total tokens,c.input_tokens inputTokens,c.output_tokens outputTokens,c.cached_input cachedTokens,
+      WHERE ar.goal_id=t.goal_id AND ar.key NOT IN (t.task_key,t.dispatch_key) AND EXISTS(SELECT 1 FROM bot_task_budgets b WHERE b.task_key=t.task_key)) followupTokens,
+    c.total+coalesce(prior.total,0) tokens,prior.total priorTokens,
+    CASE WHEN prior.total IS NULL THEN c.input_tokens ELSE c.input_tokens+prior.input_tokens END inputTokens,
+    CASE WHEN prior.total IS NULL THEN c.output_tokens ELSE c.output_tokens+prior.output_tokens END outputTokens,
+    CASE WHEN prior.total IS NULL THEN c.cached_input ELSE c.cached_input+prior.cached_input END cachedTokens,
     (SELECT count(*) FROM raw_events e WHERE e.run_id=r.id AND e.type='context.compacted') compactions,
     (SELECT substr(e.title,1,480) FROM raw_events e WHERE e.run_id=r.id
       AND (e.type='team.checkpoint' OR (e.type='agent.message'
@@ -244,10 +248,11 @@ export function botTasks(db: Store, root: string) {
     (SELECT json_extract(e.payload,'$.followup') FROM raw_events e WHERE e.run_id=r.id
       AND e.type='agent.message' ORDER BY e.seq DESC LIMIT 1) question,
     EXISTS(SELECT 1 FROM managed_commissions m WHERE m.goal_id=g.id) isolated
-    FROM bot_tasks t JOIN bot_profiles p ON p.goal_id=t.goal_id JOIN goals g ON g.id=t.goal_id
+    FROM team_dispatch t JOIN bot_profiles p ON p.goal_id=t.goal_id JOIN goals g ON g.id=t.goal_id
     LEFT JOIN team_reserves res ON res.task_key=t.task_key
-    LEFT JOIN user_messages u ON u.id=t.task_key
-    LEFT JOIN agent_runs r ON r.goal_id=t.goal_id AND r.key=t.task_key
+    LEFT JOIN model_calls prior ON prior.source=t.interrupted_run
+    LEFT JOIN user_messages u ON u.id=t.dispatch_key
+    LEFT JOIN agent_runs r ON r.goal_id=t.goal_id AND r.key=t.dispatch_key
     LEFT JOIN model_calls c ON c.source=r.id
     WHERE root=? ORDER BY position`,
     root,
@@ -363,7 +368,7 @@ export function handoff(db: Store, key: string, resumedGoal?: string): { text: s
 
 export function pendingPlan(db: Store, goal: string) {
   return db.one(
-    `SELECT root,task_key FROM bot_tasks t WHERE t.goal_id=? AND NOT EXISTS(
+    `SELECT root,dispatch_key task_key FROM team_dispatch t WHERE t.goal_id=? AND NOT EXISTS(
     SELECT 1 FROM main_messages WHERE origin='plan:'||t.root)`,
     goal,
   );
@@ -422,6 +427,8 @@ function advance(db: Store, root: string): void {
     (t) =>
       !done(t) && ["interrupted", "failed", "succeeded"].includes(t.status),
   );
+  if (failed && stage.every(t => t === failed || !["failed","interrupted"].includes(t.status)) &&
+      reserveRecovery(db,failed)) return;
   if (pending && !failed) {
     if (gate && pending.status==="waiting" &&
         pending.task_key===(gate.recheck ?? gate.reviewer) &&

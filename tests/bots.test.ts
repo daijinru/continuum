@@ -2436,3 +2436,75 @@ test("research progress survives a restart without becoming an editor handoff", 
   assert.doesNotMatch(problem.body,/never-share|另行通知|4 份问卷/);
   assert.equal(rows.find((m:any)=>m.team).team[0].status,"interrupted");
 });
+
+function stopReader(c:Context, total?:number) {
+  const thread = c.thread ?? c.id;
+  c.reference(thread,c.id);
+  c.selection?.({});
+  if (total) c.threadUsage?.(thread,{total,input:total-1,output:1});
+  c.emit({key:"checkpoint",type:"agent.message",title:"已核对 8 份问卷",data:{phase:"commentary"}});
+  c.emit({key:"stop",type:"run.interrupted",title:"limit",data:{budgetStop:true}});
+}
+
+test("a metered research limit resumes the original reader once across restarts and debits both runs",async t=>{
+  const f=await researchTeam(t);
+  stopReader(f.runs[0],185000);
+  const {advancePlans}=await import("../apps/api/src/bot-tasks.ts");
+  advancePlans(f.api.db);
+  await f.restart();
+  await f.api.worker.tick();
+  await f.api.worker.tick();
+  assert.equal(f.runs.length,2);
+  const resume=f.runs[1];
+  assert.equal(resume.thread,f.runs[0].id);
+  assert.equal(resume.teamStep,"report");
+  assert.equal(resume.teamRecovery,true);
+  assert.equal(resume.teamBudget,55000);
+  assert.equal(resume.threadBaseline,185000);
+  assert.deepEqual(resume.folders,f.runs[0].folders);
+  assert.match(resume.instruction,/已核对 8 份问卷/);
+  resume.selection?.({});
+  resume.threadUsage?.(resume.thread!,{total:205000,input:204998,output:2});
+  finish(resume,"统计 8 份");
+  await f.restart();
+  await f.api.worker.tick();
+  assert.match(f.runs[2].instruction,/统计 8 份/);
+  finish(f.runs[2],"最终摘要");
+  await f.api.worker.tick();
+  const rows=await f.request("/conversation");
+  const member=rows.find((m:any)=>m.team).team[0];
+  assert.equal(member.recovered,true);
+  assert.equal(member.usage.total,205000);
+  assert.equal(member.followupTokens,undefined);
+  assert.equal(rows.filter((m:any)=>m.kind==="result").length,1);
+});
+
+test("a recovered independent reviewer retains the recheck allocation and must deliver a verdict",async t=>{
+  const f=await developmentTeam(t);
+  checkReceipt(f.runs[0],"passed",0);
+  finish(f.runs[0],"完成");
+  await f.api.worker.tick();
+  stopReader(f.runs[1],110000);
+  await f.api.worker.tick();
+  assert.equal(f.runs[2].teamBudget,50000);
+  assert.match(f.runs[2].instruction,/验收结论/);
+  finish(f.runs[2],"看起来没问题");
+  await f.api.worker.tick();
+  const rows=await f.request("/conversation");
+  assert.equal(rows.find((m:any)=>m.team).verification.state,"missing");
+  assert.equal(rows.filter((m:any)=>m.kind==="result").length,0);
+});
+
+for(const mode of ["unknown","low","manual","repeat","writer","disabled","approval"]) test("no budget recovery for "+mode,async t=>{
+  const f=mode==="writer"?await developmentTeam(t):await researchTeam(t);
+  const run=f.runs[0];
+  if(mode==="disabled")f.api.db.run("DELETE FROM routing_bots");
+  if(mode==="manual")run.emit({key:"manual-stop",type:"team.stop",title:"stop"});
+  if(mode==="approval")run.emit({key:"permission",type:"approval.requested",title:"approval"});
+  stopReader(run,mode==="unknown"?undefined:mode==="low"?193000:100000);
+  await f.api.worker.tick();
+  if(mode==="repeat")stopReader(f.runs[1],120000);
+  await f.api.worker.tick();
+  assert.equal(f.runs.length,mode==="repeat"?2:1);
+  assert.ok((await f.request("/conversation")).some((m:any)=>m.kind==="problem"));
+});

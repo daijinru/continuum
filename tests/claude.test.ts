@@ -90,7 +90,13 @@ if(flags.includes("--json-schema")) {
   if (input.includes("invalid-json")) return send({...result,result:"not structured"});
   return send({...result,structured_output:schema.properties.actions ? {actions} : {items:[]}});
 }
-if(input.includes("limited-reader")) {
+if(input.includes("直接补交一次")) {
+  assert(flags.includes("--resume"));
+  assert.equal(arg("--tools"),"");
+  assert.equal(arg("--permission-mode"),"dontAsk");
+  assert(input.includes("核对样本"));
+  return send({...result,session_id:arg("--resume"),result:"已核对样本"});
+} else if(input.includes("limited-reader")) {
   assert.equal(arg("--tools"),"Read,Glob,Grep");
   assert.equal(arg("--max-turns"),"6");
   const session_id=arg("--session-id");
@@ -461,4 +467,11 @@ test("Claude limits read-only exploration and retains measured usage without acc
   assert.equal(db.must("SELECT total FROM model_calls WHERE kind!='route' ORDER BY seq DESC LIMIT 1").total,14);
   assert.equal(JSON.parse(db.must("SELECT payload FROM raw_events WHERE type='run.interrupted'").payload).budgetStop,true);
   assert.equal(db.all("SELECT * FROM raw_events WHERE type='agent.message'").length,0);
+  await worker.tick();
+  await until(()=>!!db.one("SELECT 1 FROM agent_runs WHERE status='succeeded'"));
+  await worker.tick();
+  const calls=db.all("SELECT total FROM model_calls WHERE total IS NOT NULL ORDER BY seq");
+  assert.deepEqual(calls.slice(0,2).map(c=>c.total),[14,14]);
+  assert.equal(db.must("SELECT count(*) n FROM team_recoveries").n,1);
+  assert.equal(db.must("SELECT count(DISTINCT thread_id) n FROM agent_runs WHERE goal_id=(SELECT goal_id FROM agent_runs WHERE status='interrupted')").n,1);
 });

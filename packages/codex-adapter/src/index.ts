@@ -142,6 +142,7 @@ export class CodexAdapter implements AgentAdapter {
       rpc,
       c,
       awaitingStart: [],
+      ...(c.teamRecovery && {stopExploration:true, budgetState:"finishing" as const}),
       ended: false,
       items: new Map(),
       requests: new Map(),
@@ -568,7 +569,9 @@ export class CodexAdapter implements AgentAdapter {
         c.emit({
           key: "end:" + turn.id,
           type: s.budgetState === "stopping" ? "run.interrupted" : type,
-          title: s.budgetState === "stopping" ? "已达到本步协作预算，Codex 已停止，验证尚未完成" : redact(
+          title: s.budgetState === "stopping" ? (s.stopExploration
+            ? "只读探索已停止，尚未交卷"
+            : "已达到本步协作预算，Codex 已停止，验证尚未完成") : redact(
             turn.error?.message ||
               {
                 completed: "本轮执行完成",

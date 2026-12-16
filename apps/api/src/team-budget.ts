@@ -115,19 +115,24 @@ export function followupBudget(
   db: Store,
   run: Row,
   threadBaseline: number | undefined,
+  recovery?: { valid: boolean; reserved: number },
 ) {
   if (db.one("SELECT 1 FROM bot_tasks WHERE task_key=?", run.key)) return;
   const step = remainingAllocation(db, run.goal_id, run.id);
   if (!step) return;
-  const { remaining } = step;
-  if (remaining == null || threadBaseline == null)
+  if (step.remaining == null || threadBaseline == null || recovery?.valid === false)
     return { blocked: say("Team usage is incomplete. No follow-up started.") };
+  const remaining = step.remaining - (recovery?.reserved ?? 0);
   if (remaining < (step.reportOnly ? 12000 : step.readOnly ? 48000 : 120000))
     return {
       blocked: say(
         "Too little team budget remains for this follow-up. No CLI started.",
       ),
     };
+  if (recovery) return {
+    readOnly:true,teamStep:"report" as const,teamBudget:Math.min(remaining,64_000),
+    validationBudget:undefined,guidance:"只根据已有材料作答，禁止继续探索或重新执行操作。",
+  };
   const { teamBudget, validationBudget, guidance } = budgetInstruction({
     budget: remaining,
     readOnly: step.readOnly,
