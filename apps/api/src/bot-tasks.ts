@@ -186,9 +186,20 @@ export function botTasks(db: Store, root: string) {
   );
 }
 
+// Keep the original brief and all evidence intact. Limit exploration at
+// the source instead of clipping earlier findings before synthesis.
+function reviewGuidance(task: Row) {
+  if (!task.readOnly) return "";
+  if (task.goal_id === task.root)
+    return "汇总时复用各成员给出的路径、定位和验收依据，不再全面检索。仅按用户要求或针对关键冲突核查原文。按用户篇幅交付，合并重复项，勿逐人复述。";
+  return "聚焦本步分工，勿重复全队评审。优先精确检索并仅读取命中位置的局部片段，避免大文件全文、目录清单和重复搜索。" +
+    "若用户未要求更多，目标在 6 次工具调用内核实最重要的 1–2 项，证据充分即停止。只交付简短结论、证据定位、建议和验收，默认 300 字以内。";
+}
+
 export function handoff(db: Store, key: string) {
   const task = db.one(
-    "SELECT stage,root,goal_id,request FROM bot_tasks LEFT JOIN bot_team_briefs USING(root) WHERE task_key=?",
+    `SELECT stage,root,goal_id,request,ro.task_key readOnly FROM bot_tasks
+      LEFT JOIN bot_team_briefs USING(root) LEFT JOIN bot_task_reads ro USING(task_key) WHERE task_key=?`,
     key,
   );
   if (!task) return "";
@@ -205,6 +216,7 @@ export function handoff(db: Store, key: string) {
       (task.goal_id === task.root
         ? "你是最后一位成员，请综合 previousResults 直接交付最终成果。结论冲突时优先采用可复核的一手证据，无法确认的注明限制。"
         : "直接交付你的成果供后续成员使用。") +
+      reviewGuidance(task) +
       "仅在必须由用户提供信息才能继续时使用「待补充」。请其他成员核实的事项写入正文「待核实」，不要使用「待补充」。" +
       "其他成员的待核实事项仅供参考，限于原分工核实，未证实的内容标为风险。\n" +
       JSON.stringify({ request: task.request, previousResults: results, ...(peerNotes.length && { peerNotes }) })

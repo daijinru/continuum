@@ -348,6 +348,8 @@ test("four independent readers share a project, including a write-capable Bot re
     assert.equal(run.workspace, path);
     assert.deepEqual(run.folders, [{ path, writable: false }, { path: extra, writable: false }]);
     assert.equal(workspacePolicy(run).type, "readOnly");
+    assert.match(run.instruction, /局部片段/);
+    assert.doesNotMatch(run.instruction, /汇总时复用/);
   }
   assert.equal(f.api.db.all("SELECT * FROM bot_folders WHERE writable=1").length, 2);
   for (const i of [3, 0, 2]) finish(f.runs[i], "report-" + i);
@@ -356,6 +358,8 @@ test("four independent readers share a project, including a write-capable Bot re
   finish(f.runs[1], "report-1");
   await f.api.worker.tick();
   assert.match(f.runs[4].instruction, /report-0.*report-1.*report-2.*report-3/);
+  assert.match(f.runs[4].instruction, /汇总时复用/);
+  assert.doesNotMatch(f.runs[4].instruction, /局部片段/);
   finish(f.runs[4]);
   await f.api.worker.tick();
   assert.equal(f.api.db.all("SELECT id FROM main_messages WHERE kind='result'").length, 1);
@@ -376,6 +380,7 @@ test("shared manual readers join before a writer, then later readers wait for th
   await f.api.worker.tick();
   assert.equal(f.runs.length, 3);
   assert.equal(f.runs[2].folders?.[0].writable, true);
+  assert.doesNotMatch(f.runs[2].instruction, /局部片段|汇总时复用/);
   finish(f.runs[2]);
   await f.api.worker.tick();
   assert.equal(f.runs.length, 4);
