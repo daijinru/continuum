@@ -809,7 +809,7 @@ for (const evidence of [false,true]) test((evidence ? "evidence and recheck" : "
     await expect(card).toContainText("团队预算 1,440,000");
     await expect(card).toContainText("40,000 token");
     await card.getByRole("button",{name:/用量明细/}).click();
-    await expect(card).toContainText("沿用剩余额度 230,000");
+    await expect(card).toContainText(evidence ? "沿用剩余额度 96,000" : "沿用剩余额度 230,000");
     await expect(card).toContainText("首轮可用 960,000");
     await expect(card).toContainText("返修预留 240,000");
     await expect(card).toContainText("复验预留 80,000");
