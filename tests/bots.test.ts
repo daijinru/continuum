@@ -281,6 +281,7 @@ test("one plain-language assignment coordinates five opted-in Bots with the orig
   const resumed = f.runs[5];
   assert.equal(resumed.thread, dev.thread_id);
   assert.equal(resumed.teamStep, "work");
+  assert.equal(resumed.teamBudget, undefined);
   assert.match(resumed.instruction, /复查这条超时/);
   assert.match(resumed.instruction, /原进程/);
   assert.doesNotMatch(resumed.instruction, /previousResults|result-0/);
@@ -1562,6 +1563,8 @@ test("automatic teams preserve evidence and reserve report-only mode for a dedic
   await f.api.worker.tick();
   const build = f.runs[0];
   assert.equal(build.teamStep, "work");
+  assert.equal(build.teamBudget, 1200000);
+  assert.match(build.instruction, /1200000/);
   assert.match(build.instruction, /批量/);
   assert.match(build.instruction, /压缩后.*未完成/);
   assert.match(build.instruction, /退出码/);
@@ -1578,6 +1581,7 @@ test("automatic teams preserve evidence and reserve report-only mode for a dedic
   await f.api.worker.tick();
   const review = f.runs[1];
   assert.equal(review.teamStep, "work");
+  assert.equal(review.teamBudget, 240000);
   assert.doesNotMatch(review.instruction, /yield_time_ms/);
   assert.equal(review.folders?.[0].writable, false);
   assert.ok(review.instruction.includes(evidence));
@@ -1588,6 +1592,7 @@ test("automatic teams preserve evidence and reserve report-only mode for a dedic
   await f.api.worker.tick();
   const report = f.runs[2];
   assert.equal(report.teamStep, "report");
+  assert.equal(report.teamBudget, 48000);
   assert.equal(report.folders?.[0].writable, false);
   assert.match(report.instruction, /不调用工具/);
   assert.match(report.instruction, /KEEP-42.*LAST-EVIDENCE.*LIMIT-22/);

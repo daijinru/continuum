@@ -109,6 +109,10 @@ const content=JSON.parse(input).message.content;
 const resumed=flags.includes("--resume");
 const session_id=arg(resumed?"--resume":"--session-id");
 send({type:"system",subtype:"init",session_id,model:"claude-test"});
+if(input.includes("budget-probe")) {
+  send({type:"assistant",session_id,message:{id:"one",usage:{input_tokens:1200001,output_tokens:10,cache_read_input_tokens:1100000,cache_creation_input_tokens:0},content:[{type:"tool_use",name:"Read"}]}});
+  return setInterval(()=>{},1000);
+}
 if(input.includes("writer")) {
   const event = {type:"assistant",session_id,message:{id:"unique",usage:result.usage,content:[
     {type:"text",text:"internal draft"},{type:"tool_use",name:"Read",input:{path:"private path"}}]}};
@@ -403,4 +407,24 @@ test("Claude gets no file tools on a dedicated team synthesis step", async t => 
   assert.deepEqual(activities.map(row => JSON.parse(row.payload).total), [14,28]);
   assert.equal(db.must("SELECT sum(total) n FROM token_usage").n, 28);
   assert.doesNotMatch(JSON.stringify(activities), /private path|internal draft/);
+});
+
+test("a live Claude threshold stops further work, preserves provisional usage and blocks dependent delivery",async t=>{
+  const { send,conversation,worker,db,home }=await fixture(t);
+  const path=join(home,"budget");
+  mkdirSync(path);
+  const team: { botId:string;task:string;parallel:boolean;readOnly:boolean;reportOnly:boolean }[]=[];
+  for(const name of ["budget-probe","second"]){
+    const bot=await send({name,role:name,provider:"claude",automatic:true,folders:[{path,writable:true}]},"/bots");
+    team.push({botId:bot.json().data as string,task:name,parallel:false,readOnly:false,reportOnly:false});
+  }
+  conversation.route=async()=>[{type:"work",text:"团队任务",team,target:"",cadence:"once",at:"",notify:"always"}];
+  await conversation.send({key:uid(),text:"请团队开发"});
+  await worker.tick();
+  await until(()=>!!db.one("SELECT 1 FROM agent_runs WHERE status='interrupted'"));
+  await worker.tick();
+  assert.equal(db.all("SELECT * FROM agent_runs").length,1);
+  assert.match(db.must("SELECT body FROM main_messages WHERE kind='problem'").body,/预算/);
+  assert.equal(db.all("SELECT * FROM token_usage").length,0);
+  assert.equal(db.must("SELECT max(json_extract(payload,'$.total')) n FROM raw_events").n,2300011);
 });

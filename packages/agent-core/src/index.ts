@@ -70,6 +70,7 @@ export type Context = {
   model?: string;
   folders?: {path:string; writable:boolean}[];
   managedCommission?: boolean;
+  teamBudget?: number;
   teamStep?: "work" | "report";
   instruction: string;
   thread?: string;

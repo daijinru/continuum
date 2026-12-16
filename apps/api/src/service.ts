@@ -232,6 +232,7 @@ export class Service {
         workspaceId,
       ),
       teamStep: transfer.teamStep,
+      teamBudget: transfer.teamBudget,
       instruction: profile + run.instruction + transfer.text + followupInstruction(this.db, run.goal_id, run.key, run.thread_id) +
         (!run.thread_id && this.config().memoryMode === "automatic" && (!profile || this.db.one("SELECT 1 FROM bot_goals JOIN main_bot USING(bot_id) WHERE goal_id=?",goal.id)) ? memoryInstruction(this.db,goal.id) : ""),
       thread: run.thread_id,

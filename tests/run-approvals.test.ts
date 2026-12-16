@@ -54,6 +54,11 @@ require("node:readline").createInterface({input:process.stdin}).on("line", line 
     const turn={id:"turn",status:"inProgress"};
     send({method:"turn/started",params:{threadId:"thread",turn}});
     send({id,result:{turn}});
+    if (fs.existsSync("budget-scenario")) {
+      for (const totalTokens of [74,75,90,101,110])
+        send({method:"thread/tokenUsage/updated", params:{...base, tokenUsage:{total:{inputTokens:totalTokens-4,outputTokens:4,totalTokens}}}});
+      return;
+    }
     command(101);
     if (fs.existsSync("review-scenario")) {
       const masked = {command:"echo token=demo-review-fixture"};
@@ -66,6 +71,10 @@ require("node:readline").createInterface({input:process.stdin}).on("line", line 
       command(108,{...masked,availableDecisions:["decline"]});
       command(109,{...masked,cwd:process.cwd()+"/sub"});
     } else command(102);
+  } else if (method === "turn/steer" || method === "turn/interrupt") {
+    fs.appendFileSync("budget-events",method+" "+(params.expectedTurnId||params.turnId)+";");
+    send({id,result:{}});
+    if(method==="turn/interrupt") send({method:"turn/completed",params:{threadId:"thread",turn:{id:"turn",status:"interrupted"}}});
   } else send({id,result:{account:{},thread:{id:"thread"}}});
 });
 `,
@@ -337,6 +346,28 @@ test("Codex limits retained output only on automatic team runs without changing 
     assert.equal(writeTurn.params.sandboxPolicy.networkAccess, false);
     assert.equal(thread.params.sandbox, "read-only");
     assert.equal(turn.params.sandboxPolicy.type, "readOnly");
+  } finally {
+    codex.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("Codex steers the active team turn once and interrupts once at the reported threshold", async t => {
+  t.mock.property(process, "env", { ...process.env });
+  const root = mkdtempSync(join(tmpdir(), "continuum-team-budget-"));
+  installCodex(root);
+  writeFileSync(join(root,"budget-scenario"),"");
+  process.env.PATH = root + ":" + process.env.PATH;
+  const { CodexAdapter } = await import("../packages/codex-adapter/src/index.ts");
+  const codex = new CodexAdapter();
+  const events:string[] = [];
+  try {
+    await codex.start({ id: uid(), workspace: root, teamStep: "work", teamBudget:100,
+      folders: [{path:root,writable:true}], instruction: "implement", reference() {},
+      emit(e) { events.push(e.type+":"+e.title); } });
+    await until(()=>events.some(e=>e.startsWith("run.interrupted")));
+    assert.match(events.join(" "),/75%.*已达到本步协作预算/);
+    assert.equal(readFileSync(join(root,"budget-events"),"utf8"),"turn/steer turn;turn/interrupt turn;");
   } finally {
     codex.close();
     rmSync(root, { recursive: true, force: true });

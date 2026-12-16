@@ -7,7 +7,7 @@ import "./team-activity.css";
 
 type Usage = { provisional?: boolean; total: number; input: number | null; output: number | null; cachedInput: number | null };
 const format = (n: number | null) => n == null ? msg("Not reported") : n.toLocaleString(locale());
-type Step = { progress?: string; compactions?: number; usage?: Usage | null; name: string; stage: number; description: string; status: string; run: string | null };
+type Step = { budget?: number; progress?: string; compactions?: number; usage?: Usage | null; name: string; stage: number; description: string; status: string; run: string | null };
 const active = (s: Step) => s.status === "running" || s.status === "starting";
 const pending = (s: Step) => ["waiting", "queued", "dispatching"].includes(s.status);
 
@@ -17,6 +17,7 @@ export function TeamActivity({ steps, root }: { steps: Step[]; root: string }) {
   const [details, showDetails] = useRowState("team-usage", false);
   const measured = steps.filter(s => s.usage != null);
   const total = measured.reduce((sum, s) => sum + s.usage!.total, 0);
+  const budget = steps.reduce((sum, s) => sum + (s.budget ?? 0), 0);
   const done = steps.filter(s => s.status === "succeeded").length;
   const trouble = steps.some(s => !pending(s) && !active(s) && s.status !== "succeeded");
   return <section className="team-activity" aria-label={msg("Team progress")}>
@@ -50,6 +51,7 @@ export function TeamActivity({ steps, root }: { steps: Step[]; root: string }) {
             {step.progress}
           </div>}
           {details && <div className="team-usage">
+            {step.budget && <span>{msg("Step budget {0}", format(step.budget))}</span>}
             {step.usage ? <>
               <span>{msg("Input {0}", format(step.usage.input))}</span>
               <span>{msg("Of which cached {0}", format(step.usage.cachedInput))}</span>
@@ -63,9 +65,10 @@ export function TeamActivity({ steps, root }: { steps: Step[]; root: string }) {
           : <span>{label}</span>}
       </li>;
     })}</ol>}
-    {open && (measured.length > 0 || steps.some(s => !pending(s) && !active(s))) &&
+    {open && (budget > 0 || measured.length > 0 || steps.some(s => !pending(s) && !active(s))) &&
       <button className="team-meter" type="button" aria-expanded={details} onClick={() => showDetails(!details)}>
         {msg("Token breakdown")} <ChevronDown size={13} aria-hidden="true" />
+        {budget > 0 && <span>{msg("Team budget {0}", format(budget))}</span>}
         <span>{measured.length === 0 ? msg("Not reported")
           : steps.some(active) ? msg("{0} tokens so far", format(total))
           : measured.length === steps.length ? msg("{0} tokens", format(total))
