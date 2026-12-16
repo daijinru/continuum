@@ -1,3 +1,4 @@
+import { assess, reviewGuide, saveVerdict } from "./team-verification.ts";
 import { maxTeamSize, type TeamStep } from "./main-model.ts";
 import { botFolders, canWriteTeamProject, checkDestination } from "./bot-folders.ts";
 import { mentionedBot } from "./bots.ts";
@@ -6,7 +7,7 @@ import { say } from "./language.ts";
 import { post } from "./main-messages.ts";
 import type { Service } from "./service.ts";
 
-type Step = { stage: number; bot: Row; request: string; readOnly?: boolean; reportOnly?: boolean };
+type Step = { stage: number; bot: Row; request: string; readOnly?: boolean; reportOnly?: boolean; development?: boolean };
 
 // Only explicit line prefixes create more work. Never parse worker replies.
 export function botPlan(db: Store, text: string) {
@@ -83,6 +84,14 @@ function queuePlan(
     if (team) db.run("INSERT INTO bot_task_budgets VALUES(?,?)", task,
       report ? 48_000 : reader ? 240_000 : 1_200_000);
   });
+  if (team && steps.some(s=>s.development)) {
+    const writers = tasks.filter(t=>!t.reader);
+    const developer = writers.length===1 && steps[tasks.indexOf(writers[0])].development ? writers[0] : undefined;
+    const reviewer = developer && tasks.findLast((t,i)=>t.stage>developer.stage && t.reader &&
+      !steps[i].reportOnly && t.goal.workspace_id===developer.goal.workspace_id);
+    db.run("INSERT INTO team_verifications(root,developer,reviewer) VALUES(?,?,?)",
+      root,developer?.task ?? null,reviewer?.task ?? null);
+  }
   const plan = tasks
     .map(
       (t, i) =>
@@ -154,7 +163,7 @@ export function acceptTeam(
       say("Invalid team plan. Choose distinct Bots and a final step."),
     );
   let stage = -1;
-  const steps = team.map(({ botId, task, parallel, readOnly, reportOnly }, index) => {
+  const steps = team.map(({ botId, task, parallel, readOnly, reportOnly, development }, index) => {
     const bot = db.one(
       "SELECT b.* FROM custom_bots b JOIN routing_bots r ON r.bot_id=b.id WHERE b.id=?",
       botId,
@@ -167,7 +176,7 @@ export function acceptTeam(
       );
     // The first step has no predecessor and the reporter needs every handoff.
     if (!parallel || index === 0 || index === team.length - 1) stage++;
-    return { bot, request: task, stage, readOnly, reportOnly };
+    return { bot, request: task, stage, readOnly, reportOnly, development };
   });
   if (
     !project &&
@@ -249,6 +258,7 @@ export function handoff(db: Store, key: string, resumedGoal?: string): { text: s
   }
   if (task.request) {
     const tasks = botTasks(db, task.root);
+    const gate = db.one("SELECT developer,reviewer FROM team_verifications WHERE root=?",task.root);
     const results = tasks
       .filter((t) => t.stage < task.stage)
       .map((t) => {
@@ -269,6 +279,8 @@ export function handoff(db: Store, key: string, resumedGoal?: string): { text: s
         ? "你是最后一位成员，请综合 previousResults 直接交付最终成果。结论冲突时优先采用可复核的一手证据，无法确认的注明限制。"
         : "直接交付你的成果供后续成员使用。") +
       stepGuidance(task) +
+      (gate?.reviewer===key ? reviewGuide : gate?.developer===key ?
+        "使用 continuum_check 运行项目测试。改动后用相同参数重跑失败项。最终报告列明通过、失败和环境阻断。" : "") +
       (task.budget ? "本步预算 " + task.budget + " tokens（含每次请求的缓存输入）。优先完成必要验证，预留交付用量。证据不足时列明未完成项，不可宣称通过。" : "") +
       "仅在必须由用户提供信息才能继续时使用「待补充」。请其他成员核实的事项写入正文「待核实」，不要使用「待补充」。" +
       "checks 是最近的实测记录，按时间排列；核对范围和后续改动，勿重复已有效的测试。其他成员的待核实事项仅供参考，限于原分工核实，未证实的内容标为风险。\n" +
@@ -395,10 +407,19 @@ function advance(db: Store, root: string) {
       say("Stopped at @{0}. Dependent steps were not started.", failed.name),
     );
   }
+  const gate = !failed && db.one("SELECT * FROM team_verifications WHERE root=?",root);
+  const verdict = gate && assess(db,gate,tasks);
+  if(verdict){
+    saveVerdict(db,root,verdict);
+    if(verdict.state==="passed"){
+      const last=sections.length-1;
+      sections[last]=sections[last].replace("\n\n","\n\n"+verdict.reason+"\n\n");
+    } else sections.unshift(verdict.reason);
+  }
   const message = post(
     db,
     "assistant",
-    question ? "question" : failed ? "problem" : "result",
+    question ? "question" : failed || (verdict && verdict.state!=="passed") ? "problem" : "result",
     sections.join("\n\n"),
     [root],
     "plan:" + root,

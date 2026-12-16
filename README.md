@@ -245,6 +245,8 @@ Try a short request such as “Have the team add recent searches”. For a simpl
 
 Claude Code can report interim counts during a team step. They are deduplicated by message and shown while the run is active. Only final reported usage enters daily accounting. Reviewers focus on changed behavior and related tests, expanding when risk or missing evidence warrants it.
 
+For automatic development, the team card shows a separate verification outcome. A pass requires a successful managed test after the last recorded edit and sign-off by an independent reader in the same project. Rerun failed checks with the same arguments to replace their results. Unresolved failures, environment blocks and missing evidence appear as problems in main chat. Multiple writers or missing independent reviewers leave acceptance unconfirmed. A completed step alone does not certify delivery.
+
 New automatic teams reserve 1,200,000 tokens per writable step, 240,000 per reader and 48,000 for a dedicated summary. The team budget is their sum. Expand **Token breakdown** to see each reservation. This excludes planning and follow-ups. Counts include cached inputs. Codex receives a reminder at 75%. Continuum interrupts ongoing Codex work at the threshold and stops Claude Code on a tool cycle at or above it. Final replies can finish. Usage arrives in batches and can be missing, so this is not a billing cap. A budget stop leaves dependent steps unstarted. Review the evidence and remaining checks before continuing.
 
 Each member’s total covers the original run only. **Token breakdown** shows input, cache reads within that input and output. Partial totals count only members that reported usage. Older runs may only have totals. Token counts do not represent a price.

@@ -1,13 +1,46 @@
 import { lstatSync, mkdtempSync, realpathSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { stripVTControlCharacters } from "node:util";
 import { maskSecrets, type Context } from "../../agent-core/src/index.ts";
 import type { DynamicToolSpec } from "../generated/v2/DynamicToolSpec.ts";
 import type { CommandExecOutputDeltaNotification } from "../generated/v2/CommandExecOutputDeltaNotification.ts";
 import type { SandboxPolicy } from "../generated/v2/SandboxPolicy.ts";
 import type { Rpc } from "./rpc.ts";
+
+// A formatter targeting a *.test.ts file is not a test run.
+export function isTestCommand(argv: string[]) {
+  const [first, ...args] = argv;
+  const runner =
+    first
+      .split(/[\\/]/)
+      .at(-1)
+      ?.replace(/\.(cmd|exe)$/i, "") ?? "";
+  if (
+    args.some((a) =>
+      ["--help", "--version", "--listTests", "--collect-only"].includes(a),
+    )
+  )
+    return false;
+  if (/^(?:vitest|jest|pytest|rspec|ctest|mocha)$/.test(runner)) return true;
+  if (/^(?:node|deno|bun)$/.test(runner) && args.includes("--test"))
+    return true;
+  if (/^python[0-9.]*$/.test(runner))
+    return args[0] === "-m" && /^(pytest|unittest)$/.test(args[1]);
+  if (
+    !/^(?:npm|npx|yarn|pnpm|bun|deno|cargo|go|make|dotnet|gradle|gradlew|mvn|playwright)$/.test(
+      runner,
+    )
+  )
+    return false;
+  const task = args.find(
+    (a) => !a.startsWith("-") && !["run", "exec", "run-script"].includes(a),
+  );
+  return (
+    !!task && /^(?:test|tests|jest|vitest|e2e|pytest)(?:$|[:.-])/.test(task)
+  );
+}
 
 export const checkTool = {
   type: "function",
@@ -176,15 +209,33 @@ export class ProjectChecks {
     const title =
       "项目检查" + status + " · " + Math.ceil(elapsedMs / 1000) + "s";
     const command = maskSecrets(JSON.stringify(argv)).slice(0, 480);
+    const log = maskSecrets(
+      stripVTControlCharacters(this.tail.toString()),
+    ).trim();
+    const blocked =
+      !passed &&
+      /\b(?:EACCES|EPERM|EROFS|ENOSPC|ENETUNREACH)\b|operation not permitted|permission denied/i.test(
+        log + " " + diagnostic,
+      );
+    const checkType = isTestCommand(argv) ? "test" : "other";
+    const checkId = createHash("sha256")
+      .update(JSON.stringify(argv))
+      .digest("hex");
     this.context.emit({
       key: "checked:" + processId,
       type: "team.activity",
       title,
-      data: { command, exitCode, passed, elapsedMs, managedCheck: true },
+      data: {
+        command,
+        exitCode,
+        passed,
+        elapsedMs,
+        managedCheck: true,
+        checkId,
+        checkType,
+        blocked,
+      },
     });
-    const log = maskSecrets(
-      stripVTControlCharacters(this.tail.toString()),
-    ).trim();
     const limit = passed ? 650 : 2000;
     return reply(
       [

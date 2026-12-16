@@ -1,0 +1,99 @@
+import type { Row, Store } from "./db.ts";
+import { say } from "./language.ts";
+
+export const reviewGuide =
+  "你是独立验收员，核查实际差异、测试范围和未完成项。末行必须单独写验收结论，以下四选一：" +
+  "「验收结论：通过」「验收结论：返修｜已复现的缺陷及定位」「验收结论：受阻｜环境原因」「验收结论：待核实｜证据缺口」。" +
+  "只有已确认且属于本次范围的缺陷才选返修，猜测、建议和权限问题不能要求返修。存在未通过的必要检查时不得写通过。";
+
+export function reviewDecision(text: string) {
+  const line = text.trim().split("\n").at(-1);
+  const match = line?.match(
+    /^验收结论[：:][ \t]*(通过|返修|受阻|待核实)(?:[｜|](.{1,500}))?$/,
+  );
+  return { decision: match?.[1], detail: match?.[2]?.trim() };
+}
+
+export function checkEvidence(db: Store, run: string) {
+  const latest = new Map<string, Row>();
+  let lastChange = 0;
+  for (const row of db.all(
+    `SELECT seq,type,payload FROM raw_events WHERE run_id=? AND
+    (type='file.changed' OR (type='team.activity' AND json_extract(payload,'$.managedCheck')=1))
+    ORDER BY seq`,
+    run,
+  )) {
+    const data = JSON.parse(row.payload);
+    if (row.type === "file.changed") {
+      if (data.status === "completed") lastChange = row.seq;
+    } else latest.set(data.checkId ?? data.command, { ...data, seq: row.seq });
+  }
+  const checks = [...latest.values()];
+  return {
+    blocked: checks.some((c) => c.blocked),
+    failed: checks.some((c) => !c.blocked && (c.exitCode !== 0 || !c.passed)),
+    tested: checks.some(
+      (c) =>
+        c.checkType === "test" &&
+        c.passed &&
+        c.exitCode === 0 &&
+        c.seq > lastChange,
+    ),
+  };
+}
+
+export function assess(db: Store, gate: Row, tasks: Row[]) {
+  const developer = tasks.find((t) => t.task_key === gate.developer);
+  const reviewer = tasks.find((t) => t.task_key === gate.reviewer);
+  const review = reviewDecision(reviewer?.reply ?? "");
+  const evidence = developer?.run && checkEvidence(db, developer.run);
+  if (evidence?.blocked || review.decision === "受阻")
+    return {
+      state: "blocked",
+      reason: say(
+        "Verification blocked. Required checks could not finish in this environment.",
+      ),
+    };
+  if (evidence?.failed || review.decision === "返修")
+    return {
+      state: "failed",
+      reason: say(
+        "Verification failed. A check or independent review reported a problem.",
+      ),
+    };
+  if (
+    !evidence?.tested ||
+    review.decision !== "通过" ||
+    reviewer?.question ||
+    developer?.question
+  )
+    return {
+      state: "missing",
+      reason: say(
+        "Verification incomplete. A current test and independent sign-off are required.",
+      ),
+    };
+  return {
+    state: "passed",
+    reason: say("Verified by a managed test and independent review."),
+  };
+}
+
+export function saveVerdict(
+  db: Store,
+  root: string,
+  verdict: { state: string; reason: string },
+) {
+  db.run(
+    "UPDATE team_verifications SET state=?,reason=? WHERE root=?",
+    verdict.state,
+    verdict.reason,
+    root,
+  );
+  db.run(
+    `INSERT OR REPLACE INTO conversation_changes(message_id)
+      SELECT m.id FROM main_refs ref JOIN main_messages m ON m.id=ref.message_id
+      WHERE ref.goal_id=? AND m.kind='ack' ORDER BY m.seq LIMIT 1`,
+    root,
+  );
+}

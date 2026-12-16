@@ -1,4 +1,8 @@
 export const chinese = {
+  "Verification blocked. Required checks could not finish in this environment.": "验收受阻，当前环境无法完成必要检查。",
+  "Verification failed. A check or independent review reported a problem.": "验收未通过，检查或独立审查发现问题。",
+  "Verification incomplete. A current test and independent sign-off are required.": "验收证据不足，需要最新的测试结果和独立审查确认。",
+  "Verified by a managed test and independent review.": "验收通过，已核对托管测试和独立审查。",
   "Review Main Bot settings or wait for the local day to reset.": "请调整主 Bot 设置，或等到本地时间次日零点。",
   "Bot folders changed. Start a new assignment.": "Bot 的目录配置已变更，请重新发起委托。",
   "Select a folder assigned to this Bot.": "请选择这个 Bot 已绑定的工作目录。",
