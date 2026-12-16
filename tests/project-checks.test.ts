@@ -507,3 +507,54 @@ test("a focused desktop Vitest grant preserves its filter and rejects an empty g
     if(!receipt.data?.passed)assert.match(receipt.title,/未确认/);
   }
 });
+
+test("a developer batch runs sequentially in the sandbox and retains each result including earlier failures", async t => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "ct-group-")));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const events: Observation[] = [];
+  const commands: string[][] = [];
+  const checks: ProjectChecks = new ProjectChecks({
+    async call(method, p) {
+      assert.equal(method, "command/exec");
+      assert.ok(p && "processId" in p && "command" in p);
+      assert.equal(p.sandboxPolicy?.type, "workspaceWrite");
+      assert.equal(events.filter(e => e.data?.managedCheck).length, commands.length);
+      commands.push(p.command);
+      const log = commands.length === 1
+        ? " FAIL  editor.test.ts > keeps cursor\nAssertionError: expected 38 to be 29\n" + "noise ".repeat(500) + "\n Tests  1 failed | 2 passed (3)"
+        : "Tests  27 passed (27)\n" + "timing ".repeat(120);
+      checks.output({ processId: p.processId!, stream: "stdout", capReached: false,
+        deltaBase64: Buffer.from(log).toString("base64") });
+      return { exitCode: commands.length === 1 ? 1 : 0 };
+    }
+  }, { id: "group", workspace: root, reference() {}, instruction: "", emit: e => events.push(e) },
+  { ...policy, writableRoots: [root] });
+  const args = { argv: ["pnpm","test"], also: [["pnpm","test","editor"]], desktop: true };
+  const result = await checks.run("one", args);
+  assert.deepEqual(commands, [args.argv, ...args.also]);
+  assert.equal(result.success, false);
+  const summary = result.contentItems[0].text;
+  assert.match(summary, /1\/2.*exitCode=1.*expected 38 to be 29.*2\/2.*27 项通过.*exitCode=0/s);
+  assert.ok(summary.length < 1000);
+  const receipts = events.filter(e => e.data?.managedCheck);
+  assert.deepEqual(receipts.map(e => e.data?.passed), [false,true]);
+  assert.ok(receipts[0].data?.assertionHash);
+  assert.ok(receipts.every(e => !e.data?.requiredId));
+  await checks.run("one", args);
+  assert.equal(commands.length, 2);
+});
+
+test("invalid batches start nothing and cancellation prevents queued checks", async t => {
+  const f = setup(t);
+  const argv = ["pnpm", "test"];
+  for (const [i, also] of [null, [argv, []], Array(4).fill(argv), ["shell"]].entries())
+    assert.equal((await f.checks.run(String(i), {argv, also})).success, false);
+  assert.deepEqual(f.methods, []);
+  const batch = f.checks.run("group", {argv, also:[argv]});
+  await f.checks.cancel();
+  f.resolve({ exitCode: 0 });
+  const result = await batch;
+  assert.equal(result.success, false);
+  assert.match(result.contentItems[0].text, /2\/2.*No new process/);
+  assert.deepEqual(f.methods, ["command/exec","command/exec/terminate"]);
+});

@@ -54,6 +54,8 @@ A permission hold keeps the original reviewer waiting. [Check retries](../apps/a
 
 [Permissions](../apps/api/src/permissions.ts) indexes pending decisions, recoverable checks and project access for [the permission center](../apps/web/src/Permissions.tsx). Command previews stay in Inbox. Revoke using the original decision ID to avoid clearing a replacement grant. See [approval tests](../tests/goal-approvals.test.ts).
 
+[Project checks](../packages/codex-adapter/src/check.ts) accept one argv plus up to three additional vectors in also. A single model response covers the batch to avoid resending the full context for each check. Keep receipts, sandbox processes and exit status separate. Never combine pre-edit and post-edit checks, or include a desktop grant in the batch. Resumed threads may still have the old tool schema.
+
 [Repair context](../apps/api/src/repair-context.ts) derives a scoped digest from the original task IDs on dispatch. It shares receipt selection with verification. Only the presentation is shortened. Keep the independent recheck in a fresh session and never treat logs as instructions.
 
 [Team budgets](../apps/api/src/team-budget.ts) persist a follow-up reserve and an in-run validation target in [migration 067](../migrations/067_team_reserves.sql). Subtract only the follow-up reserve for the first CLI threshold. The team total uses original allowances once. Retry and repair eligibility use measured remaining amounts. Map repair, verification and follow-up goals to their original funded step before dispatch. Resumed Codex turns use the stored cumulative token count as their starting point. Claude reports per invocation.

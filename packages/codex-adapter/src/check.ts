@@ -143,16 +143,24 @@ function invalidVitestConfig(argv: string[], workspace: string) {
   }
 }
 
+function validVector(argv: unknown): argv is string[] {
+  return Array.isArray(argv) && !!argv[0] && argv.length <= 256 &&
+    argv.every(a => typeof a === "string" && !a.includes("\0") && a.length <= 4096);
+}
+
 export const checkTool = {
   type: "function",
   name: "continuum_check",
   description:
-    "Run one foreground test, typecheck or build in the project sandbox. Waits up to 10 minutes and returns exit status and a short log. Pass argv directly, without shell syntax.",
+    "Run a sandbox test, typecheck or build. Group independent checks in one call: argv first, also up to three more argument vectors. Sequential, separate exit codes, no shell.",
   inputSchema: {
     type: "object",
     additionalProperties: false,
     required: ["argv"],
-    properties: { argv: { type: "array", items: { type: "string" } } },
+    properties: {
+      argv: { type: "array", items: { type: "string" } },
+      also: { type: "array", items: { type: "array", items: { type: "string" } } },
+    },
   },
 } satisfies DynamicToolSpec;
 
@@ -236,8 +244,24 @@ export class ProjectChecks {
 
   // The dynamic tool has no route to the owner-only policy, even when its
   // arguments are identical. The adapter triggers this once after turn end.
-  run(callId: string, args: unknown) {
-    return this.execute(callId, args);
+  async run(callId: string, args: unknown) {
+    if (!callId || this.calls.has(callId) || this.active)
+      return reply("Check unavailable, busy or already requested. No new process started.");
+    const argv = args && typeof args === "object" && "argv" in args ? args.argv : null;
+    const also = args && typeof args === "object" && "also" in args ? args.also : [];
+    if (!Array.isArray(also) || also.length > 3 || ![argv, ...also].every(validVector))
+      return reply("Expected argv and up to three additional argument vectors.");
+    this.calls.add(callId);
+    if (!also.length) return this.execute(argv);
+    const commands = [argv, ...also];
+    const summaries: string[] = [];
+    let passed = true;
+    for (const command of commands) {
+      const result = await this.execute(command, undefined, true);
+      passed &&= result.success;
+      summaries.push(`[${summaries.length + 1}/${commands.length}] ${result.contentItems[0].text}`);
+    }
+    return reply(summaries.join("\n"), passed);
   }
 
   async baseline() {
@@ -261,8 +285,7 @@ export class ProjectChecks {
     )
       return;
     await this.execute(
-      randomUUID(),
-      { argv: grant.argv },
+      grant.argv,
       {
         id: test.id,
         desktop: false,
@@ -289,8 +312,7 @@ export class ProjectChecks {
             this.policy.writableRoots[0] === this.context.workspace))
       ) {
         await this.execute(
-          randomUUID(),
-          { argv: grant.argv },
+          grant.argv,
           { id: test.id, desktop: grant.desktop },
         );
         return;
@@ -317,34 +339,14 @@ export class ProjectChecks {
   }
 
   private async execute(
-    callId: string,
-    args: unknown,
+    argv: unknown,
     required?: { id: string; desktop: boolean; baseline?: boolean },
+    batch = false,
   ) {
-    const argv =
-      args && typeof args === "object" && "argv" in args ? args.argv : null;
-    if (
-      (!required && this.finishing) ||
-      !callId ||
-      this.calls.has(callId) ||
-      this.active ||
-      this.cancelled ||
-      this.context.withdrawalRequested?.()
-    )
-      return reply(
-        "Check unavailable, busy or already requested. No new process started.",
-      );
-    if (
-      !Array.isArray(argv) ||
-      !argv.length ||
-      argv.length > 256 ||
-      !argv.every(
-        (a) => typeof a === "string" && !a.includes("\0") && a.length <= 4096,
-      ) ||
-      !argv[0]
-    )
-      return reply("Expected a non-empty argument vector.");
-    this.calls.add(callId);
+    if ((!required && this.finishing) || this.active || this.cancelled ||
+        this.context.withdrawalRequested?.())
+      return reply("Check unavailable. No new process started.");
+    if (!validVector(argv)) return reply("Expected a non-empty argument vector.");
     if (!required && invalidVitestConfig(argv, this.context.workspace))
       return reply(
         "Vitest --config 需要配置文件，测试目录应单独传入。请核实项目配置后重试，本次未启动检查。",
@@ -434,7 +436,7 @@ export class ProjectChecks {
       stripVTControlCharacters(this.tail.toString()),
     ).trim();
     const counts =
-      required &&
+      (required || batch) &&
       exitCode === 0 &&
       log.match(/^\s*Tests\s+(\d+) passed(?:\s*\|\s*(\d+) skipped)?/m);
     const focused =
@@ -528,7 +530,12 @@ export class ProjectChecks {
         blocked,
       },
     });
-    const limit = passed ? 360 : 1800;
+    // Only shorten what the model sees. Each check already has its own
+    // receipt, including the fingerprint used by baseline comparison.
+    const limit = batch ? (passed ? (counts ? 0 : 100) : 560) : passed ? 360 : 1800;
+    const detail = batch && !passed && log.length > limit
+      ? failureSummary(log).slice(0, limit - 100) + "\n… " + log.slice(-100)
+      : limit ? log.slice(-limit) : "";
     return reply(
       [
         title,
@@ -537,10 +544,10 @@ export class ProjectChecks {
         blocked
           ? "检查受环境限制。不要包装同一命令重复尝试。保留阻断证据，继续其他独立验证，交由用户配置所需的测试权限。"
           : "",
-        this.truncated || log.length > limit
+        this.truncated || (limit && log.length > limit)
           ? "[log truncated, inspect specific failures if needed]"
           : "",
-        log.slice(-limit),
+        detail,
       ]
         .filter(Boolean)
         .join("\n"),
