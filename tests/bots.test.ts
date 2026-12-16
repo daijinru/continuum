@@ -333,6 +333,10 @@ test("automatic teams wait for their stage, stop on failure and keep unrelated r
   const cursor = () => f.api.db.must("SELECT max(version) v FROM conversation_changes WHERE message_id=?", ack.id).v;
   const first = f.runs[0];
   first.selection?.({});
+  first.emit({ key: "preview", type: "team.activity", title: "正在查阅项目文件",
+    data: { input: 15000, output: 30, cachedInput: 11000, total: 15030 } });
+  assert.deepEqual((await changes())[0].usage, { input: 15000, output: 30, cachedInput: 11000, total: 15030, provisional: true });
+  assert.equal(f.api.db.must("SELECT count(*) n FROM token_usage").n, 0);
   const start = cursor();
   first.threadUsage?.("a", { input: 12000, cachedInput: 9500, output: 500, total: 12500 });
   assert.ok(cursor() > start);
@@ -448,6 +452,7 @@ test("four independent readers share a project, including a write-capable Bot re
   await f.api.worker.tick();
   assert.match(f.runs[4].instruction, /report-0.*report-1.*report-2.*report-3/);
   assert.match(f.runs[4].instruction, /汇总时复用/);
+  assert.match(f.runs[4].instruction, /本次改动.*6 次/);
   assert.equal(f.runs[4].teamStep, "work");
   assert.doesNotMatch(f.runs[4].instruction, /局部片段/);
   finish(f.runs[4]);

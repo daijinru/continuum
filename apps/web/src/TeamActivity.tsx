@@ -5,7 +5,7 @@ import { locale, msg } from "./i18n.ts";
 import { statusLabel } from "./lib.tsx";
 import "./team-activity.css";
 
-type Usage = { total: number; input: number | null; output: number | null; cachedInput: number | null };
+type Usage = { provisional?: boolean; total: number; input: number | null; output: number | null; cachedInput: number | null };
 const format = (n: number | null) => n == null ? msg("Not reported") : n.toLocaleString(locale());
 type Step = { progress?: string; compactions?: number; usage?: Usage | null; name: string; stage: number; description: string; status: string; run: string | null };
 const active = (s: Step) => s.status === "running" || s.status === "starting";
@@ -41,7 +41,7 @@ export function TeamActivity({ steps, root }: { steps: Step[]; root: string }) {
           <div className="team-member">
             <b>{step.name}</b>
             <small>{msg("Stage {0}", step.stage + 1)}{parallel && " · " + msg("Parallel task")}</small>
-            {step.usage && <small>{msg("{0} tokens", format(step.usage.total))}</small>}
+            {step.usage && <small>{msg(step.usage.provisional ? "Interim {0} tokens" : "{0} tokens", format(step.usage.total))}</small>}
             {!!step.compactions && <small>{msg("Context compacted ×{0}", step.compactions)}</small>}
           </div>
           <button type="button" className="team-task" aria-expanded={expanded === i}
