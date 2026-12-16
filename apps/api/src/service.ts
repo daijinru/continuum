@@ -394,14 +394,22 @@ export class Service {
     const project = message?.project_id ?? previous?.project_id;
     if(db.one("SELECT 1 FROM check_retries WHERE state='running' AND workspace_id=?",project??goal.workspace_id))throw new Problem(say("Check unavailable. Verify the project grant and wait for running work."),409);
     const sameDirectory = !message?.project_id || previous?.workspace_id === project;
+    // The handoff already supplies the complete original brief. On a
+    // continuation use the saved thread for the old assignment, never for
+    // current permissions, acceptance criteria or new user instructions.
+    const team = db.one(
+      `SELECT t.task_key,b.request FROM bot_tasks t JOIN bot_team_briefs b USING(root)
+       WHERE t.goal_id=?`,goalId);
+    const continuedTeam = team && previous?.thread_id && sameDirectory && key !== team.task_key;
+    const brief = team?.task_key === key ? team.request : undefined;
     const prompt = [
-      ...(goal.description.startsWith(goal.title) ? [] : [goal.title]),
-      goal.description,
+      ...(continuedTeam || goal.description.startsWith(goal.title) || brief === goal.title ? [] : [goal.title]),
+      ...(continuedTeam || brief === goal.description ? [] : [goal.description]),
       "验收条件",
       redact(JSON.parse(goal.criteria).join("\n")),
       "约束",
       redact(JSON.parse(goal.constraints_json).filter((value: string) => value !== request).join("\n")),
-      ...(request === goal.description ? [] : [request]),
+      ...(request === goal.description && !continuedTeam ? [] : [request]),
     ].join("\n");
     let run: Row, context: Context, blocked: string | undefined;
     try {

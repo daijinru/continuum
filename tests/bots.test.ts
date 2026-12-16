@@ -252,7 +252,7 @@ test("one plain-language assignment coordinates five opted-in Bots with the orig
     assert.equal(progress.member, names[i]);
     assert.equal(run.workspace, path);
     assert.equal(f.api.s.run(run.id).provider, i === 2 ? "codex" : "claude");
-    assert.ok(run.instruction.includes(message.text));
+    assert.equal(run.instruction.split(message.text).length,2);
     assert.ok(run.instruction.includes("分工 " + i));
     assert.deepEqual(run.instruction.match(/notes-\S+/g), [
       "notes-" + names[i],
@@ -288,7 +288,8 @@ test("one plain-language assignment coordinates five opted-in Bots with the orig
   assert.equal(resumed.teamBudget, 300000);
   assert.match(resumed.instruction, /复查这条超时/);
   assert.match(resumed.instruction, /原进程/);
-  assert.doesNotMatch(resumed.instruction, /previousResults|result-0/);
+  assert.doesNotMatch(resumed.instruction, /previousResults|result-0|分工 2/);
+  assert.match(resumed.instruction,/验收条件/);
   finish(resumed);
 });
 
@@ -2514,6 +2515,7 @@ for (const [tier,first] of [["focused",520000],["standard",720000],["complex",96
     const f=await developmentTeam(t,false,undefined,tier);
     const dev=f.runs[0];
     assert.equal(dev.teamBudget,first);
+    assert.doesNotMatch(dev.instruction,/前序资料/);
     assert.equal(dev.validationBudget,240000);
     checkReceipt(dev,"ok",0);
     finish(dev,"done");

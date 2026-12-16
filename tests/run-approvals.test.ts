@@ -349,6 +349,10 @@ test("Codex limits retained output only on automatic team runs without changing 
       model_auto_compact_token_limit: 14000,
       model_auto_compact_token_limit_scope: "body_after_prefix",
     });
+    await codex.start({ id: uid(), workspace: root, teamStep:"work",teamBudget:520000,
+      folders:[{path:root,writable:true}],instruction:"scoped",reference(){},emit(){} });
+    const focused=JSON.parse(readFileSync(join(root,"policies"),"utf8").trim().split("\n")[4]);
+    assert.deepEqual(focused.params.config,{...writer.params.config,tool_output_token_limit:900});
     assert.equal(writer.params.approvalPolicy, "never");
     assert.equal(thread.params.dynamicTools, undefined);
     assert.equal(writer.params.dynamicTools[0].name, "continuum_check");

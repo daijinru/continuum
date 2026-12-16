@@ -565,3 +565,14 @@ test("invalid batches start nothing and cancellation prevents queued checks", as
   assert.match(result.contentItems[0].text, /2\/2.*No new process/);
   assert.deepEqual(f.methods, ["command/exec","command/exec/terminate"]);
 });
+
+test("a successful single check returns counts once without repeating the log",async t=>{
+  const f=setup(t);
+  const pending=f.run();
+  f.output("long output from a passing suite\nTests  7 passed | 2 skipped (9)\n");
+  f.resolve({exitCode:0});
+  const text=(await pending).contentItems[0].text;
+  assert.match(text,/7 项通过，2 项跳过.*\nexitCode=0/);
+  assert.doesNotMatch(text,/long output|Tests/);
+  assert.equal(f.events[1].data?.passed,true);
+});
