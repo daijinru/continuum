@@ -810,6 +810,10 @@ test("a correction and recheck share the original team budget on narrow displays
     await expect(card).toContainText("40,000 token");
     await card.getByRole("button",{name:/用量明细/}).click();
     await expect(card).toContainText("沿用剩余额度 230,000");
+    await expect(card).toContainText("首轮可用 960,000");
+    await expect(card).toContainText("返修预留 240,000");
+    await expect(card).toContainText("复验预留 80,000");
+    await expect(card).toContainText("本步含验证预留 240,000");
     expect(await card.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
   }finally{
     const closing=server.app.close();

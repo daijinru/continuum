@@ -195,6 +195,8 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
         ...(t.liveCheck && {liveCheck:JSON.parse(t.liveCheck)}),
         ...(t.acceptance && {acceptance:t.acceptance}),
         ...(t.budget && {budget: t.budget}),
+        ...(t.followup && {reserve:t.followup}),
+        ...(t.validation && {validation:t.validation}),
         ...(t.correction && {correction:true}),
         ...(t.retryReview && {retryReview:true}),
         ...(t.compactions && {compactions: t.compactions}),

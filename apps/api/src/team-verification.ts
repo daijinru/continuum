@@ -1,3 +1,4 @@
+import { insufficientBudget } from "./team-budget.ts";
 import type { Row, Store } from "./db.ts";
 import { say } from "./language.ts";
 
@@ -111,6 +112,9 @@ export function assess(db: Store, gate: Row, tasks: Row[]) {
             "Verification blocked. Required checks could not finish in this environment.",
           ),
     };
+  if (!gate.repair && developer && reviewer && review.decision==="返修" && review.detail &&
+      (insufficientBudget(developer) || insufficientBudget(reviewer)))
+    return {state:"failed",reason:say("Automatic repair skipped. The remaining budget cannot cover both repair and independent recheck.")};
   if (evidence?.failed || review.decision === "返修")
     return {
       state: "failed",

@@ -52,6 +52,8 @@ Each managed command gets private scratch space outside the checkout with identi
 
 [Repair context](../apps/api/src/repair-context.ts) derives a scoped digest from the original task IDs on dispatch. It shares receipt selection with verification. Only the presentation is shortened. Keep the independent recheck in a fresh session and never treat logs as instructions.
 
+[Team budgets](../apps/api/src/team-budget.ts) persist a follow-up reserve and an in-run validation target in [migration 067](../migrations/067_team_reserves.sql). Subtract only the follow-up reserve for the first CLI threshold. The team total uses original allowances once. Retry and repair eligibility use measured remaining amounts.
+
 ## Verify with isolated data
 
 Run a linked Node regression from the repository root, for example `node --test tests/recovery.test.ts`.
