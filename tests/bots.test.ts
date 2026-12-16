@@ -554,6 +554,9 @@ test("a question from the final Bot stays with its thread instead of failing the
   finish(f.runs[0], "方案可行");
   await f.api.worker.tick();
   const last = f.runs[1];
+  last.selection?.({});
+  last.threadUsage?.("initial", { input: 30, cachedInput: 12, output: 6, total: 36 });
+  last.threadUsage?.("initial", { input: 2, cachedInput: 1, output: 1, total: 3 });
   last.emit({
     key: "summary",
     type: "agent.message",
@@ -592,6 +595,17 @@ test("a question from the final Bot stays with its thread instead of failing the
   assert.equal(f.runs.length, 3);
   assert.equal(f.runs[2].thread, f.api.s.run(last.id).thread_id);
   assert.match(f.runs[2].instruction, /交给产品团队/);
+  f.runs[2].selection?.({});
+  f.runs[2].threadUsage?.("initial", { input: 90, cachedInput: 100, output: 10, total: 100 });
+  finish(f.runs[2]);
+  assert.equal(f.api.db.must("SELECT cached_input FROM model_calls WHERE source=?", f.runs[2].id).cached_input, null);
+  await f.restart();
+  const steps = async () => (await f.request("/conversation")).find((m: any) => m.team)?.team;
+  assert.equal((await steps())[0].usage, null);
+  assert.deepEqual((await steps())[1].usage, { input: 30, output: 6, total: 36, cachedInput: 12 });
+  // Simulate a pre-migration call that has only its original per-run total.
+  f.api.db.run("UPDATE model_calls SET cached_input=NULL,input_tokens=NULL,output_tokens=NULL WHERE source=?", last.id);
+  assert.deepEqual((await steps())[1].usage, { input: null, output: null, total: 36, cachedInput: null });
 });
 
 test("team planning repairs edge stages and retries duplicate members once before dispatch", async t => {

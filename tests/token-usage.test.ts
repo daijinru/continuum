@@ -44,7 +44,7 @@ if (process.argv.includes("exec")) {
       const turn = {id:resumed?"two":"one",status:"completed"};
       send({method:"turn/started",params:{threadId:"thread",turn}});
       for (const [threadId,turnId,n] of [["thread",turn.id,resumed?50:30],["thread",turn.id,resumed?50:30],["thread","stale",500],["other",turn.id,500],["thread",turn.id,10]]) {
-        send({method:"thread/tokenUsage/updated",params:{threadId,turnId,tokenUsage:{total:{inputTokens:n-2,outputTokens:2,totalTokens:n}}}});
+        send({method:"thread/tokenUsage/updated",params:{threadId,turnId,tokenUsage:{total:{inputTokens:n-2,cachedInputTokens:8,outputTokens:2,totalTokens:n}}}});
       }
       send({id,result:{turn}});
       send({method:"turn/completed",params:{threadId:"thread",turn}});
@@ -90,6 +90,9 @@ if (process.argv.includes("exec")) {
       const list = (await api.app.inject("/api/v1/goals")).json().data;
       const row = list.find((g: { id: string }) => g.id === work.id);
       assert.equal(row.latestTokens, resumed ? 20 : 30);
+      const call = api.db.must("SELECT input_tokens,output_tokens,cached_input FROM model_calls WHERE source=?", r.id);
+      assert.deepEqual([call.input_tokens, call.output_tokens, call.cached_input],
+        resumed ? [null, null, null] : [28, 2, 8]);
       assert.equal(row.latestCreated, r.created);
       assert.equal(row.latestFinished, api.s.run(r.id).finished);
     }

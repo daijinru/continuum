@@ -449,7 +449,9 @@ export class CodexAdapter implements AgentAdapter {
       const { tokenUsage, turnId } = a as ThreadTokenUsageUpdatedNotification;
       const u = tokenUsage?.total;
       if (u && s.turn && turnId === s.turn)
-        c.threadUsage?.(s.thread, { input: u.inputTokens, output: u.outputTokens, total: u.totalTokens });
+        c.threadUsage?.(s.thread, {
+          input: u.inputTokens, output: u.outputTokens, total: u.totalTokens, cachedInput: u.cachedInputTokens,
+        });
       return;
     }
     if (method === "serverRequest/resolved") {

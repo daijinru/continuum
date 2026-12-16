@@ -159,7 +159,7 @@ function counts({ usage }: Result): TokenCounts | undefined {
   )
     return;
   const input = fresh + created + cached;
-  return { input, output, total: input + output };
+  return { input, output, total: input + output, cachedInput: usage.cache_read_input_tokens };
 }
 
 function success(event: Result) {

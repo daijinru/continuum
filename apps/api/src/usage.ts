@@ -18,8 +18,8 @@ export function recordUsage(
       (n) => Number.isSafeInteger(n) && n >= 0,
     )
   )
-    return;
-  db.run(
+    return false;
+  return !!db.run(
     `INSERT INTO token_usage(source,goal_id,input,output,total) VALUES(?,?,?,?,?)
     ON CONFLICT(source) DO UPDATE SET input=excluded.input,output=excluded.output,total=excluded.total
     WHERE token_usage.goal_id IS excluded.goal_id AND excluded.total >= token_usage.total`,
@@ -28,7 +28,7 @@ export function recordUsage(
     u.input,
     u.output,
     u.total,
-  );
+  ).changes;
 }
 
 // Each real invocation (including retries after a failed interpretation) can incur usage.

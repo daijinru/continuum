@@ -239,6 +239,8 @@ Main Bot plans for the roles the job needs, including any you explicitly request
 
 **Team progress** shows the steps in main chat. Members in the same stage share a stage number. Select a task to see its full instructions, a status to inspect the run or **Team details** for the assignment. The live strip above the composer shows current activity. You can collapse the card and revisit completed runs later.
 
+Each member’s total covers the original run only. **Token breakdown** shows input, cache reads within that input and output. Partial totals count only members that reported usage. Older runs may only have totals. Token counts do not represent a price.
+
 Main chat counts the team as one assignment and shows the active members and their tasks. When this is the only assignment running, select **1 running** to see the whole team's progress. Long reports from automatic teams show the combined result first. Expand **Member reports** for the other members' original findings or open **Related records** to inspect each run.
 
 **Manual teams**. Mention a Bot in main chat. Choose **Parallel task** or **Next step** to add another Bot, or type one step per line.

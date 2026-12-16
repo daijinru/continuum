@@ -1,17 +1,22 @@
 import React from "react";
 import { ArrowUpRight, Check, ChevronDown, CircleAlert, CircleDot, Clock3, Users } from "lucide-react";
 import { useRowState } from "./chat-row-state.ts";
-import { msg } from "./i18n.ts";
+import { locale, msg } from "./i18n.ts";
 import { statusLabel } from "./lib.tsx";
 import "./team-activity.css";
 
-type Step = { name: string; stage: number; description: string; status: string; run: string | null };
+type Usage = { total: number; input: number | null; output: number | null; cachedInput: number | null };
+const format = (n: number | null) => n == null ? msg("Not reported") : n.toLocaleString(locale());
+type Step = { usage?: Usage | null; name: string; stage: number; description: string; status: string; run: string | null };
 const active = (s: Step) => s.status === "running" || s.status === "starting";
 const pending = (s: Step) => ["waiting", "queued", "dispatching"].includes(s.status);
 
 export function TeamActivity({ steps, root }: { steps: Step[]; root: string }) {
   const [open, setOpen] = useRowState("team-activity", true);
   const [expanded, expand] = useRowState("team-step", -1);
+  const [details, showDetails] = useRowState("team-usage", false);
+  const measured = steps.filter(s => s.usage != null);
+  const total = measured.reduce((sum, s) => sum + s.usage!.total, 0);
   const done = steps.filter(s => s.status === "succeeded").length;
   const trouble = steps.some(s => !pending(s) && !active(s) && s.status !== "succeeded");
   return <section className="team-activity" aria-label={msg("Team progress")}>
@@ -36,9 +41,17 @@ export function TeamActivity({ steps, root }: { steps: Step[]; root: string }) {
           <div className="team-member">
             <b>{step.name}</b>
             <small>{msg("Stage {0}", step.stage + 1)}{parallel && " · " + msg("Parallel task")}</small>
+            {step.usage && <small>{msg("{0} tokens", format(step.usage.total))}</small>}
           </div>
           <button type="button" className="team-task" aria-expanded={expanded === i}
             onClick={() => expand(expanded === i ? -1 : i)}>{step.description}</button>
+          {details && <div className="team-usage">
+            {step.usage ? <>
+              <span>{msg("Input {0}", format(step.usage.input))}</span>
+              <span>{msg("Of which cached {0}", format(step.usage.cachedInput))}</span>
+              <span>{msg("Output {0}", format(step.usage.output))}</span>
+            </> : pending(step) || active(step) ? msg("Pending usage") : msg("Not reported")}
+          </div>}
         </div>
         {step.run
           ? <a href={"#run/" + step.run} aria-label={step.name + " · " + label + " · " + msg("Run details")}>
@@ -46,5 +59,12 @@ export function TeamActivity({ steps, root }: { steps: Step[]; root: string }) {
           : <span>{label}</span>}
       </li>;
     })}</ol>}
+    {open && (measured.length > 0 || steps.some(s => !pending(s) && !active(s))) &&
+      <button className="team-meter" type="button" aria-expanded={details} onClick={() => showDetails(!details)}>
+        {msg("Token breakdown")} <ChevronDown size={13} aria-hidden="true" />
+        <span>{measured.length === 0 ? msg("Not reported")
+          : measured.length === steps.length ? msg("{0} tokens", format(total))
+          : msg("{0} tokens reported ({1}/{2})", format(total), measured.length, steps.length)}</span>
+      </button>}
   </section>;
 }

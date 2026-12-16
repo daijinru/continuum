@@ -239,10 +239,16 @@ export class Service {
       threadUsage: (thread, counts) => {
         if (!this.closed) this.db.tx(() => {
           const source = perRun ? "claude:" + run.id : "thread:" + thread;
-          recordUsage(this.db, source, goal.id, counts);
-          if (baseline != null) this.db.run(
-            "UPDATE model_calls SET total=(SELECT total-? FROM token_usage WHERE source=? AND total>=?) WHERE source=?",
-            baseline, source, baseline, run.id);
+          if (!recordUsage(this.db, source, goal.id, counts) || baseline == null || counts.total < baseline) return;
+          // On resumed Codex threads only the total has a known prior baseline.
+          // Never attribute earlier turns to this run or mutate a prior step.
+          const fresh = perRun || !run.thread_id;
+          const cached = counts.cachedInput;
+          this.db.run(
+            "UPDATE model_calls SET total=?,input_tokens=?,output_tokens=?,cached_input=? WHERE source=?",
+            counts.total - baseline, fresh ? counts.input : null, fresh ? counts.output : null,
+            fresh && cached != null && Number.isSafeInteger(cached) && cached >= 0 && cached <= counts.input
+              ? cached : null, run.id);
         });
       },
       reference: (thread, turn) => {
