@@ -1,3 +1,4 @@
+import { followupBudget } from "./team-budget.ts";
 import { requiredTest } from "./project-checks.ts";
 import { mainBot } from "./main-bot.ts";
 import { botFolders, checkDestination, runFolders } from "./bot-folders.ts";
@@ -234,6 +235,7 @@ export class Service {
       ),
       teamStep: transfer.teamStep,
       teamBudget: transfer.teamBudget,
+      threadBaseline: baseline,
       validationBudget: transfer.validationBudget,
       instruction: profile + run.instruction + transfer.text + followupInstruction(this.db, run.goal_id, run.key, run.thread_id) +
         (!run.thread_id && this.config().memoryMode === "automatic" && (!profile || this.db.one("SELECT 1 FROM bot_goals JOIN main_bot USING(bot_id) WHERE goal_id=?",goal.id)) ? memoryInstruction(this.db,goal.id) : ""),
@@ -408,10 +410,21 @@ export class Service {
           project,
         );
         const context = this.context(run);
+        const followup = followupBudget(db,run,context.threadBaseline);
+        if(followup?.blocked){
+          db.run("INSERT INTO bot_blocks VALUES(?)",run.id);
+          return {run,context,blocked:followup.blocked};
+        }
+        if(followup){
+          context.teamBudget=followup.teamBudget;
+          context.validationBudget=followup.validationBudget;
+          context.teamStep=followup.teamStep;
+          context.instruction+="\n"+followup.guidance;
+        }
         try {
           context.folders = runFolders(db,goal.id,db.runWorkspace(run.id));
           // Only narrow permissions after validating the full folder snapshot.
-          if (db.one("SELECT 1 FROM bot_task_reads WHERE task_key=?", key)) {
+          if (followup?.readOnly || db.one("SELECT 1 FROM bot_task_reads WHERE task_key=?", key)) {
             context.folders = (context.folders ?? [{ path: context.workspace }])
               .map(({ path }) => ({ path, writable: false }));
           }

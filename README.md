@@ -251,13 +251,13 @@ If the independent reviewer confirms a specific in-scope defect, Main Bot can sc
 
 Repair and recheck start with the original request, the specific review finding, recent changed paths, short report excerpts and the latest check results. Older passes and omitted items are marked. A sandbox failure can include a short masked error line. Full results stay in the original runs.
 
-Automatic teams allocate 1,200,000 tokens per writer, 240,000 per reader and 48,000 per dedicated summary. The team total includes cached inputs. Planning and follow-ups are separate. Expand **Token breakdown** to see how the total is divided.
+Automatic teams allocate 1,200,000 tokens per writer, 240,000 per reader and 48,000 per dedicated summary. The team total includes cached inputs. Planning is separate. Follow-ups on a team assignment draw from the original member’s remaining allowance, including any repair and recheck usage. Expand **Token breakdown** to see how the total is divided.
 
 For new plans with a designated developer and independent reviewer, the first development run has a 960,000 threshold and the first review has 160,000. That holds back 240,000 for repair and 80,000 for recheck. The next run inherits the original allocation minus actual usage, including any overshoot. Automatic repair needs at least 120,000 left for the developer and 48,000 for the reviewer. A review after a manual retry also needs 48,000.
 
 The initial developer is asked to move to verification at 720,000. During a repair, the final 40% of the remaining allocation, up to 240,000, is earmarked for checks and delivery. These are guidance thresholds within each run. Codex receives a live reminder at this point, otherwise at 75%. Claude Code receives its instructions at dispatch. At the run threshold, Continuum interrupts ongoing Codex work or stops Claude Code on another tool cycle. A final answer may already be complete. Usage arrives in batches and can be missing, so the threshold can be exceeded. A budget stop leaves dependent steps unstarted and verification incomplete.
 
-Each member’s total covers the original run only. **Token breakdown** shows input, cache reads within that input and output. Partial totals count only members that reported usage. Older runs may only have totals. Token counts do not represent a price.
+Each member’s total includes follow-ups. The breakdown shows their subtotal separately from the original run. Missing usage or insufficient remaining capacity stops a follow-up before dispatch. **Token breakdown** shows input, cache reads within that input and output. Partial totals count only members that reported usage. Older runs may only have totals. Token counts do not represent a price.
 
 Main chat counts the team as one assignment and shows the active members and their tasks. When this is the only assignment running, select **1 running** to see the whole team's progress. Long reports from automatic teams show the combined result first. Expand **Member reports** for the other members' original findings or open **Related records** to inspect each run.
 

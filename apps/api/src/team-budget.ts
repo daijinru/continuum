@@ -1,3 +1,4 @@
+import { say } from "./language.ts";
 import type { Row, Store } from "./db.ts";
 
 // The first turn is limited to allowance - followup. The validation portion
@@ -63,4 +64,81 @@ export function budgetInstruction(task: Row) {
         : "优先完成必要验证，预留交付用量。") +
     "证据不足时列明未完成项，不可宣称通过。";
   return { teamBudget, validationBudget, guidance };
+}
+
+// Repair, recheck and post-permission review are separate goals. Resolve
+// them to the original funded step before counting any conversation turns.
+export function remainingAllocation(
+  db: Store,
+  goal: string,
+  excludeRun?: string,
+): Row | undefined {
+  const steps = db.all(
+    `SELECT t.task_key,t.goal_id,b.allowance,
+      CASE WHEN t.task_key=c.repair THEN v.developer
+           WHEN t.task_key=c.recheck OR EXISTS(SELECT 1 FROM check_retries cr WHERE cr.review=t.task_key)
+           THEN v.reviewer ELSE t.task_key END owner,
+      EXISTS(SELECT 1 FROM bot_task_reads ro WHERE ro.task_key=t.task_key) readOnly,
+      EXISTS(SELECT 1 FROM bot_task_reports rp WHERE rp.task_key=t.task_key) reportOnly
+    FROM bot_tasks t JOIN bot_task_budgets b USING(task_key)
+    LEFT JOIN team_verifications v USING(root) LEFT JOIN team_corrections c USING(root)
+    WHERE t.root=(SELECT root FROM bot_tasks WHERE goal_id=?)`,
+    goal,
+  );
+  const current = steps.find((s) => s.goal_id === goal);
+  if (!current) return;
+  const owner = steps.find((s) => s.task_key === current.owner)!;
+  let remaining = owner.allowance;
+  for (const step of steps.filter((s) => s.owner === owner.task_key)) {
+    const usage = db.all(
+      `SELECT r.finished,c.total FROM agent_runs r LEFT JOIN model_calls c ON c.source=r.id
+      WHERE r.goal_id=? AND r.id IS NOT ? AND NOT EXISTS(SELECT 1 FROM bot_blocks WHERE run_id=r.id)`,
+      step.goal_id,
+      excludeRun ?? null,
+    );
+    if (
+      !usage.length ||
+      usage.some(
+        (r) => !r.finished || !Number.isSafeInteger(r.total) || r.total <= 0,
+      )
+    ) {
+      return { ...current, remaining: null };
+    }
+    for (const r of usage) remaining -= r.total;
+  }
+  return { ...current, remaining: Math.max(0, remaining) };
+}
+
+export function followupBudget(
+  db: Store,
+  run: Row,
+  threadBaseline: number | undefined,
+) {
+  if (db.one("SELECT 1 FROM bot_tasks WHERE task_key=?", run.key)) return;
+  const step = remainingAllocation(db, run.goal_id, run.id);
+  if (!step) return;
+  const { remaining } = step;
+  if (remaining == null || threadBaseline == null)
+    return { blocked: say("Team usage is incomplete. No follow-up started.") };
+  if (remaining < (step.reportOnly ? 12000 : step.readOnly ? 48000 : 120000))
+    return {
+      blocked: say(
+        "Too little team budget remains for this follow-up. No CLI started.",
+      ),
+    };
+  const { teamBudget, validationBudget, guidance } = budgetInstruction({
+    budget: remaining,
+    readOnly: step.readOnly,
+    correction: true,
+    validation: step.readOnly
+      ? 0
+      : Math.min(240000, Math.ceil(remaining * 0.4)),
+  });
+  return {
+    teamBudget,
+    validationBudget,
+    guidance,
+    readOnly: step.readOnly,
+    teamStep: step.reportOnly ? ("report" as const) : ("work" as const),
+  };
 }

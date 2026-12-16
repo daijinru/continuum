@@ -142,6 +142,8 @@ export const chinese = {
   "Team budget {0}": "团队预算 {0}",
   "First run {0}": "首轮可用 {0}",
   "Repair reserve {0}": "返修预留 {0}",
+  "Original run {0}": "首轮用量 {0}",
+  "Including follow-ups {0}": "其中追问 {0}",
   "Recheck reserve {0}": "复验预留 {0}",
   "Of this run, {0} for checks": "本步含验证预留 {0}",
   "Step budget {0}": "步骤预算 {0}",

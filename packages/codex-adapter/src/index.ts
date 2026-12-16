@@ -477,19 +477,20 @@ export class CodexAdapter implements AgentAdapter {
         c.threadUsage?.(s.thread, {
           input: u.inputTokens, output: u.outputTokens, total: u.totalTokens, cachedInput: u.cachedInputTokens,
         });
-      // Team allocations belong to a fresh run. Resumed thread totals include
-      // previous turns and must never be compared to the current allowance.
-      if (u && c.teamBudget && !c.thread && s.turn && turnId === s.turn && !s.delivered &&
+      // Resumed threads report cumulative tokens. Charge the same delta as
+      // the persistent usage ledger, including cached input.
+      const spent = u ? u.totalTokens - (c.threadBaseline ?? 0) : 0;
+      if (u && c.teamBudget && s.turn && turnId === s.turn && !s.delivered &&
           Number.isSafeInteger(u.totalTokens) && s.budgetState !== "stopping") {
-        if (u.totalTokens >= c.teamBudget) {
+        if (spent >= c.teamBudget) {
           s.budgetState = "stopping";
           void this.interrupt(c.id).catch(() => s.rpc.close());
-        } else if (!s.budgetState && u.totalTokens >= c.teamBudget - (c.validationBudget ?? c.teamBudget * 0.25)) {
+        } else if (!s.budgetState && spent >= c.teamBudget - (c.validationBudget ?? c.teamBudget * 0.25)) {
           s.budgetState = "warned";
           c.emit({key:"budget-warning",type:"team.activity",title:c.validationBudget ? "已进入预留验证阶段，正在收尾检查" : "已使用至少 75% 的步骤预算，正在收尾验证"});
           void s.rpc.call("turn/steer", {threadId:s.thread,expectedTurnId:s.turn,
             input:[{type:"text",text:c.validationBudget
-              ? "本步剩余 "+(c.teamBudget-u.totalTokens)+" tokens，已进入预留验证阶段。停止扩展范围，优先运行定向测试和类型检查，只修复新增失败，及时交付结果与未完成项。"
+              ? "本步剩余 "+(c.teamBudget-spent)+" tokens，已进入预留验证阶段。停止扩展范围，优先运行定向测试和类型检查，只修复新增失败，及时交付结果与未完成项。"
               : "Continuum 预算提醒：本步剩余不超过四分之一。请集中完成必要检查并及时交付证据，明确未验证项，不扩展范围。",text_elements:[]}]})
             .catch(() => { /* A completed turn cannot be steered. */ });
         }
