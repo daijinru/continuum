@@ -173,3 +173,125 @@ test("only a test invocation can supply managed test evidence", () => {
   ])
     assert.ok(!isTestCommand(argv));
 });
+
+test("only the post-turn check can use an owner's exact test environment", async (t) => {
+  for (const mode of ["sandbox", "desktop", "revoked", "changed", "cancel"]) {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "ct-trusted-")));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const sandbox = { ...policy, writableRoots: [root] };
+    const events: Observation[] = [];
+    const argv = ["pnpm", "test", "two words"];
+    const calls: any[] = [];
+    const checks = new ProjectChecks(
+      {
+        async call(method, params) {
+          calls.push({ method, params });
+          return { exitCode: 0 };
+        },
+      },
+      {
+        id: "run",
+        workspace: root,
+        instruction: "",
+        reference() {},
+        emit: (e) => events.push(e),
+        requiredTest: {
+          id: "check",
+          command: JSON.stringify(argv),
+          authorize(path) {
+            assert.equal(path, root);
+            return mode === "revoked"
+              ? undefined
+              : {
+                  argv: mode === "changed" ? [...argv, "extra"] : argv,
+                  desktop: mode === "desktop",
+                };
+          },
+        },
+      },
+      sandbox,
+    );
+    await checks.run("model", { argv, desktop: true });
+    assert.deepEqual(calls[0].params.sandboxPolicy, sandbox);
+    assert.equal(events.at(-1)?.data?.requiredId, undefined);
+    const pending = checks.finishTest();
+    if (mode === "cancel") await checks.cancel();
+    await pending;
+    await checks.finishTest();
+    const data = events.at(-1)?.data;
+    assert.equal(data?.requiredId, "check");
+    if (["revoked", "changed"].includes(mode)) {
+      assert.equal(calls.length, 1);
+      assert.equal(data?.blocked, true);
+      continue;
+    }
+    const p = calls[1].params;
+    assert.deepEqual(p.command, argv);
+    assert.equal(p.cwd, root);
+    assert.equal(dirname(p.env.TMPDIR), realpathSync(tmpdir()));
+    assert.equal(existsSync(p.env.TMPDIR), false);
+    assert.deepEqual(
+      p.sandboxPolicy,
+      mode === "desktop"
+        ? { type: "dangerFullAccess" }
+        : { ...sandbox, writableRoots: [root, p.env.TMPDIR] },
+    );
+    assert.equal(data?.passed, mode !== "cancel");
+    assert.equal(calls.length, mode === "cancel" ? 3 : 2);
+    if (mode === "cancel")
+      assert.equal(calls[2].method, "command/exec/terminate");
+  }
+});
+
+test("desktop confirmation is bound to one unused grant, directory and exact argument vector", async (t) => {
+  if (process.platform === "win32") return;
+  const { Store, uid } = await import("../apps/api/src/db.ts");
+  const { desktopReceipt, receiptPath } = await import(
+    "../apps/api/src/desktop-test.ts"
+  );
+  const { setProjectCheck } = await import("../apps/api/src/project-checks.ts");
+  const { spawnSync } = await import("node:child_process");
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "ct-confirm-")));
+  const path = realpathSync(mkdtempSync(join(tmpdir(), "ct-client-")));
+  const db = new Store(home);
+  t.after(() => {
+    db.close();
+    for (const dir of [home, path])
+      rmSync(dir, { recursive: true, force: true });
+  });
+  const project = db.workspace(path);
+  const argv = ["pnpm", "test", "two words"];
+  const register = () =>
+    setProjectCheck(db, project.id, { argv, desktop: true, once: true }).id!;
+  assert.throws(() =>
+    setProjectCheck(db, project.id, { argv, desktop: true, once: false }),
+  );
+  assert.throws(() =>
+    setProjectCheck(db, project.id, {
+      argv: ["sh", "-c", "pnpm test"],
+      once: true,
+    }),
+  );
+  const id = register();
+  const approve = (args: string[]) =>
+    spawnSync(process.execPath, [
+      "scripts/authorize-desktop-test.ts",
+      "--trust-local-code",
+      home,
+      path,
+      "--",
+      ...args,
+    ]);
+  assert.notEqual(approve([...argv, "extra"]).status, 0);
+  assert.equal(existsSync(receiptPath(home, id)), false);
+  const ok = approve(argv);
+  assert.equal(ok.status, 0, ok.stderr.toString());
+  const raw = JSON.stringify(argv);
+  assert.equal(desktopReceipt(home, id, path, raw), true);
+  assert.equal(desktopReceipt(home, id, home, raw), false);
+  assert.equal(desktopReceipt(home, id, path, raw + " "), false);
+  assert.equal(desktopReceipt(home, uid(), path, raw), false);
+  setProjectCheck(db, project.id, { revoke: id });
+  assert.equal(existsSync(receiptPath(home,id)),false);
+  assert.equal(desktopReceipt(home, register(), path, raw), false);
+});

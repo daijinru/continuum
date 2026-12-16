@@ -74,6 +74,7 @@ export async function checkCodex() {
 type Session = {
   rpc: Rpc;
   checks?: ProjectChecks;
+  testing?: boolean;
   budgetState?: "warned" | "stopping";
   delivered?: boolean;
   c: Context;
@@ -283,6 +284,7 @@ export class CodexAdapter implements AgentAdapter {
       s.checks?.output(a);
       return;
     }
+    if(s.testing)return;
     const turn = method === "turn/started" || method === "turn/completed" ? a.turn?.id : a.turnId;
     // Notifications may precede the response or belong to another turn on a
     // resumed thread. Only this request's turn/start response identifies it.
@@ -528,29 +530,36 @@ export class CodexAdapter implements AgentAdapter {
       const { turn } = a as TurnCompletedNotification;
       if (s.turn && s.turn !== turn.id) return;
       c.reference(s.thread, turn.id);
-      s.ended = true;
-      const type = {
-        completed: "run.completed",
-        failed: "run.failed",
-        interrupted: "run.interrupted",
-        inProgress: "system.disconnected",
-      }[turn.status];
-      c.emit({
-        key: "end:" + turn.id,
-        type: s.budgetState === "stopping" ? "run.interrupted" : type,
-        title: s.budgetState === "stopping" ? "已达到本步协作预算，Codex 已停止，验证尚未完成" : redact(
-          turn.error?.message ||
-            {
-              completed: "本轮执行完成",
-              failed: "执行失败",
-              interrupted: "执行已中断",
-              inProgress: "完成状态待核对",
-            }[turn.status],
-        ),
-        method,
-        data: { status: turn.status },
-      });
-      s.rpc.close();
+      const complete = () => {
+        if(s.ended || s.rpc.closed)return;
+        s.ended = true;
+        const type = {
+          completed: "run.completed",
+          failed: "run.failed",
+          interrupted: "run.interrupted",
+          inProgress: "system.disconnected",
+        }[turn.status];
+        c.emit({
+          key: "end:" + turn.id,
+          type: s.budgetState === "stopping" ? "run.interrupted" : type,
+          title: s.budgetState === "stopping" ? "已达到本步协作预算，Codex 已停止，验证尚未完成" : redact(
+            turn.error?.message ||
+              {
+                completed: "本轮执行完成",
+                failed: "执行失败",
+                interrupted: "执行已中断",
+                inProgress: "完成状态待核对",
+              }[turn.status],
+          ),
+          method,
+          data: { status: turn.status },
+        });
+        s.rpc.close();
+      };
+      if(turn.status==="completed" && s.budgetState!=="stopping" && c.requiredTest && s.checks) {
+        s.testing=true;
+        void s.checks.finishTest().then(complete,()=>s.rpc.close());
+      } else complete();
       return;
     }
     if (method === "turn/plan/updated") {
@@ -716,6 +725,13 @@ export class CodexAdapter implements AgentAdapter {
   async interrupt(id: string) {
     const s = this.sessions.get(id);
     if (!s?.thread || !s.turn) throw Error("当前无法中断");
+    if(s.testing) {
+      s.ended=true;
+      await s.checks?.cancel()?.catch(()=>{});
+      s.c.emit({key:"end:"+s.turn,type:"run.interrupted",title:"项目验收已取消"});
+      s.rpc.close();
+      return;
+    }
     await s.checks?.cancel()?.catch(() => {});
     await s.rpc.call("turn/interrupt", { threadId: s.thread, turnId: s.turn });
   }

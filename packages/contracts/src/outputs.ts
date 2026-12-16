@@ -255,6 +255,7 @@ export const outputs: Record<string, ZodTypeAny> = {
   }),
   "PATCH /settings": cfg.extend({ provider: mainBotView.shape.provider }),
   "POST /workspaces": workspace,
+  "POST /workspaces/:id/check": z.union([row({id}),row({revoked:z.literal(true)})]),
   "POST /workspaces/choose-folder": row({ path: str }),
   "PATCH /workspaces/:id": row({ id, enabled: z.boolean() }),
   "GET /goals": z.array(goal.extend({

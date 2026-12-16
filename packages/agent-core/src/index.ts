@@ -60,6 +60,12 @@ export type TokenCounts = { input: number; cachedInput?: number; output: number;
 export type Workload = "light" | "standard" | "deep";
 export type ModelSelection = { model?: string; effort?: string; fallback?: boolean };
 export type Context = {
+  requiredTest?: {
+    id: string;
+    command?: string;
+    desktop?: boolean;
+    authorize: (path: string) => {argv:string[]; desktop:boolean} | undefined;
+  };
   imageUrls?: string[];
   workload?: Workload;
   selection?: (choice: ModelSelection) => void;

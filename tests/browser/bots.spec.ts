@@ -750,6 +750,8 @@ test("a blocked project check remains visible on a collapsed team card", async (
     await card.getByRole("button",{name:/团队协作/}).click();
     for(let i=0;i<3;i++)await server.worker.tick();
     await expect(card.getByRole("status")).toContainText("验收受阻");
+    await expect(card.getByRole("status")).toContainText("pnpm test");
+    await expect(card.getByRole("status")).toContainText("已授权项目");
     await expect(page.locator('.chat-message[data-kind="problem"]')).toContainText("验收受阻");
     expect(await card.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
     await page.reload();

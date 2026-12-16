@@ -1,3 +1,5 @@
+import { desktopReceipt } from "./desktop-test.ts";
+import { revokeProjectCheck, setProjectCheck } from "./project-checks.ts";
 import { memoryManager } from "./memory-manager.ts";
 import { correctProjectMatch, projectMatchDetail } from "./project-memory-uses.ts";
 import { requestLanguage, say } from "./language.ts";
@@ -403,7 +405,15 @@ export async function createServer(
     service: { instance, canRestart: !!options.restart, canChooseFolder: process.platform === "darwin" },
     bots: listBots(db).map(({id,name,automatic})=>({id,name,automatic})),
     usage: workspaceUsage(db),
-    workspaces: db.projects(),
+    workspaces: db.projects().map(w=>{
+      const check=db.one(`SELECT id,argv,desktop,once_only,
+      EXISTS(SELECT 1 FROM team_checks t WHERE t.check_id=c.id) claimed,
+      EXISTS(SELECT 1 FROM team_checks t JOIN main_messages m ON m.origin='plan:'||t.root
+        WHERE t.check_id=c.id) finished
+      FROM project_checks c WHERE workspace_id=?`,w.id);
+      if(check?.desktop) check.trusted=desktopReceipt(db.home,check.id,w.path,check.argv);
+      return {...w,check};
+    }),
     connections: db.all("SELECT * FROM agent_connections"),
     worker: worker.lastTick,
     db: db.home,
@@ -426,10 +436,12 @@ export async function createServer(
     const { path, name } = z.object({ path: line, name: line.max(160).optional() }).strict().parse(body);
     return db.tx(() => db.workspace(path, name));
   });
+  post("/workspaces/:id/check", ({id,body})=>db.tx(()=>setProjectCheck(db,id,body)));
   route("PATCH", "/workspaces/:id", ({ id, body }) => {
     const { enabled } = z.object({ enabled: z.boolean() }).strict().parse(body);
     db.must("SELECT * FROM workspaces WHERE id=?", id);
     db.run("UPDATE workspaces SET enabled=? WHERE id=?", Number(enabled), id);
+    if(!enabled)revokeProjectCheck(db,id);
     return { id, enabled };
   });
   get("/goals", ({ q }) =>

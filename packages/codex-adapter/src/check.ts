@@ -1,5 +1,6 @@
 import { lstatSync, mkdtempSync, realpathSync } from "node:fs";
 import { rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { stripVTControlCharacters } from "node:util";
@@ -55,6 +56,12 @@ export const checkTool = {
   },
 } satisfies DynamicToolSpec;
 
+// Preserve the assertion even when the runner ends with timing and cache tips.
+function failureSummary(log: string) {
+  const at = log.search(/AssertionError|Expected:|Error:|FAIL\s/);
+  return at < 0 ? log.slice(-900) : log.slice(at, at + 900);
+}
+
 function reply(text: string, success = false) {
   return { success, contentItems: [{ type: "inputText", text }] };
 }
@@ -90,6 +97,7 @@ export class ProjectChecks {
   private policy: Extract<SandboxPolicy, { type: "workspaceWrite" }>;
   private active?: string;
   private cancelled = false;
+  private finishing = false;
   private calls = new Set<string>();
   private tail = Buffer.alloc(0);
   private truncated = false;
@@ -124,10 +132,59 @@ export class ProjectChecks {
       );
   }
 
-  async run(callId: string, args: unknown) {
+  // The dynamic tool has no route to the owner-only policy, even when its
+  // arguments are identical. The adapter triggers this once after turn end.
+  run(callId: string, args: unknown) {
+    return this.execute(callId, args);
+  }
+
+  async finishTest() {
+    if (this.finishing) return;
+    this.finishing = true;
+    const test = this.context.requiredTest;
+    if (!test || this.cancelled || this.context.withdrawalRequested?.()) return;
+    try {
+      const grant = test.authorize(this.context.workspace);
+      if (
+        grant &&
+        JSON.stringify(grant.argv) === test.command &&
+        (!grant.desktop ||
+          (this.policy.writableRoots.length === 1 &&
+            this.policy.writableRoots[0] === this.context.workspace))
+      ) {
+        await this.execute(
+          randomUUID(),
+          { argv: grant.argv },
+          { id: test.id, desktop: grant.desktop },
+        );
+        return;
+      }
+    } catch {
+      // Directory changes and expired authorizations must fail closed.
+    }
+    this.context.emit({
+      key: "required-blocked",
+      type: "team.activity",
+      title: "项目验收受阻，请核对项目目录与测试授权",
+      data: {
+        managedCheck: true,
+        checkId: "required:" + test.id,
+        requiredId: test.id,
+        blocked: true,
+        passed: false,
+      },
+    });
+  }
+
+  private async execute(
+    callId: string,
+    args: unknown,
+    required?: { id: string; desktop: boolean },
+  ) {
     const argv =
       args && typeof args === "object" && "argv" in args ? args.argv : null;
     if (
+      (!required && this.finishing) ||
       !callId ||
       this.calls.has(callId) ||
       this.active ||
@@ -156,20 +213,32 @@ export class ProjectChecks {
     this.context.emit({
       key: "checking:" + processId,
       type: "team.activity",
-      title: "正在运行项目检查，等待进程结束",
+      title: required
+        ? "正在自动运行项目验收测试"
+        : "正在运行项目检查，等待进程结束",
     });
     let exitCode: number | undefined;
     let diagnostic = "";
     let scratch: ReturnType<typeof scratchDirectory> | undefined;
     try {
-      scratch = scratchDirectory(this.context.workspace);
+      scratch = scratchDirectory(
+        required ? realpathSync(tmpdir()) : this.context.workspace,
+      );
+      const sandboxPolicy: SandboxPolicy = !required
+        ? this.policy
+        : required.desktop
+          ? { type: "dangerFullAccess" }
+          : {
+              ...this.policy,
+              writableRoots: [this.context.workspace, scratch.path],
+            };
       const result = await this.rpc.call(
         "command/exec",
         {
           processId,
           command: argv,
           cwd: this.context.workspace,
-          sandboxPolicy: this.policy,
+          sandboxPolicy,
           streamStdoutStderr: true,
           disableOutputCap: true,
           timeoutMs: 600000,
@@ -206,17 +275,33 @@ export class ProjectChecks {
             ? "未能确认结果"
             : "失败";
     const passed = !this.cancelled && exitCode === 0;
-    const title =
-      "项目检查" + status + " · " + Math.ceil(elapsedMs / 1000) + "s";
+    const label =
+      (required ? "预设测试" : "项目检查") +
+      status +
+      " · " +
+      Math.ceil(elapsedMs / 1000) +
+      "s";
     const command = maskSecrets(JSON.stringify(argv)).slice(0, 480);
     const log = maskSecrets(
       stripVTControlCharacters(this.tail.toString()),
     ).trim();
+    const counts =
+      required &&
+      passed &&
+      log.match(/^\s*Tests\s+(\d+) passed(?:\s*\|\s*(\d+) skipped)?/m);
+    const title = counts
+      ? label +
+        " · " +
+        counts[1] +
+        " 项通过" +
+        (counts[2] ? "，" + counts[2] + " 项跳过" : "")
+      : label;
     const blocked =
       !passed &&
-      /\b(?:EACCES|EPERM|EROFS|ENOSPC|ENETUNREACH)\b|operation not permitted|permission denied/i.test(
-        log + " " + diagnostic,
-      );
+      (exitCode == null ||
+        /\b(?:EACCES|EPERM|EROFS|ENOSPC|ENETUNREACH)\b|operation not permitted|permission denied/i.test(
+          log + " " + diagnostic,
+        ));
     const checkType = isTestCommand(argv) ? "test" : "other";
     const checkId = createHash("sha256")
       .update(JSON.stringify(argv))
@@ -232,6 +317,11 @@ export class ProjectChecks {
         elapsedMs,
         managedCheck: true,
         checkId,
+        ...(required && {
+          requiredId: required.id,
+          desktop: required.desktop,
+          ...(!passed && { failure: failureSummary(diagnostic || log) }),
+        }),
         checkType,
         blocked,
       },
@@ -242,6 +332,9 @@ export class ProjectChecks {
         title,
         "exitCode=" + (exitCode ?? "unknown"),
         diagnostic,
+        blocked
+          ? "检查受环境限制。不要包装同一命令重复尝试。保留阻断证据，继续其他独立验证，交由用户配置所需的测试权限。"
+          : "",
         this.truncated || log.length > limit
           ? "[log truncated, inspect specific failures if needed]"
           : "",

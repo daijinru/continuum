@@ -1,3 +1,4 @@
+import { ProjectTest } from "./ProjectTest.tsx";
 import { msg, serviceLabel, connectionDetail } from "./i18n.ts";
 import { ChatMemory } from "./ChatMemory.tsx";
 import { ProjectFolder } from "./ProjectFolder.tsx";
@@ -618,7 +619,8 @@ function settingsGroups(d: Data, notice: (message: string) => void, appearance: 
         {d.workspaces.map((w: Data) => (
           <div className="listrow" key={w.id}>
             <div className="grow"><strong>{w.name}</strong><div><code>{w.path}</code></div>
-              <small>{w.enabled ? msg("Assignments affected by disabling: {0}", w.affected) : msg("Disabled. Linked assignments are retained.")}</small></div>
+              <small>{w.enabled ? msg("Assignments affected by disabling: {0}", w.affected) : msg("Disabled. Linked assignments are retained.")}</small>
+              {!!w.enabled && <ProjectTest project={w} home={d.db} />}</div>
             <Action
               run={() =>
                 api("/workspaces/" + w.id, { enabled: !w.enabled }, "PATCH")
