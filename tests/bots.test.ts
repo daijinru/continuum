@@ -2419,3 +2419,20 @@ test("very long member reports retain the final caveat and mask secrets before s
   assert.match(result.body,/未覆盖海外样本/);
   assert.ok(result.body.length<33000);
 });
+
+test("research progress survives a restart without becoming an editor handoff", async t=>{
+  const f=await researchTeam(t);
+  const run=f.runs[0];
+  run.emit({key:"first",type:"agent.message",title:"已核对 4 份问卷",data:{phase:"commentary"}});
+  run.emit({key:"second",type:"agent.message",title:"已核对 8 份问卷，尚缺访谈。 password=never-share",data:{phase:"commentary"}});
+  run.emit({key:"private",type:"agent.message",title:"另行通知",data:{phase:"commentary",delivery:"async"}});
+  run.emit({key:"stop",type:"run.interrupted",title:"已中断"});
+  await f.restart();
+  await f.api.worker.tick();
+  assert.equal(f.runs.length,1);
+  const rows=await f.request("/conversation");
+  const problem=rows.find((m:any)=>m.kind==="problem");
+  assert.match(problem.body,/阶段成果.*调研.*8 份问卷/);
+  assert.doesNotMatch(problem.body,/never-share|另行通知|4 份问卷/);
+  assert.equal(rows.find((m:any)=>m.team).team[0].status,"interrupted");
+});

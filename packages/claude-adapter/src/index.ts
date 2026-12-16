@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { delimiter, isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline";
 import { promisify } from "node:util";
+import { maskSecrets } from "../../agent-core/src/index.ts";
 import type {
   AgentAdapter,
   Context,
@@ -325,10 +326,21 @@ export class ClaudeAdapter implements AgentAdapter {
         if (c.teamStep) c.emit({ key: "activity:" + ++activity, type: "team.activity",
           title: "Claude Code 正在重试请求" });
       }
-      // Show only a fixed label. Never forward assistant text, tool arguments or results.
+      // Accept only a deliberately published, single-line checkpoint. Ignore drafts and private blocks.
       if (c.teamStep === "work" && event.type === "assistant" && Array.isArray(event.message?.content)) {
         const tool = event.message.content.find((part: { type?: string } | null) => part?.type === "tool_use");
         const messageId = event.message.id;
+        if (typeof messageId === "string" && messageId) {
+          for (const part of event.message.content) {
+            if (part?.type !== "text" || typeof part.text !== "string") continue;
+            const note = /^阶段成果[：:][ \t]*([^\r\n]+)$/u.exec(part.text.trim())?.[1]?.trim();
+            if (note) {
+              c.emit({key:"checkpoint:"+messageId,type:"team.checkpoint",
+                title:maskSecrets(note).slice(0,480)});
+              break;
+            }
+          }
+        }
         const usage = counts(event.message);
         // One assistant message may arrive in multiple content blocks.
         // The result event remains the sole source of recorded usage.
