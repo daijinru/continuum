@@ -76,7 +76,8 @@ type Session = {
   rpc: Rpc;
   checks?: ProjectChecks;
   testing?: boolean;
-  budgetState?: "warned" | "stopping";
+  budgetState?: "warned" | "finishing" | "stopping";
+  stopExploration?: boolean;
   delivered?: boolean;
   c: Context;
   thread?: string;
@@ -320,6 +321,12 @@ export class CodexAdapter implements AgentAdapter {
     if (request) {
       if (method === "item/tool/call" && s.checks && s.turn && a.turnId === s.turn &&
           a.tool === checkTool.name && !a.namespace && typeof a.callId === "string") {
+        if (s.budgetState === "finishing" || s.budgetState === "stopping") {
+          void s.rpc.send({id:p.id,result:{success:false,contentItems:[
+            {type:"inputText",text:"已进入交卷阶段，停止新增检查，明确报告未验证项。"},
+          ]}}).catch(() => s.rpc.close());
+          return;
+        }
         void s.checks.run(a.callId,a.arguments).then(result => {
           if (!s.ended) return s.rpc.send({id:p.id,result});
         }).catch(() => s.rpc.close());
@@ -488,9 +495,18 @@ export class CodexAdapter implements AgentAdapter {
       const spent = u ? u.totalTokens - (c.threadBaseline ?? 0) : 0;
       if (u && c.teamBudget && s.turn && turnId === s.turn && !s.delivered &&
           Number.isSafeInteger(u.totalTokens) && s.budgetState !== "stopping") {
+        const reader = c.teamStep === "work" && c.folders?.every(f=>!f.writable);
+        const reserve = reader ? c.teamBudget * 0.3 : Math.min(64_000, c.teamBudget * 0.1);
         if (spent >= c.teamBudget) {
           s.budgetState = "stopping";
           void this.interrupt(c.id).catch(() => s.rpc.close());
+        } else if (c.teamStep === "work" && s.budgetState !== "finishing" && spent >= c.teamBudget - reserve) {
+          s.budgetState = "finishing";
+          c.emit({key:"finish",type:"team.activity",title:"已预留交卷用量，正在整理证据与缺口"});
+          void s.rpc.call("turn/steer", {threadId:s.thread,expectedTurnId:s.turn,
+            input:[{type:"text",text:"现在直接按原格式交卷。停止工具调用，列明已核实依据和未验证项，证据不足不得通过。",text_elements:[]}]})
+            .then(()=>{ if (reader) s.stopExploration = true; })
+            .catch(()=>{ /* The final answer may already be in flight. */ });
         } else if (!s.budgetState && spent >= c.teamBudget - (c.validationBudget ?? c.teamBudget * 0.25)) {
           s.budgetState = "warned";
           c.emit({key:"budget-warning",type:"team.activity",title:c.validationBudget ? "已进入预留验证阶段，正在收尾检查" : "已使用至少 75% 的步骤预算，正在收尾验证"});
@@ -562,7 +578,7 @@ export class CodexAdapter implements AgentAdapter {
               }[turn.status],
           ),
           method,
-          data: { status: turn.status },
+          data: { status: turn.status, ...(s.budgetState === "stopping" && {budgetStop:true}) },
         });
         s.rpc.close();
       };
@@ -590,6 +606,13 @@ export class CodexAdapter implements AgentAdapter {
     else if (method === "item/completed") s.items.delete(item.id);
     const key = method + ":" + item.id;
     if (method === "item/started") {
+      // Native tools run inside Codex. Stop a reader that ignores the
+      // finish steer, never interrupt a writer in the middle of an edit.
+      if (s.stopExploration && !s.delivered && s.turn === a.turnId && s.budgetState === "finishing" &&
+          ["commandExecution","mcpToolCall","webSearch","dynamicToolCall"].includes(item.type)) {
+        s.budgetState = "stopping";
+        void this.interrupt(c.id).catch(() => s.rpc.close());
+      }
       if (item.type === "commandExecution")
         c.emit({
           key,

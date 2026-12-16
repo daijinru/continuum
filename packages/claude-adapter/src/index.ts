@@ -248,12 +248,18 @@ export class ClaudeAdapter implements AgentAdapter {
   }
 
   async start(c: Context) {
-    const input = userMessage(c);
+
     const extra = c.folders?.filter(f=>f.path!==c.workspace).map(f=>f.path) ?? [];
     const readOnly = c.folders && !c.folders.some(f=>f.writable);
     if (c.folders && (!c.folders.some(f=>f.path===c.workspace) ||
       c.folders.some(f=>f.writable) && c.folders.some(f=>!f.writable)))
       throw Error("Unsupported Claude folder permissions");
+    // Repeated input grows on each tool round. Bound read-only exploration
+    // independently of the live token guard. Writers may be mid-edit.
+    const rounds = readOnly && c.teamStep === "work" && c.teamBudget
+      ? Math.max(1, Math.min(12, Math.floor(c.teamBudget / 36_000))) : 0;
+    const input = rounds ? userMessage({ ...c, instruction: c.instruction +
+      "\n只读探索最多 " + rounds + " 轮。合并独立读取，提前交卷，最后一轮只输出结论与缺口，禁止再调用工具。" }) : userMessage(c);
     const id = c.thread || randomUUID();
     if (c.beforeTurnStart ? !c.beforeTurnStart() : c.withdrawalRequested?.()) {
       c.emit({
@@ -274,6 +280,7 @@ export class ClaudeAdapter implements AgentAdapter {
         "--output-format",
         "stream-json",
         "--verbose",
+        ...(rounds ? ["--max-turns", String(rounds)] : []),
         "--tools",
         c.teamStep === "report" && readOnly ? "" : readOnly ? "Read,Glob,Grep" : "Read,Glob,Grep,Edit,Write",
         ...(extra.length ? ["--add-dir", ...extra] : []),
@@ -384,6 +391,12 @@ export class ClaudeAdapter implements AgentAdapter {
       if (result) {
         const usage = counts(result);
         if (usage) c.threadUsage?.(id, usage);
+        if (rounds && result.subtype === "error_max_turns") {
+          c.emit({ key: "round-limit", type: "run.interrupted",
+            title: "只读探索已到轮次上限，尚未交卷",
+            data: { budgetStop: true } });
+          return;
+        }
         const model = Object.keys(result.modelUsage ?? {})[0];
         if (model) c.selection?.({ model });
       }
