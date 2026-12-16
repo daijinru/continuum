@@ -530,6 +530,9 @@ export class ProjectChecks {
         blocked,
       },
     });
+    const comparison = !required && !blocked && exitCode === 1 && checkType === "test"
+      ? this.context.checkComparison?.(checkId)
+      : undefined;
     // Only shorten what the model sees. Each check already has its own
     // receipt, including the fingerprint used by baseline comparison.
     const limit = batch ? (passed ? (counts ? 0 : 100) : 560) : passed ? 360 : 1800;
@@ -540,6 +543,7 @@ export class ProjectChecks {
       [
         title,
         "exitCode=" + (exitCode ?? "unknown"),
+        comparison,
         diagnostic,
         blocked
           ? "检查受环境限制。不要包装同一命令重复尝试。保留阻断证据，继续其他独立验证，交由用户配置所需的测试权限。"
