@@ -128,6 +128,35 @@ export function checkEvidence(
   };
 }
 
+// A hint for the running member only. The owner check runs after hand-in
+// and the independent verdict is still required by assess().
+export function checkProgress(db: Store, run: string, previous?: string) {
+  const evidence = checkEvidence(db, run, previous);
+  if (!evidence.lastChange) return;
+  // A required receipt from an earlier attempt can only be replaced by
+  // the owner. Do not ask a repair worker to launch the reserved command.
+  const local = evidence.checks.filter(c=>!c.requiredId);
+  if (local.some(c=>c.blocked)) return "blocked";
+  if (local.some(c=>!c.passed || c.exitCode!==0)) return "failed";
+  if (!local.some(c=>c.checkType==="test" && c.run===run && c.seq>evidence.lastChange) ||
+      local.some(c=>c.seq<=evidence.lastChange)) return "stale";
+  return "current";
+}
+
+// Member reports precede the owner check. Use the active implementation
+// and the pinned receipt, including retries, to resolve that timing gap.
+export function requiredCheckProgress(db: Store, gate: Row, tasks: Row[]) {
+  const id = db.one("SELECT check_id FROM team_checks WHERE root=?",gate.root)?.check_id;
+  if (!id) return;
+  const source = tasks.find(t=>t.task_key===(gate.repair ?? gate.developer));
+  if (!source?.run || source.status!=="succeeded") return;
+  const evidence = checkEvidence(db,source.run,undefined,id,gate.root);
+  const latest = evidence.checks.find(c=>c.requiredId===id);
+  if (!latest || latest.seq<=evidence.lastChange) return "missing";
+  if (latest.blocked) return "blocked";
+  return latest.passed && latest.exitCode===0 ? "passed" : "failed";
+}
+
 export function assess(db: Store, gate: Row, tasks: Row[]) {
   const original = tasks.find((t) => t.task_key === gate.developer);
   const developer = gate.repair
@@ -137,14 +166,14 @@ export function assess(db: Store, gate: Row, tasks: Row[]) {
     (t) => t.task_key === (gate.recheck ?? gate.reviewer),
   );
   const review = reviewDecision(reviewer?.reply ?? "");
+  const requiredId = db.one("SELECT check_id FROM team_checks WHERE root=?", gate.root)?.check_id;
   const evidence =
     developer?.run &&
     checkEvidence(
       db,
       developer.run,
       gate.repair ? original?.run : undefined,
-      db.one("SELECT check_id FROM team_checks WHERE root=?", gate.root)
-        ?.check_id,
+      requiredId,
       gate.root,
     );
   if (evidence?.blocked || review.decision === "受阻")
@@ -184,7 +213,9 @@ export function assess(db: Store, gate: Row, tasks: Row[]) {
   return {
     state: "passed",
     reason:
-      say("Verified by a managed test and independent review.") +
+      (requiredId
+        ? say("Verified. The required check ran and passed after hand-in. Independent review passed.")
+        : say("Verified by a managed test and independent review.")) +
       (evidence.checks.some((c: Row) => c.baseline)
         ? " " +
           say("An auxiliary test still has the same pre-existing failure.")

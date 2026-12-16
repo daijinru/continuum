@@ -1755,8 +1755,10 @@ test("a required test stays pinned across repair and cannot be replaced by other
       data:{managedCheck:true,checkType:"test",exitCode:0,passed:true,requiredId,checkId:"required:"+requiredId}});
     check(dev,id);
     accountTeam(dev,50000);
-    finish(dev,"开发完成");
+    finish(dev,"开发完成，预设检查待运行");
     await f.api.worker.tick();
+    assert.equal(teamInput(f.runs[1]).requiredCheck,"passed");
+    assert.match(f.runs[1].instruction,/优先于成员交卷时的旧描述/);
     assert.equal(f.runs[1].requiredTest,undefined);
     accountTeam(f.runs[1],30000);
     finish(f.runs[1],"验收结论：返修｜已复现窗口覆盖");
@@ -1774,9 +1776,11 @@ test("a required test stays pinned across repair and cannot be replaced by other
     checkReceipt(fix,"other",0);
     finish(fix,"已修复");
     await f.api.worker.tick();
+    assert.equal(teamInput(f.runs[3]).requiredCheck,outcome==="pass"?"passed":"missing");
     finish(f.runs[3],"验收结论：通过");
     await f.api.worker.tick();
     const ack=(await f.request("/conversation")).find((r:any)=>r.team);
+    if(outcome==="pass") assert.match(ack.verification.reason,/预设检查已执行并通过/);
     assert.equal(ack.team[0].acceptance,"项目验收通过");
     assert.equal(ack.verification.state,outcome==="pass"?"passed":"missing");
   }
@@ -2532,4 +2536,34 @@ test("read-only research, summaries and older plans have bounded allocations",as
   assert.equal(teamAllocation("standard",true,false,false),200000);
   assert.equal(teamAllocation(undefined,true,false,false),240000);
   assert.equal(teamAllocation("complex",true,true,false),48000);
+});
+
+test("progress follows completed edits and fresh checks without certifying delivery",async t=>{
+  const f=await developmentTeam(t);
+  const c=f.runs[0];
+  const edit=()=>c.emit({key:uid(),type:"file.changed",title:"edit",data:{status:"completed"}});
+  const check=(command:string,exitCode:number,blocked=false)=>c.emit({
+    key:uid(),type:"team.activity",title:"check",
+    data:{command,exitCode,blocked,passed:exitCode===0,managedCheck:true,
+      checkType:command==="build"?"validation":"test"},
+  });
+  check("suite",0);
+  assert.equal(c.checkProgress?.(),undefined);
+  edit();
+  check("build",0);
+  assert.equal(c.checkProgress?.(),"stale");
+  check("suite",1);
+  assert.equal(c.checkProgress?.(),"failed");
+  check("other",0);
+  assert.equal(c.checkProgress?.(),"failed");
+  check("suite",1,true);
+  assert.equal(c.checkProgress?.(),"blocked");
+  check("suite",0);
+  assert.equal(c.checkProgress?.(),"current");
+  edit();
+  assert.equal(c.checkProgress?.(),"stale");
+  check("suite",0);
+  assert.equal(c.checkProgress?.(),"stale");
+  assert.equal(f.api.db.must("SELECT state FROM team_verifications").state,null);
+  assert.equal(f.runs.length,1);
 });
