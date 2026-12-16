@@ -1,4 +1,5 @@
 export const chinese = {
+  "Evidence remains unverified.": "仍有依据待核实，未确认交付。",
   "Automatic repair skipped. The remaining budget cannot cover both repair and independent recheck.": "剩余额度不足以完成返修和独立复验，未启动自动返修。",
   "Check passed. Too little budget remains for independent recheck.": "补测通过，独立复验剩余额度不足，验收尚未完成。",
   "Run grant changed. Refresh and try again.": "本轮授权已变更，请刷新后重试。",

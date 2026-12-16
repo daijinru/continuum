@@ -197,6 +197,7 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
         ...(t.budget && {budget: t.budget}),
         ...(t.followup && {reserve:t.followup}),
         ...(t.validation && {validation:t.validation}),
+        ...(t.evidence && {evidence:t.evidence}),
         ...(t.correction && {correction:true}),
         ...(t.retryReview && {retryReview:true}),
         ...(t.compactions && {compactions: t.compactions}),

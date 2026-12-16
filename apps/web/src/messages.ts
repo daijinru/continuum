@@ -138,6 +138,7 @@ export const chinese = {
   "Independent read-only steps can run together. Writes run separately.": "独立的只读步骤可并行，写入步骤单独执行。",
   "Bots working together": "Bot 协作中",
   "Team progress": "团队协作",
+  "Additional evidence": "补充依据",
   "Independent recheck": "独立复验",
   "Automatic repair": "自动返修",
   "Remaining allocation {0}": "沿用剩余额度 {0}",

@@ -75,13 +75,15 @@ export function remainingAllocation(
 ): Row | undefined {
   const steps = db.all(
     `SELECT t.task_key,t.goal_id,b.allowance,
-      CASE WHEN t.task_key=c.repair THEN v.developer
+      CASE WHEN t.task_key=e.supply THEN e.contributor WHEN t.task_key=e.verify THEN e.requester
+           WHEN t.task_key=c.repair THEN v.developer
            WHEN t.task_key=c.recheck OR EXISTS(SELECT 1 FROM check_retries cr WHERE cr.review=t.task_key)
            THEN v.reviewer ELSE t.task_key END owner,
       EXISTS(SELECT 1 FROM bot_task_reads ro WHERE ro.task_key=t.task_key) readOnly,
       EXISTS(SELECT 1 FROM bot_task_reports rp WHERE rp.task_key=t.task_key) reportOnly
     FROM bot_tasks t JOIN bot_task_budgets b USING(task_key)
     LEFT JOIN team_verifications v USING(root) LEFT JOIN team_corrections c USING(root)
+    LEFT JOIN team_evidence e USING(root)
     WHERE t.root=(SELECT root FROM bot_tasks WHERE goal_id=?)`,
     goal,
   );

@@ -18,7 +18,7 @@ test("数据库迁移可重复打开，同时只允许一个服务持有数据�
   assert.deepEqual(upgraded.all("SELECT * FROM team_reserves"), []);
   upgraded.close();
   const reopened = new Store(path);
-  assert.equal(reopened.all("SELECT * FROM schema_migrations").length, 67);
+  assert.equal(reopened.all("SELECT * FROM schema_migrations").length, 68);
   reopened.close();
 });
 for (const branch of ["answer text", "run withdrawals"]) {

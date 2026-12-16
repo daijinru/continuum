@@ -775,7 +775,7 @@ test("a blocked project check remains visible on a collapsed team card", async (
   }
 });
 
-test("a correction and recheck share the original team budget on narrow displays", async ({page})=>{
+for (const evidence of [false,true]) test((evidence ? "evidence and recheck" : "a correction and recheck") + " share the original team budget on narrow displays", async ({page})=>{
   const home=mkdtempSync(join(tmpdir(),"team-recheck-"));
   const server=await createServer({home,worker:false,seed:false});
   try {
@@ -793,7 +793,7 @@ test("a correction and recheck share the original team budget on narrow displays
       c.threadUsage?.(c.id,{total:10000,input:9000,output:1000});
       if(c.folders?.[0].writable)c.emit({key:"check",type:"team.activity",title:"项目检查通过",
         data:{command:"pnpm test",managedCheck:true,checkType:"test",exitCode:0,passed:true}});
-      c.emit({key:"reply",type:"agent.message",title:["初步实现","验收结论：返修｜空值出错","已修复空值","验收结论：通过"][attempt++]});
+      c.emit({key:"reply",type:"agent.message",title:(evidence ? ["报告","补证请求：1｜原始依据\n验收结论：待核实｜原始依据","表格第 4 行","验收结论：通过"] : ["初步实现","验收结论：返修｜空值出错","已修复空值","验收结论：通过"])[attempt++]});
       c.emit({key:"end",type:"run.completed",title:"done"});
     };
     const url=await server.app.listen({host:"127.0.0.1",port:0});
@@ -804,7 +804,7 @@ test("a correction and recheck share the original team budget on narrow displays
     await expect(card).toContainText("团队预算 1,440,000");
     for(let i=0;i<5;i++)await server.worker.tick();
     await expect(card.getByRole("status")).toContainText("验收通过");
-    await expect(card).toContainText("自动返修");
+    await expect(card).toContainText(evidence ? "补充依据" : "自动返修");
     await expect(card).toContainText("独立复验");
     await expect(card).toContainText("团队预算 1,440,000");
     await expect(card).toContainText("40,000 token");
