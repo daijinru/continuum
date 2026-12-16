@@ -2114,6 +2114,9 @@ test("review sees the pre-edit assertion, while changed failures and missing cov
       exitCode:1,passed:false,requiredId:dev.requiredTest?.id,
       testsPassed:mode==="fewer"?79:82,testsFailed:1,assertionHash:(mode==="different"?"b":"a").repeat(64)
     }});
+    assert.equal(!!dev.checkComparison?.(mode==="other command"?"other":"suite"),
+      mode==="unchanged" || mode==="missing",mode);
+    assert.equal(dev.checkComparison?.("unrelated"), undefined);
     if(mode!=="missing")checkReceipt(dev,"focused",0);
     finish(dev,"done");
     await f.api.worker.tick();

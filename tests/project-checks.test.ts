@@ -527,7 +527,13 @@ test("a developer batch runs sequentially in the sandbox and retains each result
         deltaBase64: Buffer.from(log).toString("base64") });
       return { exitCode: commands.length === 1 ? 1 : 0 };
     }
-  }, { id: "group", workspace: root, reference() {}, instruction: "", emit: e => events.push(e) },
+  }, { id: "group", workspace: root, reference() {}, instruction: "", emit: e => events.push(e),
+    checkComparison(checkId) {
+      const receipt = events.at(-1)?.data;
+      assert.equal(receipt?.checkId, checkId);
+      assert.equal(receipt?.exitCode, 1);
+      return "开工前已有相同断言失败 · 1 项失败，通过 2 → 2";
+    } },
   { ...policy, writableRoots: [root] });
   const args = { argv: ["pnpm","test"], also: [["pnpm","test","editor"]], desktop: true };
   const result = await checks.run("one", args);
@@ -535,6 +541,7 @@ test("a developer batch runs sequentially in the sandbox and retains each result
   assert.equal(result.success, false);
   const summary = result.contentItems[0].text;
   assert.match(summary, /1\/2.*exitCode=1.*expected 38 to be 29.*2\/2.*27 项通过.*exitCode=0/s);
+  assert.match(summary, /开工前已有相同断言失败/);
   assert.ok(summary.length < 1000);
   const receipts = events.filter(e => e.data?.managedCheck);
   assert.deepEqual(receipts.map(e => e.data?.passed), [false,true]);
