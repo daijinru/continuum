@@ -1,4 +1,6 @@
 export const chinese = {
+  "Automatic repair skipped. The remaining budget cannot cover both repair and independent recheck.": "剩余额度不足以完成返修和独立复验，未启动自动返修。",
+  "Check passed. Too little budget remains for independent recheck.": "补测通过，独立复验剩余额度不足，验收尚未完成。",
   "Run grant changed. Refresh and try again.": "本轮授权已变更，请刷新后重试。",
   "Some checks still need permission.": "仍有检查需要授权，已保留其他检查结果。",
   "Check interrupted. No automatic replay.": "补测中断，未自动重试。",

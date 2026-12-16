@@ -11,9 +11,14 @@ test("数据库迁移可重复打开，同时只允许一个服务持有数据�
   const path = mkdtempSync(join(tmpdir(), "continuum-"));
   const db = new Store(path);
   assert.throws(() => new Store(path));
+  db.run("DROP TABLE team_reserves");
+  db.run("DELETE FROM schema_migrations WHERE version=67");
   db.close();
+  const upgraded = new Store(path);
+  assert.deepEqual(upgraded.all("SELECT * FROM team_reserves"), []);
+  upgraded.close();
   const reopened = new Store(path);
-  assert.equal(reopened.all("SELECT * FROM schema_migrations").length, 66);
+  assert.equal(reopened.all("SELECT * FROM schema_migrations").length, 67);
   reopened.close();
 });
 for (const branch of ["answer text", "run withdrawals"]) {

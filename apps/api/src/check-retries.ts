@@ -1,3 +1,4 @@
+import { insufficientBudget } from "./team-budget.ts";
 import { createHash } from "node:crypto";
 import type {
   Context,
@@ -329,7 +330,9 @@ function afterRetry(db: Store, root: string, id: string) {
         ? { state: "failed", reason: say("The repeated check failed.") }
         : {
             state: "missing",
-            reason: say("Check passed. Independent review is still required."),
+            reason: reviewer && insufficientBudget(reviewer)
+              ? say("Check passed. Too little budget remains for independent recheck.")
+              : say("Check passed. Independent review is still required."),
           },
     );
     return;

@@ -2015,3 +2015,79 @@ test("repair reuses a bounded, scoped digest and recheck gets fresh evidence aft
   assert.equal(updated.repair,"fixed export");
   assert.doesNotMatch(JSON.stringify(updated),/TS2339/);
 });
+
+test("reviewed development protects first-run limits and carries every unused token across restarts",async t=>{
+  const f=await developmentTeam(t);
+  const dev=f.runs[0];
+  assert.equal(dev.teamBudget,960000);
+  assert.equal(dev.validationBudget,240000);
+  assert.match(dev.instruction,/720000.*定向测试/);
+  accountTeam(dev,813343);
+  checkReceipt(dev,"initial",0);
+  finish(dev,"complete");
+  await f.restart();
+  await f.api.worker.tick();
+  const review=f.runs[1];
+  assert.equal(review.teamBudget,160000);
+  assert.equal(review.validationBudget,undefined);
+  assert.match(review.instruction,/80000 给复验/);
+  accountTeam(review,160000);
+  finish(review,"验收结论：返修｜空值错误");
+  await f.restart();
+  await f.api.worker.tick();
+  const fix=f.runs[2];
+  assert.equal(fix.teamBudget,386657);
+  assert.equal(fix.validationBudget,154663);
+  assert.match(fix.instruction,/231994.*154663/);
+  accountTeam(fix,300000);
+  checkReceipt(fix,"retest",0);
+  finish(fix,"fixed");
+  await f.api.worker.tick();
+  const again=f.runs[3];
+  assert.equal(again.teamBudget,80000);
+  assert.equal(workspacePolicy(again).type,"readOnly");
+  accountTeam(again,58000);
+  finish(again,"验收结论：通过");
+  await f.api.worker.tick();
+  const row=(await f.request("/conversation")).find((r:any)=>r.team);
+  assert.equal(row.verification.state,"passed");
+  assert.deepEqual(row.team.map((s:any)=>[s.budget,s.reserve,s.validation]),[
+    [1200000,240000,240000],[240000,80000,undefined],
+    [386657,undefined,154663],[80000,undefined,undefined]]);
+  assert.equal(row.team.reduce((n:number,s:any)=>n+s.usage.total,0),1331343);
+});
+
+test("late final usage cannot fund a repair without enough room for verification and recheck",async t=>{
+  for(const [writer,reader] of [[813343,236110],[1080001,62000],[1080000,192000]]){
+    const f=await developmentTeam(t);
+    accountTeam(f.runs[0],writer);
+    checkReceipt(f.runs[0],"initial",0);
+    finish(f.runs[0],"done");
+    await f.api.worker.tick();
+    accountTeam(f.runs[1],reader);
+    finish(f.runs[1],"验收结论：返修｜复现失败");
+    await f.api.worker.tick();
+    if(writer===1080000){
+      assert.equal(f.runs[2].teamBudget,120000);
+      assert.equal(f.runs[2].validationBudget,48000);
+    }else{
+      assert.equal(f.runs.length,2);
+      const ack=(await f.request("/conversation")).find((r:any)=>r.team);
+      assert.equal(ack.verification.state,"failed");
+      assert.match(ack.verification.reason,/额度不足/);
+    }
+  }
+});
+
+test("a successful permission retry does not start an underfunded reviewer",async t=>{
+  const {f,card,path,payload}=await blockedDelivery(t,236110);
+  f.api.retries.execute=async c=>c.emit({key:"pass",type:"team.activity",title:"passed",
+    data:{managedCheck:true,requiredId:c.requiredTest!.id,passed:true,exitCode:0}});
+  await f.request(path,payload);
+  await new Promise(resolve=>setImmediate(resolve));
+  await f.api.worker.tick();
+  assert.equal(f.runs.length,2);
+  const ack=await card();
+  assert.equal(ack.verification.state,"missing");
+  assert.match(ack.verification.reason,/复验剩余额度不足/);
+});

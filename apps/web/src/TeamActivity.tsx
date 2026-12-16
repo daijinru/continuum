@@ -8,7 +8,7 @@ import "./team-activity.css";
 type Usage = { provisional?: boolean; total: number; input: number | null; output: number | null; cachedInput: number | null };
 const format = (n: number | null) => n == null ? msg("Not reported") : n.toLocaleString(locale());
 type LiveCheck = { environment:string; checkStarted:string };
-type Step = { liveCheck?:LiveCheck; retryReview?:boolean; acceptance?:string; correction?:boolean; budget?: number; progress?: string; compactions?: number; usage?: Usage | null; name: string; stage: number; description: string; status: string; run: string | null };
+type Step = { reserve?:number; validation?:number; liveCheck?:LiveCheck; retryReview?:boolean; acceptance?:string; correction?:boolean; budget?: number; progress?: string; compactions?: number; usage?: Usage | null; name: string; stage: number; description: string; status: string; run: string | null };
 const active = (s: Step) => s.status === "running" || s.status === "starting";
 const pending = (s: Step) => ["waiting", "queued", "dispatching"].includes(s.status);
 
@@ -103,6 +103,9 @@ export function TeamActivity({ steps, root, verification }: { steps: Step[]; roo
           </div>}
           {details && <div className="team-usage">
             {step.budget && <span>{msg(step.correction || step.retryReview ? "Remaining allocation {0}" : "Step budget {0}", format(step.budget))}</span>}
+            {!!step.reserve && <span>{msg("First run {0}",format(step.budget!-step.reserve))}</span>}
+            {!!step.reserve && <span>{msg(step.validation ? "Repair reserve {0}" : "Recheck reserve {0}",format(step.reserve))}</span>}
+            {!!step.validation && <span>{msg("Of this run, {0} for checks",format(step.validation))}</span>}
             {step.usage ? <>
               <span>{msg("Input {0}", format(step.usage.input))}</span>
               <span>{msg("Of which cached {0}", format(step.usage.cachedInput))}</span>

@@ -1,3 +1,4 @@
+import { insufficientBudget, reserveRepairChecks } from "./team-budget.ts";
 import { now, uid, Problem, type Row, type Store } from "./db.ts";
 import { runFolders } from "./bot-folders.ts";
 import { reviewDecision, checkEvidence } from "./team-verification.ts";
@@ -10,7 +11,7 @@ export function eligible(db: Store, t: Row) {
     !t.budget ||
     !Number.isSafeInteger(t.tokens) ||
     t.tokens <= 0 ||
-    t.tokens >= t.budget
+    insufficientBudget(t)
   )
     return false;
   const original = db.one(
@@ -87,6 +88,7 @@ export function reserveStep(
     key,
     source.budget - source.tokens,
   );
+  if(!source.readOnly) reserveRepairChecks(db,key,source.budget-source.tokens);
   return key;
 }
 

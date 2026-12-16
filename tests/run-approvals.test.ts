@@ -55,7 +55,8 @@ require("node:readline").createInterface({input:process.stdin}).on("line", line 
     send({method:"turn/started",params:{threadId:"thread",turn}});
     send({id,result:{turn}});
     if (fs.existsSync("budget-scenario")) {
-      for (const totalTokens of [74,75,90,101,110])
+      const totals=fs.readFileSync("budget-scenario","utf8")==="early" ? [59,60,64,101,110] : [74,75,90,101,110];
+      for (const totalTokens of totals)
         send({method:"thread/tokenUsage/updated", params:{...base, tokenUsage:{total:{inputTokens:totalTokens-4,outputTokens:4,totalTokens}}}});
       return;
     }
@@ -371,5 +372,28 @@ test("Codex steers the active team turn once and interrupts once at the reported
   } finally {
     codex.close();
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+
+test("a repair receives the verification steer before the normal threshold without increasing its hard limit",async t=>{
+  t.mock.property(process, "env", { ...process.env });
+  const root=mkdtempSync(join(tmpdir(),"continuum-reserved-"));
+  installCodex(root);
+  writeFileSync(join(root,"budget-scenario"),"early");
+  process.env.PATH=root+":"+process.env.PATH;
+  const { CodexAdapter }=await import("../packages/codex-adapter/src/index.ts");
+  const codex=new CodexAdapter();
+  const events:string[]=[];
+  try{
+    await codex.start({id:uid(),workspace:root,teamStep:"work",teamBudget:100,validationBudget:40,
+      folders:[{path:root,writable:true}],instruction:"repair",reference(){},
+      emit(e){events.push(e.type+":"+e.title);}});
+    await until(()=>events.some(e=>e.startsWith("run.interrupted")));
+    assert.match(events.join(" "),/预留验证阶段.*已达到本步协作预算/);
+    assert.equal(readFileSync(join(root,"budget-events"),"utf8"),"turn/steer turn;turn/interrupt turn;");
+  }finally{
+    codex.close();
+    rmSync(root,{recursive:true,force:true});
   }
 });

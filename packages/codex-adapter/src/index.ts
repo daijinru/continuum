@@ -483,11 +483,13 @@ export class CodexAdapter implements AgentAdapter {
         if (u.totalTokens >= c.teamBudget) {
           s.budgetState = "stopping";
           void this.interrupt(c.id).catch(() => s.rpc.close());
-        } else if (!s.budgetState && u.totalTokens >= c.teamBudget * 0.75) {
+        } else if (!s.budgetState && u.totalTokens >= c.teamBudget - (c.validationBudget ?? c.teamBudget * 0.25)) {
           s.budgetState = "warned";
-          c.emit({key:"budget-warning",type:"team.activity",title:"已使用至少 75% 的步骤预算，正在收尾验证"});
+          c.emit({key:"budget-warning",type:"team.activity",title:c.validationBudget ? "已进入预留验证阶段，正在收尾检查" : "已使用至少 75% 的步骤预算，正在收尾验证"});
           void s.rpc.call("turn/steer", {threadId:s.thread,expectedTurnId:s.turn,
-            input:[{type:"text",text:"Continuum 预算提醒：本步剩余不超过四分之一。请集中完成必要检查并及时交付证据，明确未验证项，不扩展范围。",text_elements:[]}]})
+            input:[{type:"text",text:c.validationBudget
+              ? "本步剩余 "+(c.teamBudget-u.totalTokens)+" tokens，已进入预留验证阶段。停止扩展范围，优先运行定向测试和类型检查，只修复新增失败，及时交付结果与未完成项。"
+              : "Continuum 预算提醒：本步剩余不超过四分之一。请集中完成必要检查并及时交付证据，明确未验证项，不扩展范围。",text_elements:[]}]})
             .catch(() => { /* A completed turn cannot be steered. */ });
         }
       }

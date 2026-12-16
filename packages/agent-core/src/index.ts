@@ -77,6 +77,7 @@ export type Context = {
   folders?: {path:string; writable:boolean}[];
   managedCommission?: boolean;
   teamBudget?: number;
+  validationBudget?: number;
   teamStep?: "work" | "report";
   instruction: string;
   thread?: string;
