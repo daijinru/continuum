@@ -88,7 +88,7 @@ export const chinese = {
   "Daily at the local time shown. Edit the time in the message.": "每天按本地时间执行，可直接修改消息里的时间。",
   "Parallel task": "并行任务",
   "Next step": "下一步",
-  "Shared project steps run in sequence.": "同一项目按顺序执行。",
+  "Independent read-only steps can run together. Writes run separately.": "独立的只读步骤可并行，写入步骤单独执行。",
   "Bots working together": "Bot 协作中",
   "Bot tasks": "Bot 分工",
   "Open point from @{0}": "@{0} 提出的待核实事项",

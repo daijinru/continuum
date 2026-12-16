@@ -80,7 +80,7 @@ export function ProjectEntry({editor,text,onChange,onPaste,projects,bots=[],sele
       {!text.includes("\n") && <button type="button" onClick={scheduleDaily}>{msg("Schedule daily")}</button>}
       <button type="button" onClick={()=>addStep("+")}>+ {msg("Parallel task")}</button>
       <button type="button" onClick={()=>addStep("→")}>→ {msg("Next step")}</button>
-      {selection && <small>{msg("Shared project steps run in sequence.")}</small>}
+      {selection && <small>{msg("Independent read-only steps can run together. Writes run separately.")}</small>}
       </>}
     </div>}
     {selection && <div className="selected-project" title={selection.path}>

@@ -241,6 +241,6 @@ Main chat counts the team as one assignment and shows the active members and the
 → @Analyst Compare both results and list open questions
 ```
 
-In manual plans, each stage receives only the previous stage’s text results. Both modes keep private chats separate and leave files in place. Unbound parallel tasks have independent folders. Shared project steps run in sequence to avoid simultaneous writes. Failures, missing replies and requests for input stop dependent work. The last Bot handles follow-ups.
+In manual plans, each stage receives only the previous stage’s text results. Both modes keep private chats separate and leave files in place. Unbound parallel tasks have independent folders. Independent read-only steps in the same stage can run together on a shared project. Automatic teams can restrict a step to read-only even for a Bot with write access. Manual steps use the configured access of all folders. Steps with write access wait for other team steps using overlapping folders. Failures, missing replies and requests for input stop dependent work. The last Bot handles follow-ups.
 
 If an intermediate member of an automatic team submits a report and a question stops the team, open **Related records** and review the question under **Bot tasks**. Choose **Continue with existing reports** only if the work can finish without an answer. Remaining members receive the open point and completed steps stay intact. Failed runs, questions without a report and questions from the final member do not support this action.

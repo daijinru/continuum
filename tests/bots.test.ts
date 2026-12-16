@@ -323,12 +323,90 @@ test("automatic teams wait for their stage, stop on failure and keep unrelated r
   assert.equal(f.api.db.all("SELECT * FROM bot_tasks").length, 3);
 });
 
+test("four independent readers share a project, including a write-capable Bot restricted for this step", async (t) => {
+  const f = await fixture(t);
+  const path = realpathSync(mkdtempSync(join(f.api.db.home, "team-")));
+  const extra = realpathSync(mkdtempSync(join(f.api.db.home, "extra-")));
+  const ids: string[] = [];
+  for (const name of ["A", "B", "Dev", "D", "Final"]) {
+    const dev = name === "Dev";
+    ids.push(await f.request("/bots", {
+      ...profile, name, automatic: true, provider: dev ? "codex" : "claude",
+      folders: [{ path, writable: dev }, { path: extra, writable: dev }],
+    }));
+  }
+  const plan = teamWork(ids);
+  f.api.conversation.route = async () => [{
+    ...plan, project: "?",
+    team: plan.team.map((step, i) => ({ ...step, readOnly: i === 2, parallel: i > 0 && i < 4 })),
+  }];
+  await f.api.conversation.send({ key: uid(), text: "请全员只读评审" });
+  await f.restart();
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 4);
+  for (const run of f.runs) {
+    assert.equal(run.workspace, path);
+    assert.deepEqual(run.folders, [{ path, writable: false }, { path: extra, writable: false }]);
+    assert.equal(workspacePolicy(run).type, "readOnly");
+  }
+  assert.equal(f.api.db.all("SELECT * FROM bot_folders WHERE writable=1").length, 2);
+  for (const i of [3, 0, 2]) finish(f.runs[i], "report-" + i);
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 4);
+  finish(f.runs[1], "report-1");
+  await f.api.worker.tick();
+  assert.match(f.runs[4].instruction, /report-0.*report-1.*report-2.*report-3/);
+  finish(f.runs[4]);
+  await f.api.worker.tick();
+  assert.equal(f.api.db.all("SELECT id FROM main_messages WHERE kind='result'").length, 1);
+});
+
+test("shared manual readers join before a writer, then later readers wait for the writer", async (t) => {
+  const f = await fixture(t);
+  const path = realpathSync(mkdtempSync(join(f.api.db.home, "manual-")));
+  for (const name of ["A", "B", "W", "C"])
+    await f.request("/bots", { ...profile, name, folders: [{ path, writable: name === "W" }] });
+  await f.api.conversation.send({ key: uid(), text: "@A read\n+ @B read\n+ @W edit\n+ @C review" });
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 2);
+  finish(f.runs[0]);
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 2);
+  finish(f.runs[1]);
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 3);
+  assert.equal(f.runs[2].folders?.[0].writable, true);
+  finish(f.runs[2]);
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 4);
+});
+
+test("separate teams sharing a secondary folder allow readers but wait for a conflicting writer", async (t) => {
+  const f = await fixture(t);
+  const folder = () => realpathSync(mkdtempSync(join(f.api.db.home, "shared-")));
+  const path = folder();
+  for (const name of ["R", "S", "W"]) {
+    const writable = name === "W";
+    await f.request("/bots", {
+      ...profile, name, folders: [{ path: folder(), writable }, { path, writable }],
+    });
+    await f.api.conversation.send({ key: uid(), text: "@" + name + " run\n+ @" + name + " next" });
+  }
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 4);
+  assert.ok(f.runs.every(r => r.folders?.every(folder => !folder.writable)));
+  for (const run of f.runs) finish(run);
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 5);
+  assert.equal(f.runs[4].folders?.[1].writable, true);
+});
+
 test("an explicit team continuation retains evidence, forwards the open point and never repeats a run", async (t) => {
   const f = await fixture(t);
   const path = realpathSync(mkdtempSync(join(f.api.db.home, "handoff-")));
   const ids: string[] = [];
   for (const name of ["分析", "核实", "汇总"])
-    ids.push(await f.request("/bots", { ...profile, name, automatic: true, folders: [{ path, writable: false }] }));
+    ids.push(await f.request("/bots", { ...profile, name, automatic: true, folders: [{ path, writable: name === "核实" }] }));
   const plan = teamWork(ids);
   plan.team[1].parallel = true;
   f.api.conversation.route = async () => [{ ...plan, project: "?" }];

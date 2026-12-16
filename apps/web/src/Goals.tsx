@@ -325,6 +325,7 @@ export function Goal({ id }: { id: string }) {
           {g.tasks.map((task:Data)=><div className="listrow" key={task.task_key}>
             <div className="grow"><strong>{task.stage+1} · @{task.name}</strong>
               <p>{task.description}</p></div>
+            {!!task.readOnly && <small>{msg("Read only")}</small>}
             {task.run && <a href={"#run/"+task.run}>{msg("Run details")}</a>}
             {task.status==="waiting"?<small>{msg(g.coordinating?"Waiting for earlier steps":"Not started")}</small>:<Badge value={task.status}/>}
           </div>)}
