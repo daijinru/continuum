@@ -327,3 +327,44 @@ test("点击过期审批与定时检查会对原运行发出一次中断，并�
   assert.notEqual(f.api.s.run(run.id).status, "waiting_approval");
   assert.deepEqual(f.replies, []);
 });
+
+test("permission center lists scopes without command previews and stale revocation cannot remove a new grant",async t=>{
+  const f=await fixture(t),goal=f.goal();
+  const run=await f.api.s.start(goal.id,uid());
+  const center=async()=>{
+    const reply=await f.api.app.inject("/api/v1/permissions");
+    assert.equal(reply.statusCode,200,reply.body);
+    return reply.json().data;
+  };
+  const first=f.request(run.id,"private-approval-argument");
+  const pending=await center();
+  assert.equal(pending.pending[0].id,first.id);
+  assert.doesNotMatch(JSON.stringify(pending),/private-approval-argument/);
+  const decide=async(id:string,decision:string)=>{
+    const r=await f.post("/inbox/"+id+"/decision",{key:uid(),version:1,decision});
+    assert.equal(r.statusCode,200,r.body);
+  };
+  await decide(first.id,"approve_run");
+  assert.equal((await center()).grants[0].scope,"run");
+  const revoke=(grant:string)=>f.post("/runs/"+run.id+"/revoke-approval",{grant});
+  assert.equal((await revoke(uid())).statusCode,409);
+  assert.equal((await center()).grants[0].source,first.id);
+  assert.equal((await revoke(first.id)).statusCode,200);
+  assert.equal((await center()).grants.length,0);
+  const second=f.request(run.id,"after revoke");
+  await f.api.worker.tick();
+  assert.equal((await center()).pending[0].id,second.id);
+  await decide(second.id,"approve_run");
+  assert.equal((await revoke(first.id)).statusCode,409);
+  assert.equal((await center()).grants[0].source,second.id);
+  await f.post("/workspaces/"+f.w.id,{enabled:false},"PATCH");
+  assert.equal((await center()).grants.length,0);
+  await f.post("/workspaces/"+f.w.id,{enabled:true},"PATCH");
+  const third=f.request(run.id,"fresh assignment grant");
+  await decide(third.id,"approve_goal");
+  const grant=(await center()).grants[0];
+  assert.equal(grant.scope,"assignment");
+  assert.equal(grant.target,goal.id);
+  assert.equal((await f.post("/goals/"+goal.id+"/revoke-approval",{grant:grant.source})).statusCode,200);
+  assert.equal((await center()).grants.length,0);
+});

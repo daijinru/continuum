@@ -1,11 +1,13 @@
 import { msg, useLanguage, setLanguage } from "./i18n.ts";
 import { useTheme } from "./theme.ts";
 import { useFonts } from "./fonts.ts";
+import { Permissions } from "./Permissions.tsx";
 import { AppearanceSettings } from "./AppearanceSettings.tsx";
 import { logPage, pageId } from "./conversation-log.ts";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  ShieldCheck,
   PanelTop,
   BookOpen,
   Target,
@@ -37,6 +39,7 @@ const routes = [
   ["today", "Today", PanelTop],
   ["activity", "Activity", Pulse],
   ["monitor", "Run monitor", Pulse],
+  ["permissions", "Permissions", ShieldCheck],
   ["settings", "Settings", Gear],
   ["memory", "Memory manager", BookOpen],
 ] as const;
@@ -158,6 +161,8 @@ function App() {
               </nav>
             </details>
             <nav>
+              <a href="#permissions" className={section==="permissions"?"active":""} aria-current={section==="permissions"?"page":undefined}>
+                <ShieldCheck size={18} />{msg("Permissions")}</a>
               <a href="#memory" className={section === "memory" ? "active" : ""} aria-current={section === "memory" ? "page" : undefined}>
                 <BookOpen size={18} />{msg("Memory manager")}</a>
               <a
@@ -242,6 +247,8 @@ function App() {
               <Monitor />
             ) : page === "run" ? (
               <Run id={id} />
+            ) : page === "permissions" ? (
+              <Permissions />
             ) : page === "memory" ? (
               <MemoryManagerPage />
             ) : page === "settings" ? (

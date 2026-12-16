@@ -670,6 +670,20 @@ export class Service {
       [item.goal_id], "inbox:" + item.id,
     );
   }
+  activeRunGrants() {
+    return Array.from(this.runGrants.entries());
+  }
+  clearProjectRunGrants(project:string) {
+    for(const run of this.runGrants.keys())
+      if(this.db.runWorkspace(run)===project)this.runGrants.delete(run);
+  }
+  revokeRunGrant(id:string,source:string){
+    if(this.runGrants.get(id)!==source)throw new Problem(say("Run grant changed. Refresh and try again."),409);
+    this.db.run("INSERT INTO audit_log(actor,action,target,detail,created) VALUES('user','revoke_run',?,?,?)",
+      source,JSON.stringify({run:id}),now());
+    this.runGrants.delete(id);
+    return {id};
+  }
   goalGrant(goalId: string): string | null {
     return (
       this.db.one(
