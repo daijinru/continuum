@@ -74,6 +74,8 @@ export async function checkCodex() {
 type Session = {
   rpc: Rpc;
   checks?: ProjectChecks;
+  budgetState?: "warned" | "stopping";
+  delivered?: boolean;
   c: Context;
   thread?: string;
   turn?: string;
@@ -472,6 +474,21 @@ export class CodexAdapter implements AgentAdapter {
         c.threadUsage?.(s.thread, {
           input: u.inputTokens, output: u.outputTokens, total: u.totalTokens, cachedInput: u.cachedInputTokens,
         });
+      // Team allocations belong to a fresh run. Resumed thread totals include
+      // previous turns and must never be compared to the current allowance.
+      if (u && c.teamBudget && !c.thread && s.turn && turnId === s.turn && !s.delivered &&
+          Number.isSafeInteger(u.totalTokens) && s.budgetState !== "stopping") {
+        if (u.totalTokens >= c.teamBudget) {
+          s.budgetState = "stopping";
+          void this.interrupt(c.id).catch(() => s.rpc.close());
+        } else if (!s.budgetState && u.totalTokens >= c.teamBudget * 0.75) {
+          s.budgetState = "warned";
+          c.emit({key:"budget-warning",type:"team.activity",title:"已使用至少 75% 的步骤预算，正在收尾验证"});
+          void s.rpc.call("turn/steer", {threadId:s.thread,expectedTurnId:s.turn,
+            input:[{type:"text",text:"Continuum 预算提醒：本步剩余不超过四分之一。请集中完成必要检查并及时交付证据，明确未验证项，不扩展范围。",text_elements:[]}]})
+            .catch(() => { /* A completed turn cannot be steered. */ });
+        }
+      }
       return;
     }
     if (method === "serverRequest/resolved") {
@@ -520,8 +537,8 @@ export class CodexAdapter implements AgentAdapter {
       }[turn.status];
       c.emit({
         key: "end:" + turn.id,
-        type,
-        title: redact(
+        type: s.budgetState === "stopping" ? "run.interrupted" : type,
+        title: s.budgetState === "stopping" ? "已达到本步协作预算，Codex 已停止，验证尚未完成" : redact(
           turn.error?.message ||
             {
               completed: "本轮执行完成",
@@ -590,6 +607,7 @@ export class CodexAdapter implements AgentAdapter {
         c.emit({ key, type: "agent.empty_message", title: "执行器未返回消息正文", method });
         return;
       }
+      if (item.phase === "final_answer" || delivery) s.delivered = true;
       c.emit({
         key,
         type: "agent.message",

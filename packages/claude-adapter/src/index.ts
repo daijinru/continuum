@@ -293,6 +293,7 @@ export class ClaudeAdapter implements AgentAdapter {
     let missing = false;
     let authRejected = false;
     let activity = 0;
+    let overBudget = false;
     const seen = new Set<string>();
     let preview: TokenCounts = { input: 0, output: 0, total: 0, cachedInput: 0 };
     child.on("error", (e: NodeJS.ErrnoException) => {
@@ -331,8 +332,8 @@ export class ClaudeAdapter implements AgentAdapter {
         const usage = counts(event.message);
         // One assistant message may arrive in multiple content blocks.
         // The result event remains the sole source of recorded usage.
-        if (typeof messageId === "string" && messageId && usage) {
-          if (seen.has(messageId)) return;
+        const duplicate = seen.has(messageId);
+        if (!duplicate && typeof messageId === "string" && messageId && usage) {
           seen.add(messageId);
           if (Number.isSafeInteger(preview.total + usage.total)) {
             preview = {
@@ -344,12 +345,17 @@ export class ClaudeAdapter implements AgentAdapter {
             };
           }
         }
-        if (tool || (messageId && usage)) c.emit({
+        if (!duplicate && (tool || (messageId && usage))) c.emit({
           key: "activity:" + ++activity, type: "team.activity",
           title: !tool ? "正在整理结果"
             : ["Read", "Glob", "Grep"].includes(tool.name) ? "正在查阅项目文件" : "正在使用工具",
           ...(seen.size && { data: { ...preview } }),
         });
+        // Allow a final answer to land. Stop only when another tool cycle starts.
+        if (tool && c.teamBudget && preview.total >= c.teamBudget) {
+          overBudget = true;
+          void this.interrupt(c.id);
+        }
       }
       if (event.type === "result") result = event;
     });
@@ -359,7 +365,7 @@ export class ClaudeAdapter implements AgentAdapter {
         c.emit({
           key: "stop",
           type: "run.interrupted",
-          title: "Claude Code 已停止",
+          title: overBudget ? "已达到本步协作预算，Claude Code 已停止，验证尚未完成" : "Claude Code 已停止",
         });
         return;
       }

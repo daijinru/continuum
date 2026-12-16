@@ -92,6 +92,8 @@ export const chinese = {
   "Independent read-only steps can run together. Writes run separately.": "独立的只读步骤可并行，写入步骤单独执行。",
   "Bots working together": "Bot 协作中",
   "Team progress": "团队协作",
+  "Team budget {0}": "团队预算 {0}",
+  "Step budget {0}": "步骤预算 {0}",
   "Token breakdown": "用量明细",
   "Interim {0} tokens": "暂计 {0} token",
   "Context compacted ×{0}": "上下文已压缩 {0} 次",

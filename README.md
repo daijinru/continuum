@@ -243,7 +243,9 @@ Automatic Codex developers with a writable project folder can call continuum_che
 
 Try a short request such as “Have the team add recent searches”. For a simple change, Main Bot can assign an implementer and have the reviewer deliver the result. During a run the card updates with available usage, public progress and reported compactions. Claude tool activity uses generic labels without arguments or drafts.
 
-Claude Code can report interim counts during a team step. They are deduplicated by message and shown while the run is active. Only the final reported usage counts toward the budget. Reviewers focus on changed behavior and related tests, expanding when risk or missing evidence warrants it.
+Claude Code can report interim counts during a team step. They are deduplicated by message and shown while the run is active. Only final reported usage enters daily accounting. Reviewers focus on changed behavior and related tests, expanding when risk or missing evidence warrants it.
+
+New automatic teams reserve 1,200,000 tokens per writable step, 240,000 per reader and 48,000 for a dedicated summary. The team budget is their sum. Expand **Token breakdown** to see each reservation. This excludes planning and follow-ups. Counts include cached inputs. Codex receives a reminder at 75%. Continuum interrupts ongoing Codex work at the threshold and stops Claude Code on a tool cycle at or above it. Final replies can finish. Usage arrives in batches and can be missing, so this is not a billing cap. A budget stop leaves dependent steps unstarted. Review the evidence and remaining checks before continuing.
 
 Each member’s total covers the original run only. **Token breakdown** shows input, cache reads within that input and output. Partial totals count only members that reported usage. Older runs may only have totals. Token counts do not represent a price.
 

@@ -699,7 +699,9 @@ test("a plain main chat request shows team roles, progress and one combined deli
     const meter = activity.getByRole("button", { name: /用量明细/ });
     await expect(meter).toContainText(paused ? "已上报 1,350 token（1/2）" : "2,700 token");
     await expect(activity).not.toContainText("缓存读取");
+    await expect(meter).toContainText("团队预算");
     await meter.click();
+    await expect(activity).toContainText("步骤预算");
     await expect(activity).toContainText("输入 1,200其中缓存读取 900输出 150");
     if (paused) await expect(activity).toContainText("未上报");
     expect(await activity.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
