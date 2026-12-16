@@ -114,7 +114,7 @@ export function reserveCorrection(
   if (
     decision.decision !== "返修" ||
     !decision.detail ||
-    checkEvidence(db, dev.run).blocked
+    checkEvidence(db, dev.run, undefined, undefined, gate.root).blocked
   )
     return false;
   const position = summary?.position ?? tasks.length;

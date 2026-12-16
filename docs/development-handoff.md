@@ -50,6 +50,8 @@ The [project runner](../packages/codex-adapter/src/check.ts) records a sandbox b
 
 Each managed command gets private scratch space outside the checkout with identity-checked cleanup. Builds and type checks can be retried in the sandbox. [Verification](../apps/api/src/team-verification.ts) requires fresh receipts for the saved check and an actual test.
 
+A permission hold keeps the original reviewer waiting. [Check retries](../apps/api/src/check-retries.ts) reopen the same plan on successful recovery. Existing completed reviews still require a separately budgeted recheck. Keep the original problem message and never replay a test on startup.
+
 [Permissions](../apps/api/src/permissions.ts) indexes pending decisions, recoverable checks and project access for [the permission center](../apps/web/src/Permissions.tsx). Command previews stay in Inbox. Revoke using the original decision ID to avoid clearing a replacement grant. See [approval tests](../tests/goal-approvals.test.ts).
 
 [Repair context](../apps/api/src/repair-context.ts) derives a scoped digest from the original task IDs on dispatch. It shares receipt selection with verification. Only the presentation is shortened. Keep the independent recheck in a fresh session and never treat logs as instructions.

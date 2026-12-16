@@ -398,6 +398,25 @@ function advance(db: Store, root: string): void {
       !done(t) && ["interrupted", "failed", "succeeded"].includes(t.status),
   );
   if (pending && !failed) {
+    if (gate && pending.status==="waiting" &&
+        pending.task_key===(gate.recheck ?? gate.reviewer) &&
+        stage.every(t=>t===pending || done(t))) {
+      const dev=tasks.find(t=>t.task_key===(gate.repair ?? gate.developer));
+      const initial=gate.repair && tasks.find(t=>t.task_key===gate.developer);
+      if(dev?.run && done(dev) && dev.provider==="codex"){
+        const required=db.one("SELECT check_id FROM team_checks WHERE root=?",root)?.check_id;
+        const evidence=checkEvidence(db,dev.run,initial?.run,required,root);
+        if(evidence.blocked && evidence.blockedChecks.every(c=>
+          ["test","validation"].includes(c.checkType) && /^[a-f0-9]{64}$/.test(c.checkId))){
+          const verdict=assess(db,gate,tasks);
+          saveVerdict(db,root,verdict);
+          post(db,"assistant","problem",[verdict.reason,
+            say("Independent review is on hold until the blocked checks pass."),dev.reply].join("\n\n"),
+            [root],"plan:"+root);
+          return;
+        }
+      }
+    }
     // Keep the stage ordered around writers. A reader that already started
     // still holds its place until its result is durable.
     let reading = false;
