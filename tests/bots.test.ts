@@ -1599,7 +1599,7 @@ test("automatic teams preserve evidence and reserve report-only mode for a dedic
   finish(report);
 });
 
-async function developmentTeam(t: TestContext, summary=false) {
+async function developmentTeam(t: TestContext, summary=false, testConfig?:object) {
   const f = await fixture(t);
   const path = realpathSync(mkdtempSync(join(f.api.db.home, "delivery-")));
   const ids: string[] = [];
@@ -1607,6 +1607,10 @@ async function developmentTeam(t: TestContext, summary=false) {
     ...profile, name, automatic:true, provider: name === "Dev" ? "codex" : "claude",
     folders:[{path,writable:name==="Dev"}],
   }));
+  if(testConfig){
+    const w=f.api.db.workspace(path);
+    await f.request("/workspaces/"+w.id+"/check",testConfig);
+  }
   const plan=teamWork(ids);
   f.api.conversation.route=async()=>[{...plan,team:plan.team.map((s,i)=>({
     ...s,development:i===0,readOnly:i!==0,reportOnly:i===2,
@@ -1730,4 +1734,92 @@ test("a dedicated summary runs only after the independent recheck",async t=>{
     await f.api.worker.tick();
   }
   assert.equal(f.api.db.must("SELECT state FROM team_verifications").state,"passed");
+});
+
+test("a required test stays pinned across repair and cannot be replaced by other green checks", async t=>{
+  for(const outcome of ["pass","wrong","stale","missing","revoked"]){
+    const argv=["pnpm","test"];
+    const f=await developmentTeam(t,false,{argv,once:true});
+    const dev=f.runs[0];
+    const id=dev.requiredTest!.id;
+    const project=f.api.db.projects()[0];
+    assert.deepEqual(dev.requiredTest?.authorize(dev.workspace),{argv,desktop:false});
+    assert.equal(dev.requiredTest?.authorize(f.api.db.home),undefined);
+    const endpoint="/workspaces/"+project.id+"/check";
+    const check=(ctx:Context,requiredId:string)=>ctx.emit({key:"auto",type:"team.activity",title:"项目验收通过",
+      data:{managedCheck:true,checkType:"test",exitCode:0,passed:true,requiredId,checkId:"required:"+requiredId}});
+    check(dev,id);
+    accountTeam(dev,50000);
+    finish(dev,"开发完成");
+    await f.api.worker.tick();
+    assert.equal(f.runs[1].requiredTest,undefined);
+    accountTeam(f.runs[1],30000);
+    finish(f.runs[1],"验收结论：返修｜已复现窗口覆盖");
+    await f.restart();
+    await f.api.worker.tick();
+    const fix=f.runs[2];
+    assert.equal(fix.requiredTest?.id,id);
+    assert.equal((await f.request("/settings")).workspaces[0].check.claimed,1);
+    if(outcome==="revoked"){
+      await f.request(endpoint,{revoke:id});
+      await f.request(endpoint,{argv,once:true});
+      assert.equal(fix.requiredTest?.authorize(fix.workspace),undefined);
+    } else if(outcome!=="missing")check(fix,outcome==="wrong"?uid():id);
+    if(outcome==="stale")fix.emit({key:"edit",type:"file.changed",title:"edit",data:{status:"completed"}});
+    checkReceipt(fix,"other",0);
+    finish(fix,"已修复");
+    await f.api.worker.tick();
+    finish(f.runs[3],"验收结论：通过");
+    await f.api.worker.tick();
+    const ack=(await f.request("/conversation")).find((r:any)=>r.team);
+    assert.equal(ack.team[0].acceptance,"项目验收通过");
+    assert.equal(ack.verification.state,outcome==="pass"?"passed":"missing");
+  }
+});
+
+test("a desktop request needs separate confirmation and directory replacement invalidates a saved sandbox test",async t=>{
+  for(const desktop of [false,true]){
+    const f=await developmentTeam(t,false,{argv:["pnpm","test"],once:true,desktop});
+    const dev=f.runs[0],project=f.api.db.projects()[0];
+    const check=dev.requiredTest!;
+    assert.equal(!!check.authorize(dev.workspace),!desktop);
+    renameSync(dev.workspace,dev.workspace+".old");
+    const {mkdirSync}=await import("node:fs");
+    mkdirSync(dev.workspace);
+    assert.equal(check.authorize(dev.workspace),undefined);
+    await f.request("/workspaces/"+project.id,{enabled:false},"PATCH");
+    assert.equal((await f.request("/settings")).workspaces[0].check,undefined);
+  }
+});
+
+test("a failed acceptance needs its own fresh pass after correction even with identical sandbox arguments",async t=>{
+  for(const retest of [false,true]){
+    const f=await developmentTeam(t,false,{argv:["pnpm","test"],once:true});
+    const dev=f.runs[0];
+    const requiredId=dev.requiredTest!.id;
+    const receipt=(ctx:Context,required:boolean,ok:boolean)=>ctx.emit({
+      key:required?"owner":"tool",type:"team.activity",title:ok?"pass":"fail",
+      data:{managedCheck:true,checkType:"test",exitCode:ok?0:1,passed:ok,checkId:"same-args",
+        ...(required&&{requiredId}),...(!ok&&{failure:"AssertionError: missing record"})},
+    });
+    accountTeam(dev,50000);
+    receipt(dev,true,false);
+    finish(dev,"开发完成");
+    await f.api.worker.tick();
+    const review=f.runs[1];
+    assert.match(review.instruction,/AssertionError: missing record/);
+    accountTeam(review,20000);
+    finish(review,"验收结论：返修｜已复现记录丢失");
+    await f.api.worker.tick();
+    const fix=f.runs[2];
+    assert.equal(fix.requiredTest?.id,requiredId);
+    receipt(fix,false,true);
+    if(retest)receipt(fix,true,true);
+    finish(fix,"已修复");
+    await f.api.worker.tick();
+    finish(f.runs[3],"验收结论：通过");
+    await f.api.worker.tick();
+    const ack=(await f.request("/conversation")).find((r:any)=>r.team);
+    assert.equal(ack.verification.state,retest?"passed":"failed");
+  }
 });

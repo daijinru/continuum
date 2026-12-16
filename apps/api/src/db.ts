@@ -137,6 +137,7 @@ export class Store {
       "062_team_budgets.sql",
       "063_team_verifications.sql",
       "064_team_corrections.sql",
+      "065_project_checks.sql",
     ].entries()) {
       const version = index + 1;
       const migrated =

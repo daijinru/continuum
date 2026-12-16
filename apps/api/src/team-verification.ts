@@ -14,7 +14,12 @@ export function reviewDecision(text: string) {
   return { decision: match?.[1], detail: match?.[2]?.trim() };
 }
 
-export function checkEvidence(db: Store, run: string, previous?: string) {
+export function checkEvidence(
+  db: Store,
+  run: string,
+  previous?: string,
+  requiredId?: string,
+) {
   const latest = new Map<string, Row>();
   let lastChange = 0;
   for (const row of db.all(
@@ -27,20 +32,32 @@ export function checkEvidence(db: Store, run: string, previous?: string) {
     const data = JSON.parse(row.payload);
     if (row.type === "file.changed") {
       if (data.status === "completed") lastChange = row.seq;
-    } else
-      latest.set(data.checkId ?? data.command, {
+    } else {
+      // Only the owner's run can supersede an earlier failure of the
+      // required test. A same-argv tool call is not an acceptance receipt.
+      const key = data.checkId ?? data.command;
+      if (
+        requiredId &&
+        data.requiredId !== requiredId &&
+        latest.get(key)?.requiredId === requiredId
+      )
+        continue;
+      latest.set(key, {
         ...data,
         seq: row.seq,
         run: row.run_id,
       });
+    }
   }
   const checks = [...latest.values()];
   return {
     blocked: checks.some((c) => c.blocked),
+    blockedCommand: checks.find((c) => c.blocked)?.command,
     failed: checks.some((c) => !c.blocked && (c.exitCode !== 0 || !c.passed)),
     tested: checks.some(
       (c) =>
         c.run === run &&
+        (!requiredId || c.requiredId === requiredId) &&
         c.checkType === "test" &&
         c.passed &&
         c.exitCode === 0 &&
@@ -60,13 +77,24 @@ export function assess(db: Store, gate: Row, tasks: Row[]) {
   const review = reviewDecision(reviewer?.reply ?? "");
   const evidence =
     developer?.run &&
-    checkEvidence(db, developer.run, gate.repair ? original?.run : undefined);
+    checkEvidence(
+      db,
+      developer.run,
+      gate.repair ? original?.run : undefined,
+      db.one("SELECT check_id FROM team_checks WHERE root=?", gate.root)
+        ?.check_id,
+    );
   if (evidence?.blocked || review.decision === "受阻")
     return {
       state: "blocked",
-      reason: say(
-        "Verification blocked. Required checks could not finish in this environment.",
-      ),
+      reason: evidence?.blockedCommand
+        ? say(
+            "Verification blocked on {0}. Review test permissions in Settings → Authorized projects.",
+            String(evidence.blockedCommand).slice(0, 160),
+          )
+        : say(
+            "Verification blocked. Required checks could not finish in this environment.",
+          ),
     };
   if (evidence?.failed || review.decision === "返修")
     return {

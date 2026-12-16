@@ -239,7 +239,7 @@ Main Bot plans for the roles the job needs, including any you explicitly request
 
 **Team progress** shows the steps in main chat. Members in the same stage share a stage number. Select a task to see its full instructions, a status to inspect the run or **Team details** for the assignment. The live strip above the composer shows current activity. You can collapse the card and revisit completed runs later.
 
-Automatic Codex developers with a writable project folder can call continuum_check for foreground tests, type checks and builds. Continuum waits in the same sandbox for up to ten minutes, returns a short log to the developer and passes the last six commands and outcomes to reviewers. Cancelling the run stops the managed check. Each managed process has its own temporary folder inside the project. Continuum removes it on exit if it still belongs to that check. Ordinary terminal commands remain under executor control. A follow-up in the same developer thread keeps its context budget without repeating the entire team handoff.
+Automatic Codex developers with a writable project folder can call continuum_check for foreground tests, type checks and builds. Continuum waits in the same sandbox for up to ten minutes, returns a short log to the developer and passes up to twelve distinct commands and their latest outcomes, prioritizing failures and tests, to reviewers. Cancelling the run stops the managed check. Each managed process has its own temporary folder inside the project. Continuum removes it on exit if it still belongs to that check. Ordinary terminal commands remain under executor control. A follow-up in the same developer thread keeps its context budget without repeating the entire team handoff.
 
 Try a short request such as “Have the team add recent searches”. For a simple change, Main Bot can assign an implementer and have the reviewer deliver the result. During a run the card updates with available usage, public progress and reported compactions. Claude tool activity uses generic labels without arguments or drafts.
 
@@ -266,3 +266,17 @@ Main chat counts the team as one assignment and shows the active members and the
 In manual plans, each stage receives only the previous stage’s text results. Both modes keep private chats separate and leave files in place. Unbound parallel tasks have independent folders. Independent read-only steps in the same stage can run together on a shared project. Automatic teams can restrict a step to read-only even for a Bot with write access. Manual steps use the configured access of all folders. Steps with write access wait for other team steps using overlapping folders. Failures, missing replies and requests for input stop dependent work. The last Bot handles follow-ups.
 
 If an intermediate member of an automatic team submits a report and a question stops the team, open **Related records** and review the question under **Bot tasks**. Choose **Continue with existing reports** only if the work can finish without an answer. Remaining members receive the open point and completed steps stay intact. Failed runs, questions without a report and questions from the final member do not support this action.
+
+### Project acceptance tests
+
+In **Settings → Authorized projects**, expand **Acceptance test**. Enter the executable and each argument on separate lines. For `pnpm test`, enter `pnpm` and `test` on two lines. Keep arguments containing spaces on one line without shell quotes. Omit secrets. Select the next automatic development plan or every plan. The default sandbox adds a private temporary directory for each run.
+
+With one Codex developer, Continuum runs the saved test after development and again after any correction, before independent review. Team progress retains the result. Acceptance requires a current pass after the last recorded edit and independent sign-off. Revoke the grant or disable the project to prevent further starts. Interrupt an active run to stop its test.
+
+**Only use desktop tests with trusted projects.** Project scripts, dependencies and Bot changes run with your account permissions, including access to local files, the network and the desktop. Selecting Desktop alone grants no access. This option covers the next plan and one correction, with a single writable project. Before sending the task, confirm from a trusted Continuum source checkout on a system with Unix file permissions. Substitute your data directory, project directory and exact test arguments.
+
+```sh
+node scripts/authorize-desktop-test.ts --trust-local-code "/path/to/data" "/path/to/project" -- pnpm test
+```
+
+Refresh Settings to check authorization. Revoke and configure again if arguments change. Ordinary Bot tools retain their existing sandbox.

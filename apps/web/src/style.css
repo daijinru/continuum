@@ -2474,3 +2474,17 @@ dialog.watch-drawer {
 .memory-evidence summary { cursor: pointer; }
 .memory-evidence ul { margin-block: 6px; padding-inline-start: 1.25rem; }
 .memory-evidence time { color: var(--muted); }
+
+.project-test { margin-top: 8px; font-size: .9rem; overflow-wrap: anywhere; }
+.project-test summary { cursor: pointer; font-weight: 500; }
+.project-test summary small { font-weight: normal; color: var(--muted); }
+.project-test p { color: var(--muted); margin: 10px 0; }
+.project-test code { display: block; white-space: pre-wrap; padding: 8px; background: var(--side); border-radius: 8px; margin-bottom: 10px; }
+.project-test textarea { font-family: var(--font-code); }
+.project-test fieldset, .project-test select { min-width: 0; max-width: 100%; }
+.listrow:has(.project-test) { align-items: start; }
+.listrow:has(.project-test) .grow { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .listrow:has(.project-test[open]) { flex-wrap: wrap; }
+  .listrow:has(.project-test[open]) .grow { flex-basis: 100%; }
+}

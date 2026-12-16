@@ -65,3 +65,34 @@ test("Select a chat project by name or path and continue a result with only a pr
     rmSync(home,{recursive:true,force:true});
   }
 });
+
+test("a narrow settings panel saves and revokes one exact project test",async ({page})=>{
+  const home=mkdtempSync(join(tmpdir(),"ct-check-settings-"));
+  const api=await createServer({home,worker:false,seed:false,
+    webDist:fileURLToPath(new URL("../../apps/web/dist/",import.meta.url))});
+  const project=api.db.workspace(mkdtempSync(join(home,"client-")),"Client");
+  try{
+    const url=await api.app.listen({host:"127.0.0.1",port:0});
+    await page.setViewportSize({width:390,height:820});
+    await page.goto(url+"/#settings");
+    const panel=page.locator(".project-test");
+    await panel.locator("summary").click();
+    await panel.getByLabel("测试命令与参数，每行一项").fill("pnpm\ntest\nmy suite");
+    await panel.getByRole("button",{name:"保存测试"}).click();
+    await expect(panel).toContainText("仅下一轮研发");
+    expect(JSON.parse(api.db.must("SELECT argv FROM project_checks WHERE workspace_id=?",project.id).argv)).toEqual(["pnpm","test","my suite"]);
+    await page.reload();
+    await panel.locator("summary").click();
+    await expect(panel).toContainText("my suite");
+    await panel.getByRole("button",{name:"撤销测试授权"}).click();
+    await expect(panel.getByRole("button",{name:"保存测试"})).toBeVisible();
+    await panel.getByLabel("测试环境").selectOption("desktop");
+    await expect(panel).toContainText("本机权限");
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBeTruthy();
+    expect(api.db.all("SELECT * FROM project_checks")).toHaveLength(0);
+  }finally{
+    await page.close();
+    await api.app.close();
+    rmSync(home,{recursive:true,force:true});
+  }
+});

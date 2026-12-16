@@ -190,6 +190,7 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
       const team = teamRoot ? botTasks(db, teamRoot).map(t => ({
         name: t.name, stage: t.stage, description: t.description, run: t.run,
         ...(t.progress && {progress: t.progress}),
+        ...(t.acceptance && {acceptance:t.acceptance}),
         ...(t.budget && {budget: t.budget}),
         ...(t.correction && {correction:true}),
         ...(t.compactions && {compactions: t.compactions}),

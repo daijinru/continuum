@@ -7,7 +7,7 @@ import "./team-activity.css";
 
 type Usage = { provisional?: boolean; total: number; input: number | null; output: number | null; cachedInput: number | null };
 const format = (n: number | null) => n == null ? msg("Not reported") : n.toLocaleString(locale());
-type Step = { correction?:boolean; budget?: number; progress?: string; compactions?: number; usage?: Usage | null; name: string; stage: number; description: string; status: string; run: string | null };
+type Step = { acceptance?:string; correction?:boolean; budget?: number; progress?: string; compactions?: number; usage?: Usage | null; name: string; stage: number; description: string; status: string; run: string | null };
 const active = (s: Step) => s.status === "running" || s.status === "starting";
 const pending = (s: Step) => ["waiting", "queued", "dispatching"].includes(s.status);
 
@@ -52,7 +52,8 @@ export function TeamActivity({ steps, root, verification }: { steps: Step[]; roo
           </div>
           <button type="button" className="team-task" aria-expanded={expanded === i}
             onClick={() => expand(expanded === i ? -1 : i)}>{step.description}</button>
-          {active(step) && step.progress && <div className="team-note">
+          {step.acceptance && <div className="team-note">{step.acceptance}</div>}
+          {!step.acceptance && active(step) && step.progress && <div className="team-note">
             {step.progress}
           </div>}
           {details && <div className="team-usage">
