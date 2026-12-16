@@ -90,7 +90,14 @@ if(flags.includes("--json-schema")) {
   if (input.includes("invalid-json")) return send({...result,result:"not structured"});
   return send({...result,structured_output:schema.properties.actions ? {actions} : {items:[]}});
 }
-if (input.includes("report-probe")) {
+if(input.includes("limited-reader")) {
+  assert.equal(arg("--tools"),"Read,Glob,Grep");
+  assert.equal(arg("--max-turns"),"6");
+  const session_id=arg("--session-id");
+  send({type:"system",subtype:"init",session_id});
+  send({type:"assistant",session_id,message:{id:"note",content:[{type:"text",text:"阶段成果：核对样本"}]}});
+  return send({...result,session_id,subtype:"error_max_turns",is_error:true});
+} else if (input.includes("report-probe")) {
   assert.equal(arg("--tools"),"");
   assert.equal(arg("--permission-mode"),"dontAsk");
   assert(input.includes("整理完成"));
@@ -436,4 +443,22 @@ test("a live Claude threshold stops further work, preserves provisional usage an
   assert.equal(checkpoints.length,1);
   assert.match(checkpoints[0].title,/已核对样本/);
   assert.doesNotMatch(JSON.stringify(checkpoints),/internal draft|secret reasoning|sensitive-marker/);
+});
+
+test("Claude limits read-only exploration and retains measured usage without accepting a partial answer",async t=>{
+  const {send,conversation,worker,db,home}=await fixture(t);
+  const path=join(home,"limited");
+  mkdirSync(path);
+  const team:{botId:string;task:string;parallel:boolean;readOnly:boolean;reportOnly:boolean}[]=[];
+  for(const name of ["limited-reader","writer"]){
+    const bot=await send({name,role:name,provider:"claude",automatic:true,folders:[{path,writable:true}]},"/bots");
+    team.push({botId:bot.json().data as string,task:name,parallel:false,readOnly:!team.length,reportOnly:false});
+  }
+  conversation.route=async()=>[{type:"work",text:"团队任务",team,target:"",cadence:"once",at:"",notify:"always"}];
+  await conversation.send({key:uid(),text:"请团队核实"});
+  await worker.tick();
+  await until(()=>!!db.one("SELECT 1 FROM agent_runs WHERE status='interrupted'"));
+  assert.equal(db.must("SELECT total FROM model_calls WHERE kind!='route' ORDER BY seq DESC LIMIT 1").total,14);
+  assert.equal(JSON.parse(db.must("SELECT payload FROM raw_events WHERE type='run.interrupted'").payload).budgetStop,true);
+  assert.equal(db.all("SELECT * FROM raw_events WHERE type='agent.message'").length,0);
 });

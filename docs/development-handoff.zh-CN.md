@@ -62,6 +62,8 @@ SQLite 由本机 API 单实例持有写连接。改执行链路时，核对同�
 
 [协作调度](../apps/api/src/bot-tasks.ts)只取同一次运行最近的公开进展，最多 480 字符。禁止把 Claude 草稿、推理、工具参数或返回值保存为阶段成果。
 
+[Codex](../packages/codex-adapter/src/index.ts) 为只读交卷预留 30%，其他工作预留 10%（最多 6.4 万）。交卷时拒绝新增托管检查，只读成员收到指令后再发起命令会中断。[Claude](../packages/claude-adapter/src/index.ts) 按每 3.6 万 token 一轮限制只读探索（1 到 12 轮），同时保留实时用量保护。到轮次上限算中断。用量分批上报，仍可能超出阈值。
+
 [团队预算](../apps/api/src/team-budget.ts)通过[迁移 067](../migrations/067_team_reserves.sql)保存后续步骤预留和本步验证目标。首轮执行阈值只扣除后续预留，团队总量只计算一次原始额度。返修、补测后复验都核对实际余额。追问、返修和复验按原始步骤归集。恢复 Codex 会话后按线程累计用量的增量计费，Claude 按本次调用用量计算。
 
 ## 在隔离数据上验证
