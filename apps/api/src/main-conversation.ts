@@ -189,6 +189,9 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
       const { teamRoot, ...row } = m;
       const team = teamRoot ? botTasks(db, teamRoot).map(t => ({
         name: t.name, stage: t.stage, description: t.description, run: t.run,
+        usage: t.tokens == null ? null : {
+          total: t.tokens, input: t.inputTokens, output: t.outputTokens, cachedInput: t.cachedTokens,
+        },
         status: t.status === "succeeded" && !t.continued && t.question ? "question"
           : t.status === "succeeded" && !t.reply?.trim() ? "unknown" : t.status,
       })) : undefined;

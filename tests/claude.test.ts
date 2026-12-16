@@ -388,5 +388,7 @@ test("Claude gets no file tools on a dedicated team synthesis step", async t => 
   for (const count of [1, 2]) {
     await worker.tick();
     await until(() => db.all("SELECT * FROM agent_runs WHERE status='succeeded'").length === count);
+    const call = db.must("SELECT * FROM model_calls ORDER BY seq DESC LIMIT 1");
+    assert.deepEqual([call.input_tokens, call.output_tokens, call.cached_input, call.total], [10, 4, 3, 14]);
   }
 });

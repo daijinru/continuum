@@ -181,6 +181,7 @@ export function acceptTeam(
 export function botTasks(db: Store, root: string) {
   return db.all(
     `SELECT t.*,p.name,g.description,g.provider,r.id run,
+    c.total tokens,c.input_tokens inputTokens,c.output_tokens outputTokens,c.cached_input cachedTokens,
     EXISTS(SELECT 1 FROM bot_task_reads WHERE task_key=t.task_key) readOnly,
     coalesce(r.status,u.status,'waiting') status,
     EXISTS(SELECT 1 FROM main_messages WHERE origin='plan-continued:'||t.task_key) continued,
@@ -192,6 +193,7 @@ export function botTasks(db: Store, root: string) {
     FROM bot_tasks t JOIN bot_profiles p ON p.goal_id=t.goal_id JOIN goals g ON g.id=t.goal_id
     LEFT JOIN user_messages u ON u.id=t.task_key
     LEFT JOIN agent_runs r ON r.goal_id=t.goal_id AND r.key=t.task_key
+    LEFT JOIN model_calls c ON c.source=r.id
     WHERE root=? ORDER BY position`,
     root,
   );

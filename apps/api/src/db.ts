@@ -133,6 +133,7 @@ export class Store {
       "058_bot_team_briefs.sql",
       "059_bot_task_reads.sql",
       "060_team_reports.sql",
+      "061_run_token_details.sql",
     ].entries()) {
       const version = index + 1;
       const migrated =
@@ -155,7 +156,10 @@ export class Store {
           this.db.exec("ALTER TABLE project_choice_patterns ADD COLUMN last_choice TEXT NOT NULL DEFAULT ''");
         }
         if (file === "038_connector_storage.sql") this.upgradeConnectorStorage();
-        else this.applyMigration(pendingFile);
+        // Older profile recovery can replay migrations over intact model calls.
+        else if (file !== "061_run_token_details.sql" || !this.one(
+          "SELECT 1 FROM pragma_table_info('model_calls') WHERE name='cached_input'",
+        )) this.applyMigration(pendingFile);
         this.run("INSERT INTO schema_migrations VALUES(?,?)", version, now());
       });
     }

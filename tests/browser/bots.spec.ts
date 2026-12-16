@@ -624,6 +624,9 @@ test("a plain main chat request shows team roles, progress and one combined deli
     ];
     server.s.adapters.claude.start = async (c) => {
       if (!paused) expect(c.folders).toEqual([{ path: project.path, writable: false }]);
+      c.selection?.({});
+      if (!paused || !c.instruction.includes("分析完成"))
+        c.threadUsage?.(c.id, { input: 1200, output: 150, total: 1350, cachedInput: 900 });
       c.reference(c.id, c.id);
       c.emit({ key: "start", type: "run.started", title: "start" });
       c.emit({
@@ -672,6 +675,14 @@ test("a plain main chat request shows team roles, progress and one combined deli
     await expect(activity.locator('a[href^="#run/"]')).toHaveCount(2);
     await page.reload();
     await expect(activity).toContainText("已完成 2/2");
+    if (paused) await page.setViewportSize({ width: 390, height: 844 });
+    const meter = activity.getByRole("button", { name: /用量明细/ });
+    await expect(meter).toContainText(paused ? "已上报 1,350 token（1/2）" : "2,700 token");
+    await expect(activity).not.toContainText("缓存读取");
+    await meter.click();
+    await expect(activity).toContainText("输入 1,200其中缓存读取 900输出 150");
+    if (paused) await expect(activity).toContainText("未上报");
+    expect(await activity.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await activity.getByRole("button", { name: /团队协作/ }).click();
     await expect(activity.getByRole("listitem")).toHaveCount(0);
     await expect(result).not.toContainText("以下是详细证据");
