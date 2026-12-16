@@ -761,3 +761,47 @@ test("a blocked project check remains visible on a collapsed team card", async (
     rmSync(home,{recursive:true,force:true});
   }
 });
+
+test("a correction and recheck share the original team budget on narrow displays", async ({page})=>{
+  const home=mkdtempSync(join(tmpdir(),"team-recheck-"));
+  const server=await createServer({home,worker:false,seed:false});
+  try {
+    const path=mkdtempSync(join(home,"project-"));
+    const team=["开发","审查"].map((name,i)=>({
+      botId:saveBot(server.db,{name,role:name,provider:"claude",automatic:true,folders:[{path,writable:!i}]}),
+      task:name,readOnly:!!i,development:!i,parallel:false,
+    }));
+    server.conversation.route=async()=>[{type:"work",text:"开发",target:"",cadence:"once",at:"",notify:"always",team}];
+    let attempt=0;
+    server.s.adapters.claude.start=async c=>{
+      c.reference(c.id,c.id);
+      c.selection?.({});
+      c.emit({key:"start",type:"run.started",title:"start"});
+      c.threadUsage?.(c.id,{total:10000,input:9000,output:1000});
+      if(c.folders?.[0].writable)c.emit({key:"check",type:"team.activity",title:"项目检查通过",
+        data:{command:"pnpm test",managedCheck:true,checkType:"test",exitCode:0,passed:true}});
+      c.emit({key:"reply",type:"agent.message",title:["初步实现","验收结论：返修｜空值出错","已修复空值","验收结论：通过"][attempt++]});
+      c.emit({key:"end",type:"run.completed",title:"done"});
+    };
+    const url=await server.app.listen({host:"127.0.0.1",port:0});
+    await server.conversation.send({key:crypto.randomUUID(),text:"请团队修复搜索"});
+    await page.setViewportSize({width:390,height:844});
+    await page.goto(url+"/#chat");
+    const card=page.getByRole("region",{name:"团队协作"});
+    await expect(card).toContainText("团队预算 1,440,000");
+    for(let i=0;i<5;i++)await server.worker.tick();
+    await expect(card.getByRole("status")).toContainText("验收通过");
+    await expect(card).toContainText("自动返修");
+    await expect(card).toContainText("独立复验");
+    await expect(card).toContainText("团队预算 1,440,000");
+    await expect(card).toContainText("40,000 token");
+    await card.getByRole("button",{name:/用量明细/}).click();
+    await expect(card).toContainText("沿用剩余额度 230,000");
+    expect(await card.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+  }finally{
+    const closing=server.app.close();
+    server.app.server.closeAllConnections();
+    await closing;
+    rmSync(home,{recursive:true,force:true});
+  }
+});

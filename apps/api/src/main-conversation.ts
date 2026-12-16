@@ -191,6 +191,7 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
         name: t.name, stage: t.stage, description: t.description, run: t.run,
         ...(t.progress && {progress: t.progress}),
         ...(t.budget && {budget: t.budget}),
+        ...(t.correction && {correction:true}),
         ...(t.compactions && {compactions: t.compactions}),
         usage: t.tokens == null ? (t.preview && { ...JSON.parse(t.preview), provisional: true }) : {
           total: t.tokens, input: t.inputTokens, output: t.outputTokens, cachedInput: t.cachedTokens,
