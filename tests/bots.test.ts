@@ -275,6 +275,16 @@ test("one plain-language assignment coordinates five opted-in Bots with the orig
   assert.equal(results.length, 1);
   for (const name of names) assert.ok(results[0].body.includes("@" + name));
   assert.equal(await f.request("/conversation/work-status"), null);
+  const dev = f.api.s.run(f.runs[2].id);
+  await f.request("/chat/messages", { goalId: dev.goal_id, scope: "goal", ref: dev.goal_id, content: "复查这条超时" });
+  await f.api.worker.tick();
+  const resumed = f.runs[5];
+  assert.equal(resumed.thread, dev.thread_id);
+  assert.equal(resumed.teamStep, "work");
+  assert.match(resumed.instruction, /复查这条超时/);
+  assert.match(resumed.instruction, /原进程/);
+  assert.doesNotMatch(resumed.instruction, /previousResults|result-0/);
+  finish(resumed);
 });
 
 test("a team recognizes its shared project folder under a different display name", async (t) => {
@@ -1550,6 +1560,8 @@ test("automatic teams preserve evidence and reserve report-only mode for a dedic
   assert.match(build.instruction, /批量/);
   assert.match(build.instruction, /压缩后.*未完成/);
   assert.match(build.instruction, /退出码/);
+  assert.match(build.instruction, /原进程/);
+  assert.match(build.instruction, /yield_time_ms/);
   assert.match(build.instruction, /测试/);
   assert.equal(build.folders?.[0].writable, true);
   const evidence = "实现与测试 " + "a".repeat(2800) + " LAST-EVIDENCE";
@@ -1557,6 +1569,7 @@ test("automatic teams preserve evidence and reserve report-only mode for a dedic
   await f.api.worker.tick();
   const review = f.runs[1];
   assert.equal(review.teamStep, "work");
+  assert.doesNotMatch(review.instruction, /yield_time_ms/);
   assert.equal(review.folders?.[0].writable, false);
   assert.ok(review.instruction.includes(evidence));
   finish(review, "独立复核通过，限制 LIMIT-22");
