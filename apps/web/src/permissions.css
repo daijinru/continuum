@@ -1,0 +1,97 @@
+.permissions {
+  max-width: 800px;
+  margin: 0 auto;
+  padding: 22px 0 60px;
+}
+.permissions header,
+.permission-empty,
+.permission-tabs,
+.permission-tabs button,
+.permission-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.permissions header h1 {
+  margin: 0;
+  font-size: 1.45rem;
+}
+.permission-tabs {
+  margin: 20px 0 14px;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.permission-tabs button {
+  font-size: 0.9rem;
+  background: none;
+  border: none;
+  box-shadow: none;
+  color: var(--muted);
+  padding: 6px 10px;
+}
+.permission-tabs button[aria-pressed="true"],
+.permission-tabs button:hover {
+  background: var(--side);
+  color: var(--ink);
+}
+.permission-tabs span {
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+.permissions .panel {
+  padding: 0 18px;
+}
+.permissions .panel > p {
+  color: var(--muted);
+  font-size: 0.93rem;
+  margin: 16px 0;
+}
+.permissions .panel > h2 {
+  margin: 22px 0 8px;
+  font-size: 1rem;
+}
+.permission-empty {
+  justify-content: center;
+  padding: 30px 0;
+}
+.permission-row {
+  padding: 16px 0;
+  flex-wrap: wrap;
+}
+.permission-row > div {
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.permission-row > div > :is(strong, small, code) {
+  display: block;
+  margin: 2px 0;
+}
+.permission-row > div > code,
+.permission-row small {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.permission-row a {
+  font-size: 0.9rem;
+}
+.permissions .panel > * + :is(.permission-row, .permission-block) {
+  border-top: 1px solid var(--rule);
+}
+.permission-block .team-retry {
+  padding: 0 0 16px;
+  border: none;
+}
+@media (max-width: 500px) {
+  .permissions {
+    padding-top: 8px;
+  }
+  .permission-tabs button {
+    padding: 6px;
+    font-size: 0.84rem;
+    gap: 4px;
+  }
+  .permissions .panel {
+    padding: 0 12px;
+  }
+}

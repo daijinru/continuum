@@ -287,4 +287,6 @@ Independent work can continue after a permission denial. The developer tool supp
 
 Expand **Resume checks** in the main chat team card. Review the project and command. In **Settings → Authorized projects**, save matching test arguments or renew a spent one-time grant. Desktop checks still require separate local confirmation. Return to the card and select the test to spend the grant on that retry. Continuum preserves the original record and runs only that test. Cancellation and restart never trigger replay. Once all checks pass, the original reviewer can use the remaining budget for a read-only recheck if access is still valid. The new verdict appears in main chat.
 
+Open **Permissions** from the sidebar or Settings to review pending approvals, blocked checks, Bot folder access and project tests. Revoke a run or assignment grant to stop future automatic approvals. This leaves running commands and decisions already handed to the CLI unchanged.
+
 Retries cover managed Codex project tests. For builds, ordinary shell commands, OS permissions and sign-in problems, inspect the run details. Unknown commands never receive automatic approval.

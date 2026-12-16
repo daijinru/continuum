@@ -1,4 +1,5 @@
 export const chinese = {
+  "Run grant changed. Refresh and try again.": "本轮授权已变更，请刷新后重试。",
   "Some checks still need permission.": "仍有检查需要授权，已保留其他检查结果。",
   "Check interrupted. No automatic replay.": "补测中断，未自动重试。",
   "Check unavailable. Verify the project grant and wait for running work.": "暂时无法补测。请确认项目授权有效，并等待正在运行的任务完成。",

@@ -1,5 +1,5 @@
 import { CheckRetries } from "./check-retries.ts";
-import { desktopReceipt } from "./desktop-test.ts";
+import { permissions, projectSettings } from "./permissions.ts";
 import { revokeProjectCheck, setProjectCheck } from "./project-checks.ts";
 import { memoryManager } from "./memory-manager.ts";
 import { correctProjectMatch, projectMatchDetail } from "./project-memory-uses.ts";
@@ -402,21 +402,17 @@ export async function createServer(
   get("/memory", () => memories(db));
   post("/memory/:id", ({id,body}) => db.tx(() => saveMemory(db,z.string().uuid().parse(id),memoryEdit.parse(body))));
   post("/memory/:id/forget", ({id,body}) => db.tx(() => forgetMemory(db,z.string().uuid().parse(id),editVersion.parse(body).version)));
+  get("/permissions", () => permissions(db,s));
+  post("/runs/:id/revoke-approval",({id,body})=>{
+    const {grant}=z.object({grant:z.string().uuid()}).strict().parse(body);
+    return s.revokeRunGrant(id,grant);
+  });
   get("/settings", () => ({
     ...s.config(),
     service: { instance, canRestart: !!options.restart, canChooseFolder: process.platform === "darwin" },
     bots: listBots(db).map(({id,name,automatic})=>({id,name,automatic})),
     usage: workspaceUsage(db),
-    workspaces: db.projects().map(w=>{
-      const check=db.one(`SELECT id,argv,desktop,once_only,
-      (EXISTS(SELECT 1 FROM team_checks t WHERE t.check_id=c.id)
-        OR EXISTS(SELECT 1 FROM check_retries WHERE grant_id=c.id)) claimed,
-      (EXISTS(SELECT 1 FROM check_retries WHERE grant_id=c.id AND state!='running') OR EXISTS(SELECT 1 FROM team_checks t JOIN main_messages m ON m.origin='plan:'||t.root
-        WHERE t.check_id=c.id)) finished
-      FROM project_checks c WHERE workspace_id=?`,w.id);
-      if(check?.desktop) check.trusted=desktopReceipt(db.home,check.id,w.path,check.argv);
-      return {...w,check};
-    }),
+    workspaces: projectSettings(db),
     connections: db.all("SELECT * FROM agent_connections"),
     worker: worker.lastTick,
     db: db.home,
@@ -444,7 +440,7 @@ export async function createServer(
     const { enabled } = z.object({ enabled: z.boolean() }).strict().parse(body);
     db.must("SELECT * FROM workspaces WHERE id=?", id);
     db.run("UPDATE workspaces SET enabled=? WHERE id=?", Number(enabled), id);
-    if(!enabled)revokeProjectCheck(db,id);
+    if(!enabled){revokeProjectCheck(db,id);s.clearProjectRunGrants(id);}
     return { id, enabled };
   });
   post("/goals/:id/retry-check",({id,body})=>{

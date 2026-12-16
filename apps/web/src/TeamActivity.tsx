@@ -17,7 +17,7 @@ type Recovery = {
   checks: {source:number;run:string;test:boolean;command?:string;grant?:string;desktop?:boolean}[];
 };
 
-function RecoveryActions({root,recovery}:{root:string;recovery:Recovery}) {
+export function RecoveryActions({root,recovery,configure}:{root:string;recovery:Recovery;configure?:()=>void}) {
   const {checks,last,project}=recovery;
   if(!checks.length || last?.review)return null;
   return <div className="team-retry">
@@ -32,7 +32,7 @@ function RecoveryActions({root,recovery}:{root:string;recovery:Recovery}) {
             {item.grant ? <Action run={()=>api("/goals/"+root+"/retry-check",
               {source:item.source,grant:item.grant,last:last?.id??null})}>
               {msg(item.desktop?"Retry authorized desktop test":"Retry in sandbox")}
-            </Action> : item.test && item.command ? <a href="#settings">{msg("Check project permissions")}</a>
+            </Action> : item.test && item.command ? configure ? <button type="button" onClick={configure}>{msg("Check project permissions")}</button> : <a href="#permissions">{msg("Check project permissions")}</a>
               : <a href={"#run/"+item.run}>{msg("Run details")}</a>}
           </div>)}
         </details>}

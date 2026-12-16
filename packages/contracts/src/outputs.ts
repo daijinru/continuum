@@ -248,6 +248,14 @@ export const outputs: Record<string, ZodTypeAny> = {
     recent: z.array(z.object({ kind: str, workload: str, model: str.nullable(), effort: str.nullable(),
       fallback: z.number(), started: str, finished: str.nullable(), total: z.number().nullable(), outcome: str })),
   }),
+  "GET /permissions": row({
+    pending:z.array(row({id,title:str,project:str,status:str})),
+    grants:z.array(row({target:id,source:id,title:str,project:str,scope:z.enum(["run","assignment"])})),
+    blocked:z.array(row({root:id,title:str,recovery:row({project:str})})),
+    folders:z.array(row({id,name:str,path:str,writable:z.number()})),
+    projects:z.array(workspace),home:str,
+  }),
+  "POST /runs/:id/revoke-approval":row({id}),
   "GET /settings": cfg.extend({
     provider: mainBotView.shape.provider,
     usage: z.object({ conversation: usage, goals: usage, all: usage }),

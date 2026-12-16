@@ -46,6 +46,8 @@ Each long-term assignment in chat is a `Goal`. An `AgentRun` is an execution att
 
 One local API instance owns the SQLite writer. For execution changes, verify retries, concurrent submissions, pauses, and restarts of the same instruction. [Architecture and data flow](architecture.md)
 
+[Permissions](../apps/api/src/permissions.ts) indexes pending decisions, recoverable checks and project access for [the permission center](../apps/web/src/Permissions.tsx). Command previews stay in Inbox. Revoke using the original decision ID to avoid clearing a replacement grant. See [approval tests](../tests/goal-approvals.test.ts).
+
 ## Verify with isolated data
 
 Run a linked Node regression from the repository root, for example `node --test tests/recovery.test.ts`.

@@ -44,6 +44,8 @@ Continuum 是一个面向单用户、优先支持 macOS 的本地委托工作台
 
 SQLite 由本机 API 单实例持有写连接。改执行链路时，核对同一条指令重试、并发到达、暂停或重启后的结果。各进程的职责和恢复时序见[架构与数据流](architecture.zh-CN.md)。
 
+[权限中心](../apps/web/src/Permissions.tsx)通过[权限接口](../apps/api/src/permissions.ts)汇总待审批请求、可恢复的检查和项目权限。命令预览仍在收件箱查看。撤销时核对原审批 ID，避免旧页面撤销新授权。参见[审批测试](../tests/goal-approvals.test.ts)。
+
 ## 在隔离数据上验证
 
 从仓库根目录运行表中链接的 Node 回归测试。例如，运行 `node --test tests/recovery.test.ts` 可核对目录移动后的行为。

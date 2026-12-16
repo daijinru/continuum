@@ -368,6 +368,7 @@ function Decision({ i }: { i: Data }) {
                     approve_session: msg("Approved this and matching future requests in the current session"),
                     approve_run: msg("Approved for this and subsequent actions in this run"),
                     approve_goal: msg("Approved for this and subsequent actions in this assignment"),
+                    revoke_run: msg("Run grant revoked"),
                     revoke_goal: msg("Assignment grant revoked"),
                     deny: msg("Deny"),
                     defer: msg("Defer"),
@@ -616,6 +617,7 @@ function settingsGroups(d: Data, notice: (message: string) => void, appearance: 
     ["Projects and subscriptions", [
       panel("Authorized projects", <>
         <p>{msg("Add a local project, then mention its name in chat to work on it.")}</p>
+        <a href="#permissions">{msg("Open permission center")}</a>
         {d.workspaces.map((w: Data) => (
           <div className="listrow" key={w.id}>
             <div className="grow"><strong>{w.name}</strong><div><code>{w.path}</code></div>
