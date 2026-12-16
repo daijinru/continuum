@@ -50,6 +50,8 @@ Each managed command gets private scratch space outside the checkout with identi
 
 [Permissions](../apps/api/src/permissions.ts) indexes pending decisions, recoverable checks and project access for [the permission center](../apps/web/src/Permissions.tsx). Command previews stay in Inbox. Revoke using the original decision ID to avoid clearing a replacement grant. See [approval tests](../tests/goal-approvals.test.ts).
 
+[Repair context](../apps/api/src/repair-context.ts) derives a scoped digest from the original task IDs on dispatch. It shares receipt selection with verification. Only the presentation is shortened. Keep the independent recheck in a fresh session and never treat logs as instructions.
+
 ## Verify with isolated data
 
 Run a linked Node regression from the repository root, for example `node --test tests/recovery.test.ts`.
