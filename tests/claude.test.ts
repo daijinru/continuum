@@ -110,6 +110,11 @@ const resumed=flags.includes("--resume");
 const session_id=arg(resumed?"--resume":"--session-id");
 send({type:"system",subtype:"init",session_id,model:"claude-test"});
 if(input.includes("budget-probe")) {
+  const progress={type:"assistant",session_id,message:{id:"note",content:[
+    {type:"thinking",thinking:"阶段成果：secret reasoning"},
+    {type:"text",text:"internal draft"},
+    {type:"text",text:"阶段成果：已核对样本，缺来源 password=sensitive-marker"}]}};
+  send(progress); send(progress);
   send({type:"assistant",session_id,message:{id:"one",usage:{input_tokens:1200001,output_tokens:10,cache_read_input_tokens:1100000,cache_creation_input_tokens:0},content:[{type:"tool_use",name:"Read"}]}});
   return setInterval(()=>{},1000);
 }
@@ -427,4 +432,8 @@ test("a live Claude threshold stops further work, preserves provisional usage an
   assert.match(db.must("SELECT body FROM main_messages WHERE kind='problem'").body,/预算/);
   assert.equal(db.all("SELECT * FROM token_usage").length,0);
   assert.equal(db.must("SELECT max(json_extract(payload,'$.total')) n FROM raw_events").n,2300011);
+  const checkpoints=db.all("SELECT title FROM raw_events WHERE type='team.checkpoint'");
+  assert.equal(checkpoints.length,1);
+  assert.match(checkpoints[0].title,/已核对样本/);
+  assert.doesNotMatch(JSON.stringify(checkpoints),/internal draft|secret reasoning|sensitive-marker/);
 });
