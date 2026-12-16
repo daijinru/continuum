@@ -111,14 +111,15 @@ export function requiredTest(
   project: string,
 ): Context["requiredTest"] {
   const row = db.one(
-    `SELECT t.check_id FROM team_checks t JOIN team_verifications v USING(root)
+    `SELECT t.check_id,v.developer FROM team_checks t JOIN team_verifications v USING(root)
     LEFT JOIN team_corrections c USING(root) WHERE v.developer=? OR c.repair=?`,
     key,
     key,
   );
   if (!row) return;
   const id = row.check_id as string;
-  return projectGrant(db, id, project);
+  const grant = projectGrant(db, id, project);
+  return { ...grant, captureBaseline: key === row.developer && !grant.desktop };
 }
 
 export function projectGrant(

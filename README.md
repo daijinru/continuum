@@ -277,6 +277,8 @@ If an intermediate member of an automatic team submits a report and a question s
 
 In **Settings → Authorized projects**, expand **Acceptance check**. Enter the executable and each argument on separate lines. For `pnpm test`, enter `pnpm` and `test` on two lines. Keep arguments containing spaces on one line without shell quotes. Omit secrets. Select the next automatic development plan or every plan. The default sandbox adds a private temporary directory for each run.
 
+Continuum first runs the saved sandbox test once to establish a baseline. Desktop tests and build commands skip this step. For auxiliary sandbox tests, repeat the exact arguments before and after edits. A matching Vitest assertion with no decrease in passing tests is reported separately. It still takes a fresh passing test, the required check and independent review to accept the work.
+
 With one Codex developer, Continuum runs the saved check after development and again after any correction, before independent review. Team progress retains the result. Acceptance requires a current pass after the last recorded edit and independent sign-off. Revoke the grant or disable the project to prevent further starts. Interrupt an active run to stop its test.
 
 **Only use desktop tests with trusted projects.** Project scripts, dependencies and Bot changes run with your account permissions, including access to local files, the network and the desktop. Selecting Desktop alone grants no access. This option covers the next plan and one correction, with a single writable project. Before sending the task, confirm from a trusted Continuum source checkout on a system with Unix file permissions. Substitute your data directory, project directory and exact test arguments.

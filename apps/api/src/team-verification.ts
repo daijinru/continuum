@@ -23,10 +23,11 @@ export function checkEvidence(
   root?: string,
 ) {
   const latest = new Map<string, Row>();
+  const baselines = new Map<string, Row>();
   let lastChange = 0;
   for (const row of db.all(
     `SELECT seq,type,payload,run_id FROM raw_events WHERE run_id IN (?,?) AND
-    (type='file.changed' OR (type='team.activity' AND json_extract(payload,'$.managedCheck')=1))
+    (type='file.changed' OR (type='team.activity' AND (json_extract(payload,'$.managedCheck')=1 OR json_extract(payload,'$.baselineCheck')=1)))
     ORDER BY seq`,
     run,
     previous ?? null,
@@ -38,6 +39,18 @@ export function checkEvidence(
       // Only the owner's run can supersede an earlier failure of the
       // required test. A same-argv tool call is not an acceptance receipt.
       const key = data.checkId ?? data.command;
+      // Pin the first observation in the original developer run. Never use
+      // a repair, retry, or a test after a known edit as the baseline.
+      if (
+        !lastChange &&
+        row.run_id === (previous ?? run) &&
+        data.checkId &&
+        data.environment === "sandbox" &&
+        !baselines.has(key)
+      ) {
+        baselines.set(key, data);
+      }
+      if (data.baselineCheck) continue;
       if (
         requiredId &&
         data.requiredId !== requiredId &&
@@ -65,6 +78,33 @@ export function checkEvidence(
         Object.assign(found, { passed: false, exitCode: 1, blocked: false });
     }
   }
+  for (const check of checks) {
+    const before = baselines.get(check.checkId);
+    if (
+      !before ||
+      before.blocked ||
+      before.exitCode !== 1 ||
+      check.blocked ||
+      check.exitCode !== 1 ||
+      check.environment !== "sandbox" ||
+      check.run !== run ||
+      !lastChange ||
+      check.seq <= lastChange ||
+      check.checkType !== "test" ||
+      !check.assertionHash ||
+      before.assertionHash !== check.assertionHash ||
+      before.testsFailed !== check.testsFailed ||
+      !(check.testsPassed >= before.testsPassed)
+    )
+      continue;
+    check.baseline =
+      "开工前已有相同断言失败 · " +
+      check.testsFailed +
+      " 项失败，通过 " +
+      before.testsPassed +
+      " → " +
+      check.testsPassed;
+  }
   const fresh = checks.filter(
     (c) => c.run === run && c.seq > lastChange && c.passed && c.exitCode === 0,
   );
@@ -74,7 +114,14 @@ export function checkEvidence(
     blockedChecks: checks.filter((c) => c.blocked),
     blocked: checks.some((c) => c.blocked),
     blockedCommand: checks.find((c) => c.blocked)?.command,
-    failed: checks.some((c) => !c.blocked && (c.exitCode !== 0 || !c.passed)),
+    // A matching auxiliary failure is neither a fresh pass nor a waiver
+    // of the owner's required check.
+    failed: checks.some(
+      (c) =>
+        !c.blocked &&
+        (c.exitCode !== 0 || !c.passed) &&
+        (!c.baseline || c.requiredId || c.checkId === requiredId),
+    ),
     tested:
       fresh.some((c) => c.checkType === "test") &&
       (!requiredId || fresh.some((c) => c.requiredId === requiredId)),
@@ -136,7 +183,12 @@ export function assess(db: Store, gate: Row, tasks: Row[]) {
     };
   return {
     state: "passed",
-    reason: say("Verified by a managed test and independent review."),
+    reason:
+      say("Verified by a managed test and independent review.") +
+      (evidence.checks.some((c: Row) => c.baseline)
+        ? " " +
+          say("An auxiliary test still has the same pre-existing failure.")
+        : ""),
   };
 }
 

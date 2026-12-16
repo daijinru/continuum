@@ -10,6 +10,54 @@ import type { CommandExecOutputDeltaNotification } from "../generated/v2/Command
 import type { SandboxPolicy } from "../generated/v2/SandboxPolicy.ts";
 import type { Rpc } from "./rpc.ts";
 
+// Only compare complete, unambiguous Vitest assertions. Line numbers, ANSI
+// formatting and run durations may differ. Never store the raw transcript.
+function testSummary(log: string, exit: number | undefined) {
+  if (
+    exit !== 1 ||
+    /已隐藏|Unhandled (?:Error|Rejection)|Uncaught Exception|Failed Suites/i.test(
+      log,
+    )
+  )
+    return;
+  const totals = [
+    ...log.matchAll(/^\s*Tests\s+(\d+) failed \| (\d+) passed \((\d+)\)\s*$/gm),
+  ];
+  if (totals.length !== 1) return;
+  const [, failed, passed, total] = totals[0].map(Number);
+  const errors = [
+    ...log.matchAll(/^\s*FAIL\s+([^\n]+)\n(AssertionError:[^\n]+)/gm),
+  ];
+  if (
+    !failed ||
+    failed > 10 ||
+    failed + passed !== total ||
+    errors.length !== failed ||
+    (log.match(/^\s*FAIL\s/gm) ?? []).length !== failed
+  )
+    return;
+  if (
+    errors.some(
+      ([, name, assertion]) =>
+        !name.includes(" > ") ||
+        /…|\.\.\.|deeply equal/.test(name + assertion) ||
+        !assertion.startsWith("AssertionError: expected "),
+    )
+  )
+    return;
+  const cases = errors.map(([, name, assertion]) => [
+    name.trim(),
+    assertion.trim(),
+  ]);
+  return {
+    testsPassed: passed,
+    testsFailed: failed,
+    assertionHash: createHash("sha256")
+      .update(JSON.stringify(cases.sort()))
+      .digest("hex"),
+  };
+}
+
 // A formatter targeting a *.test.ts file is not a test run.
 export function isTestCommand(argv: string[]) {
   const [first, ...args] = argv;
@@ -150,6 +198,7 @@ export class ProjectChecks {
   private active?: string;
   private cancelled = false;
   private finishing = false;
+  private sampled = false;
   private calls = new Set<string>();
   private denied = new Set<string>();
   private tail = Buffer.alloc(0);
@@ -189,6 +238,37 @@ export class ProjectChecks {
   // arguments are identical. The adapter triggers this once after turn end.
   run(callId: string, args: unknown) {
     return this.execute(callId, args);
+  }
+
+  async baseline() {
+    const test = this.context.requiredTest;
+    if (
+      !test?.command ||
+      test.desktop ||
+      this.sampled ||
+      this.finishing ||
+      this.cancelled ||
+      this.context.withdrawalRequested?.()
+    )
+      return;
+    this.sampled = true;
+    const grant = test.authorize(this.context.workspace, false);
+    if (
+      !grant ||
+      grant.desktop ||
+      JSON.stringify(grant.argv) !== test.command ||
+      checkKind(grant.argv) !== "test"
+    )
+      return;
+    await this.execute(
+      randomUUID(),
+      { argv: grant.argv },
+      {
+        id: test.id,
+        desktop: false,
+        baseline: true,
+      },
+    );
   }
 
   async finishTest() {
@@ -239,7 +319,7 @@ export class ProjectChecks {
   private async execute(
     callId: string,
     args: unknown,
-    required?: { id: string; desktop: boolean },
+    required?: { id: string; desktop: boolean; baseline?: boolean },
   ) {
     const argv =
       args && typeof args === "object" && "argv" in args ? args.argv : null;
@@ -293,7 +373,11 @@ export class ProjectChecks {
       type: "team.activity",
       title:
         (required?.desktop ? "桌面" : "沙箱") +
-        (required ? " · 正在自动验收" : " · 正在运行项目检查"),
+        (required?.baseline
+          ? " · 正在采集开工基线"
+          : required
+            ? " · 正在自动验收"
+            : " · 正在运行项目检查"),
       data: {
         environment,
         checkType,
@@ -357,11 +441,13 @@ export class ProjectChecks {
             : "失败";
     const passed = !this.cancelled && exitCode === 0;
     const label =
-      (required
-        ? checkType === "test"
-          ? "预设测试"
-          : "预设检查"
-        : "项目检查") +
+      (required?.baseline
+        ? "开工基线"
+        : required
+          ? checkType === "test"
+            ? "预设测试"
+            : "预设检查"
+          : "项目检查") +
       status +
       " · " +
       Math.ceil(elapsedMs / 1000) +
@@ -408,11 +494,18 @@ export class ProjectChecks {
         passed,
         elapsedMs,
         environment,
-        managedCheck: true,
+        ...(required?.baseline
+          ? { baselineCheck: true }
+          : { managedCheck: true }),
+        ...(!this.truncated &&
+          checkType === "test" &&
+          !blocked &&
+          !this.cancelled &&
+          testSummary(log, exitCode)),
         checkId,
         ...(!required && !passed && errorLine && { failure: errorLine }),
         ...(required && {
-          requiredId: required.id,
+          ...(!required.baseline && { requiredId: required.id }),
           desktop: required.desktop,
           ...(!passed && { failure: failureSummary(diagnostic || log) }),
         }),
