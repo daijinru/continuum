@@ -1,16 +1,31 @@
-import test from "node:test";
+import test, { type TestContext } from "node:test";
+import {
+  existsSync,
+  mkdtempSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { join, dirname } from "node:path";
+import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
 import { ProjectChecks } from "../packages/codex-adapter/src/check.ts";
 import type { Observation } from "../packages/agent-core/src/index.ts";
 
 const policy = {
   type: "workspaceWrite" as const,
-  writableRoots: ["/repo"],
+
   networkAccess: false,
   excludeTmpdirEnvVar: true,
   excludeSlashTmp: true,
 };
-function setup() {
+function setup(t: TestContext) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "ct-check-")));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const sandboxPolicy = { ...policy, writableRoots: [root] };
+  let scratch = "";
   const events: Observation[] = [];
   const methods: string[] = [];
   let resolve!: (value: { exitCode: number }) => void,
@@ -25,16 +40,24 @@ function setup() {
       async call(method, params) {
         methods.push(method);
         if (method === "command/exec") {
-          assert.ok(params && "processId" in params);
+          assert.ok(
+            params &&
+              "processId" in params &&
+              "env" in params &&
+              params.env?.TMPDIR,
+          );
+          scratch = params.env.TMPDIR;
+          assert.equal(dirname(scratch), root);
+          writeFileSync(join(scratch, "probe"), "cache");
           assert.deepEqual(params, {
             processId: params.processId,
             command: ["pnpm", "test"],
-            cwd: "/repo",
-            sandboxPolicy: policy,
+            cwd: root,
+            sandboxPolicy,
             streamStdoutStderr: true,
             disableOutputCap: true,
             timeoutMs: 600000,
-            env: { CI: "1", TMPDIR: "/repo", TEMP: "/repo", TMP: "/repo" },
+            env: { CI: "1", TMPDIR: scratch, TEMP: scratch, TMP: scratch },
           });
           pid = params.processId!;
           return promise;
@@ -43,13 +66,13 @@ function setup() {
       },
     },
     {
-      workspace: "/repo",
+      workspace: root,
       id: "r",
       instruction: "",
       reference() {},
       emit: (e) => events.push(e),
     },
-    policy,
+    sandboxPolicy,
   );
   const output = (text: string, processId = pid) =>
     checks.output({
@@ -59,18 +82,29 @@ function setup() {
       capReached: false,
     });
   const run = () => checks.run("one", { argv: ["pnpm", "test"] });
-  return { checks, events, methods, resolve, reject, run, output };
+  return {
+    root,
+    scratch: () => scratch,
+    checks,
+    events,
+    methods,
+    resolve,
+    reject,
+    run,
+    output,
+  };
 }
 
-test("one sandboxed check waits without polling, passes only exit zero and retains a bounded diagnostic tail", async () => {
+test("one sandboxed check waits without polling, passes only exit zero and retains a bounded diagnostic tail", async (t) => {
   for (const exitCode of [0, 1, 124]) {
-    const f = setup();
+    const f = setup(t);
     const pending = f.run();
     assert.equal((await f.run()).success, false);
     f.output("x".repeat(40000) + "\npassword=do-not-store\nsummary");
     f.output("other-process", "wrong");
     f.resolve({ exitCode });
     const result = await pending;
+    assert.equal(existsSync(f.scratch()), false);
     assert.equal(result.success, exitCode === 0);
     const text = result.contentItems[0].text;
     assert.ok(text.length < 2200);
@@ -84,8 +118,8 @@ test("one sandboxed check waits without polling, passes only exit zero and retai
   }
 });
 
-test("cancellation targets the running process, a late zero or transport loss is never success", async () => {
-  const f = setup();
+test("cancellation targets the running process, a late zero or transport loss is never success", async (t) => {
+  const f = setup(t);
   assert.equal(
     (await f.checks.run("invalid", { argv: "pnpm test" })).success,
     false,
@@ -95,9 +129,24 @@ test("cancellation targets the running process, a late zero or transport loss is
   f.resolve({ exitCode: 0 });
   assert.equal((await pending).success, false);
   assert.deepEqual(f.methods, ["command/exec", "command/exec/terminate"]);
-  const lost = setup();
+  const lost = setup(t);
   const p = lost.run();
   lost.reject(Error("connection lost"));
   assert.equal((await p).success, false);
+  assert.equal(existsSync(f.scratch()), false);
+  assert.equal(existsSync(lost.scratch()), false);
   assert.equal(lost.events[1].data?.passed, false);
+});
+
+test("a replaced temporary directory is never followed or removed", async (t) => {
+  const f = setup(t);
+  const pending = f.run();
+  const scratch = f.scratch();
+  assert.equal(dirname(scratch), f.root);
+  renameSync(scratch, join(f.root, "kept"));
+  symlinkSync(join(f.root, "kept"), scratch, "dir");
+  f.resolve({ exitCode: 0 });
+  const result = await pending;
+  assert.equal(existsSync(join(scratch, "probe")), true);
+  assert.match(result.contentItems[0].text, /临时目录/);
 });

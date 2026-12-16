@@ -1,3 +1,6 @@
+import { lstatSync, mkdtempSync, realpathSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { stripVTControlCharacters } from "node:util";
 import { maskSecrets, type Context } from "../../agent-core/src/index.ts";
@@ -21,6 +24,29 @@ export const checkTool = {
 
 function reply(text: string, success = false) {
   return { success, contentItems: [{ type: "inputText", text }] };
+}
+
+// Some project tools use the temporary root itself as a cache. Give each
+// process an owned directory, without granting access to system temp folders.
+function scratchDirectory(root: string) {
+  if (realpathSync(root) !== root) throw Error("项目目录已变更");
+  const path = mkdtempSync(join(root, ".continuum-check-"));
+  const owned = lstatSync(path);
+  return {
+    path,
+    async cleanup() {
+      const current = lstatSync(path, { throwIfNoEntry: false });
+      if (!current) return;
+      if (
+        !current.isDirectory() ||
+        current.dev !== owned.dev ||
+        current.ino !== owned.ino ||
+        realpathSync(path) !== path
+      )
+        throw Error("Temporary directory changed");
+      await rm(path, { recursive: true, force: true, maxRetries: 2 });
+    },
+  };
 }
 
 // Commands stay on this turn's app-server connection, never in the host shell.
@@ -101,7 +127,9 @@ export class ProjectChecks {
     });
     let exitCode: number | undefined;
     let diagnostic = "";
+    let scratch: ReturnType<typeof scratchDirectory> | undefined;
     try {
+      scratch = scratchDirectory(this.context.workspace);
       const result = await this.rpc.call(
         "command/exec",
         {
@@ -114,9 +142,9 @@ export class ProjectChecks {
           timeoutMs: 600000,
           env: {
             CI: "1",
-            TMPDIR: this.context.workspace,
-            TEMP: this.context.workspace,
-            TMP: this.context.workspace,
+            TMPDIR: scratch.path,
+            TEMP: scratch.path,
+            TMP: scratch.path,
           },
         },
         615000,
@@ -125,6 +153,13 @@ export class ProjectChecks {
     } catch (e) {
       diagnostic = maskSecrets(String(e)).slice(0, 300);
     } finally {
+      if (scratch) {
+        try {
+          await scratch.cleanup();
+        } catch {
+          diagnostic += " 检查临时目录未清理，请核实目录归属。";
+        }
+      }
       this.active = undefined;
     }
     const elapsedMs = Date.now() - start;
