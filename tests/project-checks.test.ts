@@ -25,7 +25,7 @@ const policy = {
   excludeTmpdirEnvVar: true,
   excludeSlashTmp: true,
 };
-function setup(t: TestContext) {
+function setup(t: TestContext, checkProgress?: () => "current" | "failed") {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "ct-check-")));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const sandboxPolicy = { ...policy, writableRoots: [root] };
@@ -72,6 +72,7 @@ function setup(t: TestContext) {
     {
       workspace: root,
       id: "r",
+      checkProgress,
       instruction: "",
       reference() {},
       emit: (e) => events.push(e),
@@ -575,4 +576,22 @@ test("a successful single check returns counts once without repeating the log",a
   assert.match(text,/7 项通过，2 项跳过.*\nexitCode=0/);
   assert.doesNotMatch(text,/long output|Tests/);
   assert.equal(f.events[1].data?.passed,true);
+});
+
+test("one post-batch hand-in suggestion, never on a failed or denied check",async t=>{
+  let calls=0;
+  const f=setup(t,()=>{ calls++; return "current"; });
+  const argv=["pnpm","test"];
+  const pending=f.checks.run("batch",{argv,also:[argv]});
+  f.resolve({exitCode:0});
+  const result=await pending;
+  assert.equal(calls,1);
+  assert.equal(result.success,true);
+  assert.match(result.contentItems[0].text,/2\/2.*exitCode=0.*直接交卷/s);
+  assert.doesNotMatch((await f.checks.run("again",{argv})).contentItems[0].text,/直接交卷/);
+  assert.equal(f.events.filter(e=>e.key.startsWith("progress:")).length,1);
+  const failed=setup(t,()=>"current");
+  const red=failed.run();
+  failed.resolve({exitCode:1});
+  assert.doesNotMatch((await red).contentItems[0].text,/直接交卷/);
 });

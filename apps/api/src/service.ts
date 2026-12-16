@@ -1,4 +1,4 @@
-import { checkEvidence } from "./team-verification.ts";
+import { checkEvidence, checkProgress } from "./team-verification.ts";
 import { recoveryBudget } from "./team-recovery.ts";
 import { followupBudget } from "./team-budget.ts";
 import { requiredTest } from "./project-checks.ts";
@@ -449,6 +449,11 @@ export class Service {
         }
         if (run.provider==="codex" && context.folders?.some(f=>f.path===context.workspace && f.writable)) {
           context.requiredTest=requiredTest(db,key,db.runWorkspace(run.id));
+          if (context.teamStep === "work") {
+            const previous = db.one(`SELECT r.id FROM team_corrections x JOIN team_verifications v USING(root)
+              JOIN agent_runs r ON r.key=v.developer WHERE x.repair=?`,key)?.id;
+            context.checkProgress = () => this.closed ? undefined : checkProgress(db,run.id,previous);
+          }
           // Only an original developer has a pre-edit baseline for this run.
           if (context.teamStep === "work" && db.one("SELECT 1 FROM team_verifications WHERE developer=?", key)) {
             context.checkComparison = checkId => {

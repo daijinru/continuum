@@ -79,6 +79,7 @@ export type Context = {
   managedCommission?: boolean;
   teamBudget?: number;
   teamRecovery?: boolean;
+  checkProgress?: () => "current" | "stale" | "failed" | "blocked" | undefined;
   checkComparison?: (checkId: string) => string | undefined;
   threadBaseline?: number;
   validationBudget?: number;

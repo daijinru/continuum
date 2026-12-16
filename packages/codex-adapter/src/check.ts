@@ -207,6 +207,7 @@ export class ProjectChecks {
   private cancelled = false;
   private finishing = false;
   private sampled = false;
+  private lastHint?: string;
   private calls = new Set<string>();
   private denied = new Set<string>();
   private tail = Buffer.alloc(0);
@@ -252,7 +253,7 @@ export class ProjectChecks {
     if (!Array.isArray(also) || also.length > 3 || ![argv, ...also].every(validVector))
       return reply("Expected argv and up to three additional argument vectors.");
     this.calls.add(callId);
-    if (!also.length) return this.execute(argv);
+    if (!also.length) return this.withProgress(callId,await this.execute(argv));
     const commands = [argv, ...also];
     const summaries: string[] = [];
     let passed = true;
@@ -261,7 +262,26 @@ export class ProjectChecks {
       passed &&= result.success;
       summaries.push(`[${summaries.length + 1}/${commands.length}] ${result.contentItems[0].text}`);
     }
-    return reply(summaries.join("\n"), passed);
+    return this.withProgress(callId,reply(summaries.join("\n"), passed));
+  }
+
+  // One hint after the whole batch, without an extra provider turn or
+  // overriding any tool failure. Re-evaluate when later edits stale a pass.
+  private withProgress(callId: string, result: ReturnType<typeof reply>) {
+    if (this.cancelled || !this.context.checkProgress) return result;
+    const state = this.context.checkProgress();
+    if (!state || state===this.lastHint || (state==="current" && !result.success)) return result;
+    this.lastHint = state;
+    const hint = {
+      current: "已记录最新改动后的通过测试。对照原需求和项目要求，如无验证缺口请直接交卷。只补缺口，不重复探索。预设验收仍由系统执行。",
+      stale: "仍缺改动后的有效测试或有过期检查。只补受影响的验证，保留未验证项。",
+      failed: "仍有未通过的检查。只定位相关失败，按原参数复测，区分已有失败并报告。",
+      blocked: "存在受阻检查。不要绕过权限或重试同一阻断，完成其他独立验证并说明限制。",
+    }[state];
+    if (state==="current") this.context.emit({
+      key:"progress:"+callId,type:"team.activity",title:"已记录改动后的通过测试，正在核对交付范围",
+    });
+    return reply(result.contentItems[0].text + "\n" + hint,result.success);
   }
 
   async baseline() {
