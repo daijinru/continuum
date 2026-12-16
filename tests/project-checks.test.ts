@@ -482,3 +482,28 @@ test("baseline runs once before development, never consumes desktop permission o
     }
   }
 });
+
+test("a focused desktop Vitest grant preserves its filter and rejects an empty green run",async t=>{
+  const root=realpathSync(mkdtempSync(join(tmpdir(),"ct-focused-")));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const argv=["pnpm","exec","vitest","run","editor.test.ts","-t","draft Escape"];
+  for(const log of ["Tests  2 passed | 4 skipped (6)","Tests  6 skipped (6)","No test files found","Tests  0 passed (0)"]){
+    const events:Observation[]=[];
+    const commands:unknown[]=[];
+    const checks:ProjectChecks=new ProjectChecks({async call(_method,p){
+      assert.ok(p && "processId" in p && "command" in p);
+      commands.push(p.command);
+      checks.output({processId:p.processId!,stream:"stdout",capReached:false,
+        deltaBase64:Buffer.from(log).toString("base64")});
+      return {exitCode:0};
+    }},{id:"test",workspace:root,reference(){},instruction:"",emit:e=>events.push(e),
+      requiredTest:{id:"focus",desktop:true,command:JSON.stringify(argv),authorize:()=>({argv,desktop:true})}
+    },{...policy,writableRoots:[root]});
+    await checks.finishTest();
+    assert.deepEqual(commands,[argv]);
+    const receipt=events.at(-1)!;
+    assert.equal(receipt.data?.passed,log.startsWith("Tests  2"));
+    assert.match(receipt.title,/定向/);
+    if(!receipt.data?.passed)assert.match(receipt.title,/未确认/);
+  }
+});

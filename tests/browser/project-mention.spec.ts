@@ -90,6 +90,13 @@ test("a narrow settings panel saves and revokes one exact project test",async ({
     await expect(panel).toContainText("本机权限");
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBeTruthy();
     expect(api.db.all("SELECT * FROM project_checks")).toHaveLength(0);
+    await panel.getByLabel("检查命令与参数，每行一项").fill("pnpm\nexec\nvitest\nrun\neditor.test.ts");
+    await panel.getByLabel("仅运行匹配的 Vitest 用例").fill("draft Escape");
+    await panel.getByRole("button",{name:"保存检查"}).click();
+    await expect(panel).toContainText("draft Escape");
+    const check=api.db.must("SELECT * FROM project_checks WHERE workspace_id=?",project.id);
+    expect(check.desktop).toBe(1);
+    expect(JSON.parse(check.argv)).toEqual(["pnpm","exec","vitest","run","editor.test.ts","-t","draft Escape"]);
   }finally{
     await page.close();
     await api.app.close();

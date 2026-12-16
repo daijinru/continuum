@@ -281,6 +281,8 @@ Continuum first runs the saved sandbox test once to establish a baseline. Deskto
 
 With one Codex developer, Continuum runs the saved check after development and again after any correction, before independent review. Team progress retains the result. Acceptance requires a current pass after the last recorded edit and independent sign-off. Revoke the grant or disable the project to prevent further starts. Interrupt an active run to stop its test.
 
+For a focused Vitest desktop journey, enter the command including a dedicated test file, then fill **Only run matching Vitest tests** with a name or regular expression. Confirm the exact saved arguments, including `-t` and its value. The standard Vitest summary must report at least one passing test. Give each interaction independent setup and assertions so a failure elsewhere cannot mask its result.
+
 **Only use desktop tests with trusted projects.** Project scripts, dependencies and Bot changes run with your account permissions, including access to local files, the network and the desktop. Selecting Desktop alone grants no access. This option covers the next plan and one correction, with a single writable project. Before sending the task, confirm from a trusted Continuum source checkout on a system with Unix file permissions. Substitute your data directory, project directory and exact test arguments.
 
 ```sh
