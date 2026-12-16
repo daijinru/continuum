@@ -1224,6 +1224,25 @@ export class MainConversation {
       };
       const meter = execMeter(db, null);
       actions = await this.routeWithReply(routing, meter);
+      const planned = actions.length === 1 ? actions[0] : undefined;
+      const team = planned?.team;
+      if (routing.allowTeam && planned?.type === "work" && team?.length &&
+          planned.cadence === "once" && !planned.target && !planned.botId && !planned.at &&
+          (team.length < 2 || new Set(team.map(t => t.botId)).size !== team.length) &&
+          team.every(t => bots.some(bot => bot.id === t.botId))) {
+        // Correct only the proposed team, never accept another action or change
+        // the assignment or selected project during a planning retry.
+        const corrected = await this.route({ ...routing, repairTeam: true }, meter);
+        const next = corrected.length === 1 ? corrected[0] : undefined;
+        if (next?.type === "work" && next.team?.length && !next.target && !next.botId &&
+            !next.at && next.cadence === "once" &&
+            next.team.every(t => bots.some(bot => bot.id === t.botId))) {
+          const readOnly = team.every(t => t.readOnly);
+          actions = [{ ...planned, team: next.team.map(step =>
+            readOnly || team.some(t => t.botId === step.botId && t.readOnly)
+              ? { ...step, readOnly: true } : step) }];
+        }
+      }
       if (freshRequest && !selection && !followup && !b.images?.length && actions.length === 1 &&
           ["talk","continue","rerun"].includes(actions[0].type) && requestsNextRecordBatch(text)) {
         try {

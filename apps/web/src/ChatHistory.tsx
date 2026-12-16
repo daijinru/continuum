@@ -21,7 +21,7 @@ import { Markdown } from "./Markdown.tsx";
 import { ProjectFolder } from "./ProjectFolder.tsx";
 import { ChatApprovals } from "./ChatApprovals.tsx";
 import { sender, messageTime, type ReplyQuote } from "./reply-quote.ts";
-import { retryMessage } from "./conversation-outbox.ts";
+import { FailedDelivery } from "./FailedDelivery.tsx";
 import { ChatRowState, useRowState, messageKey } from "./chat-row-state.ts";
 
 type Actions = {
@@ -182,9 +182,12 @@ function Message({
   const fileMessageId = m.role === "assistant" && /^(run|event):/.test(m.origin) ? m.id : undefined;
   const report = m.role === "assistant" && (m.kind === "result" || m.kind === "history");
   const projectSuggestion = m.origin?.startsWith("project-memory-suggestion:");
+  const [showFailed, setShowFailed] = useRowState<boolean | null>("show-failed", null);
+  const rejected = m.delivery === "failed" && m.planRejected;
+  const folded = rejected && !(showFailed ?? !m.olderFailure);
   return (
     <>
-      {newDay && (
+      {newDay && !m.olderFailure && (
         <div className="day-stamp">
           <time>
             {new Date(m.created).toLocaleDateString(locale(), {
@@ -212,29 +215,36 @@ function Message({
                     queued: msg("Queued to send"),
                     sending: msg("Sending…"),
                     sent: msg("Sent"),
-                    failed: msg("Delivery unconfirmed"),
+                    failed: msg(rejected ? "Team not started" : "Delivery unconfirmed"),
                   }[m.delivery as string]
                 }
               </span>
             )}
+            {rejected && <button className="outbox-toggle" aria-expanded={!folded}
+              onClick={event => {
+                const row = event.currentTarget.closest("article");
+                setShowFailed(folded);
+                if (folded) requestAnimationFrame(() =>
+                  row?.querySelector(".outbox-recovery")?.scrollIntoView({ block: "nearest" }));
+              }}>
+              {msg(folded ? "View unsent message" : "Collapse message")}
+              <ChevronDown size={13} aria-hidden="true" />
+            </button>}
           </div>
-          {m.projectName && <span className="selected-project">@{m.projectName}</span>}
-          {m.quote && <Quote quote={m.quote} jump={jump} />}
-          {m.team?.length ? <TeamActivity steps={m.team} root={m.teamRoot} /> : m.body.length > 800 ? (
-            <LongMessage text={m.body} messageId={fileMessageId} teamReporter={m.teamReporter} />
-          ) : (
-            <Markdown text={m.body} messageId={fileMessageId} />
-          )}
-          {m.kind === "connector_rule" && <a href={"#settings/" + m.id}>{msg("Preview subscription")}</a>}
-          {m.kind === "connector_settings" && <a href="#settings/connectors">{msg("Manage subscriptions")}</a>}
-          {!!m.images?.length && <div className="chat-image-list">{m.images.map((id: string, index: number) =>
-            <ImagePreview key={id} src={chatImageUrl(id)} alt={msg("Sent image {0}", index + 1)} />)}</div>}
-          {m.delivery === "failed" && (
-            <div className="links">
-              <span role="alert">{m.error}</span>
-              <button onClick={() => retryMessage(m.id)}>{msg("Retry sending")}</button>
-            </div>
-          )}
+          {folded ? <div className="outbox-preview">{m.body.slice(0,120)}</div> : <>
+            {m.projectName && <span className="selected-project">@{m.projectName}</span>}
+            {m.quote && <Quote quote={m.quote} jump={jump} />}
+            {m.team?.length ? <TeamActivity steps={m.team} root={m.teamRoot} /> : m.body.length > 800 ? (
+              <LongMessage text={m.body} messageId={fileMessageId} teamReporter={m.teamReporter} />
+            ) : (
+              <Markdown text={m.body} messageId={fileMessageId} />
+            )}
+            {m.kind === "connector_rule" && <a href={"#settings/" + m.id}>{msg("Preview subscription")}</a>}
+            {m.kind === "connector_settings" && <a href="#settings/connectors">{msg("Manage subscriptions")}</a>}
+            {!!m.images?.length && <div className="chat-image-list">{m.images.map((id: string, index: number) =>
+              <ImagePreview key={id} src={chatImageUrl(id)} alt={msg("Sent image {0}", index + 1)} />)}</div>}
+            {m.delivery === "failed" && <FailedDelivery message={m} />}
+          </>}
           {m.kind === "memory" && !m.resolvedBy && <div className="actions">
             {[true,false].map(apply=><Action key={String(apply)} run={async ()=>{
               await api("/conversation/memory/"+m.id,{apply}); await resolved(m.id);

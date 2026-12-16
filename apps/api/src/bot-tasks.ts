@@ -143,15 +143,13 @@ export function acceptTeam(
   if (
     team.length < 2 ||
     team.length > maxTeamSize ||
-    new Set(team.map((t) => t.botId)).size !== team.length ||
-    team[0].parallel ||
-    team.at(-1)!.parallel
+    new Set(team.map((t) => t.botId)).size !== team.length
   )
     throw new Problem(
       say("Invalid team plan. Choose distinct Bots and a final step."),
     );
   let stage = -1;
-  const steps = team.map(({ botId, task, parallel, readOnly }) => {
+  const steps = team.map(({ botId, task, parallel, readOnly }, index) => {
     const bot = db.one(
       "SELECT b.* FROM custom_bots b JOIN routing_bots r ON r.bot_id=b.id WHERE b.id=?",
       botId,
@@ -162,7 +160,8 @@ export function acceptTeam(
           "A team member is unavailable. Check automatic assignment settings.",
         ),
       );
-    if (!parallel) stage++;
+    // The first step has no predecessor and the reporter needs every handoff.
+    if (!parallel || index === 0 || index === team.length - 1) stage++;
     return { bot, request: task, stage, readOnly };
   });
   if (

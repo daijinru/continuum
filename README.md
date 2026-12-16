@@ -233,6 +233,8 @@ To use another project for a single team assignment, select an authorized projec
 
 Main Bot decides whether to form a team while interpreting the request. For a single immediate assignment needing complementary skills, it can select two to six distinct Bots, outline their tasks and ask one member to deliver the combined result. Each member receives the original request and the text results from all earlier stages. For read-only reviews, Main Bot divides the scope among reviewers. Members aim for focused lookups and concise findings. The final member reuses their evidence. Actual usage depends on the task and executor. Each member uses its own allowance. Scheduled work, messages with images and follow-ups on existing assignments do not trigger automatic teams.
 
+If a plan repeats members or has only one, Main Bot can replan once before dispatch. If planning still fails, expand the unsent message to retry, edit the request or remove the local copy. Network retries reuse the original message and key. Removing a local copy cannot cancel accepted work.
+
 **Team progress** shows the steps in main chat. Members in the same stage share a stage number. Select a task to see its full instructions, a status to inspect the run or **Team details** for the assignment. The live strip above the composer shows current activity. You can collapse the card and revisit completed runs later.
 
 Main chat counts the team as one assignment and shows the active members and their tasks. When this is the only assignment running, select **1 running** to see the whole team's progress. Long reports from automatic teams show the combined result first. Expand **Member reports** for the other members' original findings or open **Related records** to inspect each run.

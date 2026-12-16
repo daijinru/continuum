@@ -128,13 +128,24 @@ export function queueMessage(submission: Submission, quote?: ReplyQuote, project
   ]);
   void deliver();
 }
-export function retryMessage(id: string) {
+const rejectedPlan = (entry: Entry) =>
+  entry.error === "Invalid team plan. Choose distinct Bots and a final step." ||
+  entry.error === "协作计划无效。请安排不同的 Bot 分工，并由一位成员完成最终交付。";
+
+export function removeFailed(id: string) {
+  publish(entries.filter(row => row.submission.key !== id || row.status !== "failed"));
+}
+
+export function retryMessage(id: string, text?: string) {
   publish(
-    entries.map((row) =>
-      row.submission.key === id && row.status === "failed"
-        ? { ...row, status: "queued" }
-        : row,
-    ),
+    entries.map(row => {
+      if (row.submission.key !== id || row.status !== "failed") return row;
+      // Only a known planning rejection proves nothing was dispatched.
+      // An uncertain network receipt must retry the original payload unchanged.
+      if (text !== undefined && (!rejectedPlan(row) || !text.trim())) return row;
+      return { ...row, status: "queued", created: new Date().toISOString(),
+        submission: text === undefined ? row.submission : { ...row.submission, text: text.trim() } };
+    }),
   );
   void deliver();
 }
@@ -158,5 +169,8 @@ export function outgoingRow(entry: Entry): Data {
     projectName: entry.projectName,
     delivery: entry.status,
     error: entry.error,
+    planRejected: rejectedPlan(entry),
+    canEdit: rejectedPlan(entry) && redact(entry.submission.text) === entry.submission.text,
+    teamProjectOnly: entry.submission.teamProjectOnly,
   };
 }

@@ -86,7 +86,10 @@ export function Conversation({ focus, live }: { focus?: string; live: boolean })
   const visible = useMemo(() => {
     if (!outbox.length) return messages;
     const ids = new Set(messages.map(m => m.id));
-    return [...messages, ...outbox.filter(e => !ids.has(e.submission.key)).map(outgoingRow)]
+    const latest = messages.at(-1)?.created;
+    return [...messages, ...outbox.filter(e => !ids.has(e.submission.key)).map((e): Data => ({
+      ...outgoingRow(e), olderFailure: e.status === "failed" && latest && e.created < latest,
+    }))]
       .sort((a, b) => a.seq - b.seq);
   }, [messages, outbox]);
   const resolved = useCallback(async (id: string) => {
