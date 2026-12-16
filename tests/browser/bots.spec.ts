@@ -600,6 +600,7 @@ test("a plain main chat request shows team roles, progress and one combined deli
   const home = mkdtempSync(join(tmpdir(), "bot-team-"));
   const server = await createServer({ home, worker: false, seed: false });
   try {
+    const project = server.db.workspace(mkdtempSync(join(home, "review-")), "ReviewFolder");
     const team = ["分析员", "编辑"].map((name, i) => ({
       botId: saveBot(server.db, {
         name,
@@ -622,6 +623,7 @@ test("a plain main chat request shows team roles, progress and one combined deli
       },
     ];
     server.s.adapters.claude.start = async (c) => {
+      if (!paused) expect(c.folders).toEqual([{ path: project.path, writable: false }]);
       c.reference(c.id, c.id);
       c.emit({ key: "start", type: "run.started", title: "start" });
       c.emit({
@@ -638,6 +640,13 @@ test("a plain main chat request shows team roles, progress and one combined deli
     await page.goto(url + "/#chat");
     const input = page.getByRole("textbox", { name: "发到主对话" });
     await input.fill("请分工分析这批反馈并汇总成一份报告");
+    if (!paused) {
+      await input.fill("请分工分析这批反馈并汇总成一份报告 @ReviewFolder");
+      await page.getByRole("option", { name: /ReviewFolder/ }).click();
+      const grant = page.getByRole("checkbox", { name: /仅本次指派团队/ });
+      await expect(grant).not.toBeChecked();
+      await grant.check();
+    }
     await input.press("Meta+Enter");
     await expect(page.getByText(/已安排协作.*@分析员.*@编辑/)).toBeVisible();
     await expect(page.getByText(/提取关键数据/)).toBeVisible();

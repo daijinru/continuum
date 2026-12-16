@@ -22,6 +22,11 @@ function contains(parent: string, child: string) {
   return path !== ".." && !path.startsWith("../") && !isAbsolute(path);
 }
 
+export function canWriteTeamProject(folders: BotFolder[], project: string) {
+  return folders.some(f => f.writable) &&
+    !folders.some(f => !f.writable && (contains(f.path, project) || contains(project, f.path)));
+}
+
 // The single queue worker reserves a run before considering the next entry.
 // Include secondary roots and nested paths across separate team assignments.
 export function teamFolderBusy(db: Store, key: string) {
@@ -126,6 +131,13 @@ export function runFolders(db: Store, goal: string, workspace: string) {
     goal,
   );
   if (!snapshot) return;
+  const [scope] = JSON.parse(snapshot.folders);
+  if (scope?.scopeRevision !== undefined) {
+    const current = db.one("SELECT revision FROM custom_bots WHERE id=?", snapshot.bot_id);
+    if (current?.revision !== scope.scopeRevision || workspace !== scope.id || db.allowed(workspace) !== scope.path)
+      throw new Problem(say("Bot folders changed. Start a new assignment."));
+    return [{ path: scope.path as string, writable: scope.writable === true }];
+  }
   const folders = botFolders(db, snapshot.bot_id);
   if (JSON.stringify(folders) !== snapshot.folders)
     throw new Problem(say("Bot folders changed. Start a new assignment."));

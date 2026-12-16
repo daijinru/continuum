@@ -1,5 +1,5 @@
 import { maxTeamSize, type TeamStep } from "./main-model.ts";
-import { botFolders, checkDestination } from "./bot-folders.ts";
+import { botFolders, canWriteTeamProject, checkDestination } from "./bot-folders.ts";
 import { mentionedBot } from "./bots.ts";
 import { now, uid, Problem, type Store, type Row } from "./db.ts";
 import { say } from "./language.ts";
@@ -33,12 +33,12 @@ function queuePlan(
   s: Service,
   steps: Step[],
   project?: string,
-  team?: { request: string; title: string },
+  team?: { request: string; title: string; projectOnly: boolean },
 ) {
   const { db } = s;
   const tasks = steps.map(({ bot, request, stage, readOnly }, i) => {
     const folders = botFolders(db, bot.id);
-    checkDestination(folders, project);
+    if (!team?.projectOnly) checkDestination(folders, project);
     const task = uid();
     const goal = s.createCommission(
       request,
@@ -49,7 +49,15 @@ function queuePlan(
       undefined,
       bot,
     );
-    const reader = readOnly === true || (folders.length > 0 && folders.every(f => !f.writable));
+    let reader = readOnly === true || (folders.length > 0 && folders.every(f => !f.writable));
+    if (team?.projectOnly && project) {
+      // An explicit one-off grant can replace the location, never override
+      // a read-only binding or grant writes to an unconfigured Bot.
+      const path = db.allowed(project);
+      reader ||= !canWriteTeamProject(folders, path);
+      const scope = { id: project, path, writable: !reader, scopeRevision: bot.revision };
+      db.run("INSERT OR REPLACE INTO bot_goal_folders VALUES(?,?)", goal.id, JSON.stringify([scope]));
+    }
     return { task, goal, stage, name: bot.name, reader };
   });
   const root = tasks.at(-1)!.goal.id;
@@ -129,6 +137,7 @@ export function acceptTeam(
   request: string,
   title: string,
   project?: string,
+  projectOnly = false,
 ) {
   const { db } = s;
   if (
@@ -164,7 +173,8 @@ export function acceptTeam(
     throw new Problem(
       say("Select a shared project before assigning this team."),
     );
-  return queuePlan(s, steps, project, { request, title });
+  if (projectOnly && !project) throw new Problem(say("Choose an authorized project."));
+  return queuePlan(s, steps, project, { request, title, projectOnly });
 }
 
 export function botTasks(db: Store, root: string) {
