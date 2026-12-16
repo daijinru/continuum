@@ -3,11 +3,11 @@ import { now, uid, Problem, type Row, type Store } from "./db.ts";
 import { runFolders } from "./bot-folders.ts";
 import { reviewDecision, checkEvidence } from "./team-verification.ts";
 
-export function eligible(db: Store, t: Row) {
+export function eligible(db: Store, t: Row, evidenceOnly = false) {
   if (
     t.status !== "succeeded" ||
     t.question ||
-    t.isolated ||
+    (t.isolated && !evidenceOnly) ||
     !t.budget ||
     !Number.isSafeInteger(t.tokens) ||
     t.tokens <= 0 ||
@@ -23,6 +23,7 @@ export function eligible(db: Store, t: Row) {
   );
   if (!original) return false;
   try {
+    if (evidenceOnly && t.isolated && t.readOnly) return !!db.allowed(original.workspace_id);
     const folders = runFolders(db, t.goal_id, original.workspace_id);
     return !!folders && (t.readOnly || folders.some((f) => f.writable));
   } catch (e) {

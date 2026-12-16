@@ -8,7 +8,7 @@ import "./team-activity.css";
 type Usage = { provisional?: boolean; total: number; input: number | null; output: number | null; cachedInput: number | null };
 const format = (n: number | null) => n == null ? msg("Not reported") : n.toLocaleString(locale());
 type LiveCheck = { environment:string; checkStarted:string };
-type Step = { followupTokens?:number; reserve?:number; validation?:number; liveCheck?:LiveCheck; retryReview?:boolean; acceptance?:string; correction?:boolean; budget?: number; progress?: string; compactions?: number; usage?: Usage | null; name: string; stage: number; description: string; status: string; run: string | null };
+type Step = { evidence?:"supply"|"verify"; followupTokens?:number; reserve?:number; validation?:number; liveCheck?:LiveCheck; retryReview?:boolean; acceptance?:string; correction?:boolean; budget?: number; progress?: string; compactions?: number; usage?: Usage | null; name: string; stage: number; description: string; status: string; run: string | null };
 const active = (s: Step) => s.status === "running" || s.status === "starting";
 const pending = (s: Step) => ["waiting", "queued", "dispatching"].includes(s.status);
 
@@ -59,7 +59,7 @@ export function TeamActivity({ steps, root, verification }: { steps: Step[]; roo
   const [details, showDetails] = useRowState("team-usage", false);
   const measured = steps.filter(s => s.usage != null);
   const total = measured.reduce((sum, s) => sum + s.usage!.total + (s.followupTokens ?? 0), 0);
-  const budget = steps.reduce((sum, s) => sum + (s.correction || s.retryReview ? 0 : s.budget ?? 0), 0);
+  const budget = steps.reduce((sum, s) => sum + (s.evidence || s.correction || s.retryReview ? 0 : s.budget ?? 0), 0);
   const done = steps.filter(s => s.status === "succeeded").length;
   const trouble = steps.some(s => !pending(s) && !active(s) && s.status !== "succeeded");
   return <section className="team-activity" aria-label={msg("Team progress")}>
@@ -89,6 +89,7 @@ export function TeamActivity({ steps, root, verification }: { steps: Step[]; roo
         <div>
           <div className="team-member">
             <b>{step.name}</b>
+            {step.evidence && <small>{msg(step.evidence==="supply" ? "Additional evidence" : "Independent recheck")}</small>}
             {step.retryReview && <small>{msg("Independent recheck")}</small>}
             {step.correction && <small>{msg(steps[i-1]?.correction ? "Independent recheck" : "Automatic repair")}</small>}
             <small>{msg("Stage {0}", step.stage + 1)}{parallel && " · " + msg("Parallel task")}</small>
@@ -102,7 +103,7 @@ export function TeamActivity({ steps, root, verification }: { steps: Step[]; roo
             {step.progress}
           </div>}
           {details && <div className="team-usage">
-            {step.budget && <span>{msg(step.correction || step.retryReview ? "Remaining allocation {0}" : "Step budget {0}", format(step.budget))}</span>}
+            {step.budget && <span>{msg(step.evidence || step.correction || step.retryReview ? "Remaining allocation {0}" : "Step budget {0}", format(step.budget))}</span>}
             {!!step.followupTokens && <span>{msg("Including follow-ups {0}",format(step.followupTokens))}</span>}
             {!!step.reserve && <span>{msg("First run {0}",format(step.budget!-step.reserve))}</span>}
             {!!step.reserve && <span>{msg(step.validation ? "Repair reserve {0}" : "Recheck reserve {0}",format(step.reserve))}</span>}

@@ -2305,3 +2305,74 @@ test("partial handoff labels remain ordinary text and cannot dispatch tasks",asy
   assert.equal(f.runs.length,2);
   assert.equal(workspacePolicy(f.runs[1]).type,"readOnly");
 });
+
+test("Main Bot routes one scoped evidence request back to research and gets a fresh editor decision across restart",async t=>{
+  const f=await researchTeam(t);
+  accountTeam(f.runs[0],90000);
+  finish(f.runs[0],"访谈 8 人");
+  await f.api.worker.tick();
+  accountTeam(f.runs[1],100000);
+  finish(f.runs[1],"补证请求：1｜核对样本量及来源");
+  await f.restart();
+  await f.api.worker.tick();
+  assert.equal(f.runs.length,3);
+  assert.match(f.runs[2].instruction,/核对样本量及来源/);
+  assert.equal(workspacePolicy(f.runs[2]).type,"readOnly");
+  accountTeam(f.runs[2],30000);
+  finish(f.runs[2],"签到表第 4 页确认 8 人");
+  await f.restart();
+  await f.api.worker.tick();
+  assert.equal(f.runs.length,4);
+  assert.match(f.runs[3].instruction,/签到表第 4 页/);
+  assert.ok(!f.runs[3].thread);
+  accountTeam(f.runs[3],22000);
+  finish(f.runs[3],"已验证，摘要共 8 人。\n验收结论：通过");
+  await f.api.worker.tick();
+  await f.restart();
+  await f.api.worker.tick();
+  const rows=await f.request("/conversation");
+  assert.equal(f.runs.length,4);
+  assert.deepEqual(rows.find((m:any)=>m.team).team.slice(2).map((s:any)=>s.evidence),["supply","verify"]);
+  assert.ok(rows.some((m:any)=>m.kind==="result" && m.body.includes("摘要共 8 人")));
+});
+
+test("a developer can provide missing references read-only without replacing mandatory checks",async t=>{
+  const f=await developmentTeam(t);
+  const dev=f.runs[0];
+  accountTeam(dev,400000);
+  checkReceipt(dev,"required",0);
+  finish(dev,"交卷");
+  await f.api.worker.tick();
+  accountTeam(f.runs[1],105000);
+  finish(f.runs[1],"补证请求：1｜定位验收记录\n验收结论：待核实｜定位验收记录");
+  await f.api.worker.tick();
+  assert.equal(workspacePolicy(f.runs[2]).type,"readOnly");
+  assert.equal(f.runs[2].requiredTest,undefined);
+  finish(f.runs[2],"记录在报告第三页");
+  await f.api.worker.tick();
+  finish(f.runs[3],"报告仍缺时间\n验收结论：待核实｜记录时间");
+  await f.api.worker.tick();
+  assert.equal(f.runs.length,4);
+  assert.equal((await f.request("/conversation")).find((m:any)=>m.team).verification.state,"missing");
+});
+
+test("an editorial request cannot overspend, renew itself, or pick a member outside the plan",async t=>{
+  for(const mode of ["unmetered","low","foreign","repeat","revoked"]){
+    const f=await researchTeam(t);
+    if(mode!=="unmetered") accountTeam(f.runs[0],mode==="low"?205000:12000);
+    finish(f.runs[0],"资料");
+    await f.api.worker.tick();
+    accountTeam(f.runs[1],35000);
+    if(mode==="revoked") f.api.db.run("DELETE FROM routing_bots");
+    finish(f.runs[1],"补证请求："+(mode==="foreign"?9:1)+"｜缺少来源");
+    await f.api.worker.tick();
+    if(mode==="repeat"){
+      finish(f.runs[2],"未能找到");
+      await f.api.worker.tick();
+      finish(f.runs[3],"补证请求：1｜再次查找\n验收结论：待核实｜缺少来源");
+      await f.api.worker.tick();
+    }
+    assert.equal(f.runs.length,mode==="repeat"?4:2);
+    assert.ok((await f.request("/conversation")).some((m:any)=>m.kind==="problem" && m.body.includes("待核实")));
+  }
+});
