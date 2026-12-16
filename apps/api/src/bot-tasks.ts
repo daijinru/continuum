@@ -2,7 +2,7 @@ import { evidenceGuide, evidenceRequest, reserveEvidence } from "./team-evidence
 import { fitReports, handoffGuide, memberResult } from "./team-handoff.ts";
 import { finishRetryReviews, retryHandoff } from "./check-retries.ts";
 import { reserveProjectCheck } from "./project-checks.ts";
-import { reserveVerification, budgetInstruction } from "./team-budget.ts";
+import { reserveVerification, budgetInstruction, teamAllocation } from "./team-budget.ts";
 import { repairContext } from "./repair-context.ts";
 import { reserveRecovery } from "./team-recovery.ts";
 import { reserveCorrection } from "./team-correction.ts";
@@ -15,7 +15,7 @@ import { say } from "./language.ts";
 import { post } from "./main-messages.ts";
 import type { Service } from "./service.ts";
 
-type Step = { stage: number; bot: Row; request: string; readOnly?: boolean; reportOnly?: boolean; development?: boolean };
+type Step = { complexity?: TeamStep["complexity"]; stage: number; bot: Row; request: string; readOnly?: boolean; reportOnly?: boolean; development?: boolean };
 
 // Only explicit line prefixes create more work. Never parse worker replies.
 export function botPlan(db: Store, text: string) {
@@ -76,6 +76,10 @@ function queuePlan(
       root,
       team.request,
     );
+  const writers = tasks.filter(t=>!t.reader);
+  const developer = writers.length===1 && steps[tasks.indexOf(writers[0])].development ? writers[0] : undefined;
+  const reviewer = developer && tasks.findLast((t,i)=>t.stage>developer.stage && t.reader &&
+      !steps[i].reportOnly && t.goal.workspace_id===developer.goal.workspace_id);
   tasks.forEach(({ task, goal, stage, reader }, i) => {
     db.run(
       "INSERT INTO bot_tasks VALUES(?,?,?,?,?)",
@@ -90,13 +94,9 @@ function queuePlan(
     if (report) db.run("INSERT INTO bot_task_reports VALUES(?)", task);
     // Reserve review independently, even when several readers run in parallel.
     if (team) db.run("INSERT INTO bot_task_budgets VALUES(?,?)", task,
-      report ? 48_000 : reader ? 240_000 : 1_200_000);
+      teamAllocation(steps[i].complexity,reader,!!report,task===reviewer?.task));
   });
   if (team && steps.some(s=>s.development)) {
-    const writers = tasks.filter(t=>!t.reader);
-    const developer = writers.length===1 && steps[tasks.indexOf(writers[0])].development ? writers[0] : undefined;
-    const reviewer = developer && tasks.findLast((t,i)=>t.stage>developer.stage && t.reader &&
-      !steps[i].reportOnly && t.goal.workspace_id===developer.goal.workspace_id);
     db.run("INSERT INTO team_verifications(root,developer,reviewer) VALUES(?,?,?)",
       root,developer?.task ?? null,reviewer?.task ?? null);
     if(developer && reviewer) reserveVerification(db,developer.task,reviewer.task);
@@ -173,7 +173,7 @@ export function acceptTeam(
       say("Invalid team plan. Choose distinct Bots and a final step."),
     );
   let stage = -1;
-  const steps = team.map(({ botId, task, parallel, readOnly, reportOnly, development }, index) => {
+  const steps = team.map(({ botId, task, parallel, readOnly, reportOnly, development, complexity }, index) => {
     const bot = db.one(
       "SELECT b.* FROM custom_bots b JOIN routing_bots r ON r.bot_id=b.id WHERE b.id=?",
       botId,
@@ -186,7 +186,7 @@ export function acceptTeam(
       );
     // The first step has no predecessor and the reporter needs every handoff.
     if (!parallel || index === 0 || index === team.length - 1) stage++;
-    return { bot, request: task, stage, readOnly, reportOnly, development };
+    return { bot, request: task, stage, readOnly, reportOnly, development, complexity };
   });
   if (
     !project &&
