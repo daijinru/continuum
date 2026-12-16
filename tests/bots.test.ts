@@ -591,6 +591,32 @@ test("a question from the final Bot stays with its thread instead of failing the
   assert.match(f.runs[2].instruction, /交给产品团队/);
 });
 
+test("team planning repairs edge stages and retries duplicate members once before dispatch", async t => {
+  const f = await fixture(t);
+  const ids: string[] = [];
+  for (const name of ["Analysis", "Implementation", "Review"])
+    ids.push(await f.request("/bots", { ...profile, name, automatic: true }));
+  let attempts = 0;
+  f.api.conversation.route = async input => {
+    attempts++;
+    if (attempts === 1) return [teamWork([ids[0], ids[0]])];
+    assert.equal(input.repairTeam, true);
+    assert.equal(f.api.db.all("SELECT * FROM bot_tasks").length, 0);
+    const work = teamWork(ids);
+    for (const step of work.team) step.parallel = true;
+    return [work];
+  };
+  const message = { key: uid(), text: "请组织团队分析需求并评审" };
+  await f.request("/conversation/messages", message);
+  await f.request("/conversation/messages", message);
+  assert.equal(attempts, 2);
+  assert.deepEqual(f.api.db.all("SELECT stage FROM bot_tasks ORDER BY position").map(t => t.stage), [0, 0, 1]);
+  f.api.conversation.route = async input => input.repairTeam
+    ? [{ ...teamWork(ids), team: [] }] : [teamWork([ids[0], ids[0]])];
+  await f.request("/conversation/messages", { ...message, key: uid() }, undefined, 422);
+  assert.equal(f.api.db.all("SELECT * FROM bot_tasks").length, 3);
+});
+
 test("team plans fail closed on invalid members, incompatible projects and scheduled work", async (t) => {
   const f = await fixture(t);
   const path = realpathSync(mkdtempSync(join(f.api.db.home, "shared-")));

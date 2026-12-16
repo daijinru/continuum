@@ -356,3 +356,45 @@ test("从委托继续对话，刷新后可通过引用回到同一委托", async
   await quote.click();
   await expect(page.getByRole("heading", { name: goal.title, exact: true })).toBeVisible();
 });
+
+test("旧组队失败可折叠、修改重发或移除，不覆盖当前草稿", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.route("**/api/v1/conversation", route => route.fulfill({ json: { data: [{
+    id: "recent", role: "assistant", kind: "ack", body: "后续消息", refs: [], seq: 1,
+    created: new Date(Date.now() - 10000).toISOString(),
+  }] } }));
+  const requests: { key: string; text: string }[] = [];
+  await page.route("**/api/v1/conversation/messages", async route => {
+    requests.push(route.request().postDataJSON());
+    await route.fulfill({ status: 422, json: { error: "Invalid team plan. Choose distinct Bots and a final step." } });
+  });
+  await page.goto("/#chat");
+  const key = await page.evaluate(() => {
+    const key = crypto.randomUUID();
+    sessionStorage.setItem("main-outbox", JSON.stringify([{
+      submission: { key, text: "请组队评审新项目" }, created: "2000-01-01T00:00:00.000Z",
+      status: "failed", error: "Invalid team plan. Choose distinct Bots and a final step.",
+    }]));
+    sessionStorage.setItem("main-draft", "保留我的草稿");
+    return key;
+  });
+  await page.reload();
+  const failed = page.locator("article.user").filter({ hasText: "请组队评审新项目" });
+  await expect(failed).not.toContainText("Invalid team plan");
+  const show = failed.getByRole("button", { name: "查看未发送消息" });
+  await show.click();
+  await expect(failed.getByRole("alert")).toContainText("任务尚未开始");
+  await expect(failed.getByRole("button", { name: "重新组队" })).toBeInViewport();
+  await failed.getByRole("button", { name: "修改消息" }).click();
+  await failed.getByRole("textbox").fill("请产品与研发一起评审");
+  await failed.getByRole("button", { name: "修改并发送" }).click();
+  await expect.poll(() => requests.length).toBe(1);
+  expect(requests[0]).toMatchObject({ key, text: "请产品与研发一起评审" });
+  const updated = page.locator("article.user").filter({ hasText: "请产品与研发一起评审" });
+  await updated.getByRole("button", { name: "移除" }).click();
+  await updated.getByRole("button", { name: "确认移除" }).click();
+  await page.reload();
+  await expect(updated).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "发到主对话" })).toHaveValue("保留我的草稿");
+  expect(requests).toHaveLength(1);
+});
