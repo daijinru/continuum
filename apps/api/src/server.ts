@@ -814,6 +814,18 @@ export async function createServer(
   });
   db.db.exec(`CREATE TEMP TRIGGER wake_chat AFTER INSERT ON conversation_changes
     BEGIN SELECT wake_conversation(); END`);
+  // Reuse the chat cursor for stage transitions. Tool output stays in the run log.
+  for (const [name, event, key] of [
+    ["queued", "INSERT ON user_messages", "NEW.id"],
+    ["started", "INSERT ON agent_runs", "NEW.key"],
+    ["changed", "UPDATE OF status ON agent_runs WHEN OLD.status IS NOT NEW.status", "NEW.key"],
+  ]) db.db.exec(`CREATE TEMP TRIGGER chat_team_${name} AFTER ${event}
+    BEGIN
+      INSERT OR REPLACE INTO conversation_changes(message_id)
+        SELECT m.id FROM bot_tasks t JOIN main_refs ref ON ref.goal_id=t.root
+        JOIN main_messages m ON m.id=ref.message_id
+        WHERE t.task_key=${key} AND m.kind='ack' ORDER BY m.seq LIMIT 1;
+    END`);
   app.addHook("preClose", async () => {
     restarting = true;
     for (const res of streams) res.end();

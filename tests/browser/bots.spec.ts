@@ -648,7 +648,9 @@ test("a plain main chat request shows team roles, progress and one combined deli
       await grant.check();
     }
     await input.press("Meta+Enter");
-    await expect(page.getByText(/已安排协作.*@分析员.*@编辑/)).toBeVisible();
+    const activity = page.getByRole("region", { name: "团队协作" });
+    await expect(activity).toContainText("已完成 0/2");
+    await expect(activity.getByRole("listitem")).toHaveCount(2);
     await expect(page.getByText(/提取关键数据/)).toBeVisible();
     await server.worker.tick();
     await server.worker.tick();
@@ -666,6 +668,12 @@ test("a plain main chat request shows team roles, progress and one combined deli
     await server.worker.tick();
     await expect(page.getByText("汇总完成", { exact: false })).toBeVisible();
     const result = page.locator('.chat-message[data-kind="result"]');
+    await expect(activity).toContainText("已完成 2/2");
+    await expect(activity.locator('a[href^="#run/"]')).toHaveCount(2);
+    await page.reload();
+    await expect(activity).toContainText("已完成 2/2");
+    await activity.getByRole("button", { name: /团队协作/ }).click();
+    await expect(activity.getByRole("listitem")).toHaveCount(0);
     await expect(result).not.toContainText("以下是详细证据");
     await result.getByText("查看成员分析").click();
     await expect(result).toContainText("以下是详细证据");

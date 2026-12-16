@@ -20,8 +20,8 @@ function ProgressRows() {
   return (
     <section className="chat-column run-progress" aria-label={msg("Run progress")}>
       {data.map(row => (
-        <a key={row.runId} href={"#run/" + row.runId} title={row.title + " · " + row.detail}>
-          <strong>{row.title}</strong>
+        <a className={row.teamRoot ? "team-current" : undefined} key={row.runId} href={"#run/" + row.runId} title={row.title + " · " + row.detail}>
+          <strong>{row.member ?? row.title}</strong>
           <span>{row.detail}</span>
         </a>
       ))}

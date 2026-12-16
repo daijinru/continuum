@@ -248,6 +248,8 @@ test("one plain-language assignment coordinates five opted-in Bots with the orig
     const [progress] = await f.request("/conversation/run-progress");
     assert.equal(progress.runId, run.id);
     assert.ok(progress.title.startsWith("@" + names[i] + " · 分工 " + i));
+    assert.equal(progress.teamRoot, goal.id);
+    assert.equal(progress.member, names[i]);
     assert.equal(run.workspace, path);
     assert.equal(f.api.s.run(run.id).provider, i === 2 ? "codex" : "claude");
     assert.ok(run.instruction.includes(message.text));
@@ -310,12 +312,20 @@ test("automatic teams wait for their stage, stop on failure and keep unrelated r
   work.team[1].parallel = true;
   f.api.conversation.route = async () => [work];
   await f.api.conversation.send({ key: uid(), text: "分析反馈并对比两个方案" });
+  const snapshot = await f.api.app.inject("/api/v1/conversation");
+  const ack = snapshot.json().data.find((m: any) => m.kind === "ack");
+  assert.deepEqual(ack.team.map((step: any) => step.stage), [0, 0, 1]);
+  const changes = async () => (await f.request("/conversation/changes?since=" +
+    snapshot.headers["x-conversation-version"])).rows.find((m: any) => m.id === ack.id).team;
   await f.api.worker.tick();
   assert.equal(f.runs.length, 2);
+  assert.deepEqual((await changes()).map((step: any) => step.run), [f.runs[0].id, f.runs[1].id, null]);
   finish(f.runs[0]);
   f.runs[1].emit({ key: "failed", type: "run.failed", title: "failed" });
   await f.api.worker.tick();
   assert.equal(f.runs.length, 2);
+  assert.deepEqual((await changes()).map((step: any) => step.status), ["succeeded", "failed", "waiting"]);
+  assert.ok((await changes()).every((step: any) => !("reply" in step)));
   assert.match(
     f.api.db.must("SELECT body FROM main_messages WHERE kind='problem'").body,
     /@B[\s\S]*failed/,
