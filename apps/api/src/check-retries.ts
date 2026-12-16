@@ -156,6 +156,18 @@ export class CheckRetries {
   execute = executeRetry;
   constructor(db: Store) {
     this.db = db;
+    // Earlier versions could interrupt a reviewer without persisting the
+    // developer's blocked checks. Restore the recovery action only. Neither
+    // the original problem message nor the interrupted run is replayed.
+    for (const gate of db.all(`SELECT v.*,c.repair,c.recheck FROM team_verifications v
+      LEFT JOIN team_corrections c USING(root)
+      JOIN goals g ON g.id=v.root AND g.state='active'
+      JOIN main_messages m ON m.origin='plan:'||v.root AND m.kind='problem'
+      JOIN agent_runs r ON r.key=coalesce(c.recheck,v.reviewer)
+      WHERE v.state IS NULL AND r.status='interrupted'`)) {
+      const verdict = assess(db, gate, botTasks(db, gate.root));
+      if (verdict.state === "blocked") saveVerdict(db, gate.root, verdict);
+    }
     db.run(
       "UPDATE check_retries SET state='interrupted',title=? WHERE state='running'",
       say("Check interrupted. No automatic replay."),
@@ -323,6 +335,13 @@ function afterRetry(db: Store, root: string, id: string) {
     });
     return;
   }
+  // Nothing was spent on a deferred reviewer. Re-open the original
+  // queue rather than funding a duplicate review goal.
+  if (source?.status==="waiting" && !evidence.failed && evidence.tested) {
+    db.run("UPDATE main_messages SET origin=? WHERE origin=?", "check-hold:"+id, "plan:"+root);
+    db.run("UPDATE team_verifications SET state=NULL,reason=NULL WHERE root=?",root);
+    return;
+  }
   if (
     evidence.failed ||
     !evidence.tested ||
@@ -364,7 +383,9 @@ function afterRetry(db: Store, root: string, id: string) {
 }
 
 export function retryHandoff(db: Store, key: string) {
-  const record = db.one("SELECT root FROM check_retries WHERE review=?", key);
+  const record = db.one(`SELECT r.root FROM check_retries r JOIN team_verifications v USING(root)
+    LEFT JOIN team_corrections c USING(root)
+    WHERE r.review=? OR (r.state='passed' AND r.review IS NULL AND coalesce(c.recheck,v.reviewer)=?)`, key,key);
   if (!record) return "";
   const receipts = db.all(
     `SELECT json_extract(e.payload,'$.command') command,r.title,r.state FROM check_retries r

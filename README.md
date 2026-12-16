@@ -297,6 +297,8 @@ Refresh Settings to check authorization. Revoke and configure again if arguments
 
 Independent work can continue after a permission denial. The developer tool suppresses identical denied commands for the rest of that turn, including simple `env TMPDIR=…` wrappers.
 
+When a managed test or validation command is blocked before independent review, the team holds the reviewer’s allowance. A successful retry resumes the planned review once all required checks are current. An interrupted reviewer’s original result stays visible. Restarting restores the recovery action without launching a test.
+
 Expand **Resume checks** in the main chat team card. Review the project and command. In **Settings → Authorized projects**, save matching check arguments or renew a spent one-time grant. Desktop checks still require separate local confirmation. Return to the card and select the check to spend the grant on that retry. Continuum preserves the original record and runs only that test. Cancellation and restart never trigger replay. Once all checks pass, the original reviewer can use the remaining budget for a read-only recheck if access is still valid. The new verdict appears in main chat.
 
 Open **Permissions** from the sidebar or Settings to review pending approvals, blocked checks, Bot folder access and project tests. Revoke a run or assignment grant to stop future automatic approvals. This leaves running commands and decisions already handed to the CLI unchanged.

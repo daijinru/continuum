@@ -1838,12 +1838,14 @@ async function blockedDelivery(t:TestContext, budget=10000, build=false) {
   accountTeam(dev,20000);
   if(build)dev.emit({key:"unit",type:"team.activity",title:"unit",data:{
     managedCheck:true,passed:true,exitCode:0,checkId:"unit",checkType:"test"}});
+  // Simulate a legacy plan that already started review before the
+  // permission failure was known. Recovery must debit that review too.
+  finish(dev,"implementation ready");
+  await f.api.worker.tick();
   dev.emit({key:"auto",type:"team.activity",title:"permission denied",data:{
     command,managedCheck:true,passed:false,blocked:true,exitCode:1,checkType:build?"validation":"test",
     requiredId:id,checkId:createHash("sha256").update(command).digest("hex"),
   }});
-  finish(dev,"implementation ready");
-  await f.api.worker.tick();
   accountTeam(f.runs[1],budget);
   finish(f.runs[1],"验收结论：受阻｜需要权限");
   await f.api.worker.tick();
@@ -2193,5 +2195,64 @@ test("missing developer usage blocks follow-ups even when a new session is reque
   const goal=f.api.s.run(f.runs[0].id).goal_id;
   const r=await f.request("/goals/"+goal+"/start",{key:uid(),instruction:"补测",continue:false});
   assert.equal(r.status,"failed");
+  assert.equal(f.runs.length,2);
+});
+
+test("a blocked project check holds the first review across restart and resumes it once with evidence",async t=>{
+  const {createHash}=await import("node:crypto");
+  const argv=["pnpm","test","isolated"];
+  const f=await developmentTeam(t,false,{argv,once:false});
+  const dev=f.runs[0];
+  accountTeam(dev,500000);
+  const command=JSON.stringify(argv);
+  dev.emit({key:"auto",type:"team.activity",title:"denied",data:{
+    command,managedCheck:true,passed:false,blocked:true,exitCode:1,checkType:"test",
+    requiredId:dev.requiredTest!.id,checkId:createHash("sha256").update(command).digest("hex"),
+  }});
+  finish(dev,"ready");
+  await f.api.worker.tick();
+  await f.restart();
+  await f.api.worker.tick();
+  assert.equal(f.runs.length,1);
+  const card=async()=>(await f.request("/conversation")).find((m:any)=>m.team);
+  const ack=await card();
+  assert.equal(ack.verification.state,"blocked");
+  const check=ack.verification.recovery.checks[0];
+  f.api.retries.execute=async c=>c.emit({key:"pass",type:"team.activity",title:"isolated passed",
+    data:{managedCheck:true,requiredId:c.requiredTest!.id,passed:true,exitCode:0}});
+  await f.request("/goals/"+ack.teamRoot+"/retry-check",{grant:check.grant,source:check.source,last:null});
+  await new Promise(resolve=>setImmediate(resolve));
+  await f.restart();
+  await f.api.worker.tick();
+  await f.api.worker.tick();
+  assert.equal(f.runs.length,2);
+  assert.equal(f.runs[1].teamBudget,160000);
+  assert.match(f.runs[1].instruction,/isolated passed/);
+  assert.equal(workspacePolicy(f.runs[1]).type,"readOnly");
+  finish(f.runs[1],"验收结论：通过");
+  await f.api.worker.tick();
+  assert.equal((await card()).verification.state,"passed");
+});
+
+test("restart restores permission recovery for a previously interrupted reviewer without replay",async t=>{
+  const {createHash}=await import("node:crypto");
+  const argv=["pnpm","test","single"];
+  const f=await developmentTeam(t,false,{argv,once:false});
+  const dev=f.runs[0];
+  finish(dev,"delivered");
+  await f.api.worker.tick();
+  dev.emit({key:"late",type:"team.activity",title:"denied",data:{
+    managedCheck:true,passed:false,blocked:true,command:JSON.stringify(argv),checkType:"test",exitCode:1,
+    requiredId:dev.requiredTest!.id,checkId:createHash("sha256").update(JSON.stringify(argv)).digest("hex"),
+  }});
+  f.runs[1].emit({key:"stop",type:"run.interrupted",title:"review stopped"});
+  await f.api.worker.tick();
+  await f.restart();
+  await f.api.worker.tick();
+  const rows=await f.request("/conversation");
+  const card=rows.find((m:any)=>m.team);
+  assert.equal(card.verification?.state,"blocked");
+  assert.equal(card.verification.recovery.checks[0].grant,dev.requiredTest!.id);
+  assert.ok(rows.some((m:any)=>m.kind==="problem" && m.body.includes("review stopped")));
   assert.equal(f.runs.length,2);
 });
