@@ -239,7 +239,7 @@ Main Bot plans for the roles the job needs, including any you explicitly request
 
 **Team progress** shows the steps in main chat. Members in the same stage share a stage number. Select a task to see its full instructions, a status to inspect the run or **Team details** for the assignment. The live strip above the composer shows current activity. You can collapse the card and revisit completed runs later.
 
-When a development check takes time, the Bot is asked to wait on the existing process, keep its exit status and report inconclusive checks. A follow-up in the same developer thread keeps its context budget without repeating the entire team handoff.
+Automatic Codex developers with a writable project folder can call continuum_check for foreground tests, type checks and builds. Continuum waits in the same sandbox for up to ten minutes, returns a short log to the developer and passes the last six commands and outcomes to reviewers. Cancelling the run stops the managed check. Ordinary terminal commands remain under executor control. A follow-up in the same developer thread keeps its context budget without repeating the entire team handoff.
 
 Try a short request such as “Have the team add recent searches”. For a simple change, Main Bot can assign an implementer and have the reviewer deliver the result. During a run the card updates with available usage, public progress and reported compactions. Claude tool activity uses generic labels without arguments or drafts.
 

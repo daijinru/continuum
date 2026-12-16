@@ -330,6 +330,9 @@ test("Codex limits retained output only on automatic team runs without changing 
       model_auto_compact_token_limit_scope: "body_after_prefix",
     });
     assert.equal(writer.params.approvalPolicy, "never");
+    assert.equal(thread.params.dynamicTools, undefined);
+    assert.equal(writer.params.dynamicTools[0].name, "continuum_check");
+    assert.match(writeTurn.params.input[0].text, /continuum_check/);
     assert.equal(writeTurn.params.sandboxPolicy.type, "workspaceWrite");
     assert.equal(writeTurn.params.sandboxPolicy.networkAccess, false);
     assert.equal(thread.params.sandbox, "read-only");
