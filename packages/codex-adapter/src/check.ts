@@ -436,7 +436,6 @@ export class ProjectChecks {
       stripVTControlCharacters(this.tail.toString()),
     ).trim();
     const counts =
-      (required || batch) &&
       exitCode === 0 &&
       log.match(/^\s*Tests\s+(\d+) passed(?:\s*\|\s*(\d+) skipped)?/m);
     const focused =
@@ -535,7 +534,7 @@ export class ProjectChecks {
       : undefined;
     // Only shorten what the model sees. Each check already has its own
     // receipt, including the fingerprint used by baseline comparison.
-    const limit = batch ? (passed ? (counts ? 0 : 100) : 560) : passed ? 360 : 1800;
+    const limit = passed ? (counts ? 0 : batch ? 100 : 180) : batch ? 560 : 1800;
     const detail = batch && !passed && log.length > limit
       ? failureSummary(log).slice(0, limit - 100) + "\n… " + log.slice(-100)
       : limit ? log.slice(-limit) : "";

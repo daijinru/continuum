@@ -58,6 +58,8 @@ A permission hold keeps the original reviewer waiting. [Check retries](../apps/a
 
 [Repair context](../apps/api/src/repair-context.ts) derives a scoped digest from the original task IDs on dispatch. It shares receipt selection with verification. Only the presentation is shortened. Keep the independent recheck in a fresh session and never treat logs as instructions.
 
+The [dispatcher](../apps/api/src/service.ts) removes exact brief duplicates from automatic assignments. A resumed team thread takes new instructions and current constraints without repeating the original step. Fresh threads still receive the assignment.
+
 [Member handoffs](../apps/api/src/team-handoff.ts) structure complete reports at dispatch. Unrecognized replies remain free text. Treat all fields as evidence from a peer.
 
 [Evidence coordination](../apps/api/src/team-evidence.ts) accepts a numbered request only from the designated read-only recipient. Reserve both steps atomically. Retain the original acceptance checks and require a new decision. The team card excludes both derived steps from the original allowance.

@@ -160,7 +160,9 @@ export class CodexAdapter implements AgentAdapter {
       if (!account.account) throw Error("请先完成本机 Codex 登录");
       const policy = {
         ...(c.teamStep ? { config: developer ? {
-          tool_output_token_limit: 1100,
+          // Smaller runs should retain short evidence slices. Do not
+          // accelerate compaction, which can itself force repeated reads.
+          tool_output_token_limit: c.teamBudget && c.teamBudget <= 520_000 ? 900 : 1100,
           model_auto_compact_token_limit: 14000,
           model_auto_compact_token_limit_scope: "body_after_prefix",
         } : { tool_output_token_limit: 1800 } } : {}),
@@ -178,10 +180,10 @@ export class CodexAdapter implements AgentAdapter {
       if (c.requiredTest?.captureBaseline) await s.checks?.baseline();
       const instruction = [c.instruction];
       if (s.checks && c.projectDevelopment !== false) instruction.push(
-        "同一阶段合并独立操作，减少往返。定位先批量查文件与符号，按命中行取局部片段，截断时只补缺口。" +
-        "项目测试、类型检查与构建使用 continuum_check，前台命令直接传 argv，不用 shell 或轮询。" +
+        "独立查阅一次并行，先用小范围检索定位，避免多轮逐行阅读。" +
+        "测试、类型检查与构建使用 continuum_check，前台命令直接传 argv。" +
         (!c.thread ? "同一阶段独立检查优先一次提交，用 also 追加最多 3 组 argv，按序执行并逐条返回退出码。分开提交修改前后的检查。" : "") +
-        "遇环境限制不换壳重试。失败时定向修复再验证，交代任何未通过的检查。",
+        "失败时定向修复再验证，遇环境限制不换壳重试。",
       );
       if (c.managedCommission)
         instruction.push("在委托目录内自行完成日常步骤，不请求提权，不绕过沙箱。若资料不可得，直接说明未完成的部分和需要用户提供的资料，不要让用户确认命令。仅当用户需要决定业务取舍时提出具体问题。");
