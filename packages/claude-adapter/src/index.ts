@@ -274,7 +274,7 @@ export class ClaudeAdapter implements AgentAdapter {
         "stream-json",
         "--verbose",
         "--tools",
-        readOnly ? "Read,Glob,Grep" : "Read,Glob,Grep,Edit,Write",
+        c.teamStep === "report" && readOnly ? "" : readOnly ? "Read,Glob,Grep" : "Read,Glob,Grep,Edit,Write",
         ...(extra.length ? ["--add-dir", ...extra] : []),
         "--permission-mode",
         readOnly ? "dontAsk" : "acceptEdits",

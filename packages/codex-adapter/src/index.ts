@@ -147,6 +147,9 @@ export class CodexAdapter implements AgentAdapter {
       const locked = c.managedCommission || !!c.folders;
       const sandboxPolicy = workspacePolicy(c);
       const policy = {
+        // Bound retained tool output on automatic team steps. The agent can
+        // still request a focused range, and all project rules remain loaded.
+        ...(c.teamStep ? { config: { tool_output_token_limit: 1800 } } : {}),
         cwd: c.workspace,
         sandbox: sandboxPolicy.type==="readOnly" ? "read-only" : "workspace-write",
         approvalPolicy: locked ? "never" : "on-request",

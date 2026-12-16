@@ -121,6 +121,7 @@ test("已有项目新建和恢复会话时默认自动审查，交给用户的�
     assert.deepEqual(policies.map(p => p.method), ["thread/start", "turn/start", "thread/resume", "turn/start"]);
     for (const {method, params} of policies) {
       assert.equal(params.approvalPolicy, "on-request");
+      assert.equal(params.config, undefined);
       assert.equal(params.approvalsReviewer, "auto_review");
       if (method === "turn/start") {
         assert.equal(params.sandboxPolicy.type, "workspaceWrite");
@@ -304,6 +305,26 @@ test("手动审批模式兼容历史脱敏授权，新的额外权限需要本�
   } finally {
     await api.app.close();
     process.env.PATH = oldPath;
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("Codex limits retained output only on automatic team runs without changing the sandbox", async t => {
+  t.mock.property(process, "env", { ...process.env });
+  const root = mkdtempSync(join(tmpdir(), "continuum-team-output-"));
+  installCodex(root);
+  process.env.PATH = root + ":" + process.env.PATH;
+  const { CodexAdapter } = await import("../packages/codex-adapter/src/index.ts");
+  const codex = new CodexAdapter();
+  try {
+    await codex.start({ id: uid(), workspace: root, teamStep: "work",
+      folders: [{path:root,writable:false}], instruction: "review", reference() {}, emit() {} });
+    const [thread, turn] = readFileSync(join(root, "policies"), "utf8").trim().split("\n").map(line => JSON.parse(line));
+    assert.equal(thread.params.config.tool_output_token_limit, 1800);
+    assert.equal(thread.params.sandbox, "read-only");
+    assert.equal(turn.params.sandboxPolicy.type, "readOnly");
+  } finally {
+    codex.close();
     rmSync(root, { recursive: true, force: true });
   }
 });

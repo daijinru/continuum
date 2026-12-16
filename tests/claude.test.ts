@@ -90,7 +90,11 @@ if(flags.includes("--json-schema")) {
   if (input.includes("invalid-json")) return send({...result,result:"not structured"});
   return send({...result,structured_output:schema.properties.actions ? {actions} : {items:[]}});
 }
-if (input.includes("folder-probe")) {
+if (input.includes("report-probe")) {
+  assert.equal(arg("--tools"),"");
+  assert.equal(arg("--permission-mode"),"dontAsk");
+  assert(input.includes("整理完成"));
+} else if (input.includes("folder-probe")) {
   assert.equal(require("node:path").basename(process.cwd()),"source");
   assert.equal(arg("--add-dir"),require("node:path").resolve(process.cwd(),"../extra folder"));
   assert.equal(arg("--tools"),"Read,Glob,Grep");
@@ -364,5 +368,25 @@ test("Claude launches read-only with a primary and an additional folder on every
         db.all("SELECT * FROM agent_runs WHERE status='succeeded'").length ===
         i + 1,
     );
+  }
+});
+
+test("Claude gets no file tools on a dedicated team synthesis step", async t => {
+  const { send, conversation, worker, db, home } = await fixture(t);
+  const path = join(home, "team");
+  mkdirSync(path);
+  const team: { botId: string; task: string; parallel: boolean; readOnly: boolean; reportOnly: boolean }[] = [];
+  for (const name of ["writer", "report-probe"]) {
+    const bot = await send({ name, role: name, provider: "claude", automatic: true,
+      folders: [{ path, writable: true }] }, "/bots");
+    const reportOnly = team.length === 1;
+    team.push({ botId: bot.json().data as string, task: name, parallel: false, readOnly: reportOnly, reportOnly });
+  }
+  conversation.route = async () => [{ type: "work", text: "团队任务", team,
+    target: "", cadence: "once", at: "", notify: "always" }];
+  await conversation.send({ key: uid(), text: "请开发并汇总" });
+  for (const count of [1, 2]) {
+    await worker.tick();
+    await until(() => db.all("SELECT * FROM agent_runs WHERE status='succeeded'").length === count);
   }
 });

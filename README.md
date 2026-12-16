@@ -235,6 +235,8 @@ Main Bot decides whether to form a team while interpreting the request. For a si
 
 If a plan repeats members or has only one, Main Bot can replan once before dispatch. If planning still fails, expand the unsent message to retry, edit the request or remove the local copy. Network retries reuse the original message and key. Removing a local copy cannot cancel accepted work.
 
+Main Bot plans for the roles the job needs, including any you explicitly request. Developers pass on file locations, test commands, results and gaps. Reviewers check the changes independently. A final step marked solely for summarizing uses those reports, with tools disabled for that step in Claude Code. On automatic team steps, Codex limits individual tool outputs retained in context to 1,800 tokens. Members can request specific ranges to recover missing details.
+
 **Team progress** shows the steps in main chat. Members in the same stage share a stage number. Select a task to see its full instructions, a status to inspect the run or **Team details** for the assignment. The live strip above the composer shows current activity. You can collapse the card and revisit completed runs later.
 
 Main chat counts the team as one assignment and shows the active members and their tasks. When this is the only assignment running, select **1 running** to see the whole team's progress. Long reports from automatic teams show the combined result first. Expand **Member reports** for the other members' original findings or open **Related records** to inspect each run.
