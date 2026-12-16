@@ -13,6 +13,8 @@ export const chinese = {
   "The project test changed. Refresh Settings.": "项目测试已变更，请刷新设置。",
   "Revoke the current project test first.": "请先撤销当前项目测试。",
   "Verification blocked. Required checks could not finish in this environment.": "验收受阻，当前环境无法完成必要检查。",
+  "Team usage is incomplete. No follow-up started.": "团队用量尚未核清，未启动追问。",
+  "Too little team budget remains for this follow-up. No CLI started.": "团队剩余额度不足，未启动本次追问。",
   "Verification failed. A check or independent review reported a problem.": "验收未通过，检查或独立审查发现问题。",
   "Verification incomplete. A current test and independent sign-off are required.": "验收证据不足，需要最新的测试结果和独立审查确认。",
   "An auxiliary test still has the same pre-existing failure.": "另有与开工基线一致的既有测试失败。",

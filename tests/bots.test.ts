@@ -259,6 +259,10 @@ test("one plain-language assignment coordinates five opted-in Bots with the orig
     ]);
     for (let j = 0; j < i; j++)
       assert.ok(run.instruction.includes("result-" + j));
+    if(i===2){
+      run.selection?.({});
+      run.threadUsage?.(f.api.s.run(run.id).thread_id,{input:899000,output:1000,total:900000});
+    }
     finish(run, "result-" + i);
   }
   await f.api.worker.tick();
@@ -281,7 +285,7 @@ test("one plain-language assignment coordinates five opted-in Bots with the orig
   const resumed = f.runs[5];
   assert.equal(resumed.thread, dev.thread_id);
   assert.equal(resumed.teamStep, "work");
-  assert.equal(resumed.teamBudget, undefined);
+  assert.equal(resumed.teamBudget, 300000);
   assert.match(resumed.instruction, /复查这条超时/);
   assert.match(resumed.instruction, /原进程/);
   assert.doesNotMatch(resumed.instruction, /previousResults|result-0/);
@@ -2118,4 +2122,76 @@ test("review sees the pre-edit assertion, while changed failures and missing cov
     const ack=(await f.request("/conversation")).find((m:any)=>m.team);
     assert.equal(ack.verification.state,mode==="unchanged"?"passed":mode==="missing"?"missing":"failed",mode);
   }
+});
+
+test("follow-ups debit the same developer and reviewer pools after repair, including across restart",async t=>{
+  const f=await developmentTeam(t);
+  const spend=(c:Context,total:number)=>{
+    c.selection?.({});
+    c.threadUsage?.(f.api.s.run(c.id).thread_id,{input:total-100,output:100,total});
+  };
+  for(const [i,reply] of ["开发","验收结论：返修｜已复现","已修复","验收结论：通过"].entries()){
+    const c=f.runs[i];
+    spend(c,[750000,90000,200000,70000][i]);
+    if(i%2===0)checkReceipt(c,"test",0);
+    finish(c,reply);
+    await f.api.worker.tick();
+  }
+  const ask=async(i:number)=>{
+    const id=f.api.s.run(f.runs[i].id).goal_id;
+    await f.request("/chat/messages",{goalId:id,scope:"goal",ref:id,content:"请核实"});
+    await f.api.worker.tick();
+  };
+  await ask(0);
+  const dev=f.runs[4];
+  assert.equal(dev.teamBudget,250000);
+  assert.equal(dev.threadBaseline,750000);
+  assert.equal(dev.validationBudget,100000);
+  spend(dev,990000);
+  finish(dev);
+  await f.restart();
+  await ask(2);
+  assert.equal(f.runs.length,5);
+  await ask(1);
+  const qa=f.runs[5];
+  assert.equal(qa.teamBudget,80000);
+  assert.equal(workspacePolicy(qa).type,"readOnly");
+  spend(qa,81000);
+  finish(qa);
+  await ask(3);
+  assert.equal(f.runs.length,6);
+  const team=(await f.request("/conversation")).find((r:any)=>r.team).team;
+  assert.equal(team[0].followupTokens,240000);
+  assert.equal(team.reduce((n:number,s:any)=>n+s.usage.total+(s.followupTokens??0),0),1431000);
+});
+
+test("a permission retry cannot spend review tokens already used by a follow-up",async t=>{
+  const {f,card,path,payload}=await blockedDelivery(t,120000);
+  const id=f.api.s.run(f.runs[1].id).goal_id;
+  await f.request("/chat/messages",{goalId:id,scope:"goal",ref:id,content:"复核基线"});
+  await f.api.worker.tick();
+  assert.equal(f.runs[2].teamBudget,120000);
+  accountTeam(f.runs[2],90000);
+  finish(f.runs[2],"仍受阻");
+  f.api.retries.execute=async c=>{
+    c.emit({key:"pass",type:"team.activity",title:"check passed",data:{
+      managedCheck:true,requiredId:c.requiredTest!.id,passed:true,exitCode:0}});
+  };
+  await f.request(path,payload);
+  await new Promise(resolve=>setImmediate(resolve));
+  await f.api.worker.tick();
+  assert.equal(f.runs.length,3);
+  assert.equal((await card()).verification.state,"missing");
+});
+
+test("missing developer usage blocks follow-ups even when a new session is requested",async t=>{
+  const f=await developmentTeam(t);
+  finish(f.runs[0],"未上报用量");
+  await f.api.worker.tick();
+  finish(f.runs[1],"验收结论：待核实｜缺证据");
+  await f.api.worker.tick();
+  const goal=f.api.s.run(f.runs[0].id).goal_id;
+  const r=await f.request("/goals/"+goal+"/start",{key:uid(),instruction:"补测",continue:false});
+  assert.equal(r.status,"failed");
+  assert.equal(f.runs.length,2);
 });

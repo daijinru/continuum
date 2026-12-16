@@ -397,3 +397,22 @@ test("a repair receives the verification steer before the normal threshold witho
     rmSync(root,{recursive:true,force:true});
   }
 });
+
+test("resumed developer turns enforce only the increment since the saved usage baseline",async t=>{
+  t.mock.property(process,"env",{...process.env});
+  const root=mkdtempSync(join(tmpdir(),"ct-followup-"));
+  installCodex(root);
+  writeFileSync(join(root,"budget-scenario"),"");
+  process.env.PATH=root+":"+process.env.PATH;
+  const { CodexAdapter }=await import("../packages/codex-adapter/src/index.ts");
+  const codex=new CodexAdapter();
+  const events:string[]=[];
+  try {
+    await codex.start({id:uid(),workspace:root,teamStep:"work",teamBudget:40,thread:"thread",threadBaseline:60,
+      folders:[{path:root,writable:true}],instruction:"follow up",reference(){},
+      emit(e){events.push(e.type+":"+e.title);}});
+    await until(()=>events.some(e=>e.startsWith("run.interrupted")));
+    assert.match(events.join(" "),/75%.*已达到本步协作预算/);
+    assert.equal(readFileSync(join(root,"budget-events"),"utf8"),"turn/steer turn;turn/interrupt turn;");
+  }finally{codex.close();rmSync(root,{recursive:true,force:true});}
+});

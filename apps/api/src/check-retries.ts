@@ -1,4 +1,4 @@
-import { insufficientBudget } from "./team-budget.ts";
+import { insufficientBudget, remainingAllocation } from "./team-budget.ts";
 import { createHash } from "node:crypto";
 import type {
   Context,
@@ -8,7 +8,7 @@ import { ProjectChecks } from "../../../packages/codex-adapter/src/check.ts";
 import { Rpc } from "../../../packages/codex-adapter/src/rpc.ts";
 import { botTasks } from "./bot-tasks.ts";
 import { runFolders } from "./bot-folders.ts";
-import { now, Problem, uid, type Store } from "./db.ts";
+import { now, Problem, uid, type Row, type Store } from "./db.ts";
 import { say } from "./language.ts";
 import { post } from "./main-messages.ts";
 import { desktopReceipt } from "./desktop-test.ts";
@@ -309,7 +309,13 @@ export class CheckRetries {
 function afterRetry(db: Store, root: string, id: string) {
   const info = plan(db, root);
   if (!info) return;
-  const { reviewer, tasks, evidence } = info;
+  const { tasks, evidence } = info;
+  const source = info.reviewer;
+  const allocation = source && remainingAllocation(db,source.goal_id);
+  const reviewer: Row | undefined = source && {
+    ...source,
+    budget: allocation?.remaining == null ? 0 : source.tokens + allocation.remaining,
+  };
   if (evidence.blocked) {
     saveVerdict(db, root, {
       state: "blocked",

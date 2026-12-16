@@ -837,7 +837,7 @@ export async function createServer(
     ["started", "INSERT ON agent_runs", "NEW.key"],
     ["changed", "UPDATE OF status ON agent_runs WHEN OLD.status IS NOT NEW.status", "NEW.key"],
     ["usage", "UPDATE OF total ON model_calls WHEN NEW.total IS NOT OLD.total",
-      "(SELECT key FROM agent_runs WHERE id=NEW.source)"],
+      "(SELECT t.task_key FROM agent_runs r JOIN bot_tasks t ON t.goal_id=r.goal_id WHERE r.id=NEW.source)"],
     ["progress", `INSERT ON raw_events WHEN NEW.type IN ('context.compacted','team.activity') OR
       (NEW.type='agent.message' AND json_extract(NEW.payload,'$.phase')='commentary'
         AND coalesce(json_extract(NEW.payload,'$.delivery'),'')!='async'

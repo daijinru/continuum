@@ -200,6 +200,7 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
         ...(t.correction && {correction:true}),
         ...(t.retryReview && {retryReview:true}),
         ...(t.compactions && {compactions: t.compactions}),
+        ...(t.followupTokens && {followupTokens:t.followupTokens}),
         usage: t.tokens == null ? (t.preview && { ...JSON.parse(t.preview), provisional: true }) : {
           total: t.tokens, input: t.inputTokens, output: t.outputTokens, cachedInput: t.cachedTokens,
         },

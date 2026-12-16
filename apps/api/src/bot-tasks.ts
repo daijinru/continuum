@@ -204,6 +204,8 @@ export function botTasks(db: Store, root: string) {
     EXISTS(SELECT 1 FROM team_corrections c WHERE c.root=t.root AND t.task_key IN (c.repair,c.recheck)) correction,
     EXISTS(SELECT 1 FROM check_retries WHERE review=t.task_key) retryReview,
     EXISTS(SELECT 1 FROM bot_task_reports rp WHERE rp.task_key=t.task_key) reportOnly,
+    (SELECT sum(mc.total) FROM agent_runs ar JOIN model_calls mc ON mc.source=ar.id
+      WHERE ar.goal_id=t.goal_id AND ar.key<>t.task_key AND EXISTS(SELECT 1 FROM bot_task_budgets b WHERE b.task_key=t.task_key)) followupTokens,
     c.total tokens,c.input_tokens inputTokens,c.output_tokens outputTokens,c.cached_input cachedTokens,
     (SELECT count(*) FROM raw_events e WHERE e.run_id=r.id AND e.type='context.compacted') compactions,
     CASE WHEN r.status IN ('starting','running') THEN
