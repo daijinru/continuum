@@ -394,6 +394,10 @@ export class ProjectChecks {
     const checkId = createHash("sha256")
       .update(JSON.stringify(argv))
       .digest("hex");
+    // Keep only a short, masked error line for sandbox repair, never the log.
+    const errorLine = log.split("\n").find(line =>
+      /error TS\d+|AssertionError|^\s*FAIL\s|\bError:/.test(line)
+    )?.trim().slice(0,320);
     this.context.emit({
       key: "checked:" + processId,
       type: "team.activity",
@@ -406,6 +410,7 @@ export class ProjectChecks {
         environment,
         managedCheck: true,
         checkId,
+        ...(!required && !passed && errorLine && { failure: errorLine }),
         ...(required && {
           requiredId: required.id,
           desktop: required.desktop,

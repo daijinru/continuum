@@ -412,3 +412,13 @@ test("a suite directory in the Vitest config slot does not start a process or cr
   f.resolve({ exitCode: 0 });
   assert.equal((await good).success, true);
 });
+
+test("sandbox failure receipts keep one masked diagnostic for repair",async t=>{
+  const f=setup(t);
+  const result=f.run();
+  f.output("private trace\nsrc/file.ts:42 error TS2339 password=hunter2\nother output");
+  f.resolve({exitCode:1});
+  await result;
+  assert.match(String(f.events.at(-1)?.data?.failure),/file.ts:42 error TS2339/);
+  assert.doesNotMatch(JSON.stringify(f.events),/hunter2|private trace|other output/);
+});

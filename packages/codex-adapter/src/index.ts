@@ -661,7 +661,7 @@ export class CodexAdapter implements AgentAdapter {
           unit: "file:" + change.path,
           path: item.status === "completed" ? change.path : undefined,
           method,
-          data: { status: item.status },
+          data: { status: item.status, path: change.path },
         });
   }
   reviewCommand(id: string, request: string, version: number) {

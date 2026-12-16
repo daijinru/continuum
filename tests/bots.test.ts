@@ -1969,3 +1969,49 @@ test("a blocked build can recover in the sandbox without repeating development",
   await f.api.worker.tick();
   assert.equal((await card()).verification.state,"passed");
 });
+
+test("repair reuses a bounded, scoped digest and recheck gets fresh evidence after restart",async t=>{
+  const f=await developmentTeam(t);
+  const dev=f.runs[0];
+  accountTeam(dev,300000);
+  for(let i=0;i<18;i++){
+    dev.emit({key:"changed"+i,type:"file.changed",title:"文件变更 · src/"+i+".ts",data:{status:"completed"}});
+    dev.emit({key:"command"+i,type:"team.activity",title:"checked",data:{
+      checkId:"test"+i,managedCheck:true,command:"test "+i+"x".repeat(360),exitCode:0,passed:true,checkType:"test"}});
+  }
+  dev.emit({key:"edit",type:"file.changed",title:"changed",data:{status:"completed",path:"src/export.ts"}});
+  dev.emit({key:"ignored",type:"file.changed",title:"changed",data:{status:"failed",path:"unrelated.ts"}});
+  dev.emit({key:"err",type:"team.activity",title:"failed",data:{
+    command:"pnpm typecheck",managedCheck:true,passed:false,exitCode:1,failure:"export.ts:20 error TS2339 password=hunter2"}});
+  finish(dev,"original summary"+"x".repeat(2000)+"omit-development-middle"+"y".repeat(1500)+"last constraint");
+  await f.api.worker.tick();
+  const qa=f.runs[1];
+  accountTeam(qa,60000);
+  finish(qa,"omit-review-body"+"a".repeat(3500)+"\n验收结论：返修｜核对导出类型");
+  await f.restart();
+  await f.api.worker.tick();
+  const fix=f.runs[2];
+  const digest=(run:Context)=>JSON.parse(run.instruction.split("\n").find(s=>s.startsWith('{"request":'))!);
+  assert.equal(digest(fix).request,"让团队修复导出");
+  const [data]=digest(fix).previousResults;
+  assert.equal(data.defect,"核对导出类型");
+  assert.equal(data.paths[0],"src/export.ts");
+  assert.ok(data.paths.includes("src/17.ts"));
+  assert.ok(data.morePaths && data.omitted>0);
+  assert.equal(data.unresolved,1);
+  assert.match(data.checks[0].failure,/TS2339/);
+  assert.equal(data.checks[1].status,"旧通过");
+  assert.match(data.implementation,/original summary.*last constraint/);
+  assert.doesNotMatch(fix.instruction,/omit-review-body|omit-development-middle|unrelated.ts|hunter2/);
+  assert.ok(JSON.stringify(data).length<8000);
+  accountTeam(fix,100000);
+  fix.emit({key:"rerun",type:"team.activity",title:"passed",data:{
+    command:"pnpm typecheck",managedCheck:true,passed:true,exitCode:0}});
+  checkReceipt(fix,"test",0);
+  finish(fix,"fixed export");
+  await f.api.worker.tick();
+  const [updated]=digest(f.runs[3]).previousResults;
+  assert.equal(updated.unresolved,0);
+  assert.equal(updated.repair,"fixed export");
+  assert.doesNotMatch(JSON.stringify(updated),/TS2339/);
+});

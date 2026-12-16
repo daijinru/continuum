@@ -48,6 +48,8 @@ SQLite 由本机 API 单实例持有写连接。改执行链路时，核对同�
 
 [权限中心](../apps/web/src/Permissions.tsx)通过[权限接口](../apps/api/src/permissions.ts)汇总待审批请求、可恢复的检查和项目权限。命令预览仍在收件箱查看。撤销时核对原审批 ID，避免旧页面撤销新授权。参见[审批测试](../tests/goal-approvals.test.ts)。
 
+[返修上下文](../apps/api/src/repair-context.ts)在分派时按原任务 ID 提取资料，与最终验收共用检查记录的筛选逻辑。只缩短交接文本，复验仍使用独立会话。日志内容不能授权操作。
+
 ## 在隔离数据上验证
 
 从仓库根目录运行表中链接的 Node 回归测试。例如，运行 `node --test tests/recovery.test.ts` 可核对目录移动后的行为。

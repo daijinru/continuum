@@ -68,6 +68,8 @@ export function checkEvidence(
     (c) => c.run === run && c.seq > lastChange && c.passed && c.exitCode === 0,
   );
   return {
+    checks,
+    lastChange,
     blockedChecks: checks.filter((c) => c.blocked),
     blocked: checks.some((c) => c.blocked),
     blockedCommand: checks.find((c) => c.blocked)?.command,
