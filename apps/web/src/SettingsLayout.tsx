@@ -8,6 +8,7 @@ import { msg, type Message } from "./i18n.ts";
 const sectionIcons = {
   "Authorized projects": FolderOpen,
   Connectors: Plug,
+  "Bot library": BookOpen,
   "Runs and briefings": CalendarClock,
   "Main chat memory": BookOpen,
   Appearance: Monitor,

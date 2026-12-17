@@ -145,6 +145,7 @@ export class Store {
       "070_bot_groups.sql",
       "071_bot_capabilities.sql",
       "072_bot_connector_revocation.sql",
+      "073_shared_skills.sql",
     ].entries()) {
       const version = index + 1;
       const migrated =

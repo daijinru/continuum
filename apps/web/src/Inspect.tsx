@@ -1,3 +1,4 @@
+import { BotLibrary } from "./BotLibrary.tsx";
 import { ProjectTest } from "./ProjectTest.tsx";
 import { msg, serviceLabel, connectionDetail } from "./i18n.ts";
 import { ChatMemory } from "./ChatMemory.tsx";
@@ -647,6 +648,7 @@ function settingsGroups(d: Data, notice: (message: string) => void, appearance: 
       ["Connectors", <React.Suspense fallback={<Status />}><ConnectorSettings projects={d.workspaces} /></React.Suspense>],
     ]],
     ["Workspace preferences", [
+      panel("Bot library", <BotLibrary />),
       panel("Runs and briefings", <Limits url="/settings" data={d} settings />),
       ["Main chat memory", <ChatMemory projects={d.workspaces} mode={d.memoryMode} />],
       ["Appearance", appearance],

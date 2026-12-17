@@ -2899,3 +2899,58 @@ test("turning off checks revokes a previously offered retry and invalidates the 
  await f.request("/goals/"+ack.teamRoot+"/retry-check",{grant:check.grant,source:check.source,last:null},undefined,409);
  assert.equal(f.api.db.all("SELECT * FROM check_retries").length,0);
 });
+
+test("library edits update linked profiles atomically, preserve toggles and invalidate only linked threads",async t=>{
+  const f=await fixture(t);
+  const content={name:"Audit",instructions:"original-policy"};
+  const id=await f.request("/shared-skills",content);
+  const path="/shared-skills/"+id;
+  const skill={...content,enabled:true,shared:{id,revision:1}};
+  const a=await f.request("/bots",{...profile,skills:[skill]});
+  const b=await f.request("/bots",{...profile,name:"Other",skills:[{...skill,enabled:false}]});
+  const c=await f.request("/bots",{...profile,name:"Fork",skills:[{...content,enabled:true}]});
+  await f.request("/main-bot",{role:"",provider:"codex",skills:[skill]},"PATCH");
+  assert.equal((await f.request("/shared-skills"))[0].bots.length,3);
+  await f.request("/shared-skills",{...content,name:"audit"},undefined,409);
+  await f.request("/bots/"+a,{...profile,skills:[{...skill,instructions:"tampered"}]},"PATCH",409);
+  const chat=async(bot:string)=>{
+    await f.request("/bots/"+bot+"/messages",{key:uid(),text:"review"});
+    await f.api.worker.tick();
+    const run=f.runs.at(-1)!;
+    finish(run);
+    return run;
+  };
+  assert.match((await chat(a)).instruction,/original-policy/);
+  assert.doesNotMatch((await chat(b)).instruction,/original-policy/);
+  await chat(c);
+  const update={name:"Audit",instructions:"updated-policy",revision:1};
+  await f.request(path,update,"PATCH");
+  await f.request(path,update,"PATCH",409);
+  await f.request("/bots/"+a,{...profile,skills:[skill]},"PATCH",409);
+  await f.restart();
+  const next=await chat(a);
+  assert.ok(!next.thread);
+  assert.match(next.instruction,/updated-policy/);
+  assert.doesNotMatch((await chat(b)).instruction,/updated-policy/);
+  const fork=await chat(c);
+  assert.ok(fork.thread);
+  assert.match(fork.instruction,/original-policy/);
+  assert.equal((await f.request("/main-bot")).skills[0].instructions,"updated-policy");
+  await f.request(path+"/remove",{revision:1},undefined,409);
+  await f.request(path+"/remove",{revision:2});
+  assert.equal((await f.request("/main-bot")).skills,undefined);
+  assert.doesNotMatch((await chat(a)).instruction,/updated-policy/);
+  assert.ok((await chat(c)).thread);
+});
+test("one linked Bot's limits protect the entire library edit",async t=>{
+  const f=await fixture(t);
+  const content={name:"Shared",instructions:"ok"};
+  const id=await f.request("/shared-skills",content);
+  const skill={...content,enabled:true,shared:{id,revision:1}};
+  const a=await f.request("/bots",{...profile,skills:[skill]});
+  await f.request("/bots",{...profile,name:"Full",skills:[skill,...[1,2,3].map(n=>({name:"Private"+n,instructions:"x".repeat(1200),enabled:true}))]});
+  for(const patch of [{name:"private1"},{instructions:"x".repeat(401)}])
+    await f.request("/shared-skills/"+id,{...content,...patch,revision:1},"PATCH",409);
+  assert.equal((await f.request("/shared-skills"))[0].revision,1);
+  assert.deepEqual((await f.request("/bots/"+a)).skills,[skill]);
+});
