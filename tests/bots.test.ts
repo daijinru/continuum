@@ -2775,3 +2775,31 @@ test("group history pages never cross threads and a new roster starts with clean
  await f.request(url,{key:uid(),revision:2,text:"读取"},undefined,422);
  assert.equal(f.api.db.all("SELECT * FROM bot_tasks").length,0);
 });
+
+test("the file library only lists artifacts from the requested conversation",async t=>{
+ const f=await fixture(t),id=await f.request("/bots",profile);
+ const group=await f.request("/groups",{name:"群聊",members:[id]});
+ const thread=(await f.request("/groups/"+group)).threads[0].id;
+ const {db,s,conversation,worker}=f.api;
+ async function record(path:string){
+ await worker.tick();
+ const run=f.runs.at(-1)!;
+ finish(run,path);
+ db.run("INSERT INTO artifacts VALUES(?,?,?,NULL,?,NULL,'file')",uid(),run.id,s.run(run.id).goal_id,path);
+ await worker.tick();
+ }
+ await f.request("/bots/"+id+"/messages",{key:uid(),text:"私聊"});
+ await record("private.md");
+ await f.request("/group-threads/"+thread+"/messages",{key:uid(),revision:1,text:"@调研员 群聊"});
+ await record("group.md");
+ await conversation.send({key:uid(),text:"@调研员 主对话"});
+ await record("main.md");
+ const files=async(scope:string)=>(await f.request("/conversation/library?scope="+scope)).map((item:{path:string})=>item.path);
+ assert.deepEqual(await files("main"),["main.md"]);
+ assert.deepEqual(await files("bot&id="+id),["private.md"]);
+ assert.deepEqual(await files("group&id="+thread),["group.md"]);
+ assert.deepEqual(await files("group&id="+id),[]);
+ const second=await f.request("/bots/"+id+"/conversations",{});
+ assert.deepEqual(await files("bot&id="+second),[]);
+ await f.request("/conversation/library?scope=group",undefined,undefined,422);
+});

@@ -2,6 +2,7 @@ import { TeamActivity } from "./TeamActivity.tsx";
 import { ProjectMemoryReason } from "./ProjectMemoryReason.tsx";
 import type { ProjectMemoryUse } from "../../../packages/contracts/src/outputs.ts";
 import { locale, useLanguage, msg } from "./i18n.ts";
+import { summaryOffset } from "./team-summary.ts";
 import { chatImageUrl } from "../../../packages/contracts/src/chat-images.ts";
 import { ImagePreview } from "./ImagePreview.tsx";
 import { observeMessage } from "./conversation-log.ts";
@@ -150,7 +151,7 @@ function LongMessage({ text, messageId, teamReporter }: { text: string; messageI
   const [open, setOpen] = useRowState("full-text", false);
   // Existing automatic deliveries store every member's response in order.
   // Only split when the pinned final member's section is present.
-  const summary = teamReporter ? text.lastIndexOf("\n\n**@" + teamReporter + "**\n\n") : -1;
+  const summary = summaryOffset(text,teamReporter);
   const hasSummary = summary > 0;
   const excerpt = text.split(/\n\s*\n/, 1)[0].slice(0, 360);
   return (

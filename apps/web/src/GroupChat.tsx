@@ -1,3 +1,5 @@
+import { summaryOffset } from "./team-summary.ts";
+import { ChatDetails } from "./ChatDetails.tsx";
 import React, { useEffect, useRef, useState } from "react";
 import { ArrowUp, Plus, UsersRound, Settings2, AtSign } from "lucide-react";
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
@@ -181,189 +183,230 @@ function Thread({
     ? msg("Choose a member with @ or let Main Bot coordinate.")
     : msg("Use @ to choose who responds.");
   return (
-    <section className="bot-chat">
-      <div className="group-head">
-        <div>
-          <UsersRound size={18} />
-          <strong>{group.name}</strong>
-          <small>{msg("{0} members", members.length)}</small>
-          <button
-            aria-label={msg("Group settings")}
-            title={msg("Group settings")}
-            onClick={() => edit(true)}
-          >
-            <Settings2 size={17} />
-          </button>
-        </div>
-        <div>
-          <select
-            value={thread}
-            aria-label={msg("Group conversation")}
-            onChange={(e) => (location.hash = link + e.target.value)}
-          >
-            {group.threads.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.title || msg("New conversation")}
-              </option>
-            ))}
-          </select>
-          <button
-            disabled={creating}
-            onClick={async () => {
-              create(true);
-              fail("");
-              try {
-                const id = await api("/groups/" + group.id + "/threads", {});
-                update();
-                location.hash = link + id;
-              } catch (e) {
-                fail((e as Error).message);
-              } finally {
-                create(false);
-              }
-            }}
-          >
-            <Plus size={15} />
-            {msg("New conversation")}
-          </button>
-        </div>
-        {failure && <small role="alert">{failure}</small>}
-      </div>
-      {!loaded ? (
-        <Status error={error} />
-      ) : !rows.length ? (
-        <div className="bot-log">
-          <div className="bot-intro">
-            <div className="group-avatars">
-              {members.slice(0, 5).map((m) => (
-                <span key={m.id}>{m.avatar}</span>
-              ))}
-            </div>
-            <h1>{group.name}</h1>
-            <p>{hint}</p>
-            <div className="group-picks">
-              {members.map((m) => (
-                <button
-                  type="button"
-                  key={m.id}
-                  onClick={() => mention(m.name)}
-                >
-                  @{m.name}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      ) : (
-        <Virtuoso
-          ref={list}
-          {...viewport}
-          role="log"
-          className="bot-log bot-history"
-          data={rows}
-          initialTopMostItemIndex={{ index: "LAST", align: "end" }}
-          computeItemKey={(_, m) => m.id}
-          itemContent={(_, m) => (
-            <div data-message-id={m.id}>
-              <article className="bot-turn">
-                <div className="bot-user">
-                  <small>
-                    {msg("You")} · {dt(m.created)}
-                  </small>
-                  <p className="bot-request">{m.content}</p>
-                </div>
-                <div className="bot-reply-head">
-                  <strong>{m.steps.at(-1)?.name ?? msg("Main Bot")}</strong>
-                  {m.root && (
-                    <a href={"#goal/" + m.root}>{msg("View assignment")}</a>
-                  )}
-                </div>
-                <div className="group-steps">
-                  {m.steps.map((s, i) => (
-                    <span key={i}>
-                      {s.name}{" "}
-                      {s.status === "waiting" ? (
-                        msg("Waiting for earlier steps")
-                      ) : (
-                        <Badge value={s.status} />
-                      )}
-                    </span>
-                  ))}
-                </div>
-                {m.status !== "result" &&
-                  (m.status === "running" ? (
-                    <Badge value={m.status} />
-                  ) : (
-                    <strong>{msg("Needs attention")}</strong>
-                  ))}
-                {m.reply && <Markdown text={m.reply} />}
-              </article>
-            </div>
-          )}
-        />
-      )}
-      <Form
-        onSubmit={async () => {
-          if (!draft.trim()) return;
-          await api(path, {
-            key: sendId.current,
-            text: draft,
-            revision: group.revision,
-          });
-          write("");
-          refresh.current();
-        }}
-      >
-        {offline && <small role="alert">{error}</small>}
-        <div className="bot-compose">
-          <textarea
-            value={draft}
-            ref={input}
-            placeholder={msg("Message the group")}
-            aria-label={msg("Message the group")}
-            rows={2}
-            maxLength={4000}
-            onChange={(e) => write(e.target.value)}
-            onKeyDown={(e) => {
-              if (
-                e.key === "Enter" &&
-                !e.nativeEvent.isComposing &&
-                !e.shiftKey
-              ) {
-                e.preventDefault();
-                e.currentTarget.form?.requestSubmit();
-              }
-            }}
-          />
-          <div className="bot-compose-tools group-tools">
-            <AtSign size={15} />
-            <select
-              aria-label={msg("Mention a member")}
-              value=""
-              onChange={(e) => mention(e.target.value)}
+    <>
+      <section className="bot-chat">
+        <div className="group-head">
+          <div>
+            <UsersRound size={18} />
+            <strong>{group.name}</strong>
+            <small>{msg("{0} members", members.length)}</small>
+            <button
+              aria-label={msg("Group settings")}
+              title={msg("Group settings")}
+              onClick={() => edit(true)}
             >
-              <option value="" disabled>
-                {msg("Mention a member")}
-              </option>
-              {members.map((m) => (
-                <option key={m.id} value={m.name}>
-                  {m.name}
+              <Settings2 size={17} />
+            </button>
+          </div>
+          <div>
+            <select
+              value={thread}
+              aria-label={msg("Group conversation")}
+              onChange={(e) => (location.hash = link + e.target.value)}
+            >
+              {group.threads.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.title || msg("New conversation")}
                 </option>
               ))}
             </select>
-            <small>{hint}</small>
             <button
-              className="primary"
-              type="submit"
-              disabled={!draft.trim() || !loaded}
-              aria-label={msg("Send")}
+              disabled={creating}
+              onClick={async () => {
+                create(true);
+                fail("");
+                try {
+                  const id = await api("/groups/" + group.id + "/threads", {});
+                  update();
+                  location.hash = link + id;
+                } catch (e) {
+                  fail((e as Error).message);
+                } finally {
+                  create(false);
+                }
+              }}
             >
-              <ArrowUp size={18} />
+              <Plus size={15} />
+              {msg("New conversation")}
             </button>
           </div>
+          {failure && <small role="alert">{failure}</small>}
         </div>
-      </Form>
-      {editing && <GroupEditor group={group} close={() => edit(false)} />}
-    </section>
+        {!loaded ? (
+          <Status error={error} />
+        ) : !rows.length ? (
+          <div className="bot-log">
+            <div className="bot-intro">
+              <div className="group-avatars">
+                {members.slice(0, 5).map((m) => (
+                  <span key={m.id}>{m.avatar}</span>
+                ))}
+              </div>
+              <h1>{group.name}</h1>
+              <p>{hint}</p>
+              <div className="group-picks">
+                {members.map((m) => (
+                  <button
+                    type="button"
+                    key={m.id}
+                    onClick={() => mention(m.name)}
+                  >
+                    @{m.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <Virtuoso
+            ref={list}
+            {...viewport}
+            role="log"
+            className="bot-log bot-history"
+            data={rows}
+            initialTopMostItemIndex={{ index: "LAST", align: "end" }}
+            computeItemKey={(_, m) => m.id}
+            itemContent={(_, m) => (
+              <div data-message-id={m.id}>
+                <article className="bot-turn">
+                  <div className="bot-user">
+                    <small>
+                      {msg("You")} · {dt(m.created)}
+                    </small>
+                    <p className="bot-request">{m.content}</p>
+                  </div>
+                  <div className="bot-reply-head">
+                    <strong>
+                      {m.steps.length > 1
+                        ? msg("Team progress")
+                        : (m.steps[0]?.name ?? msg("Main Bot"))}
+                    </strong>
+                    {m.root && (
+                      <a href={"#goal/" + m.root}>{msg("View assignment")}</a>
+                    )}
+                  </div>
+                  {m.steps.length > 1 && (
+                    <div className="group-steps">
+                      {m.steps.map((s, i) => (
+                        <span key={i}>
+                          {s.name}{" "}
+                          {s.status === "waiting" ? (
+                            msg("Waiting for earlier steps")
+                          ) : (
+                            <Badge value={s.status} />
+                          )}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {m.status !== "result" &&
+                    (m.status === "running" ? (
+                      <Badge value={m.status} />
+                    ) : (
+                      <strong>{msg("Needs attention")}</strong>
+                    ))}
+                  {m.reply && <GroupReply turn={m} text={m.reply} />}
+                </article>
+              </div>
+            )}
+          />
+        )}
+        <Form
+          onSubmit={async () => {
+            if (!draft.trim()) return;
+            await api(path, {
+              key: sendId.current,
+              text: draft,
+              revision: group.revision,
+            });
+            write("");
+            refresh.current();
+          }}
+        >
+          {offline && <small role="alert">{error}</small>}
+          <div className="bot-compose">
+            <textarea
+              value={draft}
+              ref={input}
+              placeholder={msg("Message the group")}
+              aria-label={msg("Message the group")}
+              rows={2}
+              maxLength={4000}
+              onChange={(e) => write(e.target.value)}
+              onKeyDown={(e) => {
+                if (
+                  e.key === "Enter" &&
+                  !e.nativeEvent.isComposing &&
+                  !e.shiftKey
+                ) {
+                  e.preventDefault();
+                  e.currentTarget.form?.requestSubmit();
+                }
+              }}
+            />
+            <div className="bot-compose-tools group-tools">
+              <AtSign size={15} />
+              <select
+                aria-label={msg("Mention a member")}
+                value=""
+                onChange={(e) => mention(e.target.value)}
+              >
+                <option value="" disabled>
+                  {msg("Mention a member")}
+                </option>
+                {members.map((m) => (
+                  <option key={m.id} value={m.name}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+              <small>{hint}</small>
+              <button
+                className="primary"
+                type="submit"
+                disabled={!draft.trim() || !loaded}
+                aria-label={msg("Send")}
+              >
+                <ArrowUp size={18} />
+              </button>
+            </div>
+          </div>
+        </Form>
+        {editing && <GroupEditor group={group} close={() => edit(false)} />}
+      </section>
+      <ChatDetails
+        scope="group"
+        rows={rows}
+        list={list}
+        members={members}
+        id={thread}
+        edit={() => edit(true)}
+      />
+    </>
+  );
+}
+
+function GroupReply({ turn, text }: { turn: GroupTurn; text: string }) {
+  const [open, set] = useState(false);
+  const offset =
+    turn.status === "result" && turn.steps.length > 1
+      ? summaryOffset(text, turn.steps.at(-1)?.name)
+      : -1;
+  if (offset <= 0) {
+    const prefix = "**@" + turn.steps[0]?.name + "**\n\n";
+    const single = turn.steps.length === 1 && text.startsWith(prefix);
+    return <Markdown text={single ? text.slice(prefix.length) : text} />;
+  }
+  return (
+    <>
+      <Markdown text={text.slice(offset + 2)} />
+      <details
+        className="read-more"
+        onToggle={(e) => set(e.currentTarget.open)}
+      >
+        <summary>{msg("Member reports")}</summary>
+        {open && <Markdown text={text.slice(0, offset)} />}
+      </details>
+    </>
   );
 }

@@ -1,0 +1,357 @@
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  type RefObject,
+} from "react";
+import {
+  Activity,
+  ArrowUpRight,
+  BookOpen,
+  ChevronRight,
+  File,
+  Folder,
+  Settings2,
+  UsersRound,
+  X,
+} from "lucide-react";
+import type { VirtuosoHandle } from "react-virtuoso";
+import type { Bot, BotDetail } from "../../../packages/contracts/src/bots.ts";
+import { messagePreview } from "./team-summary.ts";
+import { msg } from "./i18n.ts";
+import {
+  Badge,
+  statusLabel,
+  dt,
+  Modal,
+  Status,
+  useData,
+  type Data,
+} from "./lib.tsx";
+import { MainBotButton } from "./MainBot.tsx";
+
+export const DetailsState = createContext<((open: boolean) => void) | null>(
+  null,
+);
+type Props = {
+  scope: "main" | "group" | "bot";
+  id?: string;
+  rows: Data[];
+  list: RefObject<VirtuosoHandle | null>;
+  bot?: BotDetail;
+  members?: Bot[];
+  edit?: () => void;
+};
+export function ChatDetails(props: Props) {
+  const set = useContext(DetailsState);
+  return set ? <Panel {...props} close={() => set(false)} /> : null;
+}
+
+function Panel({ close, ...props }: Props & { close: () => void }) {
+  const [tab, select] = useState("activity");
+  const [narrow, change] = useState(
+    () => window.matchMedia("(max-width: 1160px)").matches,
+  );
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 1160px)");
+    const resize = () => change(media.matches);
+    media.addEventListener("change", resize);
+    return () => media.removeEventListener("change", resize);
+  }, []);
+  function jump(index: number) {
+    if (narrow) close();
+    requestAnimationFrame(() =>
+      props.list.current?.scrollToIndex({ index, align: "start" }),
+    );
+  }
+  const tabs = [
+    ["activity", Activity, msg("Recent activity")],
+    ["library", BookOpen, msg("Library")],
+    [
+      "controls",
+      props.members ? UsersRound : Settings2,
+      props.members ? msg("Members") : msg("Bot settings"),
+    ],
+  ] as const;
+  const content = (
+    <div className="details-body">
+      <div className="details-tabs">
+        {tabs.map(([key, Icon, label]) => (
+          <button
+            key={key}
+            aria-pressed={tab === key}
+            onClick={() => select(key)}
+          >
+            <Icon size={14} />
+            {label}
+          </button>
+        ))}
+      </div>
+      <div key={tab} className="details-scroll">
+        {tab === "controls" ? (
+          <Controls
+            {...props}
+            edit={() => {
+              close();
+              props.edit?.();
+            }}
+          />
+        ) : (
+          <>
+            {tab === "library" && (
+              <>
+                <Files {...props} />
+                <h3>{msg("Recent deliveries")}</h3>
+              </>
+            )}
+            <Recent {...props} jump={jump} results={tab === "library"} />
+          </>
+        )}
+      </div>
+    </div>
+  );
+  if (narrow)
+    return (
+      <Modal
+        title={msg("Conversation details")}
+        close={close}
+        className="details-drawer"
+      >
+        {content}
+      </Modal>
+    );
+  return (
+    <section
+      className="chat-details"
+      aria-label={msg("Conversation details")}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") close();
+      }}
+    >
+      <div className="details-title">
+        <h2>{msg("Conversation details")}</h2>
+        <button aria-label={msg("Close")} onClick={close}>
+          <X size={17} />
+        </button>
+      </div>
+      {content}
+    </section>
+  );
+}
+
+function Controls({ bot, members, edit }: Props) {
+  if (members)
+    return (
+      <>
+        <h3>{msg("{0} members", members.length)}</h3>
+        {members.map((b) => (
+          <a
+            key={b.id}
+            href={"#bots/" + b.id}
+            className="details-member"
+            title={msg("View private chat")}
+          >
+            <span>{b.avatar}</span>
+            <div>
+              <strong>{b.name}</strong>
+              <small>
+                {b.automatic
+                  ? msg("Available for automatic assignment")
+                  : msg("Mention only")}
+              </small>
+            </div>
+            <ChevronRight size={15} />
+          </a>
+        ))}
+        <button onClick={edit}>
+          <Settings2 size={15} />
+          {msg("Member settings")}
+        </button>
+      </>
+    );
+  if (!bot)
+    return (
+      <>
+        <h3>{msg("Main Bot")}</h3>
+        <p>
+          {msg(
+            "Main Bot answers in this chat, handles new assignments and can delegate to other Bots.",
+          )}
+        </p>
+        <MainBotButton />
+      </>
+    );
+  return (
+    <>
+      <h3>
+        {bot.avatar} {bot.name}
+      </h3>
+      <p>{bot.role}</p>
+      <small>
+        {bot.provider === "claude" ? "Claude Code" : "Codex"} ·{" "}
+        {bot.automatic
+          ? msg("Available for automatic assignment")
+          : msg("Mention only")}
+      </small>
+      <h3>{msg("Working folders")}</h3>
+      {bot.folders.length ? (
+        bot.folders.map((f) => (
+          <div className="details-file" key={f.path}>
+            <Folder size={16} />
+            <div>
+              {f.path}
+              <small>
+                {f.writable ? msg("Read and write") : msg("Read only")}
+              </small>
+            </div>
+          </div>
+        ))
+      ) : (
+        <p>{msg("Separate folder")}</p>
+      )}
+      <button onClick={edit}>
+        <Settings2 size={15} />
+        {msg("Edit Bot")}
+      </button>
+    </>
+  );
+}
+
+function Files({ scope, id }: Props) {
+  const { data, error } = useData(
+    "/conversation/library?scope=" +
+      scope +
+      (id ? "&id=" + encodeURIComponent(id) : ""),
+  );
+  return (
+    <>
+      <h3>{msg("Recorded files")}</h3>
+      {!data ? (
+        <Status error={error} />
+      ) : !data.length ? (
+        <p>{msg("No files recorded in this conversation.")}</p>
+      ) : (
+        <>
+          <small>
+            {msg("Latest 100 file records. Open a run to see its source.")}
+          </small>
+          {data.map((file) => (
+            <a
+              key={file.id}
+              title={file.path}
+              className="details-file"
+              href={"#run/" + file.run_id}
+            >
+              <File size={16} />
+              <div>
+                <strong>{file.path.split("/").pop()}</strong>
+                <small>{file.path}</small>
+              </div>
+              <ArrowUpRight size={14} />
+            </a>
+          ))}
+        </>
+      )}
+    </>
+  );
+}
+
+function Recent({
+  rows,
+  scope,
+  jump,
+  results,
+}: Props & { jump: (index: number) => void; results: boolean }) {
+  const entries = [];
+  // Bound the work even after paging through a very long history.
+  for (
+    let i = rows.length - 1;
+    i >= Math.max(0, rows.length - 80) && entries.length < 24;
+    i--
+  ) {
+    const row = rows[i];
+    if (scope === "main" && row.role !== "assistant") continue;
+    const steps: Data[] = row.steps ?? row.team ?? [];
+    const status = row.verification?.state ?? row.status ?? row.kind;
+    const delivered = ["succeeded", "result", "passed"].includes(status);
+    if (results && (!delivered || row.kind === "ack")) continue;
+    const text = results
+      ? (row.reply ?? row.body)
+      : (row.content ??
+        row.verification?.reason ??
+        (steps.length ? steps.map((s) => "@" + s.name).join(" · ") : row.body));
+    if (!text) continue;
+    const blocked = [
+      "problem",
+      "blocked",
+      "failed",
+      "interrupted",
+      "unknown",
+      "question",
+      "unverified",
+    ].includes(status);
+    const root = row.root ?? row.teamRoot ?? row.refs?.[0]?.id;
+    const label = blocked
+      ? msg("Needs attention")
+      : delivered
+        ? msg("Delivered")
+        : status === "running"
+          ? msg("Running")
+          : steps.length
+            ? msg("Team progress")
+            : scope !== "main"
+              ? statusLabel(status)
+              : row.botName || msg("Main Bot");
+    entries.push(
+      <div key={row.id} className="details-entry" data-blocked={blocked}>
+        <small>
+          <strong>{label}</strong>
+          {dt(row.created)}
+        </small>
+        <button
+          title={msg("Open conversation message")}
+          onClick={() => jump(i)}
+        >
+          <span>
+            {messagePreview(
+              text,
+              row.teamReporter ?? (results ? steps.at(-1)?.name : undefined),
+            )}
+          </span>
+        </button>
+        {!results &&
+          steps.map((s, n) => {
+            const info = (
+              <>
+                <span>{s.name}</span>
+                {s.status === "waiting" ? (
+                  <small>{msg("Waiting for earlier steps")}</small>
+                ) : s.status === "question" ? (
+                  <small>{msg("Waiting for a reply")}</small>
+                ) : (
+                  <Badge value={s.status} />
+                )}
+              </>
+            );
+            return s.run ? (
+              <a key={n} className="details-step" href={"#run/" + s.run}>
+                {info}
+                <ArrowUpRight size={12} />
+              </a>
+            ) : (
+              <div key={n} className="details-step">
+                {info}
+              </div>
+            );
+          })}
+        {row.run ? (
+          <a href={"#run/" + row.run}>{msg("Run details")} ↗</a>
+        ) : root ? (
+          <a href={"#goal/" + root}>{msg("View assignment")} ↗</a>
+        ) : null}
+      </div>,
+    );
+  }
+  return entries.length ? <>{entries}</> : <p>{msg("Nothing to show yet.")}</p>;
+}

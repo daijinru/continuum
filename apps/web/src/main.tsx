@@ -17,7 +17,7 @@ import {
   MessageCircle,
   Sun,
   Moon,
-  PanelLeftClose,
+  PanelRight, PanelLeftClose,
   Menu,
 } from "lucide-react";
 import { AppCtx } from "./lib.tsx";
@@ -26,6 +26,7 @@ import { DevUpdateNotice } from "./DevUpdateNotice.tsx";
 import { Today } from "./Feed.tsx";
 import { MemoryManagerPage } from "./ChatMemory.tsx";
 import { MainBotButton } from "./MainBot.tsx";
+import { DetailsState } from "./ChatDetails.tsx";
 import { GroupChat } from "./GroupChat.tsx";
 import { BotNavigation, BotChat } from "./Bots.tsx";
 import { Conversation } from "./Conversation.tsx";
@@ -33,6 +34,7 @@ import { Goal, Goals } from "./Goals.tsx";
 import { Activity, Inbox, Run, Settings } from "./Inspect.tsx";
 import "./style.css";
 import "./bots.css";
+import "./details.css";
 const routes = [
   ["chat", "Main chat", MessageCircle],
   ["inbox", "Inbox", Tray],
@@ -51,6 +53,7 @@ function App() {
     [revision, setRev] = useState(0),
     [notice, setNotice] = useState(""),
     [live, setLive] = useState(false),
+    [details, showDetails]=useState(false),
     [menu, setMenu] = useState(false);
   const { preference, dark, chooseTheme } = useTheme();
   const fontSettings = useFonts();
@@ -63,6 +66,7 @@ function App() {
   }, []);
   useEffect(() => {
     const change = () => {
+      showDetails(false);
       setRoute(location.hash.slice(1) || "chat");
       setMenu(false);
       window.scrollTo(0, 0);
@@ -207,6 +211,9 @@ function App() {
                   </a>
                 </>
               )}
+              {["chat","bots","groups"].includes(page)&&
+                <button className="details-toggle" aria-expanded={details} title={msg("Conversation details")}
+                  aria-label={msg("Conversation details")} onClick={()=>showDetails(!details)}><PanelRight size={17}/></button>}
               <button
                 type="button"
                 aria-label={switchLabel}
@@ -227,6 +234,7 @@ function App() {
             </div>
           </header>
           {import.meta.env.MODE === "desktop-dev" && <DevUpdateNotice />}
+          <DetailsState.Provider value={details?showDetails:null}>
           <main key={page}>
             {page === "chat" ? (
               <Conversation focus={id} live={live} />
@@ -260,6 +268,7 @@ function App() {
               <a href="#today">{msg("Back to daily briefing")}</a>
             )}
           </main>
+          </DetailsState.Provider>
         </div>
       </div>
       {notice && (
