@@ -1,3 +1,4 @@
+import { ChatDetails } from "./ChatDetails.tsx";
 import React, { useEffect, useRef, useState } from "react";
 import { GroupEditor } from "./GroupChat.tsx";
 import type { Group } from "../../../packages/contracts/src/groups.ts";
@@ -460,7 +461,7 @@ export function BotChat({
         ],
       ];
   return (
-    <section className="bot-chat">
+    <><section className="bot-chat">
       <BotConversations
         bot={bot}
         hasMessages={!!last}
@@ -624,5 +625,6 @@ export function BotChat({
       )}
       {editing && <Editor bot={bot} close={() => set(false)} />}
     </section>
+    <ChatDetails scope="bot" rows={rows} list={list} bot={bot} id={bot.conversation.id} edit={()=>set(true)}/></>
   );
 }

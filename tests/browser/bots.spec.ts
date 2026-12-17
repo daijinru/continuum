@@ -463,6 +463,11 @@ test("Bot keeps the reading position across history pages and live updates in a 
     .poll(() => log.evaluate((el) => el.scrollTop))
     .toBeGreaterThan(1000);
   await expect.poll(async () => Math.abs((await top()) - y)).toBeLessThan(5);
+  await page.getByRole("button",{name:"会话详情"}).click();
+  await expect(page.getByRole("dialog").getByText("问题 10000")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect.poll(async () => Math.abs((await top()) - y)).toBeLessThan(5);
   latest++;
   const watchScroll = await log.evaluateHandle((el) => {
     let nearEnd = false;
@@ -536,6 +541,18 @@ test("one Bot switches conversations, drafts and read-only archives at phone wid
     await expect(manage).toContainText("Project A");
     await server.worker.tick();
     await expect(page.getByText("Only A")).toBeVisible();
+    await page.setViewportSize({width:1440,height:850});
+    await button("会话详情").click();
+    const side=page.getByRole("region",{name:"会话详情"});
+    await expect(side.getByText("已交付")).toBeVisible();
+    await expect(side.getByRole("link",{name:/运行详情/})).toHaveAttribute("href",/^#run\//);
+    await side.getByRole("button",{name:"资料库"}).click();
+    await expect(side.getByText("Only A")).toBeVisible();
+    await expect(side.getByText("当前会话还没有文件记录。")).toBeVisible();
+    await side.getByRole("button",{name:"Bot 设置"}).click();
+    await expect(side.getByText("edit",{exact:true})).toBeVisible();
+    await side.getByRole("button",{name:"关闭"}).click();
+    await page.setViewportSize({width:375,height:740});
     await input.fill("draft A");
     await button("新建会话").click();
     await expect(input).toHaveValue("");
@@ -596,7 +613,7 @@ test("one Bot switches conversations, drafts and read-only archives at phone wid
 for (const paused of [false, true])
 test("a plain main chat request shows team roles, progress and one combined delivery" + (paused ? " after a peer question" : ""), async ({
   page,
-}) => {
+}, info) => {
   const home = mkdtempSync(join(tmpdir(), "bot-team-"));
   const server = await createServer({ home, worker: false, seed: false });
   try {
@@ -693,6 +710,14 @@ test("a plain main chat request shows team roles, progress and one combined deli
     const result = page.locator('.chat-message[data-kind="result"]');
     await expect(activity).toContainText("已完成 2/2");
     await expect(activity.locator('a[href^="#run/"]')).toHaveCount(2);
+    await page.getByRole("button",{name:"会话详情"}).click();
+    const details=page.locator(".details-body");
+    await expect(details.locator('a[href^="#run/"]')).toHaveCount(2);
+    await page.screenshot({path:info.outputPath("team-details.png")});
+    await details.getByRole("button",{name:"资料库"}).click();
+    await expect(details.getByText(/汇总完成/)).toBeVisible();
+    await details.getByText(/汇总完成/).click();
+    await expect(result).toBeInViewport();
     await page.reload();
     await expect(activity).toContainText("已完成 2/2");
     if (paused) await page.setViewportSize({ width: 390, height: 844 });
@@ -895,7 +920,7 @@ test("a name alone creates an isolated Bot and the sidebar can find it",async({p
   await expect(page.locator("input[name=automatic]")).not.toBeChecked();
 });
 
-test("group chat keeps drafts, member choices and mentions separate on mobile",async({page})=>{
+test("group chat keeps drafts, member choices and mentions separate on mobile",async({page},info)=>{
  const home=mkdtempSync(join(tmpdir(),"ct-group-"));
  const server=await createServer({home,worker:false,seed:false});
  try{
@@ -926,6 +951,13 @@ test("group chat keeps drafts, member choices and mentions separate on mobile",a
  await button("@测试").click();
  await expect(draft).toHaveValue("@测试 ");
  expect(await page.locator(".group-head").evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
+ await button("会话详情").click();
+ const drawer=page.getByRole("dialog",{name:"会话详情"});
+ await drawer.getByRole("button",{name:"成员",exact:true}).click();
+ await expect(drawer.getByRole("link",{name:/测试/})).toHaveAttribute("href",/^#bots\//);
+ expect(await drawer.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+ await page.screenshot({path:info.outputPath("group-members.png")});
+ await page.keyboard.press("Escape");
  await page.goto(original);
  await expect(draft).toHaveValue("上一段草稿");
  await expect(page.getByRole("log").getByText("@设计 看看配色",{exact:true})).toBeVisible();
@@ -934,5 +966,56 @@ test("group chat keeps drafts, member choices and mentions separate on mobile",a
  server.app.server.closeAllConnections();
  await closing;
  rmSync(home,{recursive:true,force:true})
+ }
+});
+
+test("group activity follows two workers and the library leads with the final delivery",async({page},info)=>{
+ const home=mkdtempSync(join(tmpdir(),"ct-group-delivery-"));
+ const server=await createServer({home,worker:false,seed:false});
+ try{
+ const team=["调研","编辑"].map((name,i)=>({
+ botId:saveBot(server.db,{name,role:name,automatic:true,provider:"claude"}),
+ task:i?"汇总交付":"查阅反馈",parallel:false,readOnly:true,
+ }));
+ server.conversation.route=async()=>[{type:"work",text:"评估反馈",target:"",cadence:"once",at:"",notify:"always",team}];
+ let runs=0;
+ server.s.adapters.claude.start=async c=>{
+ c.reference(c.id,c.id);
+ c.emit({key:"start",type:"run.started",title:"start"});
+ c.emit({key:"reply",type:"agent.message",title:runs++?"建议在任务列表补充进度提示。":"反馈记录提到看不到当前进度。"});
+ c.emit({key:"done",type:"run.completed",title:"done"});
+ };
+ const url=await server.app.listen({host:"127.0.0.1",port:0});
+ await page.goto(url+"/#chat");
+ const button=(name:string)=>page.getByRole("button",{name,exact:true});
+ await button("新建群聊").click();
+ await page.getByLabel("群名称").fill("产品体验");
+ const boxes=page.getByRole("dialog").getByRole("checkbox");
+ await expect(boxes).toHaveCount(2);
+ for(const box of await boxes.all())await box.check();
+ await button("创建群聊").click();
+ await page.getByPlaceholder("发消息到群聊").fill("帮我看看最近的用户反馈，给一个改进建议");
+ await button("发送").click();
+ await expect(page.getByRole("log")).toContainText("等待前序步骤");
+ await button("会话详情").click();
+ for(let i=0;i<3;i++)await server.worker.tick();
+ const log=page.getByRole("log");
+ await expect(log).toContainText("建议在任务列表补充进度提示");
+ await expect(log).not.toContainText("反馈记录提到");
+ const panel=page.locator(".details-body");
+ await expect(panel.locator('a[href^="#run/"]')).toHaveCount(2);
+ const summary=log.getByText("建议在任务列表补充进度提示。",{exact:true});
+ await expect(summary).toBeVisible();
+ await expect(summary).toBeInViewport();
+ await page.screenshot({path:info.outputPath("group-details.png")});
+ await panel.getByRole("button",{name:"资料库"}).click();
+ await expect(panel).toContainText("建议在任务列表补充进度提示");
+ await log.getByText("查看成员分析").click();
+ await expect(log).toContainText("反馈记录提到");
+ }finally{
+ const closing=server.app.close();
+ server.app.server.closeAllConnections();
+ await closing;
+ rmSync(home,{recursive:true,force:true});
  }
 });

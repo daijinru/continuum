@@ -220,6 +220,7 @@ export const outputs: Record<string, ZodTypeAny> = {
   "GET /memory": z.array(memoryRow),
   "POST /memory/:id": row({ id }),
   "POST /memory/:id/forget": row({ id }),
+  "GET /conversation/library": z.array(file),
   "GET /conversation": conversationRows,
   "GET /conversation/turns": z.object({ turns: z.array(conversationTurn), more: z.boolean() }),
   "GET /conversation/changes": row({ rows: conversationRows, version: z.number().int(), more: z.boolean() }),

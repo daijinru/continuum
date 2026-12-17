@@ -265,6 +265,21 @@ export async function createServer(
     }
   });
   const chatVersion = () => Number(db.must("SELECT coalesce(max(version),0) v FROM conversation_changes").v);
+  // List recorded artifacts only. A path here does not grant permission to open a file.
+  get("/conversation/library",({q})=>{
+    const scope=z.enum(["bot","group","main"]).parse(q.scope);
+    const id=scope==="main"?null:z.string().uuid().parse(q.id);
+    const filter=scope==="bot"?
+      `JOIN bot_conversation_goals b ON b.goal_id=a.goal_id
+       JOIN bot_conversations c ON c.id=b.conversation_id WHERE c.id=? AND c.state!='deleted'`:
+      scope==="group"?
+      `JOIN bot_tasks t ON t.goal_id=a.goal_id JOIN bot_group_turns m ON m.root=t.root WHERE m.thread_id=?`:
+      `LEFT JOIN bot_tasks t ON t.goal_id=a.goal_id
+       WHERE EXISTS(SELECT 1 FROM main_refs m WHERE m.goal_id=coalesce(t.root,a.goal_id))
+       AND NOT EXISTS(SELECT 1 FROM bot_group_turns g WHERE g.root=coalesce(t.root,a.goal_id))
+       AND NOT EXISTS(SELECT 1 FROM bot_conversation_goals b WHERE b.goal_id=a.goal_id)`;
+    return db.all("SELECT a.* FROM artifacts a "+filter+" ORDER BY a.rowid DESC LIMIT 100",...id?[id]:[]);
+  });
   get("/conversation", ({ q }, reply) => {
     reply.header("X-Conversation-Version", chatVersion());
     return timeline(db, q.before ? offset({ offset: q.before }) : undefined);

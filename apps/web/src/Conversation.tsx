@@ -4,6 +4,7 @@ import { RunProgressList } from "./RunProgressList.tsx";
 import { useHistory } from "./useHistory.ts";
 import { messageQuote, type ReplyQuote } from "./reply-quote.ts";
 import type { VirtuosoHandle } from "react-virtuoso";
+import { ChatDetails } from "./ChatDetails.tsx";
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { api, useData, type Data } from "./lib.tsx";
 import { conversationStorage, outgoingRow, queueMessage, useOutbox } from "./conversation-outbox.ts";
@@ -165,7 +166,7 @@ export function Conversation({ focus, live }: { focus?: string; live: boolean })
   const replyTo = useCallback((m: Data) => { setReply(m); editor.current?.focus(); }, []);
   const chatUsage = settings?.usage?.conversation;
   return (
-    <div className="conversation">
+    <><div className="conversation">
       <React.Suspense fallback={<div className="chat-stream" />}>
         <ChatHistory
           list={list}
@@ -244,5 +245,6 @@ export function Conversation({ focus, live }: { focus?: string; live: boolean })
         </div>
       </form>
     </div>
+    <ChatDetails scope="main" rows={visible} list={list}/></>
   );
 }
