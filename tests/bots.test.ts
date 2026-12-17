@@ -2613,3 +2613,41 @@ test("independent review covers the riskier step and keeps the legacy ceiling on
     assert.equal(teamAllocation(implementation,true,false,true,review),expected);
   }
 });
+
+test("a direct request for teamwork never silently becomes solo work in another project",async t=>{
+  const f=await fixture(t);
+  const folder=()=>realpathSync(mkdtempSync(join(f.api.db.home,"team-scope-")));
+  const workspaceId=f.api.db.workspace(folder()).id;
+  const path=folder();
+  for(const name of ["Lead","Review"]) await f.request("/bots",{...profile,name,automatic:true,folders:[{path,writable:true}]});
+  const solo=teamWork([]);
+  f.api.conversation.route=async input=>{
+    assert.ok(!input.allowTeam);
+    return [solo];
+  };
+  await assert.rejects(f.api.conversation.send({text:"请研发团队给项目添加筛选",key:uid(),workspaceId}),/仅本次/);
+  await f.api.worker.tick();
+  assert.equal(f.runs.length,0);
+  await f.request("/conversation/messages",{text:"不用组队，帮我了解团队的文档",key:uid(),workspaceId});
+  await f.api.worker.tick();
+  assert.equal(f.runs.length,1);
+  finish(f.runs[0]);
+});
+
+test("a missing team is replanned once without altering the brief or forcing every step read-only",async t=>{
+  const f=await fixture(t);
+  const ids:string[]=[];
+  const path=realpathSync(mkdtempSync(join(f.api.db.home,"replan-")));
+  for(const name of ["Author","Review"]) ids.push(await f.request("/bots",{...profile,name,automatic:true,folders:[{path,writable:true}]}));
+  let attempts=0;
+  f.api.conversation.route=async input=>{
+    attempts++;
+    return input.repairTeam ? [teamWork(ids)] : [{...teamWork([]),teamRequested:true}];
+  };
+  await f.request("/conversation/messages",{text:"分给两位同事一起做",key:uid()});
+  assert.equal(attempts,2);
+  await f.api.worker.tick();
+  assert.match(f.runs[0].instruction,/分给两位同事一起做/);
+  assert.equal(f.runs[0].folders?.[0].writable,true);
+  finish(f.runs[0]);
+});

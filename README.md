@@ -320,3 +320,5 @@ Expand **Resume checks** in the main chat team card. Review the project and comm
 Open **Permissions** from the sidebar or Settings to review pending approvals, blocked checks, Bot folder access and project tests. Revoke a run or assignment grant to stop future automatic approvals. This leaves running commands and decisions already handed to the CLI unchanged.
 
 Managed Codex checks also support sandbox builds, type checks and lint, for example `pnpm run build` and `pnpm exec tsc --noEmit`. The final edit needs both passing tests and the saved check. Desktop authorization remains test-only. Inspect run details for shell commands, OS permissions or sign-in problems. Unknown commands never receive automatic approval.
+
+A new explicit team assignment requires a team. If planning omits the team, Main Bot can retry once with eligible members. If the project excludes them, check folder permissions or explicitly select the one-assignment project option before sending again.
