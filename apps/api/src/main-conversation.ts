@@ -1103,6 +1103,11 @@ export class MainConversation {
       );
     const freshRequest = !reply && !b.focus && (!followup || possibleLegacyQuestion);
     const canPlanTeam = freshRequest && !selection && !followup && !b.images?.length && !intake;
+    // Keep a narrow fallback for routes that omit the intent flag when
+    // project filtering removed all team candidates. Never grant access here.
+    const directTeam = /^(?:(?:请|帮我|麻烦|请帮我)?(?:组织|安排|让|交给|请)(?:一个|整个)?(?:研发|开发|工程|产品|测试|设计)?团队(?!的|成员|负责人)|(?:请|帮我)?组队(?:来|做|开发|完成|分析|评审)|(?:please )?(?:ask|use|assemble) (?:the |a )?(?:engineering |development )?team to\b)/iu.test(text.trim()) &&
+      !/不要组队|不需要组队|不用组队|不必组队|无需组队|单独完成|[?？]$/u.test(text.trim());
+    let needsTeam = canPlanTeam && directTeam;
     const oneTimeChoice = freshRequest && declinesProjectLearning(text);
     const observeChoices = freshRequest && !oneTimeChoice && this.s.config().memoryMode !== "off" &&
       !!db.one("SELECT 1 FROM authorized_projects LIMIT 1");
@@ -1245,8 +1250,9 @@ export class MainConversation {
       const meter = execMeter(db, null);
       actions = await this.routeWithReply(routing, meter);
       const planned = actions.length === 1 ? actions[0] : undefined;
-      const team = planned?.team;
-      if (routing.allowTeam && planned?.type === "work" && team?.length &&
+      if (canPlanTeam && actions.some(a=>a.type==="work" && a.teamRequested)) needsTeam = true;
+      const team = planned?.team ?? [];
+      if (routing.allowTeam && planned?.type === "work" && (team.length || needsTeam || b.teamProjectOnly) &&
           planned.cadence === "once" && !planned.target && !planned.botId && !planned.at &&
           (team.length < 2 || new Set(team.map(t => t.botId)).size !== team.length) &&
           team.every(t => bots.some(bot => bot.id === t.botId))) {
@@ -1257,7 +1263,7 @@ export class MainConversation {
         if (next?.type === "work" && next.team?.length && !next.target && !next.botId &&
             !next.at && next.cadence === "once" &&
             next.team.every(t => bots.some(bot => bot.id === t.botId))) {
-          const readOnly = team.every(t => t.readOnly);
+          const readOnly = team.length > 0 && team.every(t => t.readOnly);
           actions = [{ ...planned, team: next.team.map(step =>
             readOnly || team.some(t => t.botId === step.botId && t.readOnly)
               ? { ...step, readOnly: true } : step) }];
@@ -1400,6 +1406,15 @@ export class MainConversation {
         // later project reply can recover it if the optional check is offline.
         if (!(e instanceof Problem) || e.statusCode !== 503) throw e;
       }
+    }
+    if (needsTeam && actions.some(a=>a.type==="work" && !a.team?.length)) {
+      const members = routingBots(db);
+      if (selectedProject && !b.teamProjectOnly && members.length >= 2 &&
+          members.filter(bot=>canUseProject(db,bot.id,selectedProject.id)).length<2)
+        throw new Problem(say("Too few Bots can use this project. No work started. Check Bot folders or select this project for the team once."));
+      if (members.length<2)
+        throw new Problem(say("Enable automatic assignment for at least two Bots. No work started."));
+      throw new Problem(say("Invalid team plan. Choose distinct Bots and a final step."));
     }
     if (b.teamProjectOnly && (!selectedProject || !actions.some(a => a.team?.length)))
       throw new Problem(say("Ask for a team assignment to use this project once."));

@@ -26,6 +26,8 @@ export const chinese = {
   "Review Main Bot settings or wait for the local day to reset.": "请调整主 Bot 设置，或等到本地时间次日零点。",
   "Bot folders changed. Start a new assignment.": "Bot 的目录配置已变更，请重新发起委托。",
   "Select a folder assigned to this Bot.": "请选择这个 Bot 已绑定的工作目录。",
+  "Too few Bots can use this project. No work started. Check Bot folders or select this project for the team once.": "能用此项目的 Bot 不足两位，尚未执行。请检查 Bot 工作目录，或重新选择项目并勾选「仅本次指派团队使用此项目」。",
+  "Enable automatic assignment for at least two Bots. No work started.": "尚未执行。请至少为两位 Bot 开启自动分派。",
   "Ask for a team assignment to use this project once.": "请明确要求团队协作，或取消本次项目授权。",
   "Claude Code needs the same access for all folders.": "Claude Code 的所有目录必须使用同一种权限。",
   "Choose a writable primary folder for mixed access.": "混合权限下请选择可读写的目录作为主目录。",
