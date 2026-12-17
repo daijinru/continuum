@@ -2568,3 +2568,26 @@ test("progress follows completed edits and fresh checks without certifying deliv
   assert.equal(f.api.db.must("SELECT state FROM team_verifications").state,null);
   assert.equal(f.runs.length,1);
 });
+
+test("independent review gets scoped file pointers and distinguishes superseded and stale receipts",async t=>{
+  const f=await developmentTeam(t);
+  const dev=f.runs[0];
+  checkReceipt(dev,"red",1);
+  checkReceipt(dev,"green",0);
+  for(const path of [join(dev.workspace,"src/result.ts"),"../private","/outside.txt","bad\npath","src/result.ts"]){
+    dev.emit({key:uid(),type:"file.changed",title:"edit",data:{path,status:"completed"}});
+  }
+  dev.emit({key:"other",type:"team.activity",title:"checked",data:{
+    command:"check",exitCode:0,managedCheck:true,passed:true}});
+  finish(dev,"通过");
+  await f.restart();
+  await f.api.worker.tick();
+  const [note]=teamInput(f.runs[1]).previousResults;
+  assert.deepEqual(note.paths,["src/result.ts"]);
+  assert.equal(note.morePaths,true);
+  assert.deepEqual(note.checks.map((c:any)=>c.status),["历史","旧通过","通过"]);
+  for(const c of note.checks) assert.equal(f.api.db.must("SELECT run_id FROM raw_events WHERE seq=?",c.receipt).run_id,dev.id);
+  finish(f.runs[1],"验收结论：通过");
+  await f.api.worker.tick();
+  assert.equal(f.api.db.must("SELECT state FROM team_verifications").state,"missing");
+});
