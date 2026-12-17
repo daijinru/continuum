@@ -2656,3 +2656,30 @@ test("a missing team is replanned once without altering the brief or forcing eve
   assert.equal(f.runs[0].folders?.[0].writable,true);
   finish(f.runs[0]);
 });
+
+test("optional probes remain visible without certifying tests or masking verification failures", async t=>{
+  for (const mode of ["passed","missing","failed","blocked","review"]) {
+    const f=await developmentTeam(t);
+    const dev=f.runs[0];
+    dev.emit({key:uid(),type:"file.changed",title:"edit",data:{status:"completed"}});
+    const probe=(diagnostic:boolean,exitCode:number)=>dev.emit({
+      key:uid(),type:"team.activity",title:"probe",data:{
+        command:"extra",checkId:"extra",managedCheck:true,environment:"sandbox",
+        checkType:"other",diagnostic,exitCode,passed:exitCode===0,blocked:mode==="blocked",
+      }});
+    if(mode==="failed")probe(false,1);
+    probe(true,mode==="failed"||mode==="missing"?0:1);
+    if(mode!=="missing")checkReceipt(dev,"real",0);
+    if(mode==="passed")assert.equal(dev.checkProgress?.(),"current");
+    finish(dev,"已开发");
+    await f.api.worker.tick();
+    const [note]=teamInput(f.runs[1]).previousResults;
+    if(mode==="passed")assert.equal(note.checks[0].status,"可选诊断失败");
+    if(mode==="failed")assert.equal(note.checks[0].status,"失败");
+    finish(f.runs[1],mode==="review"?"验收结论：待核实｜需要确认":"验收结论：通过");
+    await f.api.worker.tick();
+    const verdict=f.api.db.must("SELECT state,reason FROM team_verifications");
+    assert.equal(verdict.state,mode==="review"?"missing":mode);
+    if(mode==="passed")assert.match(verdict.reason,/可选诊断/);
+  }
+});

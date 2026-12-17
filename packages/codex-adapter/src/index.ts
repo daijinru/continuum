@@ -198,7 +198,8 @@ export class CodexAdapter implements AgentAdapter {
         "先确认项目已有的检查脚本和配置，不猜测工具。长命令优先一次等待，保留原进程和退出码，不重复启动或频繁轮询。",
       );
       if (s.checks && c.projectDevelopment !== false) instruction.push(
-        "测试、类型检查与构建使用 continuum_check，前台命令直接传 argv。" +
+        "先查项目脚本与配置，测试、类型检查与构建使用 continuum_check，前台命令直接传 argv。" +
+        "仅额外探测可在启动前单独传 purpose=diagnostic，用户或项目要求的检查必须保留默认用途。不要猜测工具或改用途重试。" +
         (!c.thread ? "同一阶段独立检查优先一次提交，用 also 追加最多 3 组 argv，按序执行并逐条返回退出码。分开提交修改前后的检查。" : "") +
         "失败时定向修复再验证，遇环境限制不换壳重试。",
       );

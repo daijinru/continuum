@@ -152,12 +152,13 @@ export const checkTool = {
   type: "function",
   name: "continuum_check",
   description:
-    "Run a sandbox test, typecheck or build. Group independent checks in one call: argv first, also up to three more argument vectors. Sequential, separate exit codes, no shell.",
+    "Run a sandbox test, typecheck or build. Group independent checks in one call: argv first, also up to three more argument vectors. Sequential, separate exit codes, no shell. Defaults to verification. Use diagnostic only for optional probes, never tests or project requirements.",
   inputSchema: {
     type: "object",
     additionalProperties: false,
     required: ["argv"],
     properties: {
+      purpose: { type: "string", enum: ["verification", "diagnostic"] },
       argv: { type: "array", items: { type: "string" } },
       also: { type: "array", items: { type: "array", items: { type: "string" } } },
     },
@@ -252,13 +253,19 @@ export class ProjectChecks {
     const also = args && typeof args === "object" && "also" in args ? args.also : [];
     if (!Array.isArray(also) || also.length > 3 || ![argv, ...also].every(validVector))
       return reply("Expected argv and up to three additional argument vectors.");
-    this.calls.add(callId);
-    if (!also.length) return this.withProgress(callId,await this.execute(argv));
+    const purpose = args && typeof args === "object" && "purpose" in args ? args.purpose : "verification";
     const commands = [argv, ...also];
+    const probe = purpose === "diagnostic";
+    if (purpose !== "verification" && !probe) return reply("Unknown check purpose.");
+    if (probe && commands.some(command =>
+      checkKind(command) !== "other" || JSON.stringify(command) === this.context.requiredTest?.command
+    )) return reply("Tests and project checks require verification. No process started.");
+    this.calls.add(callId);
+    if (!also.length) return this.withProgress(callId,await this.execute(argv, undefined, false, 1, probe));
     const summaries: string[] = [];
     let passed = true;
     for (const command of commands) {
-      const result = await this.execute(command, undefined, true, summaries.length+1);
+      const result = await this.execute(command, undefined, true, summaries.length+1, probe);
       passed &&= result.success;
       summaries.push(`[${summaries.length + 1}/${commands.length}] ${result.contentItems[0].text}`);
     }
@@ -363,6 +370,7 @@ export class ProjectChecks {
     required?: { id: string; desktop: boolean; baseline?: boolean },
     batch = false,
     batchIndex = 1,
+    probe = false,
   ) {
     if ((!required && this.finishing) || this.active || this.cancelled ||
         this.context.withdrawalRequested?.())
@@ -400,10 +408,11 @@ export class ProjectChecks {
           ? " · 正在采集开工基线"
           : required
             ? " · 正在自动验收"
-            : " · 正在运行项目检查"),
+            : probe ? " · 正在运行可选诊断" : " · 正在运行项目检查"),
       data: {
         environment,
         checkType,
+        ...(probe && { diagnostic: true }),
         checkStarted: new Date(start).toISOString(),
         ...(!required && {batchIndex}),
       },
@@ -491,7 +500,7 @@ export class ProjectChecks {
             ? checkType === "test"
               ? "预设测试"
               : "预设检查"
-            : "项目检查") +
+            : probe ? "可选诊断" : "项目检查") +
       status +
       " · " +
       Math.ceil(elapsedMs / 1000) +
@@ -528,6 +537,7 @@ export class ProjectChecks {
       title,
       data: {
         command,
+        ...(probe && { diagnostic: true }),
         exitCode,
         passed,
         elapsedMs,
