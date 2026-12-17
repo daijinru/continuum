@@ -25,7 +25,7 @@ const policy = {
   excludeTmpdirEnvVar: true,
   excludeSlashTmp: true,
 };
-function setup(t: TestContext, checkProgress?: () => "current" | "failed") {
+function setup(t: TestContext, checkProgress?: () => "current" | "failed", second?: string[]) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "ct-check-")));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const sandboxPolicy = { ...policy, writableRoots: [root] };
@@ -55,7 +55,7 @@ function setup(t: TestContext, checkProgress?: () => "current" | "failed") {
           writeFileSync(join(scratch, "probe"), "cache");
           assert.deepEqual(params, {
             processId: params.processId,
-            command: ["pnpm", "test"],
+            command: second && methods.length === 2 ? second : ["pnpm", "test"],
             cwd: root,
             sandboxPolicy: { ...sandboxPolicy, writableRoots: [root, scratch] },
             streamStdoutStderr: true,
@@ -133,7 +133,7 @@ test("cancellation targets the running process, a late zero or transport loss is
     false,
   );
   const pending = f.run();
-  await f.checks.cancel();
+  await Promise.all([f.checks.cancel(), f.checks.cancel()]);
   f.resolve({ exitCode: 0 });
   assert.equal((await pending).success, false);
   assert.deepEqual(f.methods, ["command/exec", "command/exec/terminate"]);
@@ -144,6 +144,7 @@ test("cancellation targets the running process, a late zero or transport loss is
   assert.equal(existsSync(f.scratch()), false);
   assert.equal(existsSync(lost.scratch()), false);
   assert.equal(lost.events[1].data?.passed, false);
+  assert.deepEqual(lost.methods, ["command/exec", "command/exec/terminate"]);
 });
 
 test("a replaced temporary directory is never followed or removed", async (t) => {
@@ -559,7 +560,10 @@ test("invalid batches start nothing and cancellation prevents queued checks", as
   for (const [i, also] of [null, [argv, []], Array(4).fill(argv), ["shell"]].entries())
     assert.equal((await f.checks.run(String(i), {argv, also})).success, false);
   assert.deepEqual(f.methods, []);
-  const batch = f.checks.run("group", {argv, also:[argv]});
+  const duplicate = await f.checks.run("duplicate", {argv, also:[[...argv]]});
+  assert.match(duplicate.contentItems[0].text,/Repeated command/);
+  assert.deepEqual(f.methods, []);
+  const batch = f.checks.run("group", {argv, also:[["pnpm","lint"]]});
   await f.checks.cancel();
   f.resolve({ exitCode: 0 });
   const result = await batch;
@@ -581,9 +585,10 @@ test("a successful single check returns counts once without repeating the log",a
 
 test("one post-batch hand-in suggestion, never on a failed or denied check",async t=>{
   let calls=0;
-  const f=setup(t,()=>{ calls++; return "current"; });
+  const second = ["pnpm","lint"];
+  const f=setup(t,()=>{ calls++; return "current"; },second);
   const argv=["pnpm","test"];
-  const pending=f.checks.run("batch",{argv,also:[argv]});
+  const pending=f.checks.run("batch",{argv,also:[second]});
   f.resolve({exitCode:0});
   const result=await pending;
   assert.equal(calls,1);
@@ -618,4 +623,66 @@ test("diagnostics are explicit before launch and cannot include a test or saved 
   assert.match(result.contentItems[0].text,/可选诊断失败/);
   await checks.run("real",{argv});
   assert.equal(events.at(-1)?.data?.diagnostic,undefined);
+});
+
+test("overlapping identical batches share one wait and one receipt per process, never a completed pass", async t=>{
+  const second = ["pnpm","lint"];
+  const f = setup(t, undefined, second);
+  const argv = ["pnpm","test"];
+  const first = f.checks.run("a", {argv, also:[second]});
+  const joined = f.checks.run("b", {purpose:"verification", argv:[...argv], also:[[...second]]});
+  const other = await f.checks.run("c", {argv});
+  assert.match(other.contentItems[0].text,/Do not poll/);
+  assert.deepEqual(f.methods, ["command/exec"]);
+  f.resolve({exitCode:0});
+  const results = await Promise.all([first, joined]);
+  assert.equal(results[0].success,true);
+  assert.deepEqual(results[0],results[1]);
+  assert.deepEqual(f.methods, ["command/exec","command/exec"]);
+  assert.equal(f.events.filter(e=>e.data?.managedCheck).length,2);
+  assert.equal((await f.checks.run("b",{argv})).success,false);
+  assert.equal((await f.checks.run("fresh",{argv})).success,true);
+  assert.equal(f.methods.length,3);
+});
+
+test("a shared timeout or cancellation never becomes successful and releases the owned scratch directory",async t=>{
+  for(const mode of ["timeout","cancel"]){
+    const f = setup(t);
+    const a = f.run();
+    const b = f.checks.run("two",{argv:["pnpm","test"],also:[]});
+    if(mode==="cancel")await f.checks.cancel();
+    f.resolve({exitCode:mode==="cancel"?0:124});
+    const results = await Promise.all([a,b]);
+    assert.ok(results.every(r=>!r.success));
+    assert.deepEqual(results[0],results[1]);
+    assert.equal(f.events.filter(e=>e.data?.managedCheck).length,1);
+    assert.equal(existsSync(f.scratch()),false);
+    if(mode==="cancel"){
+      assert.equal((await f.checks.run("later",{argv:["pnpm","test"]})).success,false);
+      assert.deepEqual(f.methods,["command/exec","command/exec/terminate"]);
+    }else assert.deepEqual(f.methods,["command/exec"]);
+  }
+});
+
+test("a diagnostic cannot join verification and a second run has its own process",async t=>{
+  const {root}=setup(t);
+  let launches=0;
+  let resolve!: (value:{exitCode:number})=>void;
+  const promise=new Promise<{exitCode:number}>(done=>{resolve=done;});
+  const create=(id:string)=>new ProjectChecks({async call(){
+    launches++;
+    return promise;
+  }},{id,workspace:root,reference(){},instruction:"",emit(){}},
+  {...policy,writableRoots:[root]});
+  const first=create("first"), other=create("other");
+  const argv=["extra-tool"];
+  const a=first.run("a",{argv});
+  const b=other.run("a",{argv});
+  const conflict=await first.run("probe",{argv,purpose:"diagnostic"});
+  assert.equal(conflict.success,false);
+  assert.equal(launches,2);
+  resolve({exitCode:0});
+  assert.ok((await Promise.all([a,b])).every(r=>r.success));
+  assert.equal((await first.run("new",{argv})).success,true);
+  assert.equal(launches,3);
 });

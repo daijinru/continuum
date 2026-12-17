@@ -194,14 +194,14 @@ export class CodexAdapter implements AgentAdapter {
         (c.thread ? "沿用已有结论，仅在工具可用时使用以下批量能力。" : "") +
         "先检索定位。已知路径可用 continuum_read 查多个文件与测试（slices 最多 8 项，find 传字面词数组或用 start/end 行号）。压缩后先核对现有成果和遗漏，只补缺口。",
       );
-      if (c.runBudget && developer) instruction.push(
+      if (c.runBudget && developer && !s.checks) instruction.push(
         "先确认项目已有的检查脚本和配置，不猜测工具。长命令优先一次等待，保留原进程和退出码，不重复启动或频繁轮询。",
       );
       if (s.checks && c.projectDevelopment !== false) instruction.push(
         "先查项目脚本与配置，测试、类型检查与构建使用 continuum_check，前台命令直接传 argv。" +
         "仅额外探测可在启动前单独传 purpose=diagnostic，用户或项目要求的检查必须保留默认用途。不要猜测工具或改用途重试。" +
         (!c.thread ? "同一阶段独立检查优先一次提交，用 also 追加最多 3 组 argv，按序执行并逐条返回退出码。分开提交修改前后的检查。" : "") +
-        "失败时定向修复再验证，遇环境限制不换壳重试。",
+        "工具会等待退出并返回结果，无需轮询或重复启动。失败时定向修复再验证，遇环境限制不换壳重试。",
       );
       if (c.managedCommission)
         instruction.push("在委托目录内自行完成日常步骤，不请求提权，不绕过沙箱。若资料不可得，直接说明未完成的部分和需要用户提供的资料，不要让用户确认命令。仅当用户需要决定业务取舍时提出具体问题。");

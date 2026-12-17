@@ -152,7 +152,7 @@ export const checkTool = {
   type: "function",
   name: "continuum_check",
   description:
-    "Run a sandbox test, typecheck or build. Group independent checks in one call: argv first, also up to three more argument vectors. Sequential, separate exit codes, no shell. Defaults to verification. Use diagnostic only for optional probes, never tests or project requirements.",
+    "Run a sandbox test, typecheck or build. Wait for the result without polling. Group distinct independent checks in one call: argv first, also up to three more argument vectors. Sequential, separate exit codes, no shell. Defaults to verification. Use diagnostic only for optional probes, never tests or project requirements.",
   inputSchema: {
     type: "object",
     additionalProperties: false,
@@ -205,6 +205,8 @@ export class ProjectChecks {
   private context: Context;
   private policy: Extract<SandboxPolicy, { type: "workspaceWrite" }>;
   private active?: string;
+  private terminating?: Promise<unknown>;
+  private inFlight?: { key: string; result: Promise<ReturnType<typeof reply>> };
   private cancelled = false;
   private finishing = false;
   private sampled = false;
@@ -236,18 +238,24 @@ export class ProjectChecks {
 
   cancel() {
     this.cancelled = true;
-    if (this.active)
-      return this.rpc.call(
-        "command/exec/terminate",
-        { processId: this.active },
-        5000,
-      );
+    return this.terminateActive();
+  }
+
+  private terminateActive() {
+    if (!this.active) return;
+    this.terminating ??= this.rpc.call(
+      "command/exec/terminate",
+      { processId: this.active },
+      5000,
+    );
+    return this.terminating;
   }
 
   // The dynamic tool has no route to the owner-only policy, even when its
   // arguments are identical. The adapter triggers this once after turn end.
   async run(callId: string, args: unknown) {
-    if (!callId || this.calls.has(callId) || this.active)
+    if (!callId || this.calls.has(callId) || this.cancelled || this.finishing ||
+        this.context.withdrawalRequested?.())
       return reply("Check unavailable, busy or already requested. No new process started.");
     const argv = args && typeof args === "object" && "argv" in args ? args.argv : null;
     const also = args && typeof args === "object" && "also" in args ? args.also : [];
@@ -260,8 +268,31 @@ export class ProjectChecks {
     if (probe && commands.some(command =>
       checkKind(command) !== "other" || JSON.stringify(command) === this.context.requiredTest?.command
     )) return reply("Tests and project checks require verification. No process started.");
+    if (new Set(commands.map(command => JSON.stringify(command))).size !== commands.length)
+      return reply("Repeated command in batch. Submit distinct commands only. No process started.");
+
+    // Join only an identical in-progress request on this turn. Never reuse
+    // completed evidence, a baseline or a privileged post-turn execution.
+    const key = JSON.stringify([purpose, commands]);
+    if (this.inFlight?.key === key) {
+      this.calls.add(callId);
+      return this.inFlight.result;
+    }
+    if (this.inFlight || this.active)
+      return reply("Another check is running. Wait for its result. Do not poll or restart it.");
     this.calls.add(callId);
-    if (!also.length) return this.withProgress(callId,await this.execute(argv, undefined, false, 1, probe));
+    const result = this.batch(callId, commands, probe);
+    this.inFlight = { key, result };
+    try {
+      return await result;
+    } finally {
+      this.inFlight = undefined;
+    }
+  }
+
+  private async batch(callId: string, commands: string[][], probe: boolean) {
+    if (commands.length === 1)
+      return this.withProgress(callId, await this.execute(commands[0], undefined, false, 1, probe));
     const summaries: string[] = [];
     let passed = true;
     for (const command of commands) {
@@ -419,6 +450,7 @@ export class ProjectChecks {
     });
     let exitCode: number | undefined;
     let diagnostic = "";
+    let dispatched = false;
     let scratch: ReturnType<typeof scratchDirectory> | undefined;
     try {
       if (realpathSync(this.context.workspace) !== this.context.workspace)
@@ -430,6 +462,7 @@ export class ProjectChecks {
       const sandboxPolicy: SandboxPolicy = required?.desktop
         ? { type: "dangerFullAccess" }
         : { ...this.policy, writableRoots: [...roots, scratch.path] };
+      dispatched = true;
       const result = await this.rpc.call(
         "command/exec",
         {
@@ -452,6 +485,9 @@ export class ProjectChecks {
       if (Number.isInteger(result?.exitCode)) exitCode = result.exitCode;
     } catch (e) {
       diagnostic = maskSecrets(String(e)).slice(0, 300);
+      // A transport error is not proof of process exit. Best effort only:
+      // a disconnected app-server already owns shutdown of its children.
+      if (dispatched) await this.terminateActive()?.catch(() => {});
     } finally {
       if (scratch) {
         try {
@@ -461,6 +497,7 @@ export class ProjectChecks {
         }
       }
       this.active = undefined;
+      this.terminating = undefined;
     }
     const elapsedMs = Date.now() - start;
     const log = maskSecrets(
