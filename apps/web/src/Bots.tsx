@@ -1,5 +1,6 @@
 import { ChatDetails } from "./ChatDetails.tsx";
 import { defaultAccess } from "../../../packages/contracts/src/bots.ts";
+import { BotConnectors } from "./BotConnectors.tsx";
 import { BotAccessSettings } from "./BotAccess.tsx";
 import { BotSkills, checkedSkills } from "./BotSkills.tsx";
 import React, { useEffect, useRef, useState } from "react";
@@ -121,6 +122,8 @@ function Editor({ bot, close, initial }: { bot?: BotDetail; close: () => void; i
       avatar: avatars[8],
     },
   ];
+  const [connectors,setConnectors]=useState(bot?.connectors??null);
+  const [capabilityRevision]=useState(bot?.capabilityRevision??0);
   const [access,setAccess]=useState(bot?.access??defaultAccess);
   const [skills,setSkills]=useState(bot?.skills??[]);
   const [folders, setFolders] = useState(bot?.folders ?? []);
@@ -144,6 +147,9 @@ function Editor({ bot, close, initial }: { bot?: BotDetail; close: () => void; i
   const resetsContext =
     bot &&
     (draft.provider !== bot.provider ||
+      JSON.stringify(connectors) !== JSON.stringify(bot.connectors ?? null) ||
+      JSON.stringify(access) !== JSON.stringify(bot.access ?? defaultAccess) ||
+      JSON.stringify(skills) !== JSON.stringify(bot.skills ?? []) ||
       folders.length !== bot.folders.length ||
       folders.some(
         (f, i) =>
@@ -183,7 +189,7 @@ function Editor({ bot, close, initial }: { bot?: BotDetail; close: () => void; i
         onSubmit={async (f) => {
           const body = {
             ...Object.fromEntries(f),
-            skills: checkedSkills(skills), access,
+            skills: checkedSkills(skills), access, connectors, capabilityRevision,
             role: draft.role.trim() || msg("Help with the current request and ask when something is unclear."),
             folders,
             automatic: f.has("automatic"),
@@ -273,8 +279,9 @@ function Editor({ bot, close, initial }: { bot?: BotDetail; close: () => void; i
               </small>
             )}
           </section>
-        <BotSkills value={skills} change={setSkills}/>
-        <BotAccessSettings provider={draft.provider} value={access} change={setAccess}/>
+          <BotSkills value={skills} change={setSkills} />
+          <BotAccessSettings provider={draft.provider} value={access} change={setAccess} />
+          <BotConnectors id={bot?.id} value={connectors} change={setConnectors} />
           <details className="bot-options" onToggle={reveal}>
             <summary>
               <FolderOpen size={17} aria-hidden="true" />

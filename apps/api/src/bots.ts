@@ -1,4 +1,4 @@
-import { botCapabilities,saveCapabilities } from "./bot-capabilities.ts";
+import { capabilityView,saveCapabilities } from "./bot-capabilities.ts";
 import { conversation, newConversation } from "./bot-conversations.ts";
 import { botUsage, saveLimits } from "./bot-budget.ts";
 import { botFolders, saveFolders } from "./bot-folders.ts";
@@ -164,7 +164,7 @@ export function botDetail(
   const { dailyRuns, dailyTokens, todayRuns, todayTokens } = botUsage(db, id);
   return {
     ...bot,
-    ...botCapabilities(db,id),
+    ...capabilityView(db,id),
     dailyRuns,
     dailyTokens,
     todayRuns,

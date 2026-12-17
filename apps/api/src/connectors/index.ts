@@ -1,3 +1,4 @@
+import { requireSource } from "../bot-connectors.ts";
 import { botFolders, checkDestination } from "../bot-folders.ts";
 import { Problem, now, uid, type Row } from "../db.ts";
 import { language, say } from "../language.ts";
@@ -347,6 +348,7 @@ export class Connectors {
       return this.db.tx(() => {
         if (!this.db.projects().some((p) => p.id === input.project && p.enabled))
           throw new Problem(say("Choose an authorized project."));
+        requireSource(this.db,input.botId,c.id);
         if (input.botId) checkDestination(botFolders(this.db,input.botId),input.project);
         if (input.id) {
           if (
@@ -384,6 +386,7 @@ export class Connectors {
   async toggle(id: string, revision: number, enabled: boolean) {
     const rule = this.db.must("SELECT * FROM connector_subscriptions WHERE id=?", id);
     const apply = () => {
+      if(enabled)requireSource(this.db,this.db.one("SELECT bot_id FROM subscription_bots WHERE subscription_id=?",id)?.bot_id,rule.connection_id);
       if (
         !this.db.run(
           "UPDATE connector_subscriptions SET enabled=?,revision=revision+1 WHERE id=? AND revision=?",

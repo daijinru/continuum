@@ -300,6 +300,9 @@ label.bot-auto { display: flex; align-items: center; justify-content: space-betw
 .bot-editor .bot-actions button { min-height: 38px; border-radius: 11px; }
 .bot-editor .bot-actions button:first-child { border: 0; box-shadow: none; color: var(--muted); }
 .bot-editor .bot-actions button:first-child:hover { color: var(--ink); background: var(--side); }
+@media (max-height: 800px) {
+  .bot-editor .bot-options > summary { padding-block: 13px; }
+}
 @media (max-width: 420px) {
   .bot-editor .section-head { padding-block: 16px 8px; gap: 8px; }
   .bot-identity { grid-template-columns: 56px minmax(0, 1fr); gap: 14px; }
@@ -523,3 +526,8 @@ dialog.bot-conversation-dialog {
 .bot-permission:has(:disabled) {opacity:.56;cursor:default}
 .bot-permission input:disabled {cursor:default}
 .bot-fields .cap-fields .bot-auto input[type=checkbox] {width:36px;height:22px;padding:3px;border:0;border-radius:20px}
+
+.source-card {display:grid;gap:10px;padding:14px;background:var(--side);border-radius:12px;overflow-wrap:anywhere}
+.source-card small {display:block;margin-top:4px;font-weight:400}
+.source-card label+label {padding-top:10px;border-top:1px solid var(--rule);font-size:.84rem}
+.source-settings {display:flex;align-items:center;gap:5px;font-size:.86rem;justify-self:start}

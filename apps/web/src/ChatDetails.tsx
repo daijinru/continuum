@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import type { VirtuosoHandle } from "react-virtuoso";
 import type { Bot, BotDetail } from "../../../packages/contracts/src/bots.ts";
+import { sourceSummary } from "./BotConnectors.tsx";
 import { accessSummary } from "./BotAccess.tsx";
 import { messagePreview } from "./team-summary.ts";
 import { msg } from "./i18n.ts";
@@ -198,6 +199,8 @@ function Controls({ bot, members, edit }: Props) {
       <h3>{msg("Tools and permissions")}</h3>
       <p>{accessSummary(bot.provider,bot.access)}</p>
       <small>{msg("Skills")} · {msg("{0} enabled",bot.skills?.filter(s=>s.enabled).length??0)}</small>
+      <h3>{msg("Connectors")}</h3>
+      <p>{sourceSummary(bot.connectors)}</p>
       <h3>{msg("Working folders")}</h3>
       {bot.folders.length ? (
         bot.folders.map((f) => (
