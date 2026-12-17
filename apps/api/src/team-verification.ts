@@ -5,7 +5,7 @@ import { say } from "./language.ts";
 export const reviewGuide =
   "你是独立验收员，核查实际差异、测试范围和未完成项。末行必须单独写验收结论，以下四选一：" +
   "「验收结论：通过」「验收结论：返修｜已复现的缺陷及定位」「验收结论：受阻｜环境原因」「验收结论：待核实｜证据缺口」。" +
-  "只有已确认且属于本次范围的缺陷才选返修，猜测、建议和权限问题不能要求返修。存在未通过的必要检查时不得写通过。";
+  "只有已确认且属于本次范围的缺陷才选返修，猜测、建议和权限问题不能要求返修。可选诊断不作验收凭据，核实其失败是否影响需求。存在未通过的必要检查时不得写通过。";
 
 export function reviewDecision(text: string) {
   const line = text.trim().split("\n").at(-1);
@@ -23,6 +23,7 @@ export function checkEvidence(
   root?: string,
 ) {
   const latest = new Map<string, Row>();
+  const diagnostics = new Map<string, Row>();
   const baselines = new Map<string, Row>();
   let lastChange = 0;
   for (const row of db.all(
@@ -39,6 +40,14 @@ export function checkEvidence(
       // Only the owner's run can supersede an earlier failure of the
       // required test. A same-argv tool call is not an acceptance receipt.
       const key = data.checkId ?? data.command;
+      // A probe can neither certify a test nor overwrite a mandatory failure,
+      // even across repair attempts. Permission blocks still require attention.
+      if (data.diagnostic === true && data.checkType === "other" && !data.requiredId &&
+          !data.baselineCheck && !data.blocked && data.environment === "sandbox" &&
+          Number.isInteger(data.exitCode)) {
+        diagnostics.set(key, data);
+        continue;
+      }
       // Pin the first observation in the original developer run. Never use
       // a repair, retry, or a test after a known edit as the baseline.
       if (
@@ -110,6 +119,7 @@ export function checkEvidence(
   );
   return {
     checks,
+    diagnosticFailed: [...diagnostics.values()].some(c => !c.passed || c.exitCode !== 0),
     lastChange,
     blockedChecks: checks.filter((c) => c.blocked),
     blocked: checks.some((c) => c.blocked),
@@ -216,6 +226,7 @@ export function assess(db: Store, gate: Row, tasks: Row[]) {
       (requiredId
         ? say("Verified. The required check ran and passed after hand-in. Independent review passed.")
         : say("Verified by a managed test and independent review.")) +
+      (evidence.diagnosticFailed ? " " + say("Optional diagnostics reported a failure. See run details.") : "") +
       (evidence.checks.some((c: Row) => c.baseline)
         ? " " +
           say("An auxiliary test still has the same pre-existing failure.")

@@ -596,3 +596,26 @@ test("one post-batch hand-in suggestion, never on a failed or denied check",asyn
   failed.resolve({exitCode:1});
   assert.doesNotMatch((await red).contentItems[0].text,/直接交卷/);
 });
+
+test("diagnostics are explicit before launch and cannot include a test or saved check",async t=>{
+  const {root}=setup(t);
+  const events:Observation[]=[];
+  const argv=["probe","--config"];
+  const checks=new ProjectChecks({async call(){return {exitCode:1};}},
+    {id:"probe",workspace:root,reference(){},instruction:"",emit:e=>events.push(e),
+      requiredTest:{id:"saved",command:JSON.stringify(["custom"]),desktop:false,authorize(){return undefined;}}},
+    {...policy,writableRoots:[root]});
+  for(const extra of [["pnpm","test"],["pnpm","lint"],["custom"]]){
+    await checks.run(extra.join(" "),{argv,purpose:"diagnostic",also:[extra]});
+  }
+  await checks.run("unknown",{argv,purpose:"optional"});
+  assert.equal(events.length,0);
+  const result=await checks.run("probe",{argv,purpose:"diagnostic"});
+  assert.equal(result.success,false);
+  assert.equal(events.length,2);
+  assert.ok(events.every(e=>e.data?.diagnostic===true));
+  assert.equal(events[1].data?.exitCode,1);
+  assert.match(result.contentItems[0].text,/可选诊断失败/);
+  await checks.run("real",{argv});
+  assert.equal(events.at(-1)?.data?.diagnostic,undefined);
+});

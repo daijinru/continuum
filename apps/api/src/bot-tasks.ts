@@ -320,26 +320,32 @@ export function handoff(db: Store, key: string, resumedGoal?: string): { text: s
         const checks = db.all(`WITH receipts AS (
           SELECT seq,title,payload,
             coalesce(json_extract(payload,'$.checkId'),json_extract(payload,'$.command')) cmd,
+            coalesce(json_extract(payload,'$.diagnostic'),0) probe,
             json_extract(payload,'$.exitCode') code FROM raw_events
           WHERE run_id=? AND type='team.activity' AND json_extract(payload,'$.managedCheck')=1
         ), ranked AS (
-          SELECT *, row_number() OVER (PARTITION BY cmd ORDER BY seq DESC) attempt,
-            max(CASE WHEN code!=0 THEN seq END) OVER (PARTITION BY cmd) lastFailure
+          SELECT *, row_number() OVER (PARTITION BY cmd,probe ORDER BY seq DESC) attempt,
+            max(CASE WHEN code!=0 THEN seq END) OVER (PARTITION BY cmd,probe) lastFailure
           FROM receipts
         ), chosen AS (
           SELECT * FROM ranked WHERE attempt=1
-          ORDER BY json_extract(payload,'$.passed') ASC,
+          ORDER BY probe ASC,json_extract(payload,'$.passed') ASC,
             (json_extract(payload,'$.checkType')='test') DESC,seq DESC LIMIT 12
-        ) SELECT r.seq receipt,json_extract(c.payload,'$.command') command,r.code exitCode,
+        ) SELECT r.seq receipt,r.probe,json_extract(c.payload,'$.command') command,r.code exitCode,
           json_extract(r.payload,'$.blocked') blocked,json_extract(r.payload,'$.failure') failure,r.title
           FROM chosen c JOIN receipts r ON r.seq=c.seq OR (c.code=0 AND r.seq=c.lastFailure)
           ORDER BY r.seq`, t.run);
         if (evidence) for (const row of checks) {
           const latest = evidence.checks.find(c=>c.seq===row.receipt);
+          if (row.probe && !row.blocked) {
+            row.status = row.exitCode === 0 ? "可选诊断通过" : "可选诊断失败";
+            continue;
+          }
           row.status = !latest ? "历史" : latest.blocked ? "受阻" :
             !latest.passed || latest.exitCode!==0 ? "失败" :
             row.receipt<=evidence.lastChange ? "旧通过" : "通过";
         }
+        for (const row of checks) delete row.probe;
         const baseline = evidence
           ? evidence.checks.filter(c=>c.baseline).slice(0,8)
             .map(c=>({command:c.command,comparison:c.baseline,required:!!c.requiredId})) : [];
