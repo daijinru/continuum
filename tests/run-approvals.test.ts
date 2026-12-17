@@ -358,6 +358,8 @@ test("Codex limits retained output only on automatic team runs without changing 
     assert.equal(writer.params.dynamicTools[0].name, "continuum_check");
     assert.match(writeTurn.params.input[0].text, /continuum_check/);
     assert.match(writeTurn.params.input[0].text, /also/);
+    assert.equal(writer.params.dynamicTools[1].name,"continuum_read");
+    assert.match(writeTurn.params.input[0].text, /continuum_read/);
     assert.ok(writer.params.dynamicTools[0].inputSchema.properties.also);
     assert.equal(writeTurn.params.sandboxPolicy.type, "workspaceWrite");
     assert.equal(writeTurn.params.sandboxPolicy.networkAccess, false);

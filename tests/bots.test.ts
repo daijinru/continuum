@@ -1569,6 +1569,7 @@ test("automatic teams preserve evidence and reserve report-only mode for a dedic
   const build = f.runs[0];
   assert.equal(build.teamStep, "work");
   assert.equal(build.teamBudget, 1200000);
+  assert.match(build.instruction,/章节、符号、用例名或行号/);
   assert.match(build.instruction, /1200000/);
   assert.match(build.instruction, /批量/);
   assert.match(build.instruction, /压缩后.*未完成/);

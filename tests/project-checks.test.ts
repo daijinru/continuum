@@ -539,6 +539,7 @@ test("a developer batch runs sequentially in the sandbox and retains each result
   const args = { argv: ["pnpm","test"], also: [["pnpm","test","editor"]], desktop: true };
   const result = await checks.run("one", args);
   assert.deepEqual(commands, [args.argv, ...args.also]);
+  assert.deepEqual(events.filter(e=>e.data?.checkStarted).map(e=>e.data?.batchIndex),[1,2]);
   assert.equal(result.success, false);
   const summary = result.contentItems[0].text;
   assert.match(summary, /1\/2.*exitCode=1.*expected 38 to be 29.*2\/2.*27 项通过.*exitCode=0/s);
