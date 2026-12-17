@@ -38,7 +38,7 @@ export function botPlan(db: Store, text: string) {
 
 // The last Bot owns the visible assignment and follow-ups. All steps use the
 // same durable queue as manual plans and each gets its own CLI thread.
-function queuePlan(
+export function queuePlan(
   s: Service,
   steps: Step[],
   project?: string,
@@ -243,7 +243,7 @@ export function botTasks(db: Store, root: string) {
     END preview,
     EXISTS(SELECT 1 FROM bot_task_reads WHERE task_key=t.task_key) readOnly,
     coalesce(r.status,u.status,'waiting') status,
-    EXISTS(SELECT 1 FROM main_messages WHERE origin='plan-continued:'||t.task_key) continued,
+    EXISTS(SELECT 1 FROM team_receipts WHERE origin='plan-continued:'||t.task_key) continued,
     (SELECT e.title FROM raw_events e WHERE e.run_id=r.id AND e.type='agent.message'
       AND coalesce(json_extract(e.payload,'$.phase'),'')!='commentary' ORDER BY e.seq DESC LIMIT 1) reply,
     (SELECT json_extract(e.payload,'$.followup') FROM raw_events e WHERE e.run_id=r.id
@@ -394,7 +394,7 @@ export function handoff(db: Store, key: string, resumedGoal?: string): { text: s
 export function pendingPlan(db: Store, goal: string) {
   return db.one(
     `SELECT root,dispatch_key task_key FROM team_dispatch t WHERE t.goal_id=? AND NOT EXISTS(
-    SELECT 1 FROM main_messages WHERE origin='plan:'||t.root)`,
+    SELECT 1 FROM team_receipts WHERE origin='plan:'||t.root)`,
     goal,
   );
 }
@@ -411,7 +411,7 @@ export function teamDetails(db: Store, root: string) {
     step.reply?.replace(step.question, "").replace(/待补充[：:]/g, "").trim() &&
     tasks.every(t => t.status === "waiting" || (t.status === "succeeded" && t.reply?.trim())) &&
     db.one(`SELECT 1 FROM bot_team_briefs b JOIN goals g ON g.id=b.root
-      JOIN main_messages m ON m.origin='plan:'||b.root
+      JOIN team_receipts m ON m.origin='plan:'||b.root
       WHERE b.root=? AND g.state='active' AND m.kind='problem'
         AND NOT EXISTS(SELECT 1 FROM agent_runs WHERE goal_id=b.root)
         AND NOT EXISTS(SELECT 1 FROM user_messages WHERE goal_id=b.root AND status IN ('queued','dispatching'))`, root);
@@ -428,12 +428,21 @@ export function continueTeam(db: Store, root: string, run: string) {
     // Keep the old problem and its references. Free the unique plan origin
     // for the next stop or final delivery and record the decision atomically.
     const key = pause.task_key;
-    db.run("UPDATE main_messages SET origin=? WHERE origin=?", "plan-continued:" + key, "plan:" + root);
-    post(db, "assistant", "ack", say("Continuing with @{0}’s report. The open point remains unverified.", pause.name),
+    db.run("UPDATE team_receipts SET origin=? WHERE origin=?", "plan-continued:" + key, "plan:" + root);
+    if (!db.one("SELECT 1 FROM bot_group_turns WHERE root=?",root))
+      post(db, "assistant", "ack", say("Continuing with @{0}’s report. The open point remains unverified.", pause.name),
       [root], "continue-team:" + key);
     advance(db, root);
     return true;
   });
+}
+
+function deliver(db: Store,root:string,kind:string,body:string) {
+  const origin="plan:"+root;
+  if (!db.one("SELECT 1 FROM bot_group_turns WHERE root=?",root))
+    return post(db,"assistant",kind,body,[root],origin);
+  db.run("INSERT OR IGNORE INTO bot_group_receipts VALUES(?,?,?)",origin,kind,body);
+  return null;
 }
 
 function advance(db: Store, root: string): void {
@@ -467,9 +476,8 @@ function advance(db: Store, root: string): void {
           ["test","validation"].includes(c.checkType) && /^[a-f0-9]{64}$/.test(c.checkId))){
           const verdict=assess(db,gate,tasks);
           saveVerdict(db,root,verdict);
-          post(db,"assistant","problem",[verdict.reason,
-            say("Independent review is on hold until the blocked checks pass."),dev.reply].join("\n\n"),
-            [root],"plan:"+root);
+          deliver(db,root,"problem",[verdict.reason,
+            say("Independent review is on hold until the blocked checks pass."),dev.reply].join("\n\n"));
           return;
         }
       }
@@ -546,15 +554,13 @@ function advance(db: Store, root: string): void {
       sections[last]=sections[last].replace("\n\n","\n\n"+verdict.reason+"\n\n");
     } else sections.unshift(verdict.reason);
   }
-  const message = post(
+  const message = deliver(
     db,
-    "assistant",
+    root,
     question ? "question" : failed || unresolved || (verdict && verdict.state!=="passed") ? "problem" : "result",
     sections.join("\n\n"),
-    [root],
-    "plan:" + root,
   );
-  if (question)
+  if (question && message)
     db.run(
       "INSERT OR IGNORE INTO followup_questions(message_id,run_id,question) VALUES(?,?,?)",
       message,
@@ -568,6 +574,6 @@ export function advancePlans(db: Store) {
   finishRetryReviews(db);
   const pending =
     db.all(`SELECT DISTINCT t.root FROM bot_tasks t JOIN goals g ON g.id=t.root
-    WHERE g.state='active' AND NOT EXISTS(SELECT 1 FROM main_messages WHERE origin='plan:'||t.root)`);
+    WHERE g.state='active' AND NOT EXISTS(SELECT 1 FROM team_receipts WHERE origin='plan:'||t.root)`);
   for (const { root } of pending) db.tx(() => advance(db, root));
 }

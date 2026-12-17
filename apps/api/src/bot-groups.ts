@@ -1,0 +1,302 @@
+import { redact } from "../../../packages/agent-core/src/index.ts";
+import { z } from "zod";
+import { groupInput } from "../../../packages/contracts/src/groups.ts";
+import { now, uid, Problem, type Store } from "./db.ts";
+import { acceptTeam, queuePlan } from "./bot-tasks.ts";
+import { mentionedBot, routingBots } from "./bots.ts";
+import type { Interpret, Intent } from "./main-model.ts";
+import { execMeter } from "./usage.ts";
+import { say } from "./language.ts";
+import type { Service } from "./service.ts";
+
+const stale = () =>
+  new Problem(say("The group changed. Refresh before sending again."), 409);
+const unavailable = () =>
+  new Problem(
+    say(
+      "Choose a current group member. Only opted-in members can be assigned automatically.",
+    ),
+  );
+export function groups(db: Store, id?: string) {
+  return db
+    .all(
+      `SELECT id,name,revision,updated recentAt,
+   (SELECT json_group_array(bot_id) FROM bot_group_members WHERE group_id=g.id) members,
+   (SELECT title FROM bot_group_threads WHERE group_id=g.id ORDER BY updated DESC,rowid DESC LIMIT 1) recentTitle
+   FROM bot_groups g WHERE ? IS NULL OR id=? ORDER BY updated DESC`,
+      id ?? null,
+      id ?? null,
+    )
+    .map((g) => ({ ...g, members: JSON.parse(g.members) as string[] }));
+}
+export function groupDetail(db: Store, id: string) {
+  db.must("SELECT id FROM bot_groups WHERE id=?", id);
+  return {
+    ...groups(db, id)[0],
+    threads: db.all(
+      "SELECT id,title FROM bot_group_threads WHERE group_id=? ORDER BY updated DESC,rowid DESC",
+      id,
+    ),
+  };
+}
+export function newThread(db: Store, id: string) {
+  db.must("SELECT id FROM bot_groups WHERE id=?", id);
+  const thread = uid(),
+    at = now();
+  db.run("INSERT INTO bot_group_threads VALUES(?,?,?,?)", thread, id, "", at);
+  db.run("UPDATE bot_groups SET updated=? WHERE id=?", at, id);
+  return thread;
+}
+export function saveGroup(db: Store, body: unknown, id?: string) {
+  const key = id ?? uid(),
+    { name, members, revision } = groupInput
+      .extend({ revision: id ? z.number().int() : z.undefined() })
+      .parse(body);
+  for (const member of members)
+    if (!db.one("SELECT 1 FROM custom_bots WHERE id=?", member))
+      throw unavailable();
+  if (id) {
+    if (revision === undefined) throw stale();
+    if (
+      !db.run(
+        "UPDATE bot_groups SET name=?,revision=revision+1,updated=? WHERE id=? AND revision=?",
+        name,
+        now(),
+        id,
+        revision,
+      ).changes
+    )
+      throw stale();
+    db.run("DELETE FROM bot_group_members WHERE group_id=?", id);
+  } else {
+    db.run("INSERT INTO bot_groups VALUES(?,?,1,?)", key, name, now());
+    newThread(db, key);
+  }
+  for (const member of members)
+    db.run("INSERT INTO bot_group_members VALUES(?,?)", key, member);
+  return key;
+}
+
+const cursor = z.coerce.number().int().nonnegative().optional();
+export function groupPage(db: Store, thread: string, query: unknown) {
+  db.must("SELECT id FROM bot_group_threads WHERE id=?", thread);
+  const { before, since } = z
+    .object({ before: cursor, since: cursor })
+    .parse(query);
+  const latest = db.must(
+    "SELECT coalesce(max(version),0) v FROM bot_group_turns WHERE thread_id=?",
+    thread,
+  ).v;
+  // Deliver receipts for earlier turns even if a newer request finished first.
+  const rows = db.all(
+    `SELECT t.version,t.id,t.seq,t.created,t.content,t.root,coalesce(t.answer,r.body) reply,
+ coalesce(r.kind,CASE WHEN t.root IS NULL THEN 'result' WHEN g.state!='active' THEN g.state ELSE 'running' END) status
+ FROM bot_group_turns t LEFT JOIN bot_group_receipts r ON r.origin='plan:'||t.root
+ LEFT JOIN goals g ON g.id=t.root
+ WHERE thread_id=? AND t.seq<? AND t.version>? ORDER BY ${since === undefined ? "t.seq DESC" : "t.version ASC"} LIMIT 41`,
+    thread,
+    before ?? Number.MAX_SAFE_INTEGER,
+    since ?? 0,
+  );
+  const more = rows.length > 40;
+  const messages = rows.slice(0, 40).map((row) => ({
+    ...row,
+    steps: row.root
+      ? db.all(
+          `
+ SELECT p.name,coalesce(r.status,u.status,'waiting') status,r.id run FROM team_dispatch t
+ JOIN bot_profiles p ON p.goal_id=t.goal_id LEFT JOIN user_messages u ON u.id=t.dispatch_key
+ LEFT JOIN agent_runs r ON r.goal_id=t.goal_id AND r.key=t.dispatch_key
+ WHERE root=? ORDER BY position`,
+          row.root,
+        )
+      : [],
+  }));
+  if (since === undefined) messages.reverse();
+  return {
+    messages,
+    more,
+    version: more && since !== undefined ? rows[39].version : latest,
+  };
+}
+
+const send = z
+  .object({
+    key: z.string().uuid(),
+    text: z.string().trim().min(1).max(4000),
+    revision: z.number().int(),
+  })
+  .strict();
+export async function sendGroup(
+  s: Service,
+  route: Interpret,
+  thread: string,
+  body: unknown,
+) {
+  const { db } = s,
+    { key, text: raw, revision } = send.parse(body);
+  const text = redact(raw);
+  function duplicate() {
+    const old = db.one(
+      "SELECT thread_id,content FROM bot_group_turns WHERE id=?",
+      key,
+    );
+    if (old && (old.thread_id !== thread || old.content !== text))
+      throw stale();
+    return !!old;
+  }
+  if (duplicate()) return key;
+  const group = db.must(
+    "SELECT group_id FROM bot_group_threads WHERE id=?",
+    thread,
+  ).group_id;
+  const roster = () => {
+    if (
+      db.must("SELECT revision FROM bot_groups WHERE id=?", group).revision !==
+      revision
+    )
+      throw stale();
+    const ids = groups(db, group)[0].members;
+    return {
+      ids,
+      bots: routingBots(db)
+        .filter((b) => ids.includes(b.id))
+        .map(({ id, name, role }) => ({ id, name, role })),
+    };
+  };
+  const { bots } = roster();
+  const recent = db.all(
+    `SELECT t.seq,t.content,t.created,coalesce(t.answer,r.body) reply FROM bot_group_turns t
+ LEFT JOIN bot_group_receipts r ON r.origin='plan:'||t.root WHERE thread_id=? AND revision=? ORDER BY seq DESC LIMIT 2`,
+    thread,
+    revision,
+  );
+  const last = db.one(
+    "SELECT seq FROM bot_group_turns WHERE thread_id=? ORDER BY seq DESC LIMIT 1",
+    thread,
+  )?.seq;
+  const history = recent
+    .reverse()
+    .flatMap((row) => [
+      {
+        role: "user",
+        kind: "message",
+        text: row.content.slice(0, 450),
+        goals: [],
+        time: row.created,
+      },
+      ...(row.reply
+        ? [
+            {
+              role: "assistant",
+              kind: "result",
+              text: row.reply.slice(0, 900),
+              goals: [],
+              time: row.created,
+            },
+          ]
+        : []),
+    ]);
+  let plan: Intent | undefined;
+  if (!text.startsWith("@")) {
+    if (!bots.length) throw unavailable();
+    const actions = await route(
+      {
+        text,
+        bots,
+        allowTeam: bots.length >= 2,
+        goals: [],
+        projects: [],
+        replyTargets: [],
+        recentFocus: "",
+        replyText: null,
+        recent: history,
+        localTime: new Date().toString(),
+      },
+      execMeter(db, null),
+    );
+    if (actions.length !== 1) throw unavailable();
+    plan = actions[0];
+  }
+  return db.tx(() => {
+    if (duplicate()) return key;
+    const current = roster();
+    if (
+      db.one(
+        "SELECT seq FROM bot_group_turns WHERE thread_id=? ORDER BY seq DESC LIMIT 1",
+        thread,
+      )?.seq !== last
+    )
+      throw stale();
+    const available = (id: string) =>
+      current.bots.some((b) => b.id === id) && bots.some((b) => b.id === id);
+    let root: string | null = null,
+      answer: string | null = null;
+    const context = history.length
+      ? "\n\n" +
+        say("Earlier group messages for reference only:") +
+        "\n" +
+        JSON.stringify(history.map((h) => [h.role, h.text]))
+      : "";
+    if (plan && ["talk", "clarify"].includes(plan.type) && plan.text.trim())
+      answer = redact(plan.text);
+    else if (
+      plan &&
+      (plan.type !== "work" ||
+        plan.at ||
+        plan.cadence !== "once" ||
+        plan.target)
+    )
+      throw unavailable();
+    else if (plan?.team?.length) {
+      if (plan.botId || !plan.team.every((step) => available(step.botId)))
+        throw unavailable();
+      root = acceptTeam(s, plan.team, text + context, text.slice(0, 80)).goal;
+    } else {
+      const direct = plan ? undefined : mentionedBot(db, text);
+      const selected =
+        plan?.botId ||
+        (!plan?.teamRequested && bots.length === 1 ? bots[0].id : "");
+      const bot =
+        direct?.bot ??
+        (plan &&
+          available(selected) &&
+          db.one("SELECT * FROM custom_bots WHERE id=?", selected));
+      if (
+        !bot ||
+        !current.ids.includes(bot.id) ||
+        direct?.daily ||
+        plan?.teamRequested
+      )
+        throw unavailable();
+      root = queuePlan(s, [
+        {
+          bot,
+          request:
+            (direct?.request ?? text) +
+            (text.length + context.length <= 4000 ? context : ""),
+          stage: 0,
+        },
+      ]).goal;
+    }
+    const at = now();
+    db.run(
+      "INSERT INTO bot_group_turns(id,thread_id,revision,content,created,root,answer) VALUES(?,?,?,?,?,?,?)",
+      key,
+      thread,
+      revision,
+      text,
+      at,
+      root,
+      answer,
+    );
+    db.run(
+      "UPDATE bot_group_threads SET updated=?,title=CASE WHEN title='' THEN ? ELSE title END WHERE id=?",
+      at,
+      text.slice(0, 80),
+      thread,
+    );
+    db.run("UPDATE bot_groups SET updated=? WHERE id=?", at, group);
+    return key;
+  });
+}

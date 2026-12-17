@@ -11,6 +11,10 @@ async function readPage(
   cursor?: number,
 ) {
   const query = mode === "latest" ? "" : "?" + mode + "=" + cursor;
+  if (path?.startsWith("/group-threads/")) {
+    const { messages, more, version } = await api(path + query);
+    return { rows: messages, more, version };
+  }
   if (path) {
     const bot: BotDetail = await api(
       path + (path.includes("?") ? query.replace("?", "&") : query),

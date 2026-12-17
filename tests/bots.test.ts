@@ -2683,3 +2683,95 @@ test("optional probes remain visible without certifying tests or masking verific
     if(mode==="passed")assert.match(verdict.reason,/可选诊断/);
   }
 });
+
+test("group chats survive restart, isolate direct messages, and never double-dispatch a mention",async t=>{
+ const f=await fixture(t), a=await f.request("/bots",profile),b=await f.request("/bots",{...profile,name:"编辑"});
+ const group=await f.request("/groups",{name:"小组",members:[a]});
+ const path="/groups/"+group;
+ const {threads,revision}=await f.request(path);
+ const url="/group-threads/"+threads[0].id+"/messages";
+ const msg={text:"@调研员 只读检查",key:uid(),revision};
+ await f.request(url,{...msg,text:"@编辑 不应执行"},undefined,422);
+ await f.request(url,{...msg,text:"自动分配"},undefined,422);
+ await f.request(url,msg);
+ const pending=await f.request(url);
+ assert.equal(pending.messages.length,1);
+ await f.restart();
+ await f.request(url,msg);
+ await f.api.worker.tick();
+ assert.equal(f.runs.length,1);
+ finish(f.runs[0],"群内结果");
+ await f.api.worker.tick();
+ const delta=await f.request(url+"?since="+pending.version);
+ assert.match(delta.messages[0].reply,/群内结果/);
+ assert.equal(delta.messages[0].steps[0].name,profile.name);
+ assert.deepEqual((await f.request("/bots/"+a)).messages,[]);
+ assert.deepEqual(await f.request("/conversation"),[]);
+ const second=await f.request(path+"/threads",{});
+ assert.equal((await f.request("/group-threads/"+second+"/messages")).messages.length,0);
+ await f.request(path,{revision,members:[b],name:"改名"},"PATCH");
+ await f.request(url,{...msg,key:uid()},undefined,409);
+ await f.request(url,{...msg,key:uid(),revision:2},undefined,422);
+ await f.restart();
+ assert.equal((await f.request("/groups"))[0].name,"改名");
+ assert.equal((await f.request(path)).threads.length,2);
+ assert.equal((await f.request(url)).messages.length,1);
+});
+test("group planning revalidates membership, rejects outside Bots and delivers only to this thread",async t=>{
+ const f=await fixture(t);
+ const ids=await Promise.all(["研发","复核","无关"].map(name=>f.request("/bots",{...profile,name,automatic:true})));
+ const members=ids.slice(0,2),name="小组";
+ const path="/groups/"+await f.request("/groups",{name,members});
+ const url="/group-threads/"+(await f.request(path)).threads[0].id+"/messages";
+ const body={text:"检查申请页面",revision:1,key:uid()};
+ f.api.conversation.route=async input=>{
+ assert.deepEqual(input.bots?.map(b=>b.id).sort(),[...members].sort());
+ assert.deepEqual(input.recent,[]);
+ return [teamWork(ids)];
+ };
+ await f.request(url,body,undefined,422);
+ f.api.conversation.route=async()=>{
+ await f.request(path,{name,members,revision:1},"PATCH");
+ return [teamWork(members)];
+ };
+ await f.request(url,body,undefined,409);
+ assert.equal(f.api.db.all("SELECT * FROM bot_tasks").length,0);
+ f.api.conversation.route=async()=>[teamWork(members)];
+ await f.request(url,{...body,revision:2});
+ for(let i=0;i<2;i++){
+ await f.api.worker.tick();finish(f.runs[i],"有效结论"+i);
+ }
+ await f.api.worker.tick();
+ const page=await f.request(url);
+ assert.equal(page.messages[0].steps.length,2);
+ assert.match(page.messages[0].reply,/有效结论1/);
+ assert.deepEqual(await f.request("/conversation"),[]);
+ await f.restart();
+ await f.api.worker.tick();
+ assert.equal(f.runs.length,2);
+});
+
+test("group history pages never cross threads and a new roster starts with clean context",async t=>{
+ const f=await fixture(t);
+ const member=await f.request("/bots",{...profile,automatic:true});
+ const path="/groups/"+await f.request("/groups",{name:"群",members:[member]});
+ const url="/group-threads/"+(await f.request(path)).threads[0].id+"/messages";
+ const talk={...teamWork([]),type:"talk" as const,text:"回复"};
+ f.api.conversation.route=async()=>[talk];
+ for(let n=0;n<42;n++)await f.request(url,{key:uid(),revision:1,text:"记录"+n});
+ const latest=await f.request(url);
+ assert.equal(latest.messages.length,40);
+ assert.ok(latest.more);
+ const older=await f.request(url+"?before="+latest.messages[0].seq);
+ assert.deepEqual(older.messages.map((m:{content:string})=>m.content),["记录0","记录1"]);
+ assert.equal((await f.request(url+"?since="+latest.version)).messages.length,0);
+ const other=await f.request("/bots",{...profile,name:"新成员",automatic:true});
+ await f.request(path,{name:"群",members:[other],revision:1},"PATCH");
+ f.api.conversation.route=async input=>{
+ assert.deepEqual(input.recent,[]);
+ await f.request("/bots/"+other,{...profile,name:"新成员",automatic:false},"PATCH");
+ return [{...teamWork([]),botId:other}];
+ };
+ await f.request(url,{key:uid(),revision:2,text:"读取"},undefined,422);
+ assert.equal(f.api.db.all("SELECT * FROM bot_tasks").length,0);
+});

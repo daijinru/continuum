@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
+import { GroupEditor } from "./GroupChat.tsx";
+import type { Group } from "../../../packages/contracts/src/groups.ts";
 import { BotConversations, draftKey } from "./BotConversations.tsx";
 import { BotActions, DailyLimits } from "./BotSettings.tsx";
 import {
-  Plus, Search, Pin, Infinity as MainIcon,
+  UsersRound, Plus, Search, Pin, Infinity as MainIcon,
   ArrowUp,
   ArrowUpRight,
   FileText,
@@ -326,9 +328,11 @@ function Editor({ bot, close, initial }: { bot?: BotDetail; close: () => void; i
 export function BotNavigation({ current, main }: { current?: string; main:boolean }) {
   const { data, error } = useData<Bot[]>("/bots");
   const [editing, set] = useState(false);
+  const groups=useData<Group[]>("/groups");
+  const [creatingGroup,createGroup]=useState(false);
   const [search, find] = useState<string>();
   const query=search?.trim().toLowerCase() || "";
-  const entries=(data??[]).filter(b=>[b.name,b.recentTitle].some(s=>s?.toLowerCase().includes(query)))
+  const entries=[...(data??[]),...(groups.data??[])].filter(b=>[b.name,b.recentTitle].some(s=>s?.toLowerCase().includes(query)))
     .sort((a,b)=>(b.recentAt||"").localeCompare(a.recentAt||""));
   return (
     <>
@@ -339,6 +343,7 @@ export function BotNavigation({ current, main }: { current?: string; main:boolea
         <span>{msg("Recent chats")}</span>
         <button aria-label={msg("Search chats")} aria-expanded={search!==undefined}
           onClick={()=>find(search===undefined?"":undefined)}><Search size={16}/></button>
+        <button onClick={()=>createGroup(true)} aria-label={msg("New group")} title={msg("New group")}><UsersRound size={16}/></button>
         <button onClick={() => set(true)} aria-label={msg("New Bot")} title={msg("New Bot")}><Plus size={16}/></button>
       </div>
       {search!==undefined&&<input autoFocus type="search" className="bot-search" aria-label={msg("Search chats")}
@@ -346,15 +351,16 @@ export function BotNavigation({ current, main }: { current?: string; main:boolea
         onKeyDown={e=>{if(e.key==="Escape"){e.preventDefault();e.stopPropagation();find(undefined)}}}/>}
       <nav className="bot-links" aria-label="Bots">
         {entries.map(bot=>(
-          <a key={bot.id} href={"#bots/" + bot.id} aria-label={bot.name}
+          <a key={bot.id} href={("members" in bot ? "#groups/" : "#bots/") + bot.id} aria-label={bot.name}
             onClick={()=>find(undefined)} aria-current={current===bot.id?"page":undefined}>
-            <span aria-hidden="true">{bot.avatar}</span>
-            <span><strong>{bot.name}</strong><small>{bot.recentTitle||provider(bot.provider)}</small></span>
+            <span aria-hidden="true">{"members" in bot ? <UsersRound size={18}/> : bot.avatar}</span>
+            <span><strong>{bot.name}</strong><small>{bot.recentTitle||("members" in bot ? msg("{0} members",bot.members.length) : provider(bot.provider))}</small></span>
           </a>
         ))}
         {error && <small role="status">{error}</small>}
         {query && !entries.length && !error && <small>{msg("No matching chats")}</small>}
       </nav>
+      {creatingGroup && <GroupEditor close={()=>{createGroup(false);find(undefined)}}/>}
       {editing && <NewBot close={()=>{set(false);find(undefined)}}/>}
     </>
   );

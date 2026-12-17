@@ -162,7 +162,7 @@ export class CheckRetries {
     for (const gate of db.all(`SELECT v.*,c.repair,c.recheck FROM team_verifications v
       LEFT JOIN team_corrections c USING(root)
       JOIN goals g ON g.id=v.root AND g.state='active'
-      JOIN main_messages m ON m.origin='plan:'||v.root AND m.kind='problem'
+      JOIN team_receipts m ON m.origin='plan:'||v.root AND m.kind='problem'
       JOIN agent_runs r ON r.key=coalesce(c.recheck,v.reviewer)
       WHERE v.state IS NULL AND r.status='interrupted'`)) {
       const verdict = assess(db, gate, botTasks(db, gate.root));
@@ -338,7 +338,7 @@ function afterRetry(db: Store, root: string, id: string) {
   // Nothing was spent on a deferred reviewer. Re-open the original
   // queue rather than funding a duplicate review goal.
   if (source?.status==="waiting" && !evidence.failed && evidence.tested) {
-    db.run("UPDATE main_messages SET origin=? WHERE origin=?", "check-hold:"+id, "plan:"+root);
+    db.run("UPDATE team_receipts SET origin=? WHERE origin=?", "check-hold:"+id, "plan:"+root);
     db.run("UPDATE team_verifications SET state=NULL,reason=NULL WHERE root=?",root);
     return;
   }

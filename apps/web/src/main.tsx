@@ -26,6 +26,7 @@ import { DevUpdateNotice } from "./DevUpdateNotice.tsx";
 import { Today } from "./Feed.tsx";
 import { MemoryManagerPage } from "./ChatMemory.tsx";
 import { MainBotButton } from "./MainBot.tsx";
+import { GroupChat } from "./GroupChat.tsx";
 import { BotNavigation, BotChat } from "./Bots.tsx";
 import { Conversation } from "./Conversation.tsx";
 import { Goal, Goals } from "./Goals.tsx";
@@ -107,7 +108,7 @@ function App() {
   }, [notice]);
   const [page, id, conversationId] = route.split("/"),
     section = page === "goal" ? "goals" : page === "run" ? "activity" : page;
-  const label = page==="bots" ? "Bots" : msg(routes.find((r) => r[0] === section)?.[1] || "Local workspace");
+  const label = page==="groups" ? msg("Group chat") : page==="bots" ? "Bots" : msg(routes.find((r) => r[0] === section)?.[1] || "Local workspace");
   return (
     <AppCtx.Provider
       value={{
@@ -125,7 +126,7 @@ function App() {
             <img src="/favicon.png" width="30" height="30" alt="" />
             Continuum
           </a>
-          <BotNavigation current={page==="bots"?id:undefined} main={page==="chat"} />
+          <BotNavigation current={page==="bots"||page==="groups"?id:undefined} main={page==="chat"} />
           <div className="aside-bottom">
           <nav>
             {routes
@@ -183,7 +184,7 @@ function App() {
             aria-label={msg("Close navigation")}
           />
         )}
-        <div className={"surface" + (page === "chat" || page === "bots" ? " chat-surface" : page === "inbox" ? " inbox-surface" : "")}>
+        <div className={"surface" + (page === "chat" || page === "bots" || page === "groups" ? " chat-surface" : page === "inbox" ? " inbox-surface" : "")}>
           <header className="topbar">
             <div>
               <button
@@ -229,6 +230,8 @@ function App() {
           <main key={page}>
             {page === "chat" ? (
               <Conversation focus={id} live={live} />
+            ) : page === "groups" && id ? (
+              <GroupChat key={route} id={id} threadId={conversationId}/>
             ) : page === "bots" && id ? (
               <BotChat key={route} id={id} conversationId={conversationId}/>
             ) : page === "today" ? (

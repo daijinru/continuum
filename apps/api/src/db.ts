@@ -142,6 +142,7 @@ export class Store {
       "067_team_reserves.sql",
       "068_team_evidence.sql",
       "069_team_recoveries.sql",
+      "070_bot_groups.sql",
     ].entries()) {
       const version = index + 1;
       const migrated =
