@@ -1,3 +1,4 @@
+import { ToolLibrary } from "./ToolLibrary.tsx";
 import React, { useState } from "react";
 import { BookOpen, Plus } from "lucide-react";
 import type { LibrarySkill } from "../../../packages/contracts/src/bots.ts";
@@ -8,6 +9,7 @@ export function BotLibrary() {
   return (
     <div className="bot-library">
       <SkillLibrary />
+      <ToolLibrary />
     </div>
   );
 }

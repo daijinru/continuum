@@ -122,6 +122,7 @@ function Editor({ bot, close, initial }: { bot?: BotDetail; close: () => void; i
       avatar: avatars[8],
     },
   ];
+  const [extensions,setExtensions]=useState(bot?.extensions??[]);
   const [connectors,setConnectors]=useState(bot?.connectors??null);
   const [capabilityRevision]=useState(bot?.capabilityRevision??0);
   const [access,setAccess]=useState(bot?.access??defaultAccess);
@@ -147,6 +148,7 @@ function Editor({ bot, close, initial }: { bot?: BotDetail; close: () => void; i
   const resetsContext =
     bot &&
     (draft.provider !== bot.provider ||
+      JSON.stringify(extensions) !== JSON.stringify(bot.extensions ?? []) ||
       JSON.stringify(connectors) !== JSON.stringify(bot.connectors ?? null) ||
       JSON.stringify(access) !== JSON.stringify(bot.access ?? defaultAccess) ||
       JSON.stringify(skills) !== JSON.stringify(bot.skills ?? []) ||
@@ -189,7 +191,7 @@ function Editor({ bot, close, initial }: { bot?: BotDetail; close: () => void; i
         onSubmit={async (f) => {
           const body = {
             ...Object.fromEntries(f),
-            skills: checkedSkills(skills), access, connectors, capabilityRevision,
+            skills: checkedSkills(skills), access, connectors, extensions, capabilityRevision,
             role: draft.role.trim() || msg("Help with the current request and ask when something is unclear."),
             folders,
             automatic: f.has("automatic"),
@@ -280,7 +282,7 @@ function Editor({ bot, close, initial }: { bot?: BotDetail; close: () => void; i
             )}
           </section>
           <BotSkills value={skills} change={setSkills} />
-          <BotAccessSettings provider={draft.provider} value={access} change={setAccess} />
+          <BotAccessSettings provider={draft.provider} value={access} change={setAccess} extensions={extensions} setExtensions={setExtensions} />
           <BotConnectors id={bot?.id} value={connectors} change={setConnectors} />
           <details className="bot-options" onToggle={reveal}>
             <summary>

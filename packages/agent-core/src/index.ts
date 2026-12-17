@@ -59,7 +59,15 @@ export class ApprovalScopeChanged extends Error {}
 export type TokenCounts = { input: number; cachedInput?: number; output: number; total: number };
 export type Workload = "light" | "standard" | "deep";
 export type ModelSelection = { model?: string; effort?: string; fallback?: boolean };
+export type ToolExtension = {
+  name: string;
+  description: string;
+  kind: "read" | "check";
+  spec: string[];
+  authorized: () => boolean;
+};
 export type Context = {
+  extensions?: ToolExtension[];
   tools?: {batchRead:boolean;checks:boolean;claudeFiles:boolean;claudeSearch:boolean};
   requiredTest?: {
     id: string;

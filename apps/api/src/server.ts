@@ -54,6 +54,7 @@ import { teamDetails, pendingPlan, continueTeam } from "./bot-tasks.ts";
 import { mainBotView, saveMainBot, updateSettings } from "./main-bot.ts";
 import { conversations,newConversation,updateConversation } from "./bot-conversations.ts";
 import { groups,groupDetail,saveGroup,newThread,groupPage,sendGroup } from "./bot-groups.ts";
+import { listTools, saveTool, removeTool } from "./tool-library.ts";
 import { sharedSkills, writeSkill, deleteSkill } from "./shared-skills.ts";
 import { listBots, saveBot, botDetail, messageBot } from "./bots.ts";
 import { checkClaude } from "../../../packages/claude-adapter/src/index.ts";
@@ -154,6 +155,11 @@ export async function createServer(
     z.coerce.number().int().min(1).max(500).default(100).parse(q.limit);
   const offset = (q: Req["q"]) =>
     z.coerce.number().int().nonnegative().default(0).parse(q.offset);
+  get("/bot-tools",()=>listTools(db));
+  post("/bot-tools",({body})=>saveTool(db,body));
+  route("PATCH","/bot-tools/:id",({id,body})=>saveTool(db,body,id));
+  post("/bot-tools/:id/remove",({id,body})=>removeTool(db,id,body,false));
+  post("/bot-tools/:id/revoke",({id,body})=>removeTool(db,id,body,true));
   get("/shared-skills",()=>sharedSkills(db));
   post("/shared-skills",({body})=>writeSkill(db,body));
   route("PATCH","/shared-skills/:id",({id,body})=>writeSkill(db,body,id));

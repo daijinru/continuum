@@ -38,7 +38,22 @@ require("node:readline").createInterface({input:process.stdin}).on("line", line 
   const {method,id,result,params} = JSON.parse(line);
   if (["thread/start","thread/resume","turn/start"].includes(method)) fs.appendFileSync("policies", JSON.stringify({method,params})+"\\n");
   if (id === undefined) return;
+  if(method==="command/exec" && fs.existsSync("extension-scenario")){
+    const args=params.command;
+    if(params.sandboxPolicy.networkAccess!==false || !(
+      (args[0]===process.execPath && args[1]==="-e" && params.sandboxPolicy.type==="readOnly") ||
+      (JSON.stringify(args)==='["node","--test","smoke.test.js"]' && params.sandboxPolicy.type==="workspaceWrite")
+    ))throw Error("Unexpected command or policy");
+    const result=require("node:child_process").spawnSync(process.execPath,args.slice(1),{encoding:"utf8"});
+    fs.appendFileSync("executions",params.sandboxPolicy.type+" "+result.status+"\\n");
+    send({id,result:{exitCode:result.status,stdout:result.stdout,stderr:result.stderr}});
+    return;
+  }
   if (!method) {
+    if(fs.existsSync("extension-scenario")){
+      fs.appendFileSync("results",JSON.stringify({id,result})+"\\n");
+      return;
+    }
     fs.appendFileSync("responses",id+" "+result.decision+"\\n");
     if (id === 101 && !fs.existsSync("review-scenario")) {
       command(103,{command:"ls"});
@@ -54,6 +69,16 @@ require("node:readline").createInterface({input:process.stdin}).on("line", line 
     const turn={id:"turn",status:"inProgress"};
     send({method:"turn/started",params:{threadId:"thread",turn}});
     send({id,result:{turn}});
+    if(fs.existsSync("extension-scenario")){
+      const invoke=(id,tool,args)=>send({id,method:"item/tool/call",params:{...base,tool,callId:"ext"+id,arguments:args}});
+      invoke(701,"bot_guide",{query:"needle"});
+      invoke(702,"bot_verify",{});
+      invoke(703,"bot_guide",{path:"elsewhere"});
+      invoke(704,"bot_verify",{argv:["other"]});
+      invoke(705,"bot_unassigned",{});
+      invoke(706,"bot_withdrawn",{});
+      return;
+    }
     if (fs.existsSync("budget-scenario")) {
       if (fs.readFileSync("budget-scenario","utf8")==="recovery") {
         send({method:"item/started",params:{...base,item:{id:"extra",type:"commandExecution",command:"ls"}}});
@@ -488,4 +513,43 @@ for (const scenario of ["reader","growing","recovery"]) test("stop extra explora
     await until(()=>limit);
     assert.equal(readFileSync(join(root,"budget-events"),"utf8"),recovery?"turn/interrupt turn;":"turn/steer turn;turn/interrupt turn;");
   }finally{codex.close();rmSync(root,{recursive:true,force:true});}
+});
+
+test("Codex routes registered calls through the existing reader and sandbox checks without accepting argument overrides",async t=>{
+  t.mock.property(process,"env",{...process.env});
+  const {realpathSync}=await import("node:fs");
+  const root=realpathSync(mkdtempSync(join(tmpdir(),"ct-tools-")));
+  installCodex(root);
+  process.env.PATH=root+":"+process.env.PATH;
+  const {CodexAdapter}=await import("../packages/codex-adapter/src/index.ts");
+  const codex=new CodexAdapter();
+  try{
+    writeFileSync(join(root,"guide.md"),"needle-from-fixture");
+    writeFileSync(join(root,"smoke.test.js"),"require('node:test')('smoke',()=>{})");
+    writeFileSync(join(root,"extension-scenario"),"");
+    writeFileSync(join(root,"results"),"");
+    let calls=0;
+    const activity:string[]=[];
+    await codex.start({id:uid(),workspace:root,folders:[{path:root,writable:true}],runBudget:120000,
+      instruction:"verify",emit(e){if(e.key.startsWith("extension:"))activity.push(e.title);},reference(){},
+      extensions:[
+        {kind:"read",name:"guide",description:"guide",spec:["guide.md"],authorized:()=>true},
+        {kind:"check",name:"verify",description:"verify",spec:["node","--test","smoke.test.js"],authorized:()=>true},
+        {kind:"read",name:"withdrawn",description:"withdrawn",spec:["guide.md"],authorized:()=>++calls===1},
+        {kind:"read",name:"unassigned",description:"unassigned",spec:["guide.md"],authorized:()=>false},
+      ]});
+    const tools=JSON.parse(readFileSync(join(root,"policies"),"utf8").split("\n")[0]).params.dynamicTools;
+    assert.deepEqual(tools.map((t:{name:string})=>t.name),["continuum_check","continuum_read","bot_guide","bot_verify","bot_withdrawn"]);
+    const lines=()=>readFileSync(join(root,"results"),"utf8").trim().split("\n");
+    await until(()=>lines().length===6);
+    const replies=Object.fromEntries(lines().map(line=>{const {id,result}=JSON.parse(line);return [id,result];}));
+    assert.match(replies[701].contentItems[0].text,/needle-from-fixture/);
+    assert.equal(replies[702].success,true);
+    assert.deepEqual(activity,["调用扩展工具 · guide","调用扩展工具 · verify"]);
+    for(const id of [703,704,705,706])assert.equal(replies[id].success,false);
+    assert.deepEqual(readFileSync(join(root,"executions"),"utf8").trim().split("\n").sort(),["readOnly 0","workspaceWrite 0"]);
+  }finally{
+    codex.close();
+    rmSync(root,{recursive:true,force:true});
+  }
 });

@@ -1,4 +1,8 @@
 export const chinese = {
+  "Tool changed. Review the current definition before granting access.": "工具已变更，请重新查看定义后授权。",
+  "Keep credentials out of tools.": "工具定义不能包含凭据。",
+  "Tool name already in use.": "工具名称已被占用。",
+  "The library holds up to 128 tools.": "最多可保存 128 个工具。",
   "Shared skill changed. Refresh and try again.": "共享技能已变更，请刷新后重试。",
   "A linked Bot has a duplicate name or would exceed its skill limit.": "更新后有 Bot 的技能重名或启用说明超出长度限制，请先调整。",
   "Choose a different shared skill name.": "共享技能名称已存在，请换一个名称。",
