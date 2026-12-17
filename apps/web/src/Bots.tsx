@@ -1,4 +1,6 @@
 import { ChatDetails } from "./ChatDetails.tsx";
+import { defaultAccess } from "../../../packages/contracts/src/bots.ts";
+import { BotAccessSettings } from "./BotAccess.tsx";
 import { BotSkills, checkedSkills } from "./BotSkills.tsx";
 import React, { useEffect, useRef, useState } from "react";
 import { GroupEditor } from "./GroupChat.tsx";
@@ -119,6 +121,7 @@ function Editor({ bot, close, initial }: { bot?: BotDetail; close: () => void; i
       avatar: avatars[8],
     },
   ];
+  const [access,setAccess]=useState(bot?.access??defaultAccess);
   const [skills,setSkills]=useState(bot?.skills??[]);
   const [folders, setFolders] = useState(bot?.folders ?? []);
   const [index, choose] = useState(0);
@@ -180,7 +183,7 @@ function Editor({ bot, close, initial }: { bot?: BotDetail; close: () => void; i
         onSubmit={async (f) => {
           const body = {
             ...Object.fromEntries(f),
-            skills: checkedSkills(skills),
+            skills: checkedSkills(skills), access,
             role: draft.role.trim() || msg("Help with the current request and ask when something is unclear."),
             folders,
             automatic: f.has("automatic"),
@@ -271,6 +274,7 @@ function Editor({ bot, close, initial }: { bot?: BotDetail; close: () => void; i
             )}
           </section>
         <BotSkills value={skills} change={setSkills}/>
+        <BotAccessSettings provider={draft.provider} value={access} change={setAccess}/>
           <details className="bot-options" onToggle={reveal}>
             <summary>
               <FolderOpen size={17} aria-hidden="true" />
@@ -487,7 +491,8 @@ export function BotChat({
                     <span>{path}</span>
                     <small>
                       {i === 0 && msg("Primary folder") + " · "}
-                      {msg(writable ? "Read and write" : "Read only")}
+                      {bot.provider==="claude"&&bot.access?.claudeFiles===false?msg("No file tools"):
+                        msg(writable&&!bot.access?.readOnly ? "Read and write" : "Read only")}
                     </small>
                   </li>
                 ))}

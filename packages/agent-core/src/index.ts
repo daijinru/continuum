@@ -60,6 +60,7 @@ export type TokenCounts = { input: number; cachedInput?: number; output: number;
 export type Workload = "light" | "standard" | "deep";
 export type ModelSelection = { model?: string; effort?: string; fallback?: boolean };
 export type Context = {
+  tools?: {batchRead:boolean;checks:boolean;claudeFiles:boolean;claudeSearch:boolean};
   requiredTest?: {
     id: string;
     command?: string;

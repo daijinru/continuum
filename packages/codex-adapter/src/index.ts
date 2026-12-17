@@ -162,9 +162,9 @@ export class CodexAdapter implements AgentAdapter {
       const budget = c.teamBudget ?? c.runBudget;
       // The read helper has its own read-only sandbox. Managed writes are
       // never exposed on threads that require native command approvals.
-      if (working) s.reader = new BatchReader();
-      if (developer && locked) s.checks = new ProjectChecks(rpc,c,sandboxPolicy);
-      const tools = s.checks ? [checkTool,readTool] : s.reader ? [readTool] : [];
+      if (working && c.tools?.batchRead!==false) s.reader = new BatchReader();
+      if (developer && locked && c.tools?.checks!==false) s.checks = new ProjectChecks(rpc,c,sandboxPolicy);
+      const tools = [...(s.checks?[checkTool]:[]),...(s.reader?[readTool]:[])];
       await rpc.init(tools.length>0);
       const account = await rpc.call("account/read", { refreshToken: false });
       if (!account.account) throw Error("请先完成本机 Codex 登录");

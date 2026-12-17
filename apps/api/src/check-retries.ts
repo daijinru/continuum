@@ -6,6 +6,7 @@ import type {
 } from "../../../packages/agent-core/src/index.ts";
 import { ProjectChecks } from "../../../packages/codex-adapter/src/check.ts";
 import { Rpc } from "../../../packages/codex-adapter/src/rpc.ts";
+import { checksAllowed } from "./bot-capabilities.ts";
 import { botTasks } from "./bot-tasks.ts";
 import { runFolders } from "./bot-folders.ts";
 import { now, Problem, uid, type Row, type Store } from "./db.ts";
@@ -88,7 +89,8 @@ export function recoveryView(
     "SELECT id,state,title,review FROM check_retries WHERE root=? ORDER BY rowid DESC LIMIT 1",
     root,
   );
-  const grant = available(db, info.project);
+  const candidate = available(db, info.project);
+  const grant=candidate && checksAllowed(db,info.dev.goal_id,candidate.desktop)?candidate:undefined;
   return {
     last,
     project: db.must("SELECT name FROM workspaces WHERE id=?", info.project)
@@ -215,6 +217,7 @@ export class CheckRetries {
         const folders = runFolders(db, dev.goal_id, project);
         if (
           !db.one("SELECT 1 FROM goals WHERE id=? AND state='active'", root) ||
+          !checksAllowed(db,dev.goal_id,test.desktop) ||
           (test.desktop && folders?.filter((f) => f.writable).length !== 1) ||
           !folders?.some((f) => f.path === workspace && f.writable) ||
           !test.authorize(workspace)

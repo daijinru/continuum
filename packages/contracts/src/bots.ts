@@ -11,7 +11,18 @@ export const skills = z.array(z.object({
   items.filter(s=>s.enabled).reduce((n,s)=>n+s.instructions.length,0)<=4000);
 export type Skill = z.infer<typeof skills>[number];
 
+export const botAccess = z.object({
+  readOnly: z.boolean().default(false),
+  batchRead: z.boolean().default(true),
+  checks: z.boolean().default(true),
+  desktop: z.boolean().default(true),
+  claudeFiles: z.boolean().default(true),
+  claudeSearch: z.boolean().default(true),
+}).strict();
+export type BotAccess = z.infer<typeof botAccess>;
+export const defaultAccess = botAccess.parse({});
 export const capabilities = z.object({
+  access: botAccess.optional(),
   skills: skills.optional(),
 }).strict();
 export type Capabilities = z.infer<typeof capabilities>;
@@ -39,7 +50,7 @@ export const botProfile = z
   .strict();
 
 export const botSummary = botProfile
-  .omit({ memory: true, folders: true, skills:true })
+  .omit({ memory: true, folders: true, skills:true, access:true })
   .extend({
     id: z.string().uuid(),
     revision: z.number().int(),

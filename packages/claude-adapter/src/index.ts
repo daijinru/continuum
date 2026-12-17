@@ -260,7 +260,9 @@ export class ClaudeAdapter implements AgentAdapter {
   async start(c: Context) {
 
     const extra = c.folders?.filter(f=>f.path!==c.workspace).map(f=>f.path) ?? [];
-    const readOnly = c.folders && !c.folders.some(f=>f.writable);
+    const readOnly = c.tools?.claudeFiles===false || (c.folders && !c.folders.some(f=>f.writable));
+    const fileTools = c.tools?.claudeFiles===false || (c.teamStep==="report" && readOnly) ? [] :
+      ["Read", ...(c.tools?.claudeSearch===false?[]:["Glob","Grep"]), ...(readOnly?[]:["Edit","Write"])];
     if (c.folders && (!c.folders.some(f=>f.path===c.workspace) ||
       c.folders.some(f=>f.writable) && c.folders.some(f=>!f.writable)))
       throw Error("Unsupported Claude folder permissions");
@@ -294,8 +296,8 @@ export class ClaudeAdapter implements AgentAdapter {
         "--verbose",
         ...(rounds ? ["--max-turns", String(rounds)] : []),
         "--tools",
-        c.teamStep === "report" && readOnly ? "" : readOnly ? "Read,Glob,Grep" : "Read,Glob,Grep,Edit,Write",
-        ...(extra.length ? ["--add-dir", ...extra] : []),
+        fileTools.join(","),
+        ...(fileTools.length && extra.length ? ["--add-dir", ...extra] : []),
         "--permission-mode",
         readOnly ? "dontAsk" : "acceptEdits",
         c.thread ? "--resume" : "--session-id",
