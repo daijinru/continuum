@@ -18,6 +18,7 @@ function Settings({ close }: { close: () => void }) {
 }
 
 function Editor({ bot, close }: { bot: MainBot; close: () => void }) {
+  const [extensions,setExtensions]=useState(bot.extensions??[]);
   const [connectors,setConnectors]=useState(bot.connectors??null);
   const [capabilityRevision]=useState(bot.capabilityRevision??0);
   const [access,setAccess]=useState(bot.access??defaultAccess);
@@ -31,7 +32,7 @@ function Editor({ bot, close }: { bot: MainBot; close: () => void }) {
           "/main-bot",
           {
             ...Object.fromEntries(f),
-            skills: checkedSkills(skills), access, connectors, capabilityRevision,
+            skills: checkedSkills(skills), access, connectors, extensions, capabilityRevision,
             folders,
             dailyRuns: Number(f.get("dailyRuns")),
             dailyTokens: Number(f.get("dailyTokens")),
@@ -79,7 +80,7 @@ function Editor({ bot, close }: { bot: MainBot; close: () => void }) {
           <MainExecutor provider={provider} onChange={setProvider} />
         </section>
         <BotSkills value={skills} change={setSkills}/>
-        <BotAccessSettings provider={provider} value={access} change={setAccess}/>
+        <BotAccessSettings provider={provider} value={access} change={setAccess} extensions={extensions} setExtensions={setExtensions}/>
         <BotConnectors main value={connectors} change={setConnectors}/>
         <BotFolders
           folders={folders}

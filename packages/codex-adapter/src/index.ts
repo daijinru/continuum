@@ -1,3 +1,4 @@
+import { extensionTools, invokeExtension } from "./extensions.ts";
 import { readTool, BatchReader } from "./read-batch.ts";
 import { checkTool, ProjectChecks } from "./check.ts";
 import { execFile } from "node:child_process";
@@ -164,7 +165,7 @@ export class CodexAdapter implements AgentAdapter {
       // never exposed on threads that require native command approvals.
       if (working && c.tools?.batchRead!==false) s.reader = new BatchReader();
       if (developer && locked && c.tools?.checks!==false) s.checks = new ProjectChecks(rpc,c,sandboxPolicy);
-      const tools = [...(s.checks?[checkTool]:[]),...(s.reader?[readTool]:[])];
+      const tools = [...(s.checks?[checkTool]:[]),...(s.reader?[readTool]:[]),...extensionTools(s)];
       await rpc.init(tools.length>0);
       const account = await rpc.call("account/read", { refreshToken: false });
       if (!account.account) throw Error("请先完成本机 Codex 登录");
@@ -341,14 +342,16 @@ export class CodexAdapter implements AgentAdapter {
     }
     if (request) {
       if (method === "item/tool/call" && s.turn && a.turnId === s.turn &&
-          ((a.tool === checkTool.name && s.checks) || (a.tool === readTool.name && s.reader)) && !a.namespace && typeof a.callId === "string") {
+          ((typeof a.tool==="string" && a.tool.startsWith("bot_")) || (a.tool === checkTool.name && s.checks) || (a.tool === readTool.name && s.reader)) && !a.namespace && typeof a.callId === "string") {
         if (s.budgetState === "finishing" || s.budgetState === "stopping") {
           void s.rpc.send({id:p.id,result:{success:false,contentItems:[
             {type:"inputText",text:"已进入交卷阶段，停止新增工具调用，明确报告未验证项。"},
           ]}}).catch(() => s.rpc.close());
           return;
         }
-        const pending = a.tool === readTool.name && s.reader
+        const pending = a.tool.startsWith("bot_")
+          ? invokeExtension(s,a.tool,a.callId,a.arguments)
+          : a.tool === readTool.name && s.reader
           ? s.reader.read(s.rpc,c,a.callId,a.arguments)
           : s.checks!.run(a.callId,a.arguments);
         void pending.then(result => {

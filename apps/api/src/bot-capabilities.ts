@@ -62,6 +62,24 @@ export function saveCapabilities(db: Store, id: string, patch: Capabilities) {
       delete next.access;
     else next.access = patch.access;
   }
+  if (patch.extensions !== undefined) {
+    for (const grant of patch.extensions)
+      if (
+        !db.one(
+          "SELECT 1 FROM bot_tools WHERE id=? AND revision=?",
+          grant.id,
+          grant.revision,
+        )
+      )
+        throw new Problem(
+          say(
+            "Tool changed. Review the current definition before granting access.",
+          ),
+          409,
+        );
+    if (patch.extensions.length) next.extensions = patch.extensions;
+    else delete next.extensions;
+  }
   if (patch.connectors !== undefined) {
     if (patch.connectors === null) delete next.connectors;
     else {

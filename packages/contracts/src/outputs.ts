@@ -1,3 +1,4 @@
+import { toolRecord } from "./tool-library.ts";
 import { groupSummary,groupDetail,groupPage } from "./groups.ts";
 import { librarySkill,botConversation,botDetail,botSummary,mainBotView } from "./bots.ts";
 import { replyQuote } from "./reply-quote.ts";
@@ -163,6 +164,11 @@ const watchResults = z.array(z.union([
   ]));
 
 export const outputs: Record<string, ZodTypeAny> = {
+  "GET /bot-tools": z.array(toolRecord),
+  "POST /bot-tools": id,
+  "PATCH /bot-tools/:id": id,
+  "POST /bot-tools/:id/remove": id,
+  "POST /bot-tools/:id/revoke": id,
   "GET /shared-skills": z.array(librarySkill),
   "POST /shared-skills": id,
   "PATCH /shared-skills/:id": id,

@@ -199,6 +199,7 @@ function Controls({ bot, members, edit }: Props) {
       <h3>{msg("Tools and permissions")}</h3>
       <p>{accessSummary(bot.provider,bot.access)}</p>
       <small>{msg("Skills")} · {msg("{0} enabled",bot.skills?.filter(s=>s.enabled).length??0)}</small>
+      {!!bot.extensions?.length&&bot.provider==="codex"&&<small> · {msg("{0} extensions",bot.extensions.length)}</small>}
       <h3>{msg("Connectors")}</h3>
       <p>{sourceSummary(bot.connectors)}</p>
       <h3>{msg("Working folders")}</h3>

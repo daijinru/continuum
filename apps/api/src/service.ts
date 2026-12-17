@@ -5,6 +5,7 @@ import { requiredTest } from "./project-checks.ts";
 import { mainBot } from "./main-bot.ts";
 import { botFolders, checkDestination, runFolders } from "./bot-folders.ts";
 import { handoff, pendingPlan } from "./bot-tasks.ts";
+import { grantedTools } from "./tool-library.ts";
 import {blockedSource,recentEvents} from "./bot-connectors.ts";
 import { checksAllowed, goalAccess, goalBot,skillInstructions } from "./bot-capabilities.ts";
 import { botInstruction } from "./bots.ts";
@@ -468,6 +469,7 @@ export class Service {
           return {run,context,blocked:error.message};
         }
         if(run.provider==="codex"){
+          context.extensions=grantedTools(db,goal.id,()=>!this.closed);
           const test=requiredTest(db,key,db.runWorkspace(run.id));
           if(test && !checksAllowed(db,goal.id,test.desktop)){
             db.run("INSERT INTO bot_blocks VALUES(?)",run.id);

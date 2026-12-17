@@ -1,4 +1,5 @@
-import React from "react";
+import { BotExtensions, type Grants } from "./BotExtensions.tsx";
+import React, { useState } from "react";
 import { ShieldCheck, ChevronDown } from "lucide-react";
 import {
   defaultAccess,
@@ -18,11 +19,16 @@ export function BotAccessSettings({
   provider,
   value,
   change,
+  extensions,
+  setExtensions,
 }: {
   provider: string;
   value: BotAccess;
   change: (a: BotAccess) => void;
+  extensions: Grants;
+  setExtensions: (value: Grants) => void;
 }) {
+  const [open, setOpen] = useState(false);
   const claude = provider === "claude";
   function toggle(
     key: keyof BotAccess,
@@ -50,6 +56,7 @@ export function BotAccessSettings({
     <details
       className="bot-options"
       onToggle={(e) => {
+        setOpen(e.currentTarget.open);
         if (e.currentTarget.open)
           e.currentTarget.scrollIntoView({ block: "nearest" });
       }}
@@ -57,7 +64,12 @@ export function BotAccessSettings({
       <summary>
         <ShieldCheck size={17} />
         <span>{msg("Tools and permissions")}</span>
-        <small>{accessSummary(provider, value)}</small>
+        <small>
+          {accessSummary(provider, value)}
+          {extensions.length > 0 &&
+            !claude &&
+            " · " + msg("{0} extensions", extensions.length)}
+        </small>
         <ChevronDown size={16} />
       </summary>
       <div className="cap-fields">
@@ -105,6 +117,14 @@ export function BotAccessSettings({
               )}
             </small>
           </>
+        )}
+        {open && (
+          <BotExtensions
+            value={extensions}
+            change={setExtensions}
+            access={value}
+            claude={claude}
+          />
         )}
         <small>
           {msg(

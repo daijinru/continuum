@@ -2954,3 +2954,58 @@ test("one linked Bot's limits protect the entire library edit",async t=>{
   assert.equal((await f.request("/shared-skills"))[0].revision,1);
   assert.deepEqual((await f.request("/bots/"+a)).skills,[skill]);
 });
+
+test("tool grants are private, revocable in flight, revision-bound and subordinate to permissions", async t=>{
+  const f=await fixture(t);
+  const reader={name:"handbook",kind:"read",spec:["docs/guide.md"],description:"Consult the handbook"};
+  const check={name:"tests",kind:"check",spec:["pnpm","test"],description:"Run tests"};
+  const path="/bot-tools";
+  const readId=await f.request(path,reader);
+  const checkId=await f.request(path,check);
+  const extensions=[readId,checkId].map(id=>({id,revision:1}));
+  const config={...profile,provider:"codex",extensions};
+  const a=await f.request("/bots",config);
+  const b=await f.request("/bots",{...config,name:"Other"});
+  const other=await f.request("/bots",{...config,name:"None",extensions:[]});
+  const claude=await f.request("/bots",{...config,name:"Files",provider:"claude"});
+  for(const spec of [["../secrets"],["/etc/passwd"],[".env"],["ok","ok"]])
+    await f.request(path,{...reader,spec},undefined,422);
+  for(const spec of [["pnpm","test;pwd"],["pnpm","--token","secret"]])
+    await f.request(path,{...check,spec},undefined,422);
+  await f.request("/bots/"+a,{...config,extensions:[{id:uid(),revision:1}]},"PATCH",409);
+  const chat=async(id:string)=>{
+    await f.request("/bots/"+id+"/messages",{key:uid(),text:"check"});
+    await f.api.worker.tick();
+    return f.runs.at(-1)!;
+  };
+  const none=await chat(other);
+  assert.equal(none.extensions?.length,0);
+  finish(none);
+  const files=await chat(claude);
+  assert.equal(files.extensions,undefined);
+  finish(files);
+  const original=await chat(a);
+  const peer=await chat(b);
+  assert.equal(original.extensions?.length,2);
+  assert.ok(original.extensions![0].authorized());
+  await f.request(path+"/"+readId+"/revoke",{revision:1,bot:a});
+  assert.equal(original.extensions![0].authorized(),false);
+  assert.equal(original.extensions![1].authorized(),true);
+  assert.equal(peer.extensions![0].authorized(),true);
+  await f.request(path+"/"+checkId,{revision:1,definition:{...check,spec:["pnpm","build"]}},"PATCH");
+  assert.equal(peer.extensions![1].authorized(),false);
+  assert.equal(peer.extensions![0].authorized(),true);
+  finish(original);
+  finish(peer);
+  assert.deepEqual((await f.request("/bots/"+b)).extensions,[extensions[0]]);
+  await f.request("/bots/"+a,config,"PATCH",409);
+  await f.request("/bots/"+a,{...config,extensions:[extensions[0],{id:checkId,revision:2}],access:{readOnly:true}},"PATCH");
+  await f.restart();
+  const read=await chat(a);
+  assert.ok(!read.thread);
+  assert.deepEqual(read.extensions?.map(t=>t.name),["handbook"]);
+  finish(read);
+  await f.request(path+"/"+readId+"/remove",{revision:1});
+  assert.equal((await f.request("/bots/"+b)).extensions,undefined);
+  assert.deepEqual((await chat(a)).extensions,[]);
+});
