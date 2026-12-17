@@ -1,4 +1,5 @@
 import { defaultAccess } from "../../../packages/contracts/src/bots.ts";
+import { BotConnectors } from "./BotConnectors.tsx";
 import { BotAccessSettings } from "./BotAccess.tsx";
 import { BotSkills, checkedSkills } from "./BotSkills.tsx";
 import React, { useState } from "react";
@@ -17,6 +18,8 @@ function Settings({ close }: { close: () => void }) {
 }
 
 function Editor({ bot, close }: { bot: MainBot; close: () => void }) {
+  const [connectors,setConnectors]=useState(bot.connectors??null);
+  const [capabilityRevision]=useState(bot.capabilityRevision??0);
   const [access,setAccess]=useState(bot.access??defaultAccess);
   const [skills,setSkills]=useState(bot.skills??[]);
   const [folders, setFolders] = useState(bot.folders);
@@ -28,7 +31,7 @@ function Editor({ bot, close }: { bot: MainBot; close: () => void }) {
           "/main-bot",
           {
             ...Object.fromEntries(f),
-            skills: checkedSkills(skills), access,
+            skills: checkedSkills(skills), access, connectors, capabilityRevision,
             folders,
             dailyRuns: Number(f.get("dailyRuns")),
             dailyTokens: Number(f.get("dailyTokens")),
@@ -77,6 +80,7 @@ function Editor({ bot, close }: { bot: MainBot; close: () => void }) {
         </section>
         <BotSkills value={skills} change={setSkills}/>
         <BotAccessSettings provider={provider} value={access} change={setAccess}/>
+        <BotConnectors main value={connectors} change={setConnectors}/>
         <BotFolders
           folders={folders}
           change={setFolders}

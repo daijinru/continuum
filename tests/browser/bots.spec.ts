@@ -1034,6 +1034,7 @@ test("a Bot skill can be customized, disabled and removed without changing Main 
  await skills();
  await page.getByLabel("启用技能 测试设计").uncheck();
  await button("保存设置").click();
+ await expect(page.getByRole("dialog")).toHaveCount(0);
  await page.reload();
  await button("编辑 Bot").click();
  await skills();

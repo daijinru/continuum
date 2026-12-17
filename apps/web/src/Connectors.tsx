@@ -30,6 +30,7 @@ const states: Record<string, Message> = {
   disconnected: "Disconnected",
   disconnecting: "Removing credential",
   paused: "Paused",
+  bot_denied: "Source blocked by Bot settings",
   filtered: "Condition did not match",
   project_disabled: "Project disabled",
   created: "Commission created",

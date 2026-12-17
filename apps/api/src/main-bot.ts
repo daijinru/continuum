@@ -1,4 +1,4 @@
-import { botCapabilities,saveCapabilities } from "./bot-capabilities.ts";
+import { capabilityView,saveCapabilities } from "./bot-capabilities.ts";
 import {
   botFolders,
   saveFolders,
@@ -23,7 +23,7 @@ export function mainBotView(s: Service) {
   }));
   return {
     ...botUsage(s.db, id),
-    ...botCapabilities(s.db,id),
+    ...capabilityView(s.db,id),
     id,
     role,
     memory,

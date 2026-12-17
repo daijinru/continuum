@@ -1,3 +1,4 @@
+import {acceptsSource} from "../bot-connectors.ts";
 import { now, uid, type Store, type Row } from "../db.ts";
 import { post } from "../main-messages.ts";
 import type { Service } from "../service.ts";
@@ -44,6 +45,7 @@ export function acceptEvents(service: Service, connection: string, events: Sourc
       if (!rule.enabled) outcome = "paused";
       else if (rule.event_type !== e.type || rule.filter.toLowerCase() !== e.filter.toLowerCase())
         outcome = "filtered";
+      else if (!acceptsSource(db,rule.bot_id,connection)) outcome = "bot_denied";
       else if (!rule.project_enabled) outcome = "project_disabled";
       else goal = commission(service, rule, e);
       db.run(

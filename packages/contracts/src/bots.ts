@@ -21,7 +21,13 @@ export const botAccess = z.object({
 }).strict();
 export type BotAccess = z.infer<typeof botAccess>;
 export const defaultAccess = botAccess.parse({});
+const botConnections=z.array(z.object({
+  id:z.string().uuid(), recent:z.boolean(),
+}).strict()).max(128).refine(a=>new Set(a.map(c=>c.id)).size===a.length);
+export type BotConnection=z.infer<typeof botConnections>[number];
 export const capabilities = z.object({
+  connectors:botConnections.nullish(),
+  capabilityRevision:z.number().int().nonnegative().optional(),
   access: botAccess.optional(),
   skills: skills.optional(),
 }).strict();
@@ -50,7 +56,7 @@ export const botProfile = z
   .strict();
 
 export const botSummary = botProfile
-  .omit({ memory: true, folders: true, skills:true, access:true })
+  .omit({ memory: true, folders: true, skills:true, access:true, connectors:true, capabilityRevision:true })
   .extend({
     id: z.string().uuid(),
     revision: z.number().int(),

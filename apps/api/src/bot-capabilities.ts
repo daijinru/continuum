@@ -4,7 +4,8 @@ import {
   type Capabilities,
 } from "../../../packages/contracts/src/bots.ts";
 import { redact } from "../../../packages/agent-core/src/index.ts";
-import type { Store } from "./db.ts";
+import { Problem, type Store } from "./db.ts";
+import { say } from "./language.ts";
 
 export function botCapabilities(db: Store, id: string): Capabilities {
   const row = db.one(
@@ -14,9 +15,26 @@ export function botCapabilities(db: Store, id: string): Capabilities {
   return row ? capabilities.parse(JSON.parse(row.settings)) : {};
 }
 
+export function capabilityView(db: Store, id: string) {
+  return {
+    ...botCapabilities(db, id),
+    capabilityRevision:
+      db.one("SELECT revision FROM bot_capabilities WHERE bot_id=?", id)
+        ?.revision ?? 0,
+  };
+}
+
 // Older clients omit new sections. Preserve them on profile-only edits.
 export function saveCapabilities(db: Store, id: string, patch: Capabilities) {
-  const old = botCapabilities(db, id);
+  const { capabilityRevision, ...old } = capabilityView(db, id);
+  if (
+    patch.capabilityRevision !== undefined &&
+    patch.capabilityRevision !== capabilityRevision
+  )
+    throw new Problem(
+      say("Bot permissions have changed. Reopen settings and try again."),
+      409,
+    );
   const next: Capabilities = { ...old };
   if (patch.skills !== undefined)
     next.skills = patch.skills.map((s) => ({
@@ -29,13 +47,32 @@ export function saveCapabilities(db: Store, id: string, patch: Capabilities) {
       delete next.access;
     else next.access = patch.access;
   }
+  if (patch.connectors !== undefined) {
+    if (patch.connectors === null) delete next.connectors;
+    else {
+      for (const c of patch.connectors) {
+        if (
+          !db.one(
+            "SELECT 1 FROM connector_connections WHERE id=? AND state NOT IN ('disconnected','disconnecting')",
+            c.id,
+          ) &&
+          !old.connectors?.some(
+            (saved) => saved.id === c.id && saved.recent === c.recent,
+          )
+        )
+          throw new Problem(say("Choose a connected repository."));
+      }
+      next.connectors = patch.connectors;
+    }
+  }
   if (!next.skills?.length) delete next.skills;
-  if (JSON.stringify(old) === JSON.stringify(next)) return;
+  const settings = JSON.stringify(capabilities.parse(next));
+  if (JSON.stringify(old) === settings) return;
   db.run(
     `INSERT INTO bot_capabilities VALUES(?,?,1) ON CONFLICT(bot_id) DO UPDATE
     SET settings=excluded.settings,revision=revision+1`,
     id,
-    JSON.stringify(capabilities.parse(next)),
+    settings,
   );
 }
 

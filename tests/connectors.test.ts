@@ -415,3 +415,105 @@ test("GitHub dispatches new issues without labels and preserves independent labe
     await server.app.close();
   }
 });
+
+const triage = {name:"Triage", role:"Review", provider:"codex"};
+async function botSource(t: import("node:test").TestContext) {
+  const env = source();
+  const server = await createServer({
+    home: temp(), seed:false, worker:false,
+    connectors: {providers:[env.provider], credentials:env.credentials},
+  });
+  t.after(async()=>{await server.app.close();});
+  const api=client(server);
+  const connection=await api("/connectors",{provider:"github",source:"example/sample"});
+  async function patch(path:string,payload:object,expected=200) {
+    const response=await server.app.inject({
+      url:"/api/v1"+path,method:"PATCH",headers:{"x-continuum-token":server.token},payload,
+    });
+    assert.equal(response.statusCode,expected,response.body);
+  }
+  return {server,api,patch,connection,env};
+}
+
+test("Bot source restrictions apply to queued work, sync, rule changes and stale saves",async t=>{
+  const {server,api,patch,connection,env}=await botSource(t);
+  const {db}=server;
+  const connectors=[{id:connection,recent:false}];
+  const botId=await api("/bots",{...triage,connectors});
+  const rule={connection,event:"issue.labeled",filter:"bug",project:db.workspace(temp(),"A").id,instruction:"Check issue"};
+  const subscribe=(id?:string,code=200)=>api("/connector-subscriptions",{...rule,key:crypto.randomUUID(),botId:id},code);
+  const sub=await subscribe(botId);
+  const sync=()=>api("/connectors/"+connection+"/sync",{});
+  env.state.events.unshift({...fixture,id:5001});
+  await sync();
+  assert.equal(db.must("SELECT outcome FROM connector_decisions").outcome,"created");
+  const profile="/bots/"+botId;
+  await patch(profile,{...triage,capabilityRevision:1,connectors:[]});
+  await patch(profile,{...triage,capabilityRevision:1,connectors},409);
+  let starts=0;
+  server.s.adapters.codex.start=async()=>{starts++;};
+  await server.worker.tick();
+  assert.equal(starts,0);
+  assert.equal(db.all("SELECT * FROM bot_blocks").length,1);
+  await subscribe(botId,409);
+  env.state.events.unshift({...fixture,id:5002});
+  await sync();
+  assert.equal(db.must("SELECT outcome FROM connector_decisions ORDER BY rowid DESC").outcome,"bot_denied");
+  await api("/connector-subscriptions/"+sub,{revision:1,enabled:false});
+  await api("/connector-subscriptions/"+sub,{revision:2,enabled:true},409);
+  await patch(profile,{...triage,connectors});
+  await api("/connector-subscriptions/"+sub,{revision:2,enabled:true});
+  await sync();
+  assert.equal(db.all("SELECT * FROM connector_decisions").length,2);
+  await subscribe();
+  await patch("/main-bot",{provider:"codex",role:"",connectors:[]});
+  await subscribe(undefined,409);
+  await patch(profile,{...triage,connectors:[{id:crypto.randomUUID(),recent:true}]},422);
+});
+
+test("only a named and permitted source supplies three metadata records, disconnect resets the CLI", async t=>{
+  const {server,api,patch,connection}=await botSource(t);
+  const connectors=[{id:connection,recent:true}];
+  const id=await api("/bots",{...triage,connectors});
+  const other=await api("/bots",{...triage,name:"Other"});
+  for(let i=1;i<=5;i++) server.db.run("INSERT INTO connector_events VALUES(?,?,?,?,?,?,?)",
+    connection,String(i),"issue.labeled","secret-label","example/sample#"+i,"https://example.com/private",new Date(i*1000).toISOString());
+  const runs:import("../packages/agent-core/src/index.ts").Context[]=[];
+  server.s.adapters.codex.start=async c=>{
+    runs.push(c);
+    c.reference(c.thread || crypto.randomUUID(),c.id);
+    c.emit({key:"start",type:"run.started",title:"start"});
+    c.emit({key:"reply",type:"agent.message",title:"ok"});
+    c.emit({key:"done",type:"run.completed",title:"done"});
+  };
+  const prompt="看看 example/sample 的动态";
+  const chat=async(bot:string,text=prompt)=>{
+    await api("/bots/"+bot+"/messages",{key:crypto.randomUUID(),text});
+    await server.worker.tick();
+    return runs.at(-1)!;
+  };
+  assert.doesNotMatch((await chat(other)).instruction,/sample#/);
+  assert.doesNotMatch((await chat(id,"example/sample-new")).instruction,/sample#/);
+  const active=await chat(id);
+  assert.ok(active.thread);
+  assert.match(active.instruction,/sample#5.*sample#4.*sample#3/);
+  assert.doesNotMatch(active.instruction,/sample#2|secret-label|example.com\/private/);
+  await patch("/main-bot",{provider:"codex",role:"",connectors});
+  const seen:unknown[]=[];
+  server.conversation.route=async input=>{
+    seen.push(input.connectorEvents);
+    return [{type:"talk",target:"",text:"ok",at:"",cadence:"once",notify:"always"}];
+  };
+  await server.conversation.send({key:crypto.randomUUID(),text:prompt});
+  assert.equal((seen[0] as unknown[]).length,3);
+  await api("/connectors/"+connection+"/disconnect",{});
+  const next=await chat(id);
+  assert.ok(!next.thread);
+  assert.doesNotMatch(next.instruction,/sample#/);
+  await server.conversation.send({key:crypto.randomUUID(),text:prompt});
+  assert.deepEqual(seen.slice(1),[undefined]);
+  assert.deepEqual((await api("/main-bot")).connectors,[]);
+  assert.deepEqual((await api("/bots/"+id)).connectors,[]);
+  assert.equal(await api("/connectors",{provider:"github",source:"example/sample"}),connection);
+  assert.doesNotMatch((await chat(id)).instruction,/sample#/);
+});

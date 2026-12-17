@@ -1,6 +1,6 @@
 import { saveBot } from "../../apps/api/src/bots.ts";
 import { test, expect } from "@playwright/test";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "../../apps/api/src/server.ts";
@@ -143,5 +143,58 @@ test("create a subscription without a label from either watched source", async (
     ]);
   } finally {
     await server.app.close();
+  }
+});
+
+test("a Bot can opt into repository summaries and revoke access on a small screen", async ({page}, info) => {
+  const adapter = github(async url => Response.json(String(url).includes("/issues") ? [] : {id:100}));
+  const home = mkdtempSync(join(tmpdir(), "bot-source-"));
+  const server = await createServer({
+    home, seed:false, worker:false,
+    connectors:{providers:[adapter], credentials:{async read(){return undefined;}, async save(){}, async remove(){}}},
+  });
+  try {
+    const base = await server.app.listen({host:"127.0.0.1",port:0});
+    const id = saveBot(server.db,{name:"Triage",role:"审查",provider:"codex"});
+    await server.connectors.connect("github","example/sample");
+    await page.goto(base+"/#bots/"+id);
+    const button = (name:string)=>page.getByRole("button",{name,exact:true});
+    const dialog = page.getByRole("dialog");
+    const open = async()=>{
+      await button("编辑 Bot").click();
+      await dialog.getByText("连接器",{exact:true}).click();
+    };
+    const save = async()=>{
+      await button("保存设置").click();
+      await expect(dialog).toHaveCount(0);
+    };
+    await open();
+    const mode = dialog.getByLabel("来源权限");
+    await expect(mode).toHaveValue("assigned");
+    await mode.selectOption("selected");
+    const repo = dialog.getByLabel("允许来源 example/sample");
+    const recent = dialog.getByLabel("引用 example/sample 近期事件");
+    await repo.check();
+    await expect(recent).not.toBeChecked();
+    await recent.check();
+    await save();
+    await page.reload();
+    await open();
+    await expect(recent).toBeChecked();
+    await recent.scrollIntoViewIfNeeded();
+    await page.screenshot({path:info.outputPath("connectors.png")});
+    await page.setViewportSize({width:375,height:740});
+    await expect.poll(()=>dialog.evaluate(d=>d.scrollWidth-d.clientWidth)).toBeLessThanOrEqual(1);
+    await repo.uncheck();
+    await expect(recent).toHaveCount(0);
+    await save();
+    await open();
+    await expect(mode).toHaveValue("selected");
+    await expect(repo).not.toBeChecked();
+  } finally {
+    const closing=server.app.close();
+    server.app.server.closeAllConnections();
+    await closing;
+    rmSync(home,{recursive:true,force:true});
   }
 });

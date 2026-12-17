@@ -1,6 +1,7 @@
 import { recoveryView } from "./check-retries.ts";
 import { basename } from "node:path";
 import { acceptTeam, botPlan, commissionPlan, pendingPlan, botTasks } from "./bot-tasks.ts";
+import {recentEvents} from "./bot-connectors.ts";
 import { skillInstructions } from "./bot-capabilities.ts";
 import { mainBot } from "./main-bot.ts";
 import { botFolders, canUseProject, checkDestination } from "./bot-folders.ts";
@@ -1209,8 +1210,10 @@ export class MainConversation {
       const bots = routingBots(db).filter(bot =>
         !selectedProject || b.teamProjectOnly || canUseProject(db, bot.id, selectedProject.id));
       const {id:mainId,role,memory}=mainBot(db);
+      const connectorEvents=recentEvents(db,mainId,text);
       const notes=[memory,skillInstructions(db,mainId)].filter(Boolean).join("\n");
       const routing: Parameters<Interpret>[0] = {
+        ...(connectorEvents ? {connectorEvents}:{}),
         ...(role || notes ? {mainBot:{role,notes}}:{}),
         ...(bots.length ? {bots:bots.map(({id,name,role})=>({id,name,role}))} : {}),
         ...(bots.length >= 2 && canPlanTeam ? {allowTeam:true} : {}),

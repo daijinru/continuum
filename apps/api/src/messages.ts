@@ -1,4 +1,7 @@
 export const chinese = {
+  "Bot permissions have changed. Reopen settings and try again.": "Bot 能力设置已变更，请重新打开设置后再试。",
+  "Choose a connected repository.": "请选择已连接的仓库。",
+  "This Bot does not accept this source. Check its connector settings.": "这位 Bot 未获准接收该来源，请检查它的连接器设置。",
   "This Bot is read-only. Choose a developer with write access.": "这位 Bot 设为只读，请选择有写入权限的开发成员。",
   "Bot permissions prevent the required check. Review Tools and permissions.": "Bot 权限不允许执行必需的验收，请检查「工具与权限」。",
   "The group changed. Refresh before sending again.": "群聊已更新，请刷新后重新发送。",
