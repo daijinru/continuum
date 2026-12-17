@@ -78,6 +78,7 @@ export type Context = {
   folders?: {path:string; writable:boolean}[];
   managedCommission?: boolean;
   teamBudget?: number;
+  inspection?: "local" | "broad" | "gap";
   teamRecovery?: boolean;
   checkProgress?: () => "current" | "stale" | "failed" | "blocked" | undefined;
   checkComparison?: (checkId: string) => string | undefined;

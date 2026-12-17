@@ -80,6 +80,7 @@ type Session = {
   testing?: boolean;
   budgetState?: "warned" | "finishing" | "stopping";
   stopExploration?: boolean;
+  readerUsage?: { spent: number; delta: number };
   delivered?: boolean;
   c: Context;
   thread?: string;
@@ -507,7 +508,15 @@ export class CodexAdapter implements AgentAdapter {
       if (u && c.teamBudget && s.turn && turnId === s.turn && !s.delivered &&
           Number.isSafeInteger(u.totalTokens) && s.budgetState !== "stopping") {
         const reader = c.teamStep === "work" && c.folders?.every(f=>!f.writable);
-        const reserve = reader ? c.teamBudget * 0.3 : Math.min(64_000, c.teamBudget * 0.1);
+        // Two consecutive expensive updates can leave too little room for
+        // another tool cycle and the verdict. Ignore replays and regressions.
+        let reserve = reader ? c.teamBudget * 0.3 : Math.min(64_000, c.teamBudget * 0.1);
+        if (reader && spent > (s.readerUsage?.spent ?? 0)) {
+          const delta = spent - (s.readerUsage?.spent ?? 0);
+          if (s.readerUsage)
+            reserve = Math.max(reserve, Math.min(c.teamBudget * 0.5, 2 * Math.min(delta, s.readerUsage.delta)));
+          s.readerUsage = { spent, delta };
+        }
         if (spent >= c.teamBudget) {
           s.budgetState = "stopping";
           void this.interrupt(c.id).catch(() => s.rpc.close());

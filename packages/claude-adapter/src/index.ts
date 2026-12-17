@@ -214,6 +214,15 @@ export async function interpretClaude(
   return event.structured_output;
 }
 
+// The CLI fixes its cap at spawn. Use actual handoff progress, never a
+// member's self-assessment. Leave space to answer in the same invocation.
+export function inspectionRounds(budget: number, scope?: Context["inspection"]) {
+  const base = Math.max(1, Math.floor(budget / 36_000));
+  if (!scope) return Math.min(12, base);
+  const extra = scope === "local" ? 1 : 2;
+  return Math.max(1, Math.min(12, base + extra, Math.floor(budget / 22_000)));
+}
+
 function userMessage(c: Context) {
   const content = [
     {
@@ -257,9 +266,9 @@ export class ClaudeAdapter implements AgentAdapter {
     // Repeated input grows on each tool round. Bound read-only exploration
     // independently of the live token guard. Writers may be mid-edit.
     const rounds = readOnly && c.teamStep === "work" && c.teamBudget
-      ? Math.max(1, Math.min(12, Math.floor(c.teamBudget / 36_000))) : 0;
+      ? inspectionRounds(c.teamBudget, c.inspection) : 0;
     const input = rounds ? userMessage({ ...c, instruction: c.instruction +
-      "\n只读探索最多 " + rounds + " 轮。合并独立读取，提前交卷，最后一轮只输出结论与缺口，禁止再调用工具。" }) : userMessage(c);
+      "\n只读最多 " + rounds + " 轮（含交卷）。合并独立读取，证据充分或重复查阅无进展就立即交卷。仅为核实具体缺口追加查阅，最后一轮只输出结论与缺口，禁止再调用工具。" }) : userMessage(c);
     const id = c.thread || randomUUID();
     if (c.beforeTurnStart ? !c.beforeTurnStart() : c.withdrawalRequested?.()) {
       c.emit({
@@ -312,6 +321,7 @@ export class ClaudeAdapter implements AgentAdapter {
         key: "start",
         type: "run.started",
         title: "Claude Code 已启动",
+        ...(rounds && { data: { rounds } }),
       });
     });
     // Do not store verbose transcripts, tool arguments, stderr or credentials.

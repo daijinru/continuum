@@ -475,3 +475,13 @@ test("Claude limits read-only exploration and retains measured usage without acc
   assert.equal(db.must("SELECT count(*) n FROM team_recoveries").n,1);
   assert.equal(db.must("SELECT count(DISTINCT thread_id) n FROM agent_runs WHERE goal_id=(SELECT goal_id FROM agent_runs WHERE status='interrupted')").n,1);
 });
+
+test("independent inspections have room for a verdict without unbounded tool loops",async ()=>{
+  const {inspectionRounds}=await import("../packages/claude-adapter/src/index.ts");
+  assert.equal(inspectionRounds(160000),4);
+  assert.equal(inspectionRounds(160000,"local"),5);
+  assert.equal(inspectionRounds(160000,"broad"),6);
+  assert.equal(inspectionRounds(160000,"gap"),6);
+  assert.equal(inspectionRounds(48000,"gap"),2);
+  assert.equal(inspectionRounds(1000000,"gap"),12);
+});

@@ -237,6 +237,7 @@ export class Service {
         workspaceId,
       ),
       teamStep: transfer.teamStep,
+      inspection: transfer.inspection,
       projectDevelopment: transfer.projectDevelopment,
       teamBudget: transfer.teamBudget,
       threadBaseline: baseline,
