@@ -94,7 +94,8 @@ function queuePlan(
     if (report) db.run("INSERT INTO bot_task_reports VALUES(?)", task);
     // Reserve review independently, even when several readers run in parallel.
     if (team) db.run("INSERT INTO bot_task_budgets VALUES(?,?)", task,
-      teamAllocation(steps[i].complexity,reader,!!report,task===reviewer?.task));
+      teamAllocation(steps[i].complexity,reader,!!report,task===reviewer?.task,
+        developer && steps[tasks.indexOf(developer)].complexity));
   });
   if (team && steps.some(s=>s.development)) {
     db.run("INSERT INTO team_verifications(root,developer,reviewer) VALUES(?,?,?)",

@@ -2515,7 +2515,7 @@ for(const mode of ["unknown","low","manual","repeat","writer","disabled","approv
   assert.ok((await f.request("/conversation")).some((m:any)=>m.kind==="problem"));
 });
 
-for (const [tier,first] of [["focused",520000],["standard",720000],["complex",960000]] as const)
+for (const [tier,first,review] of [["focused",520000,120000],["standard",720000,144000],["complex",960000,160000]] as const)
   test("planned "+tier+" steps preserve validation and independent review funds",async t=>{
     const f=await developmentTeam(t,false,undefined,tier);
     const dev=f.runs[0];
@@ -2526,9 +2526,9 @@ for (const [tier,first] of [["focused",520000],["standard",720000],["complex",96
     finish(dev,"done");
     await f.restart();
     await f.api.worker.tick();
-    assert.equal(f.runs[1].teamBudget,160000);
+    assert.equal(f.runs[1].teamBudget,review);
     const steps=(await f.request("/conversation")).find((m:any)=>m.team).team;
-    assert.deepEqual(steps.map((x:any)=>[x.budget,x.reserve]),[[first+240000,240000],[240000,80000]]);
+    assert.deepEqual(steps.map((x:any)=>[x.budget,x.reserve]),[[first+240000,240000],[review+80000,80000]]);
   });
 
 test("read-only research, summaries and older plans have bounded allocations",async ()=>{
@@ -2601,4 +2601,15 @@ for(const count of [1,4]) test("review effort follows completed artifacts with f
   finish(dev,"位置：other/irrelevant");
   await f.api.worker.tick();
   assert.equal(f.runs[1].inspection,count===1?"local":"broad");
+});
+
+test("independent review covers the riskier step and keeps the legacy ceiling on unknown work",async ()=>{
+  const {teamAllocation}=await import("../apps/api/src/team-budget.ts");
+  for(const [implementation,review,expected] of [
+    ["focused","standard",224000],["complex","focused",240000],
+    [undefined,"focused",240000],["standard",undefined,240000],
+  ] as const) {
+    assert.equal(teamAllocation(review,true,false,true,implementation),expected);
+    assert.equal(teamAllocation(implementation,true,false,true,review),expected);
+  }
 });

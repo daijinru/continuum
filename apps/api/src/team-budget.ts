@@ -2,13 +2,18 @@ import { say } from "./language.ts";
 import type { Row, Store } from "./db.ts";
 import type { TeamStep } from "./main-model.ts";
 
-// A planner may select a bounded tier, never a token amount. Keep the
-// full independent review allowance even for small implementation steps.
+// Use the higher risk of the implementation and review. Missing tiers keep
+// the original cap. All three include the same independent recheck reserve.
+function reviewAllowance(tier: TeamStep["complexity"]) {
+  return tier === "focused" ? 200_000 : tier === "standard" ? 224_000 : 240_000;
+}
+
 export function teamAllocation(
   complexity: TeamStep["complexity"], reader: boolean, report: boolean, reviewer: boolean,
+  implementation?: TeamStep["complexity"],
 ) {
   if (report) return 48_000;
-  if (reviewer) return 240_000;
+  if (reviewer) return Math.max(reviewAllowance(complexity), reviewAllowance(implementation));
   if (complexity === "focused") return reader ? 160_000 : 760_000;
   if (complexity === "standard") return reader ? 200_000 : 960_000;
   return reader ? 240_000 : 1_200_000;
