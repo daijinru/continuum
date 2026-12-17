@@ -1,3 +1,4 @@
+import { readTool, BatchReader } from "./read-batch.ts";
 import { checkTool, ProjectChecks } from "./check.ts";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -75,6 +76,7 @@ export async function checkCodex() {
 type Session = {
   rpc: Rpc;
   checks?: ProjectChecks;
+  reader?: BatchReader;
   testing?: boolean;
   budgetState?: "warned" | "finishing" | "stopping";
   stopExploration?: boolean;
@@ -154,7 +156,10 @@ export class CodexAdapter implements AgentAdapter {
       // Budget the growing part of a developer's thread. Counting the fixed
       // project/tool prefix can trigger repeated compaction on large projects.
       const developer = c.teamStep === "work" && sandboxPolicy.type === "workspaceWrite";
-      if (developer && c.folders) s.checks = new ProjectChecks(rpc,c,sandboxPolicy);
+      if (developer && c.folders) {
+        s.checks = new ProjectChecks(rpc,c,sandboxPolicy);
+        s.reader = new BatchReader();
+      }
       await rpc.init(!!s.checks);
       const account = await rpc.call("account/read", { refreshToken: false });
       if (!account.account) throw Error("请先完成本机 Codex 登录");
@@ -174,13 +179,13 @@ export class CodexAdapter implements AgentAdapter {
       } as const;
       const result = c.thread
         ? await rpc.call("thread/resume", { ...policy, threadId: c.thread })
-        : await rpc.call("thread/start", { ...policy, ...(s.checks && {dynamicTools:[checkTool]}) });
+        : await rpc.call("thread/start", { ...policy, ...(s.checks && {dynamicTools:[checkTool,readTool]}) });
       s.thread = result.thread.id;
       c.reference(result.thread.id);
       if (c.requiredTest?.captureBaseline) await s.checks?.baseline();
       const instruction = [c.instruction];
       if (s.checks && c.projectDevelopment !== false) instruction.push(
-        "独立查阅一次并行，先用小范围检索定位，避免多轮逐行阅读。" +
+        "先一次检索定位。已知路径优先用 continuum_read 一次查多个文件与测试（slices 最多 8 项，find 传字面词数组或用 start/end 行号），只补缺口。" +
         "测试、类型检查与构建使用 continuum_check，前台命令直接传 argv。" +
         (!c.thread ? "同一阶段独立检查优先一次提交，用 also 追加最多 3 组 argv，按序执行并逐条返回退出码。分开提交修改前后的检查。" : "") +
         "失败时定向修复再验证，遇环境限制不换壳重试。",
@@ -323,14 +328,17 @@ export class CodexAdapter implements AgentAdapter {
     }
     if (request) {
       if (method === "item/tool/call" && s.checks && s.turn && a.turnId === s.turn &&
-          a.tool === checkTool.name && !a.namespace && typeof a.callId === "string") {
+          (a.tool === checkTool.name || (a.tool === readTool.name && s.reader)) && !a.namespace && typeof a.callId === "string") {
         if (s.budgetState === "finishing" || s.budgetState === "stopping") {
           void s.rpc.send({id:p.id,result:{success:false,contentItems:[
-            {type:"inputText",text:"已进入交卷阶段，停止新增检查，明确报告未验证项。"},
+            {type:"inputText",text:"已进入交卷阶段，停止新增工具调用，明确报告未验证项。"},
           ]}}).catch(() => s.rpc.close());
           return;
         }
-        void s.checks.run(a.callId,a.arguments).then(result => {
+        const pending = a.tool === readTool.name && s.reader
+          ? s.reader.read(s.rpc,c,a.callId,a.arguments)
+          : s.checks.run(a.callId,a.arguments);
+        void pending.then(result => {
           if (!s.ended) return s.rpc.send({id:p.id,result});
         }).catch(() => s.rpc.close());
         return;
@@ -629,6 +637,7 @@ export class CodexAdapter implements AgentAdapter {
       return;
     }
     if (item.type === "contextCompaction") {
+      s.reader?.reset();
       c.emit({ key, type: "context.compacted", title: "上下文已压缩", method });
       return;
     }
@@ -763,6 +772,7 @@ export class CodexAdapter implements AgentAdapter {
   async interrupt(id: string) {
     const s = this.sessions.get(id);
     if (!s?.thread || !s.turn) throw Error("当前无法中断");
+    s.reader?.stop();
     if(s.testing) {
       s.ended=true;
       await s.checks?.cancel()?.catch(()=>{});

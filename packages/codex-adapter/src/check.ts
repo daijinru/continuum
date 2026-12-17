@@ -258,7 +258,7 @@ export class ProjectChecks {
     const summaries: string[] = [];
     let passed = true;
     for (const command of commands) {
-      const result = await this.execute(command, undefined, true);
+      const result = await this.execute(command, undefined, true, summaries.length+1);
       passed &&= result.success;
       summaries.push(`[${summaries.length + 1}/${commands.length}] ${result.contentItems[0].text}`);
     }
@@ -362,6 +362,7 @@ export class ProjectChecks {
     argv: unknown,
     required?: { id: string; desktop: boolean; baseline?: boolean },
     batch = false,
+    batchIndex = 1,
   ) {
     if ((!required && this.finishing) || this.active || this.cancelled ||
         this.context.withdrawalRequested?.())
@@ -404,6 +405,7 @@ export class ProjectChecks {
         environment,
         checkType,
         checkStarted: new Date(start).toISOString(),
+        ...(!required && {batchIndex}),
       },
     });
     let exitCode: number | undefined;
