@@ -157,19 +157,22 @@ export class CodexAdapter implements AgentAdapter {
       const sandboxPolicy = workspacePolicy(c);
       // Budget the growing part of a developer's thread. Counting the fixed
       // project/tool prefix can trigger repeated compaction on large projects.
-      const developer = c.teamStep === "work" && sandboxPolicy.type === "workspaceWrite";
-      if (developer && c.folders) {
-        s.checks = new ProjectChecks(rpc,c,sandboxPolicy);
-        s.reader = new BatchReader();
-      }
-      await rpc.init(!!s.checks);
+      const working = c.teamStep === "work" || !!c.runBudget;
+      const developer = working && sandboxPolicy.type === "workspaceWrite";
+      const budget = c.teamBudget ?? c.runBudget;
+      // The read helper has its own read-only sandbox. Managed writes are
+      // never exposed on threads that require native command approvals.
+      if (working) s.reader = new BatchReader();
+      if (developer && locked) s.checks = new ProjectChecks(rpc,c,sandboxPolicy);
+      const tools = s.checks ? [checkTool,readTool] : s.reader ? [readTool] : [];
+      await rpc.init(tools.length>0);
       const account = await rpc.call("account/read", { refreshToken: false });
       if (!account.account) throw Error("请先完成本机 Codex 登录");
       const policy = {
-        ...(c.teamStep ? { config: developer ? {
+        ...(working || c.teamStep ? { config: developer ? {
           // Smaller runs should retain short evidence slices. Do not
           // accelerate compaction, which can itself force repeated reads.
-          tool_output_token_limit: c.teamBudget && c.teamBudget <= 520_000 ? 900 : 1100,
+          tool_output_token_limit: budget && budget <= 520_000 ? 900 : 1100,
           model_auto_compact_token_limit: 14000,
           model_auto_compact_token_limit_scope: "body_after_prefix",
         } : { tool_output_token_limit: 1800 } } : {}),
@@ -181,14 +184,20 @@ export class CodexAdapter implements AgentAdapter {
       } as const;
       const result = c.thread
         ? await rpc.call("thread/resume", { ...policy, threadId: c.thread })
-        : await rpc.call("thread/start", { ...policy, ...(s.checks && {dynamicTools:[checkTool,readTool]}) });
+        : await rpc.call("thread/start", { ...policy, ...(tools.length>0 && {dynamicTools:tools}) });
       s.thread = result.thread.id;
       c.reference(result.thread.id);
       if (c.requiredTest?.captureBaseline) await s.checks?.baseline();
       const instruction = [c.instruction];
       if (c.runBudget) instruction.push("本轮预算 "+c.runBudget+" tokens（含缓存输入）。预留验证和交付用量，未完成时说明进度、证据和下一步。");
+      if (s.reader) instruction.push(
+        (c.thread ? "沿用已有结论，仅在工具可用时使用以下批量能力。" : "") +
+        "先检索定位。已知路径可用 continuum_read 查多个文件与测试（slices 最多 8 项，find 传字面词数组或用 start/end 行号）。压缩后先核对现有成果和遗漏，只补缺口。",
+      );
+      if (c.runBudget && developer) instruction.push(
+        "先确认项目已有的检查脚本和配置，不猜测工具。长命令优先一次等待，保留原进程和退出码，不重复启动或频繁轮询。",
+      );
       if (s.checks && c.projectDevelopment !== false) instruction.push(
-        "先一次检索定位。已知路径优先用 continuum_read 一次查多个文件与测试（slices 最多 8 项，find 传字面词数组或用 start/end 行号），只补缺口。" +
         "测试、类型检查与构建使用 continuum_check，前台命令直接传 argv。" +
         (!c.thread ? "同一阶段独立检查优先一次提交，用 also 追加最多 3 组 argv，按序执行并逐条返回退出码。分开提交修改前后的检查。" : "") +
         "失败时定向修复再验证，遇环境限制不换壳重试。",
@@ -330,8 +339,8 @@ export class CodexAdapter implements AgentAdapter {
       return;
     }
     if (request) {
-      if (method === "item/tool/call" && s.checks && s.turn && a.turnId === s.turn &&
-          (a.tool === checkTool.name || (a.tool === readTool.name && s.reader)) && !a.namespace && typeof a.callId === "string") {
+      if (method === "item/tool/call" && s.turn && a.turnId === s.turn &&
+          ((a.tool === checkTool.name && s.checks) || (a.tool === readTool.name && s.reader)) && !a.namespace && typeof a.callId === "string") {
         if (s.budgetState === "finishing" || s.budgetState === "stopping") {
           void s.rpc.send({id:p.id,result:{success:false,contentItems:[
             {type:"inputText",text:"已进入交卷阶段，停止新增工具调用，明确报告未验证项。"},
@@ -340,7 +349,7 @@ export class CodexAdapter implements AgentAdapter {
         }
         const pending = a.tool === readTool.name && s.reader
           ? s.reader.read(s.rpc,c,a.callId,a.arguments)
-          : s.checks.run(a.callId,a.arguments);
+          : s.checks!.run(a.callId,a.arguments);
         void pending.then(result => {
           if (!s.ended) return s.rpc.send({id:p.id,result});
         }).catch(() => s.rpc.close());

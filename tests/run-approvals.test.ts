@@ -146,7 +146,12 @@ test("已有项目新建和恢复会话时默认自动审查，交给用户的�
     assert.deepEqual(policies.map(p => p.method), ["thread/start", "turn/start", "thread/resume", "turn/start"]);
     for (const {method, params} of policies) {
       assert.equal(params.approvalPolicy, "on-request");
-      assert.equal(params.config, undefined);
+      if (method==="turn/start") assert.equal(params.config,undefined);
+      else assert.deepEqual(params.config,{
+        tool_output_token_limit:900,
+        model_auto_compact_token_limit:14000,
+        model_auto_compact_token_limit_scope:"body_after_prefix",
+      });
       assert.equal(params.approvalsReviewer, "auto_review");
       if (method === "turn/start") {
         assert.equal(params.sandboxPolicy.type, "workspaceWrite");
@@ -334,7 +339,7 @@ test("手动审批模式兼容历史脱敏授权，新的额外权限需要本�
   }
 });
 
-test("Codex limits retained output only on automatic team runs without changing the sandbox", async t => {
+test("Codex bounds retained output for teams and solo runs without changing the sandbox", async t => {
   t.mock.property(process, "env", { ...process.env });
   const root = mkdtempSync(join(tmpdir(), "continuum-team-output-"));
   installCodex(root);
@@ -359,7 +364,7 @@ test("Codex limits retained output only on automatic team runs without changing 
     const focused=JSON.parse(readFileSync(join(root,"policies"),"utf8").trim().split("\n")[4]);
     assert.deepEqual(focused.params.config,{...writer.params.config,tool_output_token_limit:900});
     assert.equal(writer.params.approvalPolicy, "never");
-    assert.equal(thread.params.dynamicTools, undefined);
+    assert.deepEqual(thread.params.dynamicTools.map((tool:any)=>tool.name),["continuum_read"]);
     assert.equal(writer.params.dynamicTools[0].name, "continuum_check");
     assert.match(writeTurn.params.input[0].text, /continuum_check/);
     assert.match(writeTurn.params.input[0].text, /also/);
@@ -370,6 +375,21 @@ test("Codex limits retained output only on automatic team runs without changing 
     assert.equal(writeTurn.params.sandboxPolicy.networkAccess, false);
     assert.equal(thread.params.sandbox, "read-only");
     assert.equal(turn.params.sandboxPolicy.type, "readOnly");
+    const solo = {workspace:root,runBudget:520000,instruction:"solo",reference(){},emit(){}};
+    await codex.start({...solo,id:uid()});
+    await codex.start({...solo,id:uid(),thread:"thread"});
+    await codex.start({...solo,id:uid(),folders:[{path:root,writable:true}]});
+    const [ordinary,ordinaryTurn,resume,,bot]=readFileSync(join(root,"policies"),"utf8").trim().split("\n").slice(6).map(line=>JSON.parse(line));
+    assert.deepEqual(ordinary.params.config,focused.params.config);
+    assert.equal(ordinary.params.approvalPolicy,"on-request");
+    assert.deepEqual(ordinary.params.dynamicTools.map((tool:any)=>tool.name),["continuum_read"]);
+    assert.match(ordinaryTurn.params.input[0].text,/压缩后.*原进程/s);
+    assert.doesNotMatch(ordinaryTurn.params.input[0].text,/continuum_check/);
+    assert.equal(resume.method,"thread/resume");
+    assert.deepEqual(resume.params.config,ordinary.params.config);
+    assert.equal(resume.params.dynamicTools,undefined);
+    assert.equal(bot.params.approvalPolicy,"never");
+    assert.deepEqual(bot.params.dynamicTools.map((tool:any)=>tool.name),["continuum_check","continuum_read"]);
   } finally {
     codex.close();
     rmSync(root, { recursive: true, force: true });
