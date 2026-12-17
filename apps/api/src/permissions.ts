@@ -11,7 +11,7 @@ export function projectSettings(db: Store) {
       `SELECT id,argv,desktop,once_only,
       (EXISTS(SELECT 1 FROM team_checks t WHERE t.check_id=c.id)
         OR EXISTS(SELECT 1 FROM check_retries WHERE grant_id=c.id)) claimed,
-      (EXISTS(SELECT 1 FROM check_retries WHERE grant_id=c.id AND state!='running') OR EXISTS(SELECT 1 FROM team_checks t JOIN main_messages m ON m.origin='plan:'||t.root
+      (EXISTS(SELECT 1 FROM check_retries WHERE grant_id=c.id AND state!='running') OR EXISTS(SELECT 1 FROM team_checks t JOIN team_receipts m ON m.origin='plan:'||t.root
         WHERE t.check_id=c.id)) finished
       FROM project_checks c WHERE workspace_id=?`,
       w.id,

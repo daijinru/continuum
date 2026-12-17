@@ -26,6 +26,7 @@ Continuum 是一个面向单用户、优先支持 macOS 的本地委托工作台
 
 | 要改的行为 | 先读哪里 |
 |---|---|
+| 常驻群聊 | [群会话](../apps/web/src/GroupChat.tsx)复用长会话分页和滚动逻辑。[群聊受理](../apps/api/src/bot-groups.ts)只将允许自动接单的群成员交给主 Bot 规划，入队前再次核对成员。明确点名时直接进入原有队列。[独立回执](../migrations/070_bot_groups.sql)让调度器恢复进度，群结果只写回群聊。 |
 | 主 Bot 自动组队 | [消息理解](../apps/api/src/main-model.ts)同时规划分工和执行顺序。[受理委托](../apps/api/src/main-conversation.ts)保留用户原话和等待选择项目的计划。[分派](../apps/api/src/bot-tasks.ts)重新核对成员资格，将先前各阶段成果传给后续成员。可离线运行 [Bot 测试](../tests/bots.test.ts)。`node tests/team-live.mjs --user-settings` 会在临时只读项目中调用两个真实执行器，消耗额度。去掉参数可使用终端中的 Claude 环境配置。 |
 | 项目验收检查 | [项目设置](../apps/web/src/ProjectTest.tsx)保存精确参数。[组队时绑定授权编号](../apps/api/src/project-checks.ts)，撤销授权后仍保留验收要求。桌面测试要求用[本机脚本](../scripts/authorize-desktop-test.ts)在项目外确认，单凭 HTTP 会话无法开启。[执行器](../packages/codex-adapter/src/check.ts)在首轮开发前运行一次预设沙箱测试以采集基线，桌面权限仅用于交卷后验收。基线不能替代验收结果。参见[进程测试](../tests/project-checks.test.ts)和[协作测试](../tests/bots.test.ts)。|
 | 侧栏有 Bot 但打不开对话 | [Bot 详情](../apps/api/src/bots.ts)即使没有消息也会查询 `bot_folder_errors`。部分开发版数据库记录了第 52 次升级却缺少这张表。[第 55 次升级](../migrations/055_bot_folder_errors.sql)会在启动时补齐。见[旧数据库升级测试](../tests/bots.test.ts)。 |

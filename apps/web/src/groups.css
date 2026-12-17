@@ -1,0 +1,121 @@
+.group-dialog fieldset {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.group-roster {
+  max-height: 38vh;
+  overflow: auto;
+  display: grid;
+  gap: 3px;
+}
+.group-roster label,
+.group-head > div,
+.group-avatars,
+.group-picks,
+.group-steps,
+.group-steps > span {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.group-roster label {
+  padding: 12px;
+  cursor: pointer;
+  border-radius: 12px;
+}
+.group-roster label:has(:checked),
+.group-roster label:hover {
+  background: var(--side);
+}
+.group-roster input {
+  width: 16px;
+  flex: none;
+}
+.group-roster span {
+  overflow-wrap: anywhere;
+}
+.group-roster small {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.group-head {
+  padding: 14px var(--gutter);
+  display: grid;
+  gap: 8px;
+  border-bottom: 1px solid var(--rule);
+  grid-template-columns: minmax(0, 1fr);
+}
+.group-head strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.group-head small,
+.group-head button {
+  flex: none;
+}
+.group-head button {
+  margin-left: auto;
+}
+.group-head button,
+.group-head select,
+.group-tools select {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  font-size: 0.86rem;
+}
+.group-head select,
+.group-tools select {
+  min-width: 0;
+  width: auto;
+  text-overflow: ellipsis;
+}
+.group-head button:hover,
+.group-head select:hover,
+.group-tools select:hover {
+  background: var(--side);
+}
+.group-avatars,
+.group-picks {
+  justify-content: center;
+  flex-wrap: wrap;
+  margin: 20px 0;
+}
+.group-avatars span {
+  border-radius: 50%;
+  border: 3px solid var(--paper);
+  background: var(--side);
+  font-size: 1.8rem;
+  padding: 12px;
+}
+.group-avatars span + span {
+  margin-left: -20px;
+}
+.group-picks button {
+  max-width: 100%;
+  border-radius: 20px;
+  font-size: 0.86rem;
+  box-shadow: none;
+  overflow-wrap: anywhere;
+}
+.group-steps {
+  flex-wrap: wrap;
+  margin: 10px 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.group-steps > span {
+  gap: 5px;
+}
+.group-tools {
+  gap: 4px;
+}
+.group-tools small {
+  margin-right: 10px;
+}
+.group-tools button {
+  margin-left: auto;
+}

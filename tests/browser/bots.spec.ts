@@ -894,3 +894,45 @@ test("a name alone creates an isolated Bot and the sidebar can find it",async({p
   await page.getByText("高级设置",{exact:true}).click();
   await expect(page.locator("input[name=automatic]")).not.toBeChecked();
 });
+
+test("group chat keeps drafts, member choices and mentions separate on mobile",async({page})=>{
+ const home=mkdtempSync(join(tmpdir(),"ct-group-"));
+ const server=await createServer({home,worker:false,seed:false});
+ try{
+ for(const name of ["设计","测试"])saveBot(server.db,{name,provider:"codex",role:"检查"});
+ const url=await server.app.listen({host:"127.0.0.1",port:0});
+ await page.goto(url+"/#chat");
+ const button=(name:string)=>page.getByRole("button",{name,exact:true});
+ await button("新建群聊").click();
+ await page.getByLabel("群名称").fill("产品讨论");
+ await page.getByRole("checkbox",{name:/设计/}).check();
+ await button("创建群聊").click();
+ await button("@设计").click();
+ const draft=page.getByPlaceholder("发消息到群聊");
+ await expect(draft).toHaveValue("@设计 ");
+ await draft.fill("@设计 看看配色");
+ await button("发送").click();
+ await expect(page.getByRole("log").getByText("@设计 看看配色",{exact:true})).toBeVisible();
+ await page.setViewportSize({width:375,height:740});
+ await button("群聊设置").click();
+ await page.getByRole("checkbox",{name:/测试/}).check();
+ await button("保存群聊").click();
+ await expect(page.getByText("2 位成员").first()).toBeVisible();
+ await draft.fill("上一段草稿");
+ const original=page.url();
+ await button("新建会话").click();
+ await expect(draft).toHaveValue("");
+ await page.reload();
+ await button("@测试").click();
+ await expect(draft).toHaveValue("@测试 ");
+ expect(await page.locator(".group-head").evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
+ await page.goto(original);
+ await expect(draft).toHaveValue("上一段草稿");
+ await expect(page.getByRole("log").getByText("@设计 看看配色",{exact:true})).toBeVisible();
+ }finally{
+ const closing=server.app.close();
+ server.app.server.closeAllConnections();
+ await closing;
+ rmSync(home,{recursive:true,force:true})
+ }
+});

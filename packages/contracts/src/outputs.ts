@@ -1,3 +1,4 @@
+import { groupSummary,groupDetail,groupPage } from "./groups.ts";
 import { botConversation,botDetail,botSummary,mainBotView } from "./bots.ts";
 import { replyQuote } from "./reply-quote.ts";
 import { connectorDraft, connectorHistory, connectorView } from "./connectors.ts";
@@ -164,6 +165,13 @@ const watchResults = z.array(z.union([
 export const outputs: Record<string, ZodTypeAny> = {
   "GET /main-bot": mainBotView,
   "PATCH /main-bot": mainBotView,
+  "GET /groups": z.array(groupSummary),
+  "POST /groups": id,
+  "GET /groups/:id": groupDetail,
+  "PATCH /groups/:id": id,
+  "POST /groups/:id/threads": id,
+  "GET /group-threads/:id/messages": groupPage,
+  "POST /group-threads/:id/messages": id,
   "GET /bots": z.array(botSummary),
   "POST /bots": id,
   "GET /bots/:id": botDetail,

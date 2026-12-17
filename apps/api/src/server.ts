@@ -53,6 +53,7 @@ import { modelCatalog, selectModel } from "../../../packages/codex-adapter/src/m
 import { teamDetails, pendingPlan, continueTeam } from "./bot-tasks.ts";
 import { mainBotView, saveMainBot, updateSettings } from "./main-bot.ts";
 import { conversations,newConversation,updateConversation } from "./bot-conversations.ts";
+import { groups,groupDetail,saveGroup,newThread,groupPage,sendGroup } from "./bot-groups.ts";
 import { listBots, saveBot, botDetail, messageBot } from "./bots.ts";
 import { checkClaude } from "../../../packages/claude-adapter/src/index.ts";
 import { checkCodex } from "../../../packages/codex-adapter/src/index.ts";
@@ -154,6 +155,13 @@ export async function createServer(
     z.coerce.number().int().nonnegative().default(0).parse(q.offset);
   get("/main-bot",()=>mainBotView(s));
   route("PATCH","/main-bot",({body})=>saveMainBot(s,body));
+  get("/groups",()=>groups(db));
+  get("/groups/:id",({id})=>groupDetail(db,id));
+  post("/groups",({body})=>db.tx(()=>saveGroup(db,body)));
+  route("PATCH","/groups/:id",({id,body})=>db.tx(()=>saveGroup(db,body,id)));
+  post("/groups/:id/threads",({id})=>db.tx(()=>newThread(db,id)));
+  get("/group-threads/:id/messages",({id,q})=>groupPage(db,id,q));
+  post("/group-threads/:id/messages",({id,body})=>sendGroup(s,conversation.route,id,body));
   get("/bots", () => listBots(db));
   post("/bots", ({body}) => db.tx(()=>saveBot(db,body)));
   get("/bots/:id/conversations",({id})=>conversations(db,id));
@@ -450,7 +458,7 @@ export async function createServer(
   post("/check-retries/:id/cancel",({id})=>{retries.cancel(id);return true;});
   get("/goals", ({ q }) =>
     db.all(
-      `SELECT g.*, EXISTS(SELECT 1 FROM bot_tasks t WHERE t.root=g.id AND NOT EXISTS(SELECT 1 FROM main_messages WHERE origin='plan:'||g.id)) coordinating, (SELECT name FROM bot_profiles WHERE goal_id=g.id) botName, w.name workspace,
+      `SELECT g.*, EXISTS(SELECT 1 FROM bot_tasks t WHERE t.root=g.id AND NOT EXISTS(SELECT 1 FROM team_receipts WHERE origin='plan:'||g.id)) coordinating, (SELECT name FROM bot_profiles WHERE goal_id=g.id) botName, w.name workspace,
         CASE WHEN g.state='blocked' OR (g.state='active' AND EXISTS(SELECT 1 FROM directory_holds h WHERE h.goal_id=g.id AND h.resolved_at IS NULL)) THEN 'blocked'
              WHEN EXISTS(SELECT 1 FROM stories st WHERE st.goal_id=g.id AND st.category='risk' AND st.verification='disputed') THEN 'at_risk'
              WHEN EXISTS(SELECT 1 FROM stories st WHERE st.goal_id=g.id AND st.verification='verified') THEN 'on_track'

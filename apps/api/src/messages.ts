@@ -1,4 +1,7 @@
 export const chinese = {
+  "The group changed. Refresh before sending again.": "群聊已更新，请刷新后重新发送。",
+  "Choose a current group member. Only opted-in members can be assigned automatically.": "请用 @ 指定群成员。只有开启自动接单的成员可由主 Bot 分派。",
+  "Earlier group messages for reference only:": "以下是此前的群消息，仅供参考。",
   "Partial progress from @{0} (unverified) · {1}": "阶段成果（未验收）@{0} · {1}",
   "Evidence remains unverified.": "仍有依据待核实，未确认交付。",
   "Automatic repair skipped. The remaining budget cannot cover both repair and independent recheck.": "剩余额度不足以完成返修和独立复验，未启动自动返修。",
