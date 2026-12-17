@@ -330,3 +330,5 @@ New Codex work threads can read bounded project excerpts with continuum_read. Wr
 Managed checks count toward verification by default. Only an optional sandbox probe declared with `purpose: "diagnostic"` before launch can report a nonzero exit as a warning. Recognized tests, project validations and the saved command cannot use that mode. Permission blocks, earlier verification failures, current tests and independent review still matter.
 
 Within one Codex run, simultaneous managed check requests with identical purposes and ordered arguments share a single execution. Wait for its result. Repeated commands within one batch are rejected before launch. A new call after completion runs again. Cancellation stops queued checks and requests termination of the active process. This does not combine native shell commands or separate Bot runs.
+
+Main chat stays pinned above recent Bot conversations. Search by Bot name or active conversation title. Enter just a name to create a general assistant with the Main Bot executor and a separate folder. Templates can select a different executor. Configure working folders and automatic routing explicitly.

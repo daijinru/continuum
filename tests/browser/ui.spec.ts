@@ -110,8 +110,8 @@ for (const width of [1440, 390]) {
     const menu = page.getByRole("button", { name: "切换导航" });
     if (width === 390) await menu.click();
     const sidebar = page.locator("#navigation");
-    const links = sidebar.getByRole("navigation").first().getByRole("link");
-    await expect(links).toHaveText(["主对话", "收件箱", "我的委托"]);
+    await expect(sidebar.getByRole("link", { name: "主对话", exact:true })).toBeVisible();
+    await expect(sidebar.locator(".aside-bottom > nav").first().getByRole("link")).toHaveText(["收件箱", "我的委托"]);
     const inbox = sidebar.getByRole("link", { name: "收件箱" });
     await inbox.click();
     await expect(page).toHaveURL(/#inbox$/);
