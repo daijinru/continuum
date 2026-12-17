@@ -27,10 +27,11 @@ test("主对话自动更新委托提示，窄屏可直达决定和执行记录",
   await expect(link).toHaveCount(0, { timeout: 9000 });
 });
 
-test("从本机状态进入监测器，展开进程并定位委托；失败不显示零占用", async ({
+test("从更多工具进入监测器，展开进程并定位委托；失败不显示零占用", async ({
   page,
 }) => {
   await page.goto("/");
+  await page.getByRole("button", { name: "更多工具" }).click();
   await page.getByRole("link", { name: /运行监测/ }).click();
   await expect(page.getByRole("heading", { name: "运行监测" })).toBeVisible();
   await page.getByText("查看进程明细").click();

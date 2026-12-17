@@ -37,12 +37,13 @@ test("工作台流程、主题、移动端、七个验收截图与控制台", as
   await page.getByText("原始要求与验收记录", { exact: true }).click();
   await expect(page.getByText("can render map", { exact: true })).toBeVisible();
   await shot("goal");
-  await page.getByText("更多工具", { exact: true }).click();
+  await page.getByRole("button", { name: "更多工具" }).click();
   await page.getByRole("link", { name: "活动记录", exact: true }).click();
   await page.getByText("演示任务已完成", { exact: true }).click();
   await expect(page.getByRole("link", { name: "打开运行详情" })).toBeVisible();
   await shot("activity");
-  await page.getByRole("link", { name: "今天", exact: true }).click();
+  await page.getByRole("button", { name: "更多工具" }).click();
+  await page.locator("#navigation").getByRole("link", { name: "今日简报" }).click();
   await expect(
     page.getByText("寻路修复通过回归测试", { exact: true }),
   ).toBeVisible();
@@ -94,7 +95,8 @@ test("工作台流程、主题、移动端、七个验收截图与控制台", as
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "切换导航" }).click();
-  await page.getByRole("link", { name: "今天", exact: true }).click();
+  await page.getByRole("button", { name: "更多工具" }).click();
+  await page.locator("#navigation").getByRole("link", { name: "今日简报" }).click();
   await expect(page.getByRole("heading", { name: "今日简报" })).toBeVisible();
   expect(
     await page.evaluate(
@@ -104,23 +106,56 @@ test("工作台流程、主题、移动端、七个验收截图与控制台", as
   expect(errors).toEqual([]);
 });
 for (const width of [1440, 390]) {
-  test(`收件箱可从工作台主菜单直接打开（${width}px）`, async ({ page }) => {
+  test(`侧栏常用入口和更多工具（${width}px）`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.goto("/#chat");
     const menu = page.getByRole("button", { name: "切换导航" });
     if (width === 390) await menu.click();
     const sidebar = page.locator("#navigation");
-    await expect(sidebar.getByRole("link", { name: "主对话", exact:true })).toBeVisible();
-    await expect(sidebar.locator(".aside-bottom > nav").first().getByRole("link")).toHaveText(["收件箱", "我的委托"]);
+    await expect(sidebar.getByRole("link", { name: "主对话", exact: true })).toBeVisible();
+    const bottom = sidebar.locator(".aside-bottom");
+    const more = bottom.getByRole("button", { name: "更多工具" });
+    const tools = bottom.locator("[popover]");
+    await expect(bottom.getByRole("link")).toHaveText(["收件箱", "我的委托", "设置"]);
+    await expect(bottom.getByText("本地服务在线")).toBeAttached();
+    await expect(bottom.getByText("本地服务在线")).toBeHidden();
+    const settings = bottom.getByRole("link", { name: "设置" });
+    expect((await more.boundingBox())!.y).toBe((await settings.boundingBox())!.y);
     const inbox = sidebar.getByRole("link", { name: "收件箱" });
     await inbox.click();
     await expect(page).toHaveURL(/#inbox$/);
     if (width === 390) await menu.click();
     await expect(inbox).toHaveAttribute("aria-current", "page");
-    await sidebar.getByText("更多工具", { exact: true }).click();
-    await expect(sidebar.locator("details").getByRole("link")).toHaveText(["今天", "活动记录"]);
+    await more.click();
+    await expect(tools.getByRole("link")).toHaveText([
+      "今日简报", "活动记录", "运行监测本地服务在线", "权限中心", "记忆管理",
+    ]);
+    await expect(tools).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Escape");
+    await expect(tools).toBeHidden();
+    await expect(more).toBeVisible();
+    await more.click();
+    const memory = tools.getByRole("link", { name: "记忆管理" });
+    await memory.click();
+    await expect(page).toHaveURL(/#memory$/);
+    await expect(tools).toBeHidden();
+    if (width === 390) await menu.click();
+    await more.click();
+    await expect(memory).toHaveAttribute("aria-current", "page");
   });
 }
+
+test("英文侧栏在服务断开时保留连接提示", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 600 });
+  await page.route("**/api/v1/stream?*", route => route.abort());
+  await page.goto("/#chat");
+  await page.getByRole("button", { name: "切换到英文" }).click();
+  const bottom = page.locator(".aside-bottom");
+  await expect(bottom.getByRole("status")).toHaveText("Connecting to local service");
+  await bottom.getByRole("button", { name: "More tools" }).click();
+  await expect(bottom.getByRole("link", { name: "Run monitor", exact: true })).toBeVisible();
+  await expect(bottom.locator("[popover]")).toBeInViewport({ ratio: 1 });
+});
 
 test("实时流断开后从 Last-Event-ID 重放持久化事件", async ({ request }) => {
   const activity = (

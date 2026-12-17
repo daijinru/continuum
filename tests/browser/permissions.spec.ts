@@ -22,6 +22,7 @@ test("Review project permissions from the sidebar and switch tabs on a narrow sc
   try {
     const url = await api.app.listen({ host: "127.0.0.1", port: 0 });
     await page.goto(url + "/#chat");
+    await page.getByRole("button", { name: "更多工具" }).click();
     await page.getByRole("link", { name: "权限中心", exact: true }).click();
     await expect(
       page.getByText("没有待处理的请求或受阻的检查。"),
