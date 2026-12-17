@@ -499,6 +499,14 @@ export class Service {
         const inherited = continuing ? db.one("SELECT workload FROM model_calls WHERE source=?", previous.id)?.workload : null;
         const workload = dispatchWorkload(instruction || goal.description, message?.workload ?? inherited);
         context.workload = workload;
+        // Team allocations (including reserves and retries) take precedence.
+        // A solo allowance belongs to this invocation, not the whole thread.
+        if (context.teamBudget == null) {
+          const reader = context.folders?.every(folder=>!folder.writable);
+          context.runBudget = reader
+            ? { light:160_000, standard:200_000, deep:240_000 }[workload]
+            : { light:160_000, standard:520_000, deep:960_000 }[workload];
+        }
         context.selection = choice => {
           if (!this.closed) recordChoice(db, run.id, "委托执行", workload, choice);
         };

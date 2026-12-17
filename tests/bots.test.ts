@@ -94,6 +94,10 @@ test("direct Bot chats isolate instructions, history and sessions across retries
   assert.equal(f.runs.length, 2);
   const [first, second] = f.runs;
   assert.notEqual(first.workspace, second.workspace);
+  for (const run of [first,second]) {
+    assert.ok(run.runBudget && run.runBudget <= 960000);
+    assert.equal(run.teamStep,undefined);
+  }
   assert.match(first.instruction, /用表格/);
   assert.doesNotMatch(second.instruction, /用表格/);
   assert.equal(f.api.s.run(first.id).provider, "claude");
@@ -2520,6 +2524,7 @@ for (const [tier,first,review] of [["focused",520000,120000],["standard",720000,
     const f=await developmentTeam(t,false,undefined,tier);
     const dev=f.runs[0];
     assert.equal(dev.teamBudget,first);
+    assert.equal(dev.runBudget,undefined);
     assert.doesNotMatch(dev.instruction,/前序资料/);
     assert.equal(dev.validationBudget,240000);
     checkReceipt(dev,"ok",0);

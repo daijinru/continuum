@@ -229,6 +229,7 @@ function userMessage(c: Context) {
       type: "text",
       text:
         c.instruction +
+        (c.runBudget ? "\n本轮预算 "+c.runBudget+" tokens（含缓存输入）。合并查阅，预留验证和交付用量，未完成时说明进度、证据和下一步。" : "") +
         "\n\n仅使用当前目录内的文件工具。若无法完成，请说明限制。若需要用户补充资料才能继续，末尾另起一行写「待补充：」和具体问题。",
     },
     ...(c.imageUrls ?? []).map((url) => {
@@ -265,8 +266,10 @@ export class ClaudeAdapter implements AgentAdapter {
       throw Error("Unsupported Claude folder permissions");
     // Repeated input grows on each tool round. Bound read-only exploration
     // independently of the live token guard. Writers may be mid-edit.
-    const rounds = readOnly && c.teamStep === "work" && c.teamBudget
-      ? inspectionRounds(c.teamBudget, c.inspection) : 0;
+    const budget = c.teamBudget ?? c.runBudget;
+    const working = c.teamStep === "work" || !!c.runBudget;
+    const rounds = readOnly && working && budget
+      ? inspectionRounds(budget, c.inspection) : 0;
     const input = rounds ? userMessage({ ...c, instruction: c.instruction +
       "\n只读最多 " + rounds + " 轮（含交卷）。合并独立读取，证据充分或重复查阅无进展就立即交卷。仅为核实具体缺口追加查阅，最后一轮只输出结论与缺口，禁止再调用工具。" }) : userMessage(c);
     const id = c.thread || randomUUID();
@@ -311,6 +314,7 @@ export class ClaudeAdapter implements AgentAdapter {
     let authRejected = false;
     let activity = 0;
     let overBudget = false;
+    let warned = false;
     const seen = new Set<string>();
     let preview: TokenCounts = { input: 0, output: 0, total: 0, cachedInput: 0 };
     child.on("error", (e: NodeJS.ErrnoException) => {
@@ -344,10 +348,10 @@ export class ClaudeAdapter implements AgentAdapter {
           title: "Claude Code 正在重试请求" });
       }
       // Accept only a deliberately published, single-line checkpoint. Ignore drafts and private blocks.
-      if (c.teamStep === "work" && event.type === "assistant" && Array.isArray(event.message?.content)) {
+      if (working && event.type === "assistant" && Array.isArray(event.message?.content)) {
         const tool = event.message.content.find((part: { type?: string } | null) => part?.type === "tool_use");
         const messageId = event.message.id;
-        if (typeof messageId === "string" && messageId) {
+        if (c.teamStep && typeof messageId === "string" && messageId) {
           for (const part of event.message.content) {
             if (part?.type !== "text" || typeof part.text !== "string") continue;
             const note = /^阶段成果[：:][ \t]*([^\r\n]+)$/u.exec(part.text.trim())?.[1]?.trim();
@@ -381,7 +385,11 @@ export class ClaudeAdapter implements AgentAdapter {
           ...(seen.size && { data: { ...preview } }),
         });
         // Allow a final answer to land. Stop only when another tool cycle starts.
-        if (tool && c.teamBudget && preview.total >= c.teamBudget) {
+        if (c.runBudget && preview.total >= c.runBudget * 0.75 && !warned) {
+          warned = true;
+          c.emit({key:"budget-warning",type:"team.activity",title:"本轮已使用至少 75% 的预算",data:{...preview}});
+        }
+        if (tool && budget && preview.total >= budget) {
           overBudget = true;
           void this.interrupt(c.id);
         }
@@ -394,7 +402,9 @@ export class ClaudeAdapter implements AgentAdapter {
         c.emit({
           key: "stop",
           type: "run.interrupted",
-          title: overBudget ? "已达到本步协作预算，Claude Code 已停止，验证尚未完成" : "Claude Code 已停止",
+          title: !overBudget ? "Claude Code 已停止" : c.runBudget
+            ? "本轮预算已用完，Claude Code 已停止。请核对进度后继续。"
+            : "已达到本步协作预算，Claude Code 已停止，验证尚未完成",
         });
         return;
       }

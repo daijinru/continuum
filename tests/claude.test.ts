@@ -485,3 +485,15 @@ test("independent inspections have room for a verdict without unbounded tool loo
   assert.equal(inspectionRounds(48000,"gap"),2);
   assert.equal(inspectionRounds(1000000,"gap"),12);
 });
+
+test("solo Claude assignments stop at the next tool cycle with a visible warning",async t=>{
+  const {s,db,send}=await fixture(t);
+  await send({provider:"claude"});
+  const goal=s.commission("budget-probe",uid());
+  const run=await s.start(goal.id,uid());
+  await until(()=>!!s.run(run.id).finished);
+  assert.equal(s.run(run.id).status,"interrupted");
+  const log=db.all("SELECT title FROM raw_events WHERE run_id=? ORDER BY seq",run.id);
+  assert.match(JSON.stringify(log),/75%.*本轮预算已用完/);
+  assert.equal(db.all("SELECT * FROM team_recoveries").length,0);
+});
