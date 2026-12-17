@@ -1019,3 +1019,32 @@ test("group activity follows two workers and the library leads with the final de
  rmSync(home,{recursive:true,force:true});
  }
 });
+
+test("a Bot skill can be customized, disabled and removed without changing Main Bot",async({page})=>{
+ await page.goto("/#chat");
+ const button=(name:string)=>page.getByRole("button",{name,exact:true});
+ await button("新建 Bot").click();
+ await page.getByLabel("Bot 名称").fill("技能编辑");
+ const skills=()=>page.getByText("技能",{exact:true}).click();
+ await skills();
+ await page.getByLabel("添加技能").selectOption({label:"测试设计"});
+ await page.getByLabel("技能说明").fill("优先覆盖失败恢复");
+ await button("创建 Bot").click();
+ await button("编辑 Bot").click();
+ await skills();
+ await page.getByLabel("启用技能 测试设计").uncheck();
+ await button("保存设置").click();
+ await page.reload();
+ await button("编辑 Bot").click();
+ await skills();
+ await expect(page.getByLabel("启用技能 测试设计")).not.toBeChecked();
+ await button("测试设计").click();
+ await expect(page.getByLabel("技能说明")).toHaveValue("优先覆盖失败恢复");
+ await button("移除技能 测试设计").click();
+ await button("保存设置").click();
+ await page.getByRole("link",{name:"主对话",exact:true}).click();
+ await button("主 Bot 设置").click();
+ await skills();
+ await expect(page.getByLabel("添加技能")).toBeVisible();
+ await expect(page.getByLabel("启用技能 测试设计")).toHaveCount(0);
+});

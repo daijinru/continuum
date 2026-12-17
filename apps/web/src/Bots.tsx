@@ -1,4 +1,5 @@
 import { ChatDetails } from "./ChatDetails.tsx";
+import { BotSkills, checkedSkills } from "./BotSkills.tsx";
 import React, { useEffect, useRef, useState } from "react";
 import { GroupEditor } from "./GroupChat.tsx";
 import type { Group } from "../../../packages/contracts/src/groups.ts";
@@ -118,6 +119,7 @@ function Editor({ bot, close, initial }: { bot?: BotDetail; close: () => void; i
       avatar: avatars[8],
     },
   ];
+  const [skills,setSkills]=useState(bot?.skills??[]);
   const [folders, setFolders] = useState(bot?.folders ?? []);
   const [index, choose] = useState(0);
   const [drafts, setDrafts] = useState<
@@ -178,6 +180,7 @@ function Editor({ bot, close, initial }: { bot?: BotDetail; close: () => void; i
         onSubmit={async (f) => {
           const body = {
             ...Object.fromEntries(f),
+            skills: checkedSkills(skills),
             role: draft.role.trim() || msg("Help with the current request and ask when something is unclear."),
             folders,
             automatic: f.has("automatic"),
@@ -267,6 +270,7 @@ function Editor({ bot, close, initial }: { bot?: BotDetail; close: () => void; i
               </small>
             )}
           </section>
+        <BotSkills value={skills} change={setSkills}/>
           <details className="bot-options" onToggle={reveal}>
             <summary>
               <FolderOpen size={17} aria-hidden="true" />
