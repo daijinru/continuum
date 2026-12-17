@@ -875,3 +875,22 @@ test("blocked delivery can resume and cancel one authorized test from a collapse
     rmSync(home,{recursive:true,force:true});
   }
 });
+
+test("a name alone creates an isolated Bot and the sidebar can find it",async({page})=>{
+  await page.goto("/#chat");
+  await page.getByRole("button",{name:"新建 Bot"}).click();
+  await page.getByLabel("Bot 名称").fill("文档助手");
+  await page.getByRole("button",{name:"创建 Bot"}).click();
+  await expect(page.getByPlaceholder("发消息给 文档助手")).toBeVisible();
+  await page.getByRole("button",{name:"搜索会话"}).click();
+  const search=page.getByRole("searchbox",{name:"搜索会话"});
+  await search.fill("没有匹配");
+  await expect(page.getByRole("link",{name:"文档助手"})).toHaveCount(0);
+  await expect(page.getByRole("link",{name:"主对话",exact:true})).toBeVisible();
+  await search.fill("文档");
+  await expect(page.getByRole("link",{name:"文档助手"})).toBeVisible();
+  await page.getByRole("button",{name:"编辑 Bot"}).click();
+  await expect(page.getByRole("textbox",{name:"职责",exact:true})).not.toHaveValue("");
+  await page.getByText("高级设置",{exact:true}).click();
+  await expect(page.locator("input[name=automatic]")).not.toBeChecked();
+});

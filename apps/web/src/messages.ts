@@ -1,5 +1,10 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "Recent chats": "最近会话",
+  "Search chats": "搜索会话",
+  "No matching chats": "没有匹配的会话",
+  "Help with the current request and ask when something is unclear.": "协助完成当前请求，有不明确的地方先询问。",
+  "Optional. Leave blank for a general assistant.": "选填，留空时作为通用助手。",
   "Access disabled": "已禁用",
   "Bot folder access": "Bot 目录权限",
   "Manage authorized projects": "管理已授权项目",

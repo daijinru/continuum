@@ -28,6 +28,8 @@ export const botSummary = botProfile
   .extend({
     id: z.string().uuid(),
     revision: z.number().int(),
+    recentAt: z.string().nullish(),
+    recentTitle: z.string().nullish(),
   });
 export const botConversation = z.object({
   id: z.string().uuid(),

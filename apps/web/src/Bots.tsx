@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { BotConversations, draftKey } from "./BotConversations.tsx";
 import { BotActions, DailyLimits } from "./BotSettings.tsx";
 import {
-  Plus,
+  Plus, Search, Pin, Infinity as MainIcon,
   ArrowUp,
   ArrowUpRight,
   FileText,
@@ -41,9 +41,15 @@ import { Markdown } from "./Markdown.tsx";
 
 const provider = (id: string) => (id === "claude" ? "Claude Code" : "Codex");
 
-function Editor({ bot, close }: { bot?: BotDetail; close: () => void }) {
+function NewBot({close}: {close: () => void}) {
+  const {data,error}=useData<{provider:string}>("/main-bot");
+  return data ? <Editor close={close} initial={data.provider}/> :
+    <Modal title={msg("New Bot")} close={close}><Status error={error}/></Modal>;
+}
+
+function Editor({ bot, close, initial }: { bot?: BotDetail; close: () => void; initial?: string }) {
   const templates = [
-    { name: "", role: "", provider: "codex", avatar: avatars[0] },
+    { name: "", role: "", provider: initial ?? "codex", avatar: avatars[0] },
     {
       name: msg("Developer"),
       role: msg(
@@ -169,6 +175,7 @@ function Editor({ bot, close }: { bot?: BotDetail; close: () => void }) {
         onSubmit={async (f) => {
           const body = {
             ...Object.fromEntries(f),
+            role: draft.role.trim() || msg("Help with the current request and ask when something is unclear."),
             folders,
             automatic: f.has("automatic"),
             dailyRuns: Number(f.get("dailyRuns")),
@@ -219,13 +226,10 @@ function Editor({ bot, close }: { bot?: BotDetail; close: () => void }) {
             <label>
               {msg("Responsibilities")}
               <textarea
-                required
                 name="role"
                 maxLength={1000}
-                rows={3}
-                placeholder={msg(
-                  "For example, summarize feedback and flag recurring problems.",
-                )}
+                rows={2}
+                placeholder={msg("Optional. Leave blank for a general assistant.")}
                 value={draft.role}
                 onChange={(e) => change({ role: e.target.value })}
               />
@@ -319,34 +323,39 @@ function Editor({ bot, close }: { bot?: BotDetail; close: () => void }) {
   );
 }
 
-export function BotNavigation({ current }: { current?: string }) {
-  const { data } = useData<Bot[]>("/bots");
+export function BotNavigation({ current, main }: { current?: string; main:boolean }) {
+  const { data, error } = useData<Bot[]>("/bots");
   const [editing, set] = useState(false);
+  const [search, find] = useState<string>();
+  const query=search?.trim().toLowerCase() || "";
+  const entries=(data??[]).filter(b=>[b.name,b.recentTitle].some(s=>s?.toLowerCase().includes(query)))
+    .sort((a,b)=>(b.recentAt||"").localeCompare(a.recentAt||""));
   return (
     <>
+      <nav className="main-link">
+        <a href="#chat" aria-current={main?"page":undefined}><MainIcon size={21}/>{msg("Main chat")}<Pin size={13}/></a>
+      </nav>
       <div className="workspace-tag bot-label">
-        Bots
-        <button
-          onClick={() => set(true)}
-          aria-label={msg("New Bot")}
-          title={msg("New Bot")}
-        >
-          <Plus size={16} />
-        </button>
+        <span>{msg("Recent chats")}</span>
+        <button aria-label={msg("Search chats")} aria-expanded={search!==undefined}
+          onClick={()=>find(search===undefined?"":undefined)}><Search size={16}/></button>
+        <button onClick={() => set(true)} aria-label={msg("New Bot")} title={msg("New Bot")}><Plus size={16}/></button>
       </div>
+      {search!==undefined&&<input autoFocus type="search" className="bot-search" aria-label={msg("Search chats")}
+        placeholder={msg("Search chats")} value={search} onChange={e=>find(e.target.value)}
+        onKeyDown={e=>{if(e.key==="Escape"){e.preventDefault();e.stopPropagation();find(undefined)}}}/>}
       <nav className="bot-links" aria-label="Bots">
-        {data?.map((bot) => (
-          <a
-            key={bot.id}
-            href={"#bots/" + bot.id}
-            aria-current={current === bot.id ? "page" : undefined}
-          >
+        {entries.map(bot=>(
+          <a key={bot.id} href={"#bots/" + bot.id} aria-label={bot.name}
+            onClick={()=>find(undefined)} aria-current={current===bot.id?"page":undefined}>
             <span aria-hidden="true">{bot.avatar}</span>
-            <span title={bot.name}>{bot.name}</span>
+            <span><strong>{bot.name}</strong><small>{bot.recentTitle||provider(bot.provider)}</small></span>
           </a>
         ))}
+        {error && <small role="status">{error}</small>}
+        {query && !entries.length && !error && <small>{msg("No matching chats")}</small>}
       </nav>
-      {editing && <Editor close={() => set(false)} />}
+      {editing && <NewBot close={()=>{set(false);find(undefined)}}/>}
     </>
   );
 }

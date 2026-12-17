@@ -125,12 +125,11 @@ function App() {
             <img src="/favicon.png" width="30" height="30" alt="" />
             Continuum
           </a>
-          <div className="workspace-tag">
-            <span>{msg("Workspace")}</span>
-          </div>
+          <BotNavigation current={page==="bots"?id:undefined} main={page==="chat"} />
+          <div className="aside-bottom">
           <nav>
             {routes
-              .filter(([key]) => key === "chat" || key === "inbox" || key === "goals")
+              .filter(([key]) => key === "inbox" || key === "goals")
               .map(([key, title, Icon]) => (
                 <a
                   className={section === key ? "active" : ""}
@@ -143,8 +142,7 @@ function App() {
                 </a>
               ))}
           </nav>
-          <BotNavigation current={page==="bots"?id:undefined} />
-          <div className="aside-bottom">
+
             <details className="secondary-nav">
               <summary>{msg("More tools")}</summary>
               <nav>

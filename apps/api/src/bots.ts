@@ -11,7 +11,10 @@ import { say } from "./language.ts";
 export function listBots(db: Store) {
   return db
     .all(
-      `SELECT id,name,role,provider,revision,(SELECT avatar FROM bot_avatars WHERE bot_id=bots.id) avatar,
+      `SELECT id,name,role,provider,revision,
+    (SELECT title FROM bot_conversations WHERE bot_id=bots.id AND state='active' ORDER BY updated DESC,rowid DESC LIMIT 1) recentTitle,
+    (SELECT updated FROM bot_conversations WHERE bot_id=bots.id AND state='active' ORDER BY updated DESC,rowid DESC LIMIT 1) recentAt,
+    (SELECT avatar FROM bot_avatars WHERE bot_id=bots.id) avatar,
     coalesce(l.daily_runs,0) dailyRuns,coalesce(l.daily_tokens,0) dailyTokens,EXISTS(SELECT 1 FROM routing_bots WHERE bot_id=bots.id) automatic FROM bots LEFT JOIN bot_limits l ON l.bot_id=id WHERE id NOT IN (SELECT bot_id FROM main_bot) ORDER BY bots.rowid`,
     )
     .map((b) => ({
