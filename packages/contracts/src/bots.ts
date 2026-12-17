@@ -2,9 +2,15 @@ import { z } from "zod";
 
 import { avatars } from "./bot-avatars.ts";
 
-export const skills = z.array(z.object({
+export const libraryRef = z.object({id:z.string().uuid(),revision:z.number().int().positive()}).strict();
+export const skillContent = z.object({
   name: z.string().trim().min(1).max(48),
   instructions: z.string().trim().min(1).max(1200),
+}).strict();
+export const librarySkill = skillContent.extend({...libraryRef.shape, bots:z.array(z.string())});
+export type LibrarySkill = z.infer<typeof librarySkill>;
+export const skills = z.array(skillContent.extend({
+  shared: libraryRef.optional(),
   enabled: z.boolean(),
 }).strict()).max(8).refine(items =>
   new Set(items.map(s=>s.name.toLowerCase())).size===items.length &&

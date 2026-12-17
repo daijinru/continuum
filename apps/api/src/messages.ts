@@ -1,4 +1,8 @@
 export const chinese = {
+  "Shared skill changed. Refresh and try again.": "共享技能已变更，请刷新后重试。",
+  "A linked Bot has a duplicate name or would exceed its skill limit.": "更新后有 Bot 的技能重名或启用说明超出长度限制，请先调整。",
+  "Choose a different shared skill name.": "共享技能名称已存在，请换一个名称。",
+  "The library holds up to 128 skills.": "最多可保存 128 个共享技能。",
   "Bot permissions have changed. Reopen settings and try again.": "Bot 能力设置已变更，请重新打开设置后再试。",
   "Choose a connected repository.": "请选择已连接的仓库。",
   "This Bot does not accept this source. Check its connector settings.": "这位 Bot 未获准接收该来源，请检查它的连接器设置。",

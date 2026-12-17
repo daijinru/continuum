@@ -531,3 +531,17 @@ dialog.bot-conversation-dialog {
 .source-card small {display:block;margin-top:4px;font-weight:400}
 .source-card label+label {padding-top:10px;border-top:1px solid var(--rule);font-size:.84rem}
 .source-settings {display:flex;align-items:center;gap:5px;font-size:.86rem;justify-self:start}
+
+.bot-library,.library-block,.library-editor {display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+.bot-library {gap:24px}
+.library-bar,.library-actions,.library-bar h3,.library-entry {display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+.library-bar,.library-entry {justify-content:space-between}
+.library-bar h3 {margin:0;font-size:1rem}
+.library-actions {justify-content:flex-end}
+.library-editor {background:var(--side);border-radius:14px;padding:16px;overflow-wrap:anywhere}
+.library-editor label {display:grid;gap:7px}
+.library-editor :is(input,textarea) {min-width:0;width:100%}
+.library-entry {text-align:start;padding:14px;border:1px solid var(--rule);border-radius:12px;box-shadow:none;white-space:normal}
+.library-entry span {flex:1;min-width:0;display:grid;gap:5px}
+.library-entry span>* {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.skill-preview {white-space:pre-wrap;overflow-wrap:anywhere;margin:0;font-size:.9rem;line-height:1.65}

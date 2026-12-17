@@ -1,5 +1,5 @@
 import { groupSummary,groupDetail,groupPage } from "./groups.ts";
-import { botConversation,botDetail,botSummary,mainBotView } from "./bots.ts";
+import { librarySkill,botConversation,botDetail,botSummary,mainBotView } from "./bots.ts";
 import { replyQuote } from "./reply-quote.ts";
 import { connectorDraft, connectorHistory, connectorView } from "./connectors.ts";
 import { conversationLogEntry } from "./conversation-log.ts";
@@ -163,6 +163,10 @@ const watchResults = z.array(z.union([
   ]));
 
 export const outputs: Record<string, ZodTypeAny> = {
+  "GET /shared-skills": z.array(librarySkill),
+  "POST /shared-skills": id,
+  "PATCH /shared-skills/:id": id,
+  "POST /shared-skills/:id/remove": id,
   "GET /main-bot": mainBotView,
   "PATCH /main-bot": mainBotView,
   "GET /groups": z.array(groupSummary),

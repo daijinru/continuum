@@ -1,5 +1,17 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "Bot library": "Bot 能力库",
+  "Shared skills": "共享技能",
+  "New shared skill": "新建共享技能",
+  "Save shared skill": "保存共享技能",
+  "Link skills in Bot settings. Changes apply to every linked Bot on its next run.": "在 Bot 的技能设置中引用。修改后，所有引用它的 Bot 将在下次执行时使用新版。",
+  "Linked Bots · {0}": "已关联 Bot · {0}",
+  "Delete {0} from the library and unlink it from every Bot?": "删除「{0}」并从所有关联的 Bot 中移除？",
+  "{0} linked": "{0} 个 Bot 引用",
+  "Shared": "共享",
+  "Link shared skill": "引用共享技能",
+  "Make a private copy": "转为私有副本",
+  "Create reusable skills in Settings → Bot library.": "可在「设置 → Bot 能力库」中创建共享技能。",
   "Source blocked by Bot settings": "Bot 已禁用此来源",
   "Assigned subscriptions only": "仅接收已分派的订阅",
   "{0} selected sources": "已选 {0} 个来源",

@@ -1,6 +1,11 @@
 import React, { useState } from "react";
 import { BookOpen, ChevronDown, Trash2 } from "lucide-react";
-import { skills, type Skill } from "../../../packages/contracts/src/bots.ts";
+import { Status, useData } from "./lib.tsx";
+import {
+  skills,
+  type Skill,
+  type LibrarySkill,
+} from "../../../packages/contracts/src/bots.ts";
 import { msg } from "./i18n.ts";
 
 export function checkedSkills(items: Skill[]) {
@@ -21,6 +26,7 @@ export function BotSkills({
   value: Skill[];
   change: (v: Skill[]) => void;
 }) {
+  const [open, setOpen] = useState(false);
   const [focus, select] = useState<number>();
   const presets = [
     [
@@ -50,6 +56,7 @@ export function BotSkills({
     <details
       className="bot-options"
       onToggle={(e) => {
+        setOpen(e.currentTarget.open);
         if (e.currentTarget.open)
           e.currentTarget.scrollIntoView({ block: "nearest" });
       }}
@@ -75,6 +82,7 @@ export function BotSkills({
                 onClick={() => select(focus === i ? undefined : i)}
               >
                 {s.name || msg("Custom skill")}
+                {s.shared && <small>{msg("Shared")}</small>}
                 <ChevronDown size={14} />
               </button>
               <label className="bot-auto">
@@ -96,7 +104,18 @@ export function BotSkills({
                 <Trash2 size={15} />
               </button>
             </div>
-            {focus === i && (
+            {focus === i && s.shared && (
+              <>
+                <p className="skill-preview">{s.instructions}</p>
+                <button
+                  type="button"
+                  onClick={() => update(i, { shared: undefined })}
+                >
+                  {msg("Make a private copy")}
+                </button>
+              </>
+            )}
+            {focus === i && !s.shared && (
               <>
                 <label>
                   {msg("Skill name")}
@@ -146,6 +165,15 @@ export function BotSkills({
             ))}
           </select>
         )}
+        {open && value.length < 8 && (
+          <SharedPicker
+            value={value}
+            add={(s) => {
+              select(value.length);
+              change([...value, s]);
+            }}
+          />
+        )}
         {!!value.length && (
           <small>
             {msg(
@@ -156,5 +184,53 @@ export function BotSkills({
         )}
       </div>
     </details>
+  );
+}
+
+function SharedPicker({
+  value,
+  add,
+}: {
+  value: Skill[];
+  add: (s: Skill) => void;
+}) {
+  const { data, error } = useData<LibrarySkill[]>("/shared-skills");
+  if (!data) return <Status error={error} />;
+  if (!data.length)
+    return (
+      <small>{msg("Create reusable skills in Settings → Bot library.")}</small>
+    );
+  return (
+    <select
+      aria-label={msg("Link shared skill")}
+      value=""
+      onChange={(e) => {
+        const s = data.find((x) => x.id === e.target.value);
+        if (s)
+          add({
+            name: s.name,
+            instructions: s.instructions,
+            enabled: true,
+            shared: { id: s.id, revision: s.revision },
+          });
+      }}
+    >
+      <option value="" disabled>
+        ＋ {msg("Link shared skill")}
+      </option>
+      {data.map((s) => (
+        <option
+          key={s.id}
+          value={s.id}
+          disabled={value.some(
+            (x) =>
+              x.name.toLowerCase() === s.name.toLowerCase() ||
+              x.shared?.id === s.id,
+          )}
+        >
+          {s.name}
+        </option>
+      ))}
+    </select>
   );
 }

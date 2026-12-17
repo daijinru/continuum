@@ -37,11 +37,26 @@ export function saveCapabilities(db: Store, id: string, patch: Capabilities) {
     );
   const next: Capabilities = { ...old };
   if (patch.skills !== undefined)
-    next.skills = patch.skills.map((s) => ({
-      name: redact(s.name),
-      instructions: redact(s.instructions),
-      enabled: s.enabled,
-    }));
+    next.skills = patch.skills.map((s) => {
+      if (s.shared) {
+        const row = db.one(
+          "SELECT name,instructions FROM shared_skills WHERE id=? AND revision=?",
+          s.shared.id,
+          s.shared.revision,
+        );
+        if (!row || row.name !== s.name || row.instructions !== s.instructions)
+          throw new Problem(
+            say("Shared skill changed. Refresh and try again."),
+            409,
+          );
+        return s;
+      }
+      return {
+        name: redact(s.name),
+        instructions: redact(s.instructions),
+        enabled: s.enabled,
+      };
+    });
   if (patch.access !== undefined) {
     if (JSON.stringify(patch.access) === JSON.stringify(defaultAccess))
       delete next.access;
