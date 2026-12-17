@@ -59,6 +59,11 @@ require("node:readline").createInterface({input:process.stdin}).on("line", line 
         send({method:"item/started",params:{...base,item:{id:"extra",type:"commandExecution",command:"ls"}}});
         return;
       }
+      if (fs.readFileSync("budget-scenario","utf8")==="growing") {
+        for (const totalTokens of [30000,30000,29000,60000])
+          send({method:"thread/tokenUsage/updated",params:{...base,tokenUsage:{total:{inputTokens:totalTokens-1,outputTokens:1,totalTokens}}}});
+        return;
+      }
       if (fs.readFileSync("budget-scenario","utf8")==="reader") {
         send({method:"thread/tokenUsage/updated",params:{...base,tokenUsage:{total:{inputTokens:69999,outputTokens:1,totalTokens:70000}}}});
         return;
@@ -83,7 +88,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line", line 
   } else if (method === "turn/steer" || method === "turn/interrupt") {
     fs.appendFileSync("budget-events",method+" "+(params.expectedTurnId||params.turnId)+";");
     send({id,result:{}});
-    if (method==="turn/steer" && fs.readFileSync("budget-scenario","utf8")==="reader")
+    if (method==="turn/steer" && ["reader","growing"].includes(fs.readFileSync("budget-scenario","utf8")))
       setTimeout(()=>send({method:"item/started",params:{...base,item:{id:"more",type:"commandExecution",command:"ls"}}}),50);
     if(method==="turn/interrupt") send({method:"turn/completed",params:{threadId:"thread",turn:{id:"turn",status:"interrupted"}}});
   } else send({id,result:{account:{},thread:{id:"thread"}}});
@@ -435,11 +440,12 @@ test("resumed developer turns enforce only the increment since the saved usage b
   }finally{codex.close();rmSync(root,{recursive:true,force:true});}
 });
 
-for (const recovery of [false,true]) test("stop extra exploration during "+(recovery?"automatic hand-in":"reader finish"),async t=>{
+for (const scenario of ["reader","growing","recovery"]) test("stop extra exploration during "+scenario,async t=>{
+  const recovery=scenario==="recovery";
   t.mock.property(process,"env",{...process.env});
   const root=mkdtempSync(join(tmpdir(),"ct-reader-"));
   installCodex(root);
-  writeFileSync(join(root,"budget-scenario"),recovery?"recovery":"reader");
+  writeFileSync(join(root,"budget-scenario"),scenario);
   process.env.PATH=root+":"+process.env.PATH;
   const { CodexAdapter }=await import("../packages/codex-adapter/src/index.ts");
   const codex=new CodexAdapter();

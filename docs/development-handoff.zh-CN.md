@@ -62,7 +62,7 @@ SQLite 由本机 API 单实例持有写连接。改执行链路时，核对同�
 
 [协作调度](../apps/api/src/bot-tasks.ts)只取同一次运行最近的公开进展，最多 480 字符。禁止把 Claude 草稿、推理、工具参数或返回值保存为阶段成果。
 
-[Codex](../packages/codex-adapter/src/index.ts) 为只读交卷预留 30%，其他工作预留 10%（最多 6.4 万）。交卷时拒绝新增托管检查，只读成员收到指令后再发起命令会中断。[Claude](../packages/claude-adapter/src/index.ts) 按每 3.6 万 token 一轮限制只读探索（1 到 12 轮），同时保留实时用量保护。到轮次上限算中断。用量分批上报，仍可能超出阈值。
+[Codex](../packages/codex-adapter/src/index.ts) 为只读交卷预留 30%，其他工作预留 10%（最多 6.4 万）。交卷时拒绝新增托管检查，只读成员收到指令后再发起命令会中断。[Claude](../packages/claude-adapter/src/index.ts) 只读默认每 3.6 万 token 一轮。独立审查有局部改动时可多一轮，超过两个文件、记录有省略、检查缺失或失败、返修后复核可多两轮，至少一轮，最多每 2.2 万一轮且不超过 12 轮。CLI 启动时确定上限，实时用量保护照常生效。Codex 只读步骤连续两次用量增幅较大时，会把交卷预留提高至最多 50%。到轮次上限算中断。用量分批上报，仍可能超出阈值。
 
 [自动补交](../apps/api/src/team-recovery.ts)在扣除复验预留后至少剩 4.8 万 token 时，在同一事务内登记并排队。每个团队仅一次，上限 6.4 万。调度视图保留原任务身份、阶段和目录互斥。前后两次都记账，只有补交后的正式回复参与验收。运行 `node --test tests/bots.test.ts tests/claude.test.ts` 验证。
 

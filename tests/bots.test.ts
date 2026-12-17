@@ -2583,6 +2583,7 @@ test("independent review gets scoped file pointers and distinguishes superseded 
   await f.restart();
   await f.api.worker.tick();
   const [note]=teamInput(f.runs[1]).previousResults;
+  assert.equal(f.runs[1].inspection,"gap");
   assert.deepEqual(note.paths,["src/result.ts"]);
   assert.equal(note.morePaths,true);
   assert.deepEqual(note.checks.map((c:any)=>c.status),["历史","旧通过","通过"]);
@@ -2590,4 +2591,14 @@ test("independent review gets scoped file pointers and distinguishes superseded 
   finish(f.runs[1],"验收结论：通过");
   await f.api.worker.tick();
   assert.equal(f.api.db.must("SELECT state FROM team_verifications").state,"missing");
+});
+
+for(const count of [1,4]) test("review effort follows completed artifacts with fresh tests: "+count,async t=>{
+  const f=await developmentTeam(t);
+  const dev=f.runs[0];
+  for(let i=0;i<count;i++) dev.emit({key:uid(),type:"file.changed",title:"edit",data:{path:i+".txt",status:"completed"}});
+  checkReceipt(dev,"tested",0);
+  finish(dev,"位置：other/irrelevant");
+  await f.api.worker.tick();
+  assert.equal(f.runs[1].inspection,count===1?"local":"broad");
 });
