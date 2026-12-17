@@ -94,7 +94,7 @@ Ask the repository agent to release, or run `pnpm harness release`. GitHub Actio
 
 - Main chat confirms both arrangements. A watch reports new matches, while a daily report arrives on schedule even if there are none. Failed reads are recorded separately.
 - **Check progress** reads existing records and preserves the composer draft. Use **Reply** under a delivery to change that assignment’s instructions. Replies quote the original message. Starting from an assignment quotes its title. Follow the quote to revisit the source, including after a reload.
-- Open **Inbox** directly from the sidebar between **Main chat** and **My assignments** to review pending requests.
+- Open **Inbox** at the bottom of the sidebar to review pending requests. Select **…** (More tools) beside **Settings** for Daily briefing, Activity, Run monitor, Permissions, and Memory manager.
 - **My assignments** shows schedules and history. **Daily briefing** collects deliveries and pending decisions. Expand **Related records** to trace a result.
 - **Run monitor** shows active, scheduled, paused, and decision-blocked assignments, plus CPU and resident memory for the service and its children. Open a linked run from the process details. Sampling runs while the monitor is visible.
 - Press ⌘K to focus the composer and ⌘↵ to send.
@@ -317,7 +317,7 @@ When a managed test or validation command is blocked before independent review, 
 
 Expand **Resume checks** in the main chat team card. Review the project and command. In **Settings → Authorized projects**, save matching check arguments or renew a spent one-time grant. Desktop checks still require separate local confirmation. Return to the card and select the check to spend the grant on that retry. Continuum preserves the original record and runs only that test. Cancellation and restart never trigger replay. Once all checks pass, the original reviewer can use the remaining budget for a read-only recheck if access is still valid. The new verdict appears in main chat.
 
-Open **Permissions** from the sidebar or Settings to review pending approvals, blocked checks, Bot folder access and project tests. Revoke a run or assignment grant to stop future automatic approvals. This leaves running commands and decisions already handed to the CLI unchanged.
+Open **Permissions** from More tools or Settings to review pending approvals, blocked checks, Bot folder access and project tests. Revoke a run or assignment grant to stop future automatic approvals. This leaves running commands and decisions already handed to the CLI unchanged.
 
 Managed Codex checks also support sandbox builds, type checks and lint, for example `pnpm run build` and `pnpm exec tsc --noEmit`. The final edit needs both passing tests and the saved check. Desktop authorization remains test-only. Inspect run details for shell commands, OS permissions or sign-in problems. Unknown commands never receive automatic approval.
 

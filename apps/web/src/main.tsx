@@ -4,10 +4,13 @@ import { useFonts } from "./fonts.ts";
 import { Permissions } from "./Permissions.tsx";
 import { AppearanceSettings } from "./AppearanceSettings.tsx";
 import { logPage, pageId } from "./conversation-log.ts";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  Ellipsis,
+  History,
   ShieldCheck,
+  WifiOff,
   PanelTop,
   BookOpen,
   Target,
@@ -35,37 +38,42 @@ import { Activity, Inbox, Run, Settings } from "./Inspect.tsx";
 import "./style.css";
 import "./bots.css";
 import "./details.css";
-const routes = [
-  ["chat", "Main chat", MessageCircle],
+const shortcuts = [
   ["inbox", "Inbox", Tray],
   ["goals", "My assignments", Target],
-  ["today", "Today", PanelTop],
-  ["activity", "Activity", Pulse],
+  ["settings", "Settings", Gear],
+] as const;
+const tools = [
+  ["today", "Daily briefing", PanelTop],
+  ["activity", "Activity", History],
   ["monitor", "Run monitor", Pulse],
   ["permissions", "Permissions", ShieldCheck],
-  ["settings", "Settings", Gear],
   ["memory", "Memory manager", BookOpen],
 ] as const;
+const routes = [["chat", "Main chat", MessageCircle], ...shortcuts, ...tools] as const;
+
 function App() {
+  const toolsMenu = useRef<HTMLDivElement>(null);
   const language = useLanguage();
   const switchLabel = language === "en" ? "Switch to Simplified Chinese" : "切换到英文";
   const [route, setRoute] = useState(location.hash.slice(1) || "chat"),
     [revision, setRev] = useState(0),
     [notice, setNotice] = useState(""),
-    [live, setLive] = useState(false),
+    [live, setLive] = useState<boolean>(),
     [details, showDetails]=useState(false),
     [menu, setMenu] = useState(false);
   const { preference, dark, chooseTheme } = useTheme();
   const fontSettings = useFonts();
   useEffect(() => {
     const esc = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMenu(false);
+      if (e.key === "Escape" && !toolsMenu.current?.matches(":popover-open")) setMenu(false);
     };
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
   }, []);
   useEffect(() => {
     const change = () => {
+      toolsMenu.current?.hidePopover();
       showDetails(false);
       setRoute(location.hash.slice(1) || "chat");
       setMenu(false);
@@ -113,6 +121,23 @@ function App() {
   const [page, id, conversationId] = route.split("/"),
     section = page === "goal" ? "goals" : page === "run" ? "activity" : page;
   const label = page==="groups" ? msg("Group chat") : page==="bots" ? "Bots" : msg(routes.find((r) => r[0] === section)?.[1] || "Local workspace");
+  const sidebarLink = ([key, title, Icon]: (typeof routes)[number]) => (
+    <a
+      key={key}
+      href={"#" + key}
+      aria-current={section === key ? "page" : undefined}
+      onClick={() => {
+        toolsMenu.current?.hidePopover();
+        setMenu(false);
+      }}
+    >
+      <Icon size={18} />
+      <span>
+        {msg(title)}
+        {key === "monitor" && live && <small>{msg("Local service online")}</small>}
+      </span>
+    </a>
+  );
   return (
     <AppCtx.Provider
       value={{
@@ -132,53 +157,26 @@ function App() {
           </a>
           <BotNavigation current={page==="bots"||page==="groups"?id:undefined} main={page==="chat"} />
           <div className="aside-bottom">
-          <nav>
-            {routes
-              .filter(([key]) => key === "inbox" || key === "goals")
-              .map(([key, title, Icon]) => (
-                <a
-                  className={section === key ? "active" : ""}
-                  aria-current={section === key ? "page" : undefined}
-                  href={"#" + key}
-                  key={key}
-                >
-                  <Icon size={18} />
-                  {msg(title)}
-                </a>
-              ))}
-          </nav>
-
-            <details className="secondary-nav">
-              <summary>{msg("More tools")}</summary>
-              <nav>
-                <a
-                  href="#today"
-                  aria-current={section === "today" ? "page" : undefined}
-                >
-                  <PanelTop size={16} />{msg("Today")}</a>
-                <a
-                  href="#activity"
-                  aria-current={section === "activity" ? "page" : undefined}
-                >
-                  <Pulse size={16} />{msg("Activity")}</a>
-              </nav>
-            </details>
             <nav>
-              <a href="#permissions" className={section==="permissions"?"active":""} aria-current={section==="permissions"?"page":undefined}>
-                <ShieldCheck size={18} />{msg("Permissions")}</a>
-              <a href="#memory" className={section === "memory" ? "active" : ""} aria-current={section === "memory" ? "page" : undefined}>
-                <BookOpen size={18} />{msg("Memory manager")}</a>
-              <a
-                className={section === "settings" ? "active" : ""}
-                href="#settings"
+              {shortcuts.map(sidebarLink)}
+              <button
+                type="button"
+                className="more-tools"
+                aria-label={msg("More tools")}
+                title={msg("More tools")}
+                popoverTarget="sidebar-tools"
               >
-                <Gear size={18} />{msg("Settings")}</a>
+                <Ellipsis size={19} />
+              </button>
+              <div id="sidebar-tools" ref={toolsMenu} popover="auto">
+                {tools.map(sidebarLink)}
+              </div>
             </nav>
-            <a className="connection" href="#monitor" aria-current={section === "monitor" ? "page" : undefined}>
-              <span className={"light " + (live ? "on" : "")} />
-              <span className="connection-copy">{msg("Run monitor")}<small>{live ? msg("Local service online") : msg("Connecting to local service")}</small>
-              </span>
-            </a>
+            {live === false && (
+              <div className="service-status" role="status">
+                <WifiOff size={15} />{msg("Connecting to local service")}
+              </div>
+            )}
           </div>
         </aside>
         {menu && (
@@ -237,7 +235,7 @@ function App() {
           <DetailsState.Provider value={details?showDetails:null}>
           <main key={page}>
             {page === "chat" ? (
-              <Conversation focus={id} live={live} />
+              <Conversation focus={id} live={!!live} />
             ) : page === "groups" && id ? (
               <GroupChat key={route} id={id} threadId={conversationId}/>
             ) : page === "bots" && id ? (

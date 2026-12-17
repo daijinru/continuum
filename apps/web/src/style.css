@@ -229,28 +229,81 @@ nav i {
   color: var(--accent);
   padding: 10px 12px;
 }
-.connection {
+.aside-bottom > nav {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.aside-bottom > nav > a:not([href="#settings"]) {
+  grid-column: 1 / -1;
+}
+.more-tools {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  width: 38px;
+  padding: 0;
+}
+.more-tools:hover,
+.more-tools:has(+ :popover-open),
+.more-tools:has(+ #sidebar-tools [aria-current]) {
+  color: var(--ink);
+  background: var(--soft);
+}
+#sidebar-tools {
+  width: 208px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 24px);
+  padding: 5px;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow: 0 12px 36px #0002, 0 2px 6px #0001;
+}
+@supports (position-area: top span-left) {
+  #sidebar-tools {
+    inset: auto;
+    position-area: top span-left;
+    width: max(208px, 100% - 11px);
+    justify-self: safe end;
+    margin: 5px 0;
+    max-height: calc(100% - 10px);
+  }
+}
+#sidebar-tools a {
+  color: var(--ink);
+  font-weight: 500;
+}
+#sidebar-tools a[aria-current] {
+  background: var(--soft);
+  box-shadow: none;
+}
+#sidebar-tools small {
+  display: block;
+  font-weight: 400;
+}
+#sidebar-tools a[href="#permissions"] {
+  margin-top: 9px;
+  position: relative;
+}
+#sidebar-tools a[href="#permissions"]::before {
+  content: "";
+  position: absolute;
+  inset: -5px 6px auto;
+  border-top: 1px solid var(--rule);
+}
+.service-status {
   display: flex;
   align-items: center;
   gap: 9px;
-  border-top: 1px solid var(--line);
-  padding: 16px 12px 0;
-  margin-top: 12px;
+  padding: 8px 10px 0;
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: .8rem;
 }
-.connection-copy { color: var(--ink); }
-.connection-copy small { display: block; color: var(--muted); }
-.light,
 .dot {
   height: 7px;
   width: 7px;
   border-radius: 50%;
   background: var(--muted);
   display: inline-block;
-}
-.on {
-  background: var(--ink);
 }
 .surface {
   min-width: 0;
@@ -1501,11 +1554,6 @@ dialog::backdrop {
   padding: 2px 0;
   color: var(--ink);
 }
-.secondary-nav summary {
-  cursor: pointer;
-  padding: 10px;
-  color: var(--muted);
-}
 .delivery {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -2208,6 +2256,7 @@ dialog::backdrop {
   nav a {
     min-height: 44px;
   }
+  .more-tools { width: 44px; }
   .compose-entry .send-btn {
     width: 44px;
     height: 44px;
