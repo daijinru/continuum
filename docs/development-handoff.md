@@ -98,3 +98,5 @@ Build with `pnpm build`, then run `pnpm test:e2e graphite.spec.ts conversation-s
 An executor’s final reply can deliver ordinary work. Inspect its report, artifact, or linked run to verify specific claims. For a watch, evaluate both the agreed notification policy and whether each message was worth opening. Observe the same watch over five workdays and record useful messages, duplicates, omissions, and occasions that required a manual progress check.
 
 When handing off work, state the user problem and point to the relevant implementation and tests. For supported sources, schedules, and delivery channels, see the [two-assignment example](../README.md#try-two-assignments).
+
+Independent review and repair share bounded project-relative file pointers from completed edit events. Receipt numbers identify recorded checks. Earlier attempts and passes before later edits do not establish coverage. Reviewers must verify the original sources and gaps independently.
