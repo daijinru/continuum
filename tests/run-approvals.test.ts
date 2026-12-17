@@ -390,6 +390,17 @@ test("Codex bounds retained output for teams and solo runs without changing the 
     assert.equal(resume.params.dynamicTools,undefined);
     assert.equal(bot.params.approvalPolicy,"never");
     assert.deepEqual(bot.params.dynamicTools.map((tool:any)=>tool.name),["continuum_check","continuum_read"]);
+    for(const [batchRead,checks] of [[false,true],[true,false],[false,false]]){
+      await codex.start({...solo,id:uid(),folders:[{path:root,writable:true}],
+        tools:{batchRead,checks,claudeFiles:false,claudeSearch:false}});
+      const [start,request]=readFileSync(join(root,"policies"),"utf8").trim().split("\n").slice(-2).map(line=>JSON.parse(line));
+      const tools=(start.params.dynamicTools??[]).map((t:{name:string})=>t.name);
+      assert.equal(tools.includes("continuum_read"),batchRead);
+      assert.equal(tools.includes("continuum_check"),checks);
+      assert.equal(request.params.input[0].text.includes("continuum_check"),checks);
+      assert.equal(request.params.input[0].text.includes("continuum_read"),batchRead);
+      assert.equal(request.params.approvalPolicy,"never");
+    }
   } finally {
     codex.close();
     rmSync(root, { recursive: true, force: true });

@@ -517,3 +517,9 @@ dialog.bot-conversation-dialog {
 .cap-fields .bot-auto input:checked::before {transform:translateX(14px)}
 .cap-fields .bot-auto input {border-radius:20px}
 .cap-fields select {width:100%}
+
+.bot-permission {border-bottom:1px solid var(--rule);padding:8px 0 14px}
+.bot-permission small {display:block;margin-top:3px;font-weight:400}
+.bot-permission:has(:disabled) {opacity:.56;cursor:default}
+.bot-permission input:disabled {cursor:default}
+.bot-fields .cap-fields .bot-auto input[type=checkbox] {width:36px;height:22px;padding:3px;border:0;border-radius:20px}

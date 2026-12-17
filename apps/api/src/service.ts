@@ -5,7 +5,7 @@ import { requiredTest } from "./project-checks.ts";
 import { mainBot } from "./main-bot.ts";
 import { botFolders, checkDestination, runFolders } from "./bot-folders.ts";
 import { handoff, pendingPlan } from "./bot-tasks.ts";
-import { goalBot,skillInstructions } from "./bot-capabilities.ts";
+import { checksAllowed, goalAccess, goalBot,skillInstructions } from "./bot-capabilities.ts";
 import { botInstruction } from "./bots.ts";
 import { checkBotLimit } from "./bot-budget.ts";
 import { memoryInstruction } from "./chat-memory.ts";
@@ -443,10 +443,12 @@ export class Service {
           context.teamStep=followup.teamStep;
           context.instruction+="\n"+followup.guidance;
         }
+        const access=goalAccess(db,goal.id);
+        context.tools={batchRead:access.batchRead,checks:access.checks,claudeFiles:access.claudeFiles,claudeSearch:access.claudeSearch};
         try {
           context.folders = runFolders(db,goal.id,db.runWorkspace(run.id));
           // Only narrow permissions after validating the full folder snapshot.
-          if (followup?.readOnly || db.one("SELECT 1 FROM bot_task_reads WHERE task_key=?", key)) {
+          if (access.readOnly || (run.provider==="claude"&&!access.claudeFiles) || followup?.readOnly || db.one("SELECT 1 FROM bot_task_reads WHERE task_key=?", key)) {
             context.folders = (context.folders ?? [{ path: context.workspace }])
               .map(({ path }) => ({ path, writable: false }));
           }
@@ -455,8 +457,18 @@ export class Service {
           db.run("INSERT INTO bot_blocks VALUES(?)",run.id);
           return {run,context,blocked:error.message};
         }
+        if(run.provider==="codex"){
+          const test=requiredTest(db,key,db.runWorkspace(run.id));
+          if(test && !checksAllowed(db,goal.id,test.desktop)){
+            db.run("INSERT INTO bot_blocks VALUES(?)",run.id);
+            return {run,context,blocked:say("Bot permissions prevent the required check. Review Tools and permissions.")};
+          }
+          if(test && context.folders?.some(f=>f.path===context.workspace && f.writable)){
+            context.requiredTest={...test,authorize:(path,launch)=>
+              !this.closed && checksAllowed(db,goal.id,test.desktop)?test.authorize(path,launch):undefined};
+          }
+        }
         if (run.provider==="codex" && context.folders?.some(f=>f.path===context.workspace && f.writable)) {
-          context.requiredTest=requiredTest(db,key,db.runWorkspace(run.id));
           if (context.teamStep === "work") {
             const previous = db.one(`SELECT r.id FROM team_corrections x JOIN team_verifications v USING(root)
               JOIN agent_runs r ON r.key=v.developer WHERE x.repair=?`,key)?.id;

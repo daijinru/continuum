@@ -1048,3 +1048,34 @@ test("a Bot skill can be customized, disabled and removed without changing Main 
  await expect(page.getByLabel("添加技能")).toBeVisible();
  await expect(page.getByLabel("启用技能 测试设计")).toHaveCount(0);
 });
+
+test("tool limits persist and settings only show controls for the current CLI",async({page},info)=>{
+ await page.goto("/#chat");
+ const button=(name:string)=>page.getByRole("button",{name,exact:true});
+ const checkbox=(name:string)=>page.getByRole("checkbox",{name,exact:true});
+ await button("新建 Bot").click();
+ await page.getByLabel("Bot 名称").fill("只读助手");
+ const access=()=>page.getByText("工具与权限",{exact:true}).click();
+ await access();
+ await checkbox("强制只读").check();
+ await expect(checkbox("托管检查")).toBeDisabled();
+ await checkbox("批量读取").uncheck();
+ await page.getByRole("radio",{name:"Claude Code"}).check();
+ await expect(checkbox("托管检查")).toHaveCount(0);
+ await checkbox("Claude 文件工具").uncheck();
+ await expect(checkbox("文件搜索")).toBeDisabled();
+ await button("创建 Bot").click();
+ await expect(page.getByPlaceholder("发消息给 只读助手")).toBeVisible();
+ await page.reload();
+ await button("编辑 Bot").click();
+ await access();
+ await expect(checkbox("Claude 文件工具")).not.toBeChecked();
+ await expect(checkbox("强制只读")).toBeChecked();
+ await page.getByRole("radio",{name:"Codex"}).check();
+ await expect(checkbox("批量读取")).not.toBeChecked();
+ await checkbox("强制只读").uncheck();
+ await checkbox("已授权的桌面测试").uncheck();
+ await page.screenshot({path:info.outputPath("tools.png")});
+ await button("保存设置").click();
+ await expect(page.getByRole("dialog")).toHaveCount(0);
+});

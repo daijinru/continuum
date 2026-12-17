@@ -1,4 +1,6 @@
 export const chinese = {
+  "This Bot is read-only. Choose a developer with write access.": "这位 Bot 设为只读，请选择有写入权限的开发成员。",
+  "Bot permissions prevent the required check. Review Tools and permissions.": "Bot 权限不允许执行必需的验收，请检查「工具与权限」。",
   "The group changed. Refresh before sending again.": "群聊已更新，请刷新后重新发送。",
   "Choose a current group member. Only opted-in members can be assigned automatically.": "请用 @ 指定群成员。只有开启自动接单的成员可由主 Bot 分派。",
   "Earlier group messages for reference only:": "以下是此前的群消息，仅供参考。",

@@ -107,6 +107,9 @@ if(input.includes("直接补交一次")) {
   assert.equal(arg("--tools"),"");
   assert.equal(arg("--permission-mode"),"dontAsk");
   assert(input.includes("整理完成"));
+} else if(input.includes("no-tools-probe") || input.includes("no-search-probe")){
+  assert.equal(arg("--tools"),input.includes("no-tools-probe")?"":"Read");
+  assert.equal(arg("--permission-mode"),"dontAsk");
 } else if (input.includes("folder-probe")) {
   assert(input.includes("大文件按行分段"));
   assert.equal(require("node:path").basename(process.cwd()),"source");
@@ -497,4 +500,18 @@ test("solo Claude assignments stop at the next tool cycle with a visible warning
   const log=db.all("SELECT title FROM raw_events WHERE run_id=? ORDER BY seq",run.id);
   assert.match(JSON.stringify(log),/75%.*本轮预算已用完/);
   assert.equal(db.all("SELECT * FROM team_recoveries").length,0);
+});
+
+test("Bot file and search limits reach the Claude subprocess",async t=>{
+ const {send,worker,db}=await fixture(t);
+ for(const claudeFiles of [false,true]){
+ const name=claudeFiles?"SearchOff":"FilesOff";
+ const res=await send({name,role:claudeFiles?"no-search-probe":"no-tools-probe",provider:"claude",access:{claudeFiles,claudeSearch:false,readOnly:claudeFiles}},"/bots");
+ assert.equal(res.statusCode,200);
+ const key=uid();
+ await send({key,text:"check"},"/bots/"+res.json().data+"/messages");
+ await worker.tick();
+ await until(()=>!!db.one("SELECT 1 FROM agent_runs WHERE key=? AND finished IS NOT NULL",key));
+ assert.equal(db.must("SELECT status FROM agent_runs WHERE key=?",key).status,"succeeded");
+ }
 });

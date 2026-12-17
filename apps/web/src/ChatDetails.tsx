@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import type { VirtuosoHandle } from "react-virtuoso";
 import type { Bot, BotDetail } from "../../../packages/contracts/src/bots.ts";
+import { accessSummary } from "./BotAccess.tsx";
 import { messagePreview } from "./team-summary.ts";
 import { msg } from "./i18n.ts";
 import {
@@ -194,6 +195,9 @@ function Controls({ bot, members, edit }: Props) {
           ? msg("Available for automatic assignment")
           : msg("Mention only")}
       </small>
+      <h3>{msg("Tools and permissions")}</h3>
+      <p>{accessSummary(bot.provider,bot.access)}</p>
+      <small>{msg("Skills")} · {msg("{0} enabled",bot.skills?.filter(s=>s.enabled).length??0)}</small>
       <h3>{msg("Working folders")}</h3>
       {bot.folders.length ? (
         bot.folders.map((f) => (
@@ -202,7 +206,8 @@ function Controls({ bot, members, edit }: Props) {
             <div>
               {f.path}
               <small>
-                {f.writable ? msg("Read and write") : msg("Read only")}
+                {bot.provider==="claude" && bot.access?.claudeFiles===false?msg("No file tools"):
+                  f.writable&&!bot.access?.readOnly ? msg("Read and write") : msg("Read only")}
               </small>
             </div>
           </div>

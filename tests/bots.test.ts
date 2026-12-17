@@ -2851,3 +2851,51 @@ test("Main Bot skills apply to chat and its own work without leaking custom skil
  assert.match(f.runs[0].instruction,/main-only/);
  assert.doesNotMatch(f.runs[0].instruction,/other-only/);
 });
+
+test("Bot tool restrictions narrow existing writable chats on the next run and do not affect other Bots",async t=>{
+ const f=await fixture(t);
+ const path=realpathSync(mkdtempSync(join(f.api.db.home,"sandbox-")));
+ const config={...profile,provider:"codex",folders:[{path,writable:true}]};
+ const id=await f.request("/bots",config);
+ const other=await f.request("/bots",{...config,name:"另一个"});
+ async function run(target:string){
+ await f.request("/bots/"+target+"/messages",{key:uid(),text:"检查"});
+ await f.api.worker.tick();
+ const c=f.runs.at(-1)!;finish(c);
+ return c;
+ }
+ assert.equal(workspacePolicy(await run(id)).type,"workspaceWrite");
+ await f.request("/bots/"+id,{...config,access:{readOnly:true,batchRead:false,checks:false}},"PATCH");
+ await f.restart();
+ const c=await run(id);
+ assert.ok(!c.thread);
+ assert.equal(workspacePolicy(c).type,"readOnly");
+ assert.equal(c.tools?.checks,false);
+ assert.equal(c.tools?.batchRead,false);
+ assert.equal(workspacePolicy(await run(other)).type,"workspaceWrite");
+ assert.equal((await f.request("/bots/"+id)).folders[0].writable,true);
+ await f.request("/bots/"+id,{...config,access:{shell:true}},"PATCH",422);
+});
+test("turning off checks revokes a previously offered retry and invalidates the live test authorization",async t=>{
+ const {createHash}=await import("node:crypto");
+ const argv=["pnpm","test","isolated"];
+ const f=await developmentTeam(t,false,{argv,once:false});
+ const dev=f.runs[0], command=JSON.stringify(argv);
+ const authorize=dev.requiredTest!.authorize;
+ assert.ok(authorize(dev.workspace));
+ dev.emit({key:"blocked",type:"team.activity",title:"denied",data:{
+   command,managedCheck:true,passed:false,blocked:true,exitCode:1,checkType:"test",
+   requiredId:dev.requiredTest!.id,checkId:createHash("sha256").update(command).digest("hex"),
+ }});
+ finish(dev,"ready");
+ await f.api.worker.tick();
+ const card=async()=>(await f.request("/conversation")).find((m:any)=>m.team);
+ const ack=await card(), check=ack.verification.recovery.checks[0];
+ const id=f.api.db.must("SELECT id FROM bots WHERE name='Dev'").id;
+ await f.request("/bots/"+id,{...profile,name:"Dev",provider:"codex",automatic:true,
+   folders:[{path:dev.workspace,writable:true}],access:{checks:false}},"PATCH");
+ assert.equal(authorize(dev.workspace),undefined);
+ assert.equal((await card()).verification.recovery.checks[0].grant,undefined);
+ await f.request("/goals/"+ack.teamRoot+"/retry-check",{grant:check.grant,source:check.source,last:null},undefined,409);
+ assert.equal(f.api.db.all("SELECT * FROM check_retries").length,0);
+});

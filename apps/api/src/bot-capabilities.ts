@@ -1,5 +1,6 @@
 import {
   capabilities,
+  defaultAccess,
   type Capabilities,
 } from "../../../packages/contracts/src/bots.ts";
 import { redact } from "../../../packages/agent-core/src/index.ts";
@@ -23,6 +24,11 @@ export function saveCapabilities(db: Store, id: string, patch: Capabilities) {
       instructions: redact(s.instructions),
       enabled: s.enabled,
     }));
+  if (patch.access !== undefined) {
+    if (JSON.stringify(patch.access) === JSON.stringify(defaultAccess))
+      delete next.access;
+    else next.access = patch.access;
+  }
   if (!next.skills?.length) delete next.skills;
   if (JSON.stringify(old) === JSON.stringify(next)) return;
   db.run(
@@ -39,6 +45,16 @@ export function goalBot(db: Store, goal: string) {
     LEFT JOIN bot_capabilities c USING(bot_id) WHERE b.goal_id=?`,
     goal,
   );
+}
+
+export function goalAccess(db: Store, goal: string) {
+  const bot = goalBot(db, goal);
+  return (bot && botCapabilities(db, bot.bot_id).access) ?? defaultAccess;
+}
+
+export function checksAllowed(db: Store, goal: string, desktop = false) {
+  const access = goalAccess(db, goal);
+  return !access.readOnly && access.checks && (!desktop || access.desktop);
 }
 
 export function skillInstructions(db: Store, id: string) {

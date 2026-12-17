@@ -9,6 +9,7 @@ import { reserveCorrection } from "./team-correction.ts";
 import { assess, checkEvidence, requiredCheckProgress, reviewDecision, reviewGuide, saveVerdict } from "./team-verification.ts";
 import { maxTeamSize, type TeamStep } from "./main-model.ts";
 import { botFolders, canWriteTeamProject, checkDestination } from "./bot-folders.ts";
+import { botCapabilities } from "./bot-capabilities.ts";
 import { mentionedBot } from "./bots.ts";
 import { now, uid, Problem, type Store, type Row } from "./db.ts";
 import { say } from "./language.ts";
@@ -58,7 +59,10 @@ export function queuePlan(
       undefined,
       bot,
     );
-    let reader = readOnly === true || (folders.length > 0 && folders.every(f => !f.writable));
+    const access=botCapabilities(db,bot.id).access;
+    const restricted=access?.readOnly || (bot.provider==="claude" && access?.claudeFiles===false);
+    if(restricted && steps[i].development)throw new Problem(say("This Bot is read-only. Choose a developer with write access."));
+    let reader = !!restricted || readOnly === true || (folders.length > 0 && folders.every(f => !f.writable));
     if (team?.projectOnly && project) {
       // An explicit one-off grant can replace the location, never override
       // a read-only binding or grant writes to an unconfigured Bot.
