@@ -108,6 +108,7 @@ if(input.includes("直接补交一次")) {
   assert.equal(arg("--permission-mode"),"dontAsk");
   assert(input.includes("整理完成"));
 } else if (input.includes("folder-probe")) {
+  assert(input.includes("大文件按行分段"));
   assert.equal(require("node:path").basename(process.cwd()),"source");
   assert.equal(arg("--add-dir"),require("node:path").resolve(process.cwd(),"../extra folder"));
   assert.equal(arg("--tools"),"Read,Glob,Grep");

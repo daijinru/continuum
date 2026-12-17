@@ -229,7 +229,7 @@ function userMessage(c: Context) {
       type: "text",
       text:
         c.instruction +
-        (c.runBudget ? "\n本轮预算 "+c.runBudget+" tokens（含缓存输入）。合并查阅，预留验证和交付用量，未完成时说明进度、证据和下一步。" : "") +
+        (c.runBudget ? "\n本轮预算 "+c.runBudget+" tokens（含缓存输入）。先检索定位，合并独立查阅，大文件按行分段。续聊或压缩后核对已有成果，只补缺口。预留验证和交付用量，未完成时说明进度、证据和下一步。" : "") +
         "\n\n仅使用当前目录内的文件工具。若无法完成，请说明限制。若需要用户补充资料才能继续，末尾另起一行写「待补充：」和具体问题。",
     },
     ...(c.imageUrls ?? []).map((url) => {

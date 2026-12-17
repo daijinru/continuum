@@ -324,3 +324,5 @@ Managed Codex checks also support sandbox builds, type checks and lint, for exam
 A new explicit team assignment requires a team. If planning omits the team, Main Bot can retry once with eligible members. If the project excludes them, check folder permissions or explicitly select the one-assignment project option before sending again.
 
 Solo assignments and Bot chat runs have per-invocation thresholds of 160k, 520k or 960k tokens for light, standard or deep work. Read-only folder bindings use 160k, 200k or 240k. Team limits take precedence. Cached input counts. Usage arrives in batches, so the final cost can exceed a threshold. Codex gets a finish reminder and Claude Code stops on the next tool cycle. Review progress before resuming.
+
+New Codex work threads can read bounded project excerpts with continuum_read. Writable solo runs use the same tool-output and compaction settings as team developers. Managed commands are available only with a fixed writable sandbox. Other threads keep native approvals. A resumed thread keeps its original tools. Claude Code receives focused reading guidance and manages its own context.
