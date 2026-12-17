@@ -421,7 +421,7 @@ test("a repair receives the verification steer before the normal threshold witho
   }
 });
 
-test("resumed developer turns enforce only the increment since the saved usage baseline",async t=>{
+for (const solo of [true,false]) test("resumed "+(solo?"solo":"developer")+" turns enforce only the increment since the saved usage baseline",async t=>{
   t.mock.property(process,"env",{...process.env});
   const root=mkdtempSync(join(tmpdir(),"ct-followup-"));
   installCodex(root);
@@ -431,11 +431,11 @@ test("resumed developer turns enforce only the increment since the saved usage b
   const codex=new CodexAdapter();
   const events:string[]=[];
   try {
-    await codex.start({id:uid(),workspace:root,teamStep:"work",teamBudget:40,thread:"thread",threadBaseline:60,
+    await codex.start({id:uid(),workspace:root,...(solo?{runBudget:40}:{teamStep:"work" as const,teamBudget:40}),thread:"thread",threadBaseline:60,
       folders:[{path:root,writable:true}],instruction:"follow up",reference(){},
       emit(e){events.push(e.type+":"+e.title);}});
     await until(()=>events.some(e=>e.startsWith("run.interrupted")));
-    assert.match(events.join(" "),/75%.*已达到本步协作预算/);
+    assert.match(events.join(" "),solo?/75%.*本轮预算已用完/:/75%.*已达到本步协作预算/);
     assert.equal(readFileSync(join(root,"budget-events"),"utf8"),"turn/steer turn;turn/interrupt turn;");
   }finally{codex.close();rmSync(root,{recursive:true,force:true});}
 });

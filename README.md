@@ -322,3 +322,5 @@ Open **Permissions** from the sidebar or Settings to review pending approvals, b
 Managed Codex checks also support sandbox builds, type checks and lint, for example `pnpm run build` and `pnpm exec tsc --noEmit`. The final edit needs both passing tests and the saved check. Desktop authorization remains test-only. Inspect run details for shell commands, OS permissions or sign-in problems. Unknown commands never receive automatic approval.
 
 A new explicit team assignment requires a team. If planning omits the team, Main Bot can retry once with eligible members. If the project excludes them, check folder permissions or explicitly select the one-assignment project option before sending again.
+
+Solo assignments and Bot chat runs have per-invocation thresholds of 160k, 520k or 960k tokens for light, standard or deep work. Read-only folder bindings use 160k, 200k or 240k. Team limits take precedence. Cached input counts. Usage arrives in batches, so the final cost can exceed a threshold. Codex gets a finish reminder and Claude Code stops on the next tool cycle. Review progress before resuming.

@@ -77,6 +77,7 @@ export type Context = {
   model?: string;
   folders?: {path:string; writable:boolean}[];
   managedCommission?: boolean;
+  runBudget?: number;
   teamBudget?: number;
   inspection?: "local" | "broad" | "gap";
   teamRecovery?: boolean;

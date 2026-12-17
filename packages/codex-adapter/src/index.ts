@@ -80,6 +80,7 @@ type Session = {
   testing?: boolean;
   budgetState?: "warned" | "finishing" | "stopping";
   stopExploration?: boolean;
+  estimatedBaseline?: number;
   readerUsage?: { spent: number; delta: number };
   delivered?: boolean;
   c: Context;
@@ -185,6 +186,7 @@ export class CodexAdapter implements AgentAdapter {
       c.reference(result.thread.id);
       if (c.requiredTest?.captureBaseline) await s.checks?.baseline();
       const instruction = [c.instruction];
+      if (c.runBudget) instruction.push("本轮预算 "+c.runBudget+" tokens（含缓存输入）。预留验证和交付用量，未完成时说明进度、证据和下一步。");
       if (s.checks && c.projectDevelopment !== false) instruction.push(
         "先一次检索定位。已知路径优先用 continuum_read 一次查多个文件与测试（slices 最多 8 项，find 传字面词数组或用 start/end 行号），只补缺口。" +
         "测试、类型检查与构建使用 continuum_check，前台命令直接传 argv。" +
@@ -504,35 +506,43 @@ export class CodexAdapter implements AgentAdapter {
         });
       // Resumed threads report cumulative tokens. Charge the same delta as
       // the persistent usage ledger, including cached input.
-      const spent = u ? u.totalTokens - (c.threadBaseline ?? 0) : 0;
-      if (u && c.teamBudget && s.turn && turnId === s.turn && !s.delivered &&
+      const budget = c.teamBudget ?? c.runBudget;
+      const working = c.teamStep === "work" || !!c.runBudget;
+      // Old threads may have no stored usage. Estimate only for the guard,
+      // never write inferred per-run charges into the ledger.
+      if (c.runBudget && c.thread && c.threadBaseline == null && s.turn && turnId===s.turn &&
+          Number.isSafeInteger(u?.totalTokens) && Number.isSafeInteger(tokenUsage.last?.totalTokens) &&
+          tokenUsage.last.totalTokens > 0 && u.totalTokens >= tokenUsage.last.totalTokens)
+        s.estimatedBaseline ??= u.totalTokens - tokenUsage.last.totalTokens;
+      const spent = u ? u.totalTokens - (c.threadBaseline ?? s.estimatedBaseline ?? 0) : 0;
+      if (u && budget && s.turn && turnId === s.turn && !s.delivered &&
           Number.isSafeInteger(u.totalTokens) && s.budgetState !== "stopping") {
-        const reader = c.teamStep === "work" && c.folders?.every(f=>!f.writable);
+        const reader = working && c.folders?.every(f=>!f.writable);
         // Two consecutive expensive updates can leave too little room for
         // another tool cycle and the verdict. Ignore replays and regressions.
-        let reserve = reader ? c.teamBudget * 0.3 : Math.min(64_000, c.teamBudget * 0.1);
+        let reserve = reader ? budget * 0.3 : Math.min(64_000, budget * 0.1);
         if (reader && spent > (s.readerUsage?.spent ?? 0)) {
           const delta = spent - (s.readerUsage?.spent ?? 0);
           if (s.readerUsage)
-            reserve = Math.max(reserve, Math.min(c.teamBudget * 0.5, 2 * Math.min(delta, s.readerUsage.delta)));
+            reserve = Math.max(reserve, Math.min(budget * 0.5, 2 * Math.min(delta, s.readerUsage.delta)));
           s.readerUsage = { spent, delta };
         }
-        if (spent >= c.teamBudget) {
+        if (spent >= budget) {
           s.budgetState = "stopping";
           void this.interrupt(c.id).catch(() => s.rpc.close());
-        } else if (c.teamStep === "work" && s.budgetState !== "finishing" && spent >= c.teamBudget - reserve) {
+        } else if (working && s.budgetState !== "finishing" && spent >= budget - reserve) {
           s.budgetState = "finishing";
           c.emit({key:"finish",type:"team.activity",title:"已预留交卷用量，正在整理证据与缺口"});
           void s.rpc.call("turn/steer", {threadId:s.thread,expectedTurnId:s.turn,
             input:[{type:"text",text:"现在直接按原格式交卷。停止工具调用，列明已核实依据和未验证项，证据不足不得通过。",text_elements:[]}]})
             .then(()=>{ if (reader) s.stopExploration = true; })
             .catch(()=>{ /* The final answer may already be in flight. */ });
-        } else if (!s.budgetState && spent >= c.teamBudget - (c.validationBudget ?? c.teamBudget * 0.25)) {
+        } else if (!s.budgetState && spent >= budget - (c.validationBudget ?? budget * 0.25)) {
           s.budgetState = "warned";
           c.emit({key:"budget-warning",type:"team.activity",title:c.validationBudget ? "已进入预留验证阶段，正在收尾检查" : "已使用至少 75% 的步骤预算，正在收尾验证"});
           void s.rpc.call("turn/steer", {threadId:s.thread,expectedTurnId:s.turn,
             input:[{type:"text",text:c.validationBudget
-              ? "本步剩余 "+(c.teamBudget-spent)+" tokens，已进入预留验证阶段。停止扩展范围，优先运行定向测试和类型检查，只修复新增失败，及时交付结果与未完成项。"
+              ? "本步剩余 "+(budget-spent)+" tokens，已进入预留验证阶段。停止扩展范围，优先运行定向测试和类型检查，只修复新增失败，及时交付结果与未完成项。"
               : "Continuum 预算提醒：本步剩余不超过四分之一。请集中完成必要检查并及时交付证据，明确未验证项，不扩展范围。",text_elements:[]}]})
             .catch(() => { /* A completed turn cannot be steered. */ });
         }
@@ -590,7 +600,7 @@ export class CodexAdapter implements AgentAdapter {
           type: s.budgetState === "stopping" ? "run.interrupted" : type,
           title: s.budgetState === "stopping" ? (s.stopExploration
             ? "只读探索已停止，尚未交卷"
-            : "已达到本步协作预算，Codex 已停止，验证尚未完成") : redact(
+            : c.runBudget ? "本轮预算已用完，Codex 已停止。请核对进度后继续。" : "已达到本步协作预算，Codex 已停止，验证尚未完成") : redact(
             turn.error?.message ||
               {
                 completed: "本轮执行完成",
