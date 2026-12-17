@@ -1,3 +1,4 @@
+import { botCapabilities,saveCapabilities } from "./bot-capabilities.ts";
 import {
   botFolders,
   saveFolders,
@@ -22,6 +23,7 @@ export function mainBotView(s: Service) {
   }));
   return {
     ...botUsage(s.db, id),
+    ...botCapabilities(s.db,id),
     id,
     role,
     memory,
@@ -43,10 +45,11 @@ export function updateSettings(s: Service, patch: Row) {
 }
 
 export function saveMainBot(s: Service, body: unknown) {
-  const { role, memory, folders, dailyRuns, dailyTokens, provider } =
-    mainBotInput.parse(body);
+  const profile=mainBotInput.parse(body);
+  const { role, memory, folders, dailyRuns, dailyTokens, provider } = profile;
   return s.db.tx(() => {
     const { id } = mainBot(s.db);
+    saveCapabilities(s.db,id,profile);
     if (folders) saveFolders(s.db, id, provider, folders);
     else validateFolderAccess(provider, botFolders(s.db, id));
     if (dailyRuns !== undefined || dailyTokens !== undefined) {

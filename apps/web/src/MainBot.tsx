@@ -1,3 +1,4 @@
+import { BotSkills, checkedSkills } from "./BotSkills.tsx";
 import React, { useState } from "react";
 import { BotFolders } from "./BotFolders.tsx";
 import { BotActions, DailyLimits } from "./BotSettings.tsx";
@@ -14,6 +15,7 @@ function Settings({ close }: { close: () => void }) {
 }
 
 function Editor({ bot, close }: { bot: MainBot; close: () => void }) {
+  const [skills,setSkills]=useState(bot.skills??[]);
   const [folders, setFolders] = useState(bot.folders);
   const [provider, setProvider] = useState<string>(bot.provider);
   return (
@@ -23,6 +25,7 @@ function Editor({ bot, close }: { bot: MainBot; close: () => void }) {
           "/main-bot",
           {
             ...Object.fromEntries(f),
+            skills: checkedSkills(skills),
             folders,
             dailyRuns: Number(f.get("dailyRuns")),
             dailyTokens: Number(f.get("dailyTokens")),
@@ -69,6 +72,7 @@ function Editor({ bot, close }: { bot: MainBot; close: () => void }) {
           </label>
           <MainExecutor provider={provider} onChange={setProvider} />
         </section>
+        <BotSkills value={skills} change={setSkills}/>
         <BotFolders
           folders={folders}
           change={setFolders}

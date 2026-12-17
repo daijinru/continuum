@@ -1,3 +1,4 @@
+import { botCapabilities,saveCapabilities } from "./bot-capabilities.ts";
 import { conversation, newConversation } from "./bot-conversations.ts";
 import { botUsage, saveLimits } from "./bot-budget.ts";
 import { botFolders, saveFolders } from "./bot-folders.ts";
@@ -27,6 +28,7 @@ export function listBots(db: Store) {
 }
 
 export function saveBot(db: Store, body: unknown, id?: string) {
+  const profile=botProfile.parse(body);
   const {
     name,
     avatar,
@@ -37,7 +39,7 @@ export function saveBot(db: Store, body: unknown, id?: string) {
     automatic,
     dailyRuns,
     dailyTokens,
-  } = botProfile.parse(body);
+  } = profile;
   if (db.one("SELECT 1 FROM bots WHERE name=? AND id<>?", name, id ?? ""))
     throw new Problem(say("Choose a different Bot name."), 409);
   if (id) {
@@ -111,6 +113,7 @@ export function saveBot(db: Store, body: unknown, id?: string) {
     saveFolders(db, id, provider, folders);
     newConversation(db, id, id);
   }
+  saveCapabilities(db,id,profile);
   saveLimits(db, id, dailyRuns, dailyTokens);
   db.run(
     "INSERT INTO bot_avatars VALUES(?,?) ON CONFLICT(bot_id) DO UPDATE SET avatar=excluded.avatar",
@@ -161,6 +164,7 @@ export function botDetail(
   const { dailyRuns, dailyTokens, todayRuns, todayTokens } = botUsage(db, id);
   return {
     ...bot,
+    ...botCapabilities(db,id),
     dailyRuns,
     dailyTokens,
     todayRuns,

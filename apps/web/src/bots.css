@@ -503,3 +503,17 @@ dialog.bot-conversation-dialog {
 .bot-links+*{flex-shrink:0}
 #navigation .aside-bottom{padding-top:14px}
 #navigation .aside-bottom>nav:first-child{border-top:1px solid var(--rule);padding-top:10px}
+
+.cap-fields,.skill-card {display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.cap-fields {padding:0 0 18px}
+.skill-card {padding:10px 12px;border-radius:13px;background:var(--side)}
+.skill-row {display:flex;gap:10px;align-items:center}
+.skill-row button {background:none;border:0;box-shadow:none;padding:4px;min-width:0}
+.skill-row button:first-child {flex:1;justify-content:start;overflow-wrap:anywhere;text-align:left}
+.skill-row button:last-child {color:var(--muted)}
+.skill-row button:hover {background:var(--soft)}
+.skill-row svg {flex:none}
+.cap-fields .bot-auto input {padding:3px}
+.cap-fields .bot-auto input:checked::before {transform:translateX(14px)}
+.cap-fields .bot-auto input {border-radius:20px}
+.cap-fields select {width:100%}

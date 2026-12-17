@@ -1,6 +1,7 @@
 import { recoveryView } from "./check-retries.ts";
 import { basename } from "node:path";
 import { acceptTeam, botPlan, commissionPlan, pendingPlan, botTasks } from "./bot-tasks.ts";
+import { skillInstructions } from "./bot-capabilities.ts";
 import { mainBot } from "./main-bot.ts";
 import { botFolders, canUseProject, checkDestination } from "./bot-folders.ts";
 import { mentionedBot, routingBots } from "./bots.ts";
@@ -1207,7 +1208,8 @@ export class MainConversation {
         : quoted ? replyAncestors(db, quoted) : recent;
       const bots = routingBots(db).filter(bot =>
         !selectedProject || b.teamProjectOnly || canUseProject(db, bot.id, selectedProject.id));
-      const {role,memory:notes}=mainBot(db);
+      const {id:mainId,role,memory}=mainBot(db);
+      const notes=[memory,skillInstructions(db,mainId)].filter(Boolean).join("\n");
       const routing: Parameters<Interpret>[0] = {
         ...(role || notes ? {mainBot:{role,notes}}:{}),
         ...(bots.length ? {bots:bots.map(({id,name,role})=>({id,name,role}))} : {}),

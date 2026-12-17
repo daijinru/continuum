@@ -2,6 +2,20 @@ import { z } from "zod";
 
 import { avatars } from "./bot-avatars.ts";
 
+export const skills = z.array(z.object({
+  name: z.string().trim().min(1).max(48),
+  instructions: z.string().trim().min(1).max(1200),
+  enabled: z.boolean(),
+}).strict()).max(8).refine(items =>
+  new Set(items.map(s=>s.name.toLowerCase())).size===items.length &&
+  items.filter(s=>s.enabled).reduce((n,s)=>n+s.instructions.length,0)<=4000);
+export type Skill = z.infer<typeof skills>[number];
+
+export const capabilities = z.object({
+  skills: skills.optional(),
+}).strict();
+export type Capabilities = z.infer<typeof capabilities>;
+
 const folder = z
   .object({ path: z.string().min(1).max(4096), writable: z.boolean() })
   .strict();
@@ -12,6 +26,7 @@ export const botProfile = z
       .string()
       .trim()
       .regex(/^[\p{L}\p{N}_-]{1,32}$/u),
+    ...capabilities.shape,
     avatar: z.enum(avatars).default(avatars[0]),
     folders: z.array(folder).max(32).default([]),
     dailyRuns: z.number().int().min(0).max(1000000).default(0),
@@ -24,7 +39,7 @@ export const botProfile = z
   .strict();
 
 export const botSummary = botProfile
-  .omit({ memory: true, folders: true })
+  .omit({ memory: true, folders: true, skills:true })
   .extend({
     id: z.string().uuid(),
     revision: z.number().int(),
@@ -40,6 +55,7 @@ export const botConversation = z.object({
 });
 export type BotConversation = z.infer<typeof botConversation>;
 export const botDetail = botSummary.extend({
+  ...capabilities.shape,
   conversation: botConversation,
   memory: z.string(),
   folders: z.array(folder),
@@ -65,6 +81,7 @@ export type BotDetail = z.infer<typeof botDetail>;
 
 export const mainBotInput = z
   .object({
+    ...capabilities.shape,
     role: z.string().trim().max(1000),
     memory: botProfile.shape.memory,
     folders: botProfile.shape.folders.optional(),

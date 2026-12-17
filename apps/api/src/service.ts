@@ -5,6 +5,7 @@ import { requiredTest } from "./project-checks.ts";
 import { mainBot } from "./main-bot.ts";
 import { botFolders, checkDestination, runFolders } from "./bot-folders.ts";
 import { handoff, pendingPlan } from "./bot-tasks.ts";
+import { goalBot,skillInstructions } from "./bot-capabilities.ts";
 import { botInstruction } from "./bots.ts";
 import { checkBotLimit } from "./bot-budget.ts";
 import { memoryInstruction } from "./chat-memory.ts";
@@ -208,7 +209,8 @@ export class Service {
     const workspaceId = this.db.runWorkspace(run.id);
     const workspace = this.db.allowed(workspaceId);
     // Claude reports each invocation separately, including on resume.
-    const profile = botInstruction(this.db,goal.id);
+    const owner=goalBot(this.db,goal.id);
+    const profile = botInstruction(this.db,goal.id)+(owner?skillInstructions(this.db,owner.bot_id):"");
     const transfer = handoff(this.db, run.key, run.thread_id ? goal.id : undefined);
     const perRun = run.provider === "claude";
     const baseline = !perRun && run.thread_id
@@ -341,6 +343,8 @@ export class Service {
       created,
       created,
     );
+    const owner=goalBot(db,goal.id);
+    if(owner?.revision)db.run("INSERT INTO run_capabilities VALUES(?,?)",id,owner.revision);
     if (goal.provider !== "demo")
       db.run("INSERT INTO codex_turn_dispatch(run_id) VALUES(?)", id);
     if (project) db.run("INSERT INTO run_projects VALUES(?,?)", id, project);
@@ -394,14 +398,17 @@ export class Service {
     if (continuation && !previous) throw new Problem(say("No thread available to resume"));
     const project = message?.project_id ?? previous?.project_id;
     if(db.one("SELECT 1 FROM check_retries WHERE state='running' AND workspace_id=?",project??goal.workspace_id))throw new Problem(say("Check unavailable. Verify the project grant and wait for running work."),409);
-    const sameDirectory = !message?.project_id || previous?.workspace_id === project;
+    // An old CLI thread may still contain removed instructions or broader permissions.
+    const sameSettings = !previous || (goalBot(db,goalId)?.revision??0) ===
+      (db.one("SELECT revision FROM run_capabilities WHERE run_id=?",previous.id)?.revision??0);
+    const reuseThread = sameSettings && (!message?.project_id || previous?.workspace_id === project);
     // The handoff already supplies the complete original brief. On a
     // continuation use the saved thread for the old assignment, never for
     // current permissions, acceptance criteria or new user instructions.
     const team = db.one(
       `SELECT t.task_key,b.request FROM bot_tasks t JOIN bot_team_briefs b USING(root)
        WHERE t.goal_id=?`,goalId);
-    const continuedTeam = team && previous?.thread_id && sameDirectory && key !== team.task_key;
+    const continuedTeam = team && previous?.thread_id && reuseThread && key !== team.task_key;
     const brief = team?.task_key === key ? team.request : undefined;
     const prompt = [
       ...(continuedTeam || goal.description.startsWith(goal.title) || brief === goal.title ? [] : [goal.title]),
@@ -419,7 +426,7 @@ export class Service {
           goal,
           key,
           prompt,
-          sameDirectory ? previous?.thread_id || null : null,
+          reuseThread ? previous?.thread_id || null : null,
           project,
         );
         const context = this.context(run);

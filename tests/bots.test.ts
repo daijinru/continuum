@@ -2803,3 +2803,51 @@ test("the file library only lists artifacts from the requested conversation",asy
  assert.deepEqual(await files("bot&id="+second),[]);
  await f.request("/conversation/library?scope=group",undefined,undefined,422);
 });
+
+test("skills are private to the selected Bot and edited instructions do not resume a stale CLI thread",async t=>{
+ const f=await fixture(t);
+ const skill={name:"Review",instructions:"trace-dependencies",enabled:true};
+ const a=await f.request("/bots",{...profile,skills:[skill]});
+ const b=await f.request("/bots",{...profile,name:"另一位"});
+ const send=async(id:string)=>{
+ await f.request("/bots/"+id+"/messages",{key:uid(),text:"check"});
+ await f.api.worker.tick();
+ const run=f.runs.at(-1)!;
+ finish(run);
+ return run;
+ };
+ const first=await send(a);
+ assert.match(first.instruction,/trace-dependencies/);
+ assert.ok((await send(a)).thread);
+ assert.doesNotMatch((await send(b)).instruction,/trace-dependencies/);
+ assert.doesNotMatch(JSON.stringify(await f.request("/bots")),/trace-dependencies/);
+ await f.request("/bots/"+a,{...profile,skills:[skill,skill]},"PATCH",422);
+ await f.request("/bots/"+a,{...profile,skills:[{...skill,enabled:false}]},"PATCH");
+ await f.restart();
+ const next=await send(a);
+ assert.ok(!next.thread);
+ assert.doesNotMatch(next.instruction,/trace-dependencies/);
+ assert.equal((await f.request("/bots/"+a)).messages.length,3);
+ await f.request("/bots/"+a,{...profile,skills:[skill]},"PATCH");
+ const group=await f.request("/groups",{name:"开发",members:[a,b]});
+ const thread=(await f.request("/groups/"+group)).threads[0].id;
+ await f.request("/group-threads/"+thread+"/messages",{key:uid(),revision:1,text:"@调研员 分析"});
+ await f.api.worker.tick();
+ assert.match(f.runs.at(-1)!.instruction,/trace-dependencies/);
+});
+test("Main Bot skills apply to chat and its own work without leaking custom skills",async t=>{
+ const f=await fixture(t);
+ const skill={name:"Brief",instructions:"main-only",enabled:true};
+ await f.request("/main-bot",{provider:"codex",role:"",skills:[skill]},"PATCH");
+ await f.request("/bots",{...profile,automatic:true,skills:[{...skill,instructions:"other-only"}]});
+ await f.restart();
+ f.api.conversation.route=async input=>{
+ assert.match(JSON.stringify(input.mainBot),/main-only/);
+ assert.doesNotMatch(JSON.stringify(input),/other-only/);
+ return [{type:"work",target:"",text:"整理报告",at:"",cadence:"once",notify:"always"}];
+ };
+ await f.api.conversation.send({key:uid(),text:"整理报告"});
+ await f.api.worker.tick();
+ assert.match(f.runs[0].instruction,/main-only/);
+ assert.doesNotMatch(f.runs[0].instruction,/other-only/);
+});
