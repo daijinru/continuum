@@ -16,7 +16,7 @@ import { say } from "./language.ts";
 import { post } from "./main-messages.ts";
 import type { Service } from "./service.ts";
 
-type Step = { complexity?: TeamStep["complexity"]; stage: number; bot: Row; request: string; readOnly?: boolean; reportOnly?: boolean; development?: boolean };
+type Step = { isolatedReview?: boolean; complexity?: TeamStep["complexity"]; stage: number; bot: Row; request: string; readOnly?: boolean; reportOnly?: boolean; development?: boolean };
 
 // Only explicit line prefixes create more work. Never parse worker replies.
 export function botPlan(db: Store, text: string) {
@@ -46,8 +46,8 @@ export function queuePlan(
   team?: { request: string; title: string; projectOnly: boolean },
 ) {
   const { db } = s;
-  const tasks = steps.map(({ bot, request, stage, readOnly }, i) => {
-    const folders = botFolders(db, bot.id);
+  const tasks = steps.map(({ bot, request, stage, readOnly, isolatedReview }, i) => {
+    const folders = isolatedReview ? [] : botFolders(db, bot.id);
     if (!team?.projectOnly) checkDestination(folders, project);
     const task = uid();
     const goal = s.createCommission(
@@ -58,6 +58,8 @@ export function queuePlan(
       i === steps.length - 1 ? team?.title : undefined,
       undefined,
       bot,
+      true,
+      isolatedReview,
     );
     const access=botCapabilities(db,bot.id).access;
     const restricted=access?.readOnly || (bot.provider==="claude" && access?.claudeFiles===false);
@@ -282,6 +284,8 @@ function stepGuidance(task: Row, development: boolean) {
 }
 
 export function handoff(db: Store, key: string, resumedGoal?: string): { text: string; teamStep?: "work" | "report"; projectDevelopment?: boolean; teamBudget?: number; inspection?: "local" | "broad" | "gap"; validationBudget?: number } {
+  const reply = db.one("SELECT task_key FROM review_answers WHERE message=?",key);
+  if (reply) key = reply.task_key;
   const task = db.one(
     `SELECT stage,root,goal_id,request,ro.task_key readOnly,res.followup,res.validation,
       (SELECT allowance FROM bot_task_budgets WHERE task_key=bot_tasks.task_key) budget,
@@ -441,11 +445,70 @@ export function continueTeam(db: Store, root: string, run: string) {
   });
 }
 
-function deliver(db: Store,root:string,kind:string,body:string) {
-  const origin="plan:"+root;
-  if (!db.one("SELECT 1 FROM bot_group_turns WHERE root=?",root))
-    return post(db,"assistant",kind,body,[root],origin);
-  db.run("INSERT OR IGNORE INTO bot_group_receipts VALUES(?,?,?)",origin,kind,body);
+export function cancelPausedReview(
+  db: Store,
+  thread: string,
+  message: string,
+  run: string,
+) {
+  const current = db.one(
+    `SELECT v.root FROM private_reviews v JOIN user_messages u ON u.id=v.message
+    WHERE v.thread=? AND v.message=? AND u.status='needs_input'`,
+    thread,
+    message,
+  );
+  if (
+    !current ||
+    !botTasks(db, current.root).some((t) => t.run === run && t.question)
+  )
+    throw new Problem(say("This review has changed. Refresh the topic."), 409);
+  deliver(db, current.root, "cancelled", say("Review cancelled."));
+}
+
+function deliver(db: Store, root: string, kind: string, body: string) {
+  const origin = "plan:" + root;
+  const review = db.one(
+    "SELECT message,thread FROM private_reviews WHERE root=?",
+    root,
+  );
+  if (review) {
+    if (
+      db.run(
+        "INSERT OR IGNORE INTO bot_group_receipts VALUES(?,?,?)",
+        origin,
+        kind,
+        body,
+      ).changes
+    ) {
+      db.run(
+        "UPDATE user_messages SET status=? WHERE id=?",
+        kind === "result"
+          ? "succeeded"
+          : kind === "cancelled"
+            ? "cancelled"
+            : "failed",
+        review.message,
+      );
+      db.run(
+        "UPDATE bot_conversations SET updated=? WHERE id=?",
+        now(),
+        review.thread,
+      );
+      db.run(
+        "INSERT OR IGNORE INTO unread_replies(direct) VALUES(?)",
+        review.message,
+      );
+    }
+    return null;
+  }
+  if (!db.one("SELECT 1 FROM bot_group_turns WHERE root=?", root))
+    return post(db, "assistant", kind, body, [root], origin);
+  db.run(
+    "INSERT OR IGNORE INTO bot_group_receipts VALUES(?,?,?)",
+    origin,
+    kind,
+    body,
+  );
   return null;
 }
 
@@ -514,6 +577,37 @@ function advance(db: Store, root: string): void {
     )
   )
     return;
+  if (db.one("SELECT 1 FROM private_reviews WHERE root=?", root)) {
+    const stopped = stage.find(
+      (t) =>
+        ["failed", "interrupted"].includes(t.status) ||
+        (t.status === "succeeded" && !t.question && !t.reply?.trim()),
+    );
+    if (stopped) {
+      const error = db.one(
+        "SELECT title FROM raw_events WHERE run_id=? AND type IN ('run.failed','run.interrupted') ORDER BY seq DESC LIMIT 1",
+        stopped.run,
+      );
+      deliver(
+        db,
+        root,
+        "problem",
+        say(
+          "Review stopped at @{0}. No final report was produced.",
+          stopped.name,
+        ) + (error ? "\n\n" + error.title : ""),
+      );
+    } else if (failed?.question) {
+      // A question has no final receipt. Other readers in the stage can finish independently.
+      db.run(
+        "UPDATE user_messages SET status='needs_input' WHERE status='reviewing' AND id=(SELECT message FROM private_reviews WHERE root=?)",
+        root,
+      );
+    } else if (!pending) {
+      deliver(db, root, "result", tasks.at(-1)!.reply);
+    }
+    return;
+  }
   // The final owner can ask for input on its own thread. An intermediate
   // question must still block work which depends on the missing material.
   const question =

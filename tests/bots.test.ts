@@ -1554,6 +1554,176 @@ test("10,000 private turns page by stable position and sync only changed replies
   assert.equal((await delta(burst.version)).messages[0].content, "81");
 });
 
+test("private reviews isolate the shared brief, resume only the asking member and publish a single owner reply", async (t) => {
+  const f = await fixture(t);
+  const path = mkdtempSync(join(f.api.db.home, "private-folder-"));
+  const names = ["负责人", "编辑", "核对"];
+  const [bot, a, b] = await Promise.all(
+    names.map((name) =>
+      f.request("/bots", {
+        ...profile,
+        name,
+        privateNote: "NEVER_FORWARD",
+        folders: [{ path, writable: true }],
+      }),
+    ),
+  );
+  const chat = "/bots/" + bot,
+    url = chat + "/reviews";
+  const record = "/bot-briefs/" + bot;
+  await f.request(record, {
+    version: (await f.request(record)).version,
+    requirements: "PRIVATE_CONTEXT",
+  });
+  const key = uid(),
+    input = {
+      key,
+      reviewers: [a, b],
+      text: "SHARED_DRAFT",
+      conversationId: bot,
+    };
+  const turn = async () => (await f.request(chat)).messages[0];
+  await f.request(url, { ...input, reviewers: [bot] }, undefined, 422);
+  await f.request(url, input);
+  await f.request(url, input);
+  await f.request(url, { ...input, text: "wrong" }, undefined, 409);
+  await f.request(
+    chat + "/conversations",
+    { action: "archive", id: bot },
+    "PATCH",
+    409,
+  );
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 2);
+  const ask = (c: Context, question: string) => {
+    c.emit({
+      key: "reply",
+      type: "agent.message",
+      title: "初步检查",
+      data: { followup: question },
+    });
+    c.emit({ key: "done", type: "run.completed", title: "done" });
+  };
+  ask(f.runs[0], "缺少日期？");
+  await f.api.worker.tick();
+  const paused = await turn();
+  assert.equal(paused.review[0].question, "缺少日期？");
+  assert.equal(paused.review[1].status, "running");
+  finish(f.runs[1], "独立核对完成");
+  await f.api.worker.tick();
+  assert.equal((await turn()).status, "needs_input");
+  assert.equal((await turn()).reply, null);
+  assert.equal(f.runs.length, 2);
+  await f.restart();
+  const reply = {
+    conversationId: bot,
+    message: key,
+    key: uid(),
+    run: f.runs[0].id,
+    text: "FRIDAY",
+  };
+  await f.request("/bots/" + b + "/reviews/answer", reply, undefined, 404);
+  await f.request(url + "/answer", reply);
+  await f.request(url + "/answer", reply);
+  await f.request(url + "/answer", { ...reply, key: uid() }, undefined, 409);
+  await f.api.worker.tick();
+  assert.equal(f.runs[2].thread, f.api.s.run(f.runs[0].id).thread_id);
+  assert.match(f.runs[2].instruction, /FRIDAY/);
+  finish(f.runs[2], "日期复核完成");
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 4);
+  assert.match(f.runs[3].instruction, /日期复核完成/);
+  assert.match(f.runs[3].instruction, /独立核对完成/);
+  for (const c of f.runs) {
+    assert.match(c.instruction, /SHARED_DRAFT/);
+    assert.doesNotMatch(c.instruction, /NEVER_FORWARD|PRIVATE_CONTEXT/);
+    assert.ok(
+      c.folders?.every((folder) => !folder.writable && folder.path !== path),
+    );
+    assert.equal(c.extensions, undefined);
+  }
+  finish(f.runs[3], "唯一的最终报告");
+  await f.api.worker.tick();
+  await f.restart();
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 4);
+  assert.equal((await turn()).reply, "唯一的最终报告");
+  assert.equal((await turn()).review[2].owner, true);
+  assert.equal((await f.request(chat)).messages.length, 1);
+  assert.equal(f.api.db.all("SELECT * FROM unread_replies").length, 1);
+  assert.deepEqual(await f.request("/conversation"), []);
+  assert.deepEqual(await f.request("/goals"), []);
+  assert.equal((await f.request("/bots/" + a)).messages.length, 0);
+});
+test("a paused owner question can be closed without reviving a completed review", async (t) => {
+  const f = await fixture(t);
+  const owner = await f.request("/bots", profile);
+  const peer = await f.request("/bots", { ...profile, name: "复核" });
+  const path = "/bots/" + owner + "/reviews";
+  const message = uid(),
+    conversationId = owner;
+  await f.request(path, {
+    key: message,
+    text: "请汇总",
+    conversationId,
+    reviewers: [peer],
+  });
+  await f.api.worker.tick();
+  finish(f.runs[0]);
+  await f.api.worker.tick();
+  const c = f.runs[1];
+  c.emit({
+    key: "reply",
+    type: "agent.message",
+    title: "还缺日期",
+    data: { followup: "哪一天？" },
+  });
+  c.emit({ key: "done", type: "run.completed", title: "done" });
+  await f.api.worker.tick();
+  const action = { conversationId, message, run: c.id };
+  await f.request(path + "/stop", { ...action, run: uid() }, undefined, 409);
+  await f.request(path + "/stop", action);
+  await f.request(
+    path + "/answer",
+    { ...action, key: uid(), text: "今天" },
+    undefined,
+    409,
+  );
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 2);
+  assert.equal(
+    (await f.request("/bots/" + owner)).messages[0].status,
+    "cancelled",
+  );
+  await f.request(
+    "/bots/" + owner + "/conversations",
+    { id: owner, action: "archive" },
+    "PATCH",
+  );
+});
+
+test("private review failure stops the dependent owner and never forwards a partial as final", async (t) => {
+  const f = await fixture(t);
+  const owner = await f.request("/bots", profile);
+  const peer = await f.request("/bots", { ...profile, name: "核实" });
+  const path = "/bots/" + owner;
+  await f.request(path + "/reviews", {
+    key: uid(),
+    text: "审查",
+    conversationId: owner,
+    reviewers: [peer],
+  });
+  await f.api.worker.tick();
+  f.runs[0].emit({ key: "failed", type: "run.failed", title: "没有依据" });
+  await f.api.worker.tick();
+  await f.api.worker.tick();
+  const turn = (await f.request(path)).messages[0];
+  assert.equal(f.runs.length, 1);
+  assert.equal(turn.status, "failed");
+  assert.match(turn.reply, /没有依据/);
+  assert.deepEqual(await f.request("/conversation"), []);
+});
+
 test("routine local slots skip missing minutes and never repeat a fall-back slot", () => {
   assert.equal(
     nextRoutine("Asia/Shanghai", 5, "09:00", new Date("2026-01-01T14:00Z")),

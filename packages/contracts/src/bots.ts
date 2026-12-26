@@ -115,6 +115,10 @@ export const botDetail = botSummary.extend({
       id: z.string(),
       seq: z.number().int(),
       routine: z.string().nullish(),
+      review: z.array(z.object({
+        name:z.string(),status:z.string(),owner:z.boolean(),run:z.string().nullable(),
+        question:z.string().nullable(),
+      })).optional(),
       content: z.string(),
       created: z.string(),
       provider: z.string(),

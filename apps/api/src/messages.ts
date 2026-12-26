@@ -1,4 +1,8 @@
 export const chinese = {
+  "Review stopped at @{0}. No final report was produced.": "审查在 @{0} 处停止，未生成最终报告。",
+  "Choose other Bots as reviewers.": "请选择其他 Bot 担任审查者。",
+  "This review has changed. Refresh the topic.": "审查状态已变化，请刷新当前话题。",
+  "Review cancelled.": "审查已取消。",
   "Review this routine and its permissions before running it.": "请检查例行任务及其权限后再运行。",
   "Use a valid time zone such as Asia/Shanghai.": "请输入有效时区，例如 Asia/Shanghai。",
   "This routine is already running.": "这个例行任务正在执行。",
