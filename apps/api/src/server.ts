@@ -30,6 +30,7 @@ import { MainConversation, projectDecision, sendInput, timeline } from "./main-c
 import { previewMessage, searchMessages } from "./message-search.ts";
 import { registerChatImages } from "./chat-images.ts";
 import { downloadDelivery, verifyDownloads } from "./delivery-download.ts";
+import { requestRevision } from "./document-revision.ts";
 import { requestRepair } from "./delivery-repair.ts";
 import { availableMessageFiles, messageFile, openDocument, readFileText, readPreview } from "./message-files.ts";
 import { MainAgenda } from "./main-agenda.ts";
@@ -398,6 +399,7 @@ export async function createServer(
     }).strict().parse(body);
     return verifyDownloads(db, id, indices);
   });
+  post("/conversation/messages/:id/revise-document", ({ id, body }) => requestRevision(s, id, body));
   post("/conversation/messages/:id/repair-files", ({ id, body }) => {
     z.object({}).strict().parse(body);
     return requestRepair(db, id);

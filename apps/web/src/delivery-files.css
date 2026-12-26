@@ -1,3 +1,12 @@
+.file-revision {
+  overflow-wrap: anywhere;
+}
+.file-revision textarea {
+  width: 100%;
+  display: block;
+  margin: 6px 0 0;
+  resize: vertical;
+}
 .delivery-files {
   border: 1px solid var(--line);
   border-radius: 12px;

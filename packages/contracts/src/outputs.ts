@@ -171,6 +171,13 @@ const deliveryFile = z.object({
   bytes: z.number().nonnegative().optional(),
 });
 export type DeliveryCheck = z.infer<typeof deliveryFile>;
+const fileRevision = z.object({
+  writer: str,
+  reviewer: str,
+  sources: z.array(str),
+  requested: z.boolean(),
+});
+export type FileRevision = z.infer<typeof fileRevision>;
 const conversationRows = z.array(
   row({
     id,
@@ -184,6 +191,7 @@ const conversationRows = z.array(
     documents: z.array(str).optional(),
     fileChecks: z.array(deliveryFile).optional(),
     fileRepair: z.enum(["available", "requested"]).optional(),
+    fileRevision: fileRevision.optional(),
     projectMemories: z.array(projectMemoryUse),
     quote: replyQuote.nullable(),
     approvalGoal: id.nullable(),
@@ -307,6 +315,7 @@ export const outputs: Record<string, ZodTypeAny> = {
   "POST /conversation/file-text": z.string(),
   "GET /conversation/messages/:id/files": z.array(replyFile),
   "POST /conversation/messages/:id/verify-downloads": z.literal(true),
+  "POST /conversation/messages/:id/revise-document": z.literal(true),
   "POST /conversation/messages/:id/repair-files": z.literal(true),
   "POST /conversation/messages/:id/open-file": z.literal(true),
   "POST /conversation/messages": row({ id, seq: z.number().int(), created: str, body: str }),

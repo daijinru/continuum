@@ -166,6 +166,7 @@ export class Store {
       "091_document_workspaces.sql",
       "092_delivery_downloads.sql",
       "093_reviewed_repairs.sql",
+      "094_document_revisions.sql",
     ].entries()) {
       const version = index + 1;
       const migrated =

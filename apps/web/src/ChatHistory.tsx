@@ -236,7 +236,7 @@ function Message({
           {folded ? <div className="outbox-preview">{m.body.slice(0,120)}</div> : <>
             {m.projectName && <span className="selected-project">@{m.projectName}</span>}
             {m.quote && <Quote quote={m.quote} jump={jump} />}
-            {!!m.fileChecks?.length && <DeliveryFiles files={m.fileChecks} id={m.id} repair={m.fileRepair} repairTeam={m.repairTeam} needsReview={m.kind === "problem"} />}
+            {!!m.fileChecks?.length && <DeliveryFiles files={m.fileChecks} id={m.id} repair={m.fileRepair} repairTeam={m.repairTeam} revision={m.fileRevision} needsReview={m.kind === "problem"} />}
             {m.team?.length ? <TeamActivity steps={m.team} root={m.teamRoot} verification={m.verification} /> : m.body.length > 800 ? (
               <LongMessage text={m.body} messageId={fileMessageId} teamReporter={m.teamReporter} />
             ) : (

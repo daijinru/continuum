@@ -170,6 +170,12 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
       END quote,
       substr(p.origin,7) nextApproval, json_extract(q.intent,'$.project') project, coalesce(q.resolved_by,h.resolved_by,mr.receipt,ia.answer_id) resolvedBy,
       (SELECT receipt FROM delivery_checks WHERE origin=m.origin) fileChecks,
+      (SELECT json_object('writer',p.name,'reviewer',q.name,'requested',x.revision IS NOT NULL,
+        'sources',(SELECT json_group_array(json_extract(j.value,'$.name')) FROM json_each(d.payload) j))
+       FROM document_revisions x JOIN assignment_documents d ON d.message_id=x.source
+       JOIN agent_runs a ON a.id=x.author JOIN agent_runs b ON b.id=x.reviewer
+       JOIN bot_profiles p ON p.goal_id=a.goal_id JOIN bot_profiles q ON q.goal_id=b.goal_id
+       WHERE x.receipt=m.id) fileRevision,
       (SELECT CASE WHEN message IS NULL THEN 'available' ELSE 'requested' END FROM file_repairs WHERE origin=m.origin) fileRepair,
       (SELECT json_object('writer',p.name,'reviewer',q.name) FROM file_repairs f
        JOIN reviewed_repairs x USING(owner) JOIN agent_runs a ON a.id=f.owner
@@ -211,6 +217,10 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
       const { teamRoot, fileChecks, ...row } = m;
       if (fileChecks && fileChecks !== "[]") row.fileChecks = JSON.parse(fileChecks);
       if (!row.fileRepair) delete row.fileRepair;
+      if (row.fileRevision) {
+        row.fileRevision = JSON.parse(row.fileRevision);
+        row.fileRevision.requested = !!row.fileRevision.requested;
+      } else delete row.fileRevision;
       if (row.repairTeam) row.repairTeam = JSON.parse(row.repairTeam);
       else delete row.repairTeam;
       const asking = teamQuestion(db, m);
