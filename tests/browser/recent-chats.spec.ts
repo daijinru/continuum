@@ -44,6 +44,137 @@ const test = base.extend<{
   },
 });
 
+test("message links use the exact Main row, survive a reload and report clipboard or lookup failures", async ({
+  page,
+  chats,
+}) => {
+  const { server, url } = chats;
+  const id = crypto.randomUUID();
+  const insert = (key: string, body: string) =>
+    server.db.run(
+      "INSERT INTO main_messages(id,role,kind,body,created) VALUES(?,'assistant','answer',?,?)",
+      key,
+      body,
+      new Date().toISOString(),
+    );
+  insert(id, "核对周报原文");
+  let copied = "";
+  let fail = true;
+  await page.exposeFunction("captureLink", (value: string) => {
+    if (fail) throw Error("denied");
+    copied = value;
+  });
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: (value: string) => Reflect.get(window, "captureLink")(value),
+      },
+    }),
+  );
+  await page.goto(url + "/?private=omit#chat");
+  const row = page.locator('[data-message-id="' + id + '"]');
+  const copy = row.getByRole("button", { name: "复制消息链接" });
+  await copy.press("Enter");
+  await expect(row.getByRole("status")).toContainText("复制失败");
+  fail = false;
+  await copy.click();
+  await expect(row.getByRole("status")).toHaveText("已复制");
+  expect(copied).toBe(url + "/#chat/message/1/" + id);
+  await page.goto(url + "/#today");
+  for (let i = 0; i < 170; i++) insert(crypto.randomUUID(), "后续消息 " + i);
+  await page.goto(copied);
+  await page.reload();
+  await expect(row).toBeFocused();
+  await expect(row).toBeInViewport();
+  const draft = page.getByRole("textbox", { name: "发到主对话" });
+  await draft.fill("稍后再写");
+  await page.goto(copied.replace(id, crypto.randomUUID()));
+  await expect(page.getByText("这条消息已不可用。")).toBeVisible();
+  await expect(draft).toHaveValue("稍后再写");
+});
+
+test("message links separate a Bot request and reply and page into a narrow group without reading newer replies", async ({
+  page,
+  chats,
+}, info) => {
+  const { server, url, editor, group } = chats;
+  const links: string[] = [];
+  await page.exposeFunction("captureLink", (value: string) => {
+    links.push(value);
+  });
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: (value: string) => Reflect.get(window, "captureLink")(value),
+      },
+    }),
+  );
+  server.s.adapters.codex.start = async (c) => {
+    c.reference(c.id, c.id);
+    c.emit({ key: "start", type: "run.started", title: "start" });
+    c.emit({ key: "reply", type: "agent.message", title: "可以在周五交付。" });
+    c.emit({ key: "done", type: "run.completed", title: "done" });
+  };
+  messageBot(server.s, editor, {
+    key: crypto.randomUUID(),
+    text: "交付时间？",
+  });
+  await server.worker.tick();
+  await page.goto(url + "/#bots/" + editor);
+  const copy = page.getByRole("button", { name: "复制消息链接" });
+  await expect(copy).toHaveCount(2);
+  await copy.first().click();
+  await copy.last().press("Enter");
+  await expect.poll(() => links.length).toBe(2);
+  expect(links[0]).toContain("/#bots/" + editor + "/" + editor + "/message/");
+  expect(links[1]).toBe(links[0].replace("/question", "/reply"));
+  const thread = groupDetail(server.db, group).threads[0].id;
+  const first = crypto.randomUUID();
+  const insert = (id: string, text: string, answer: string) =>
+    server.db.run(
+      "INSERT INTO bot_group_turns(id,thread_id,revision,content,created,answer) VALUES(?,?,1,?,?,?)",
+      id,
+      thread,
+      text,
+      new Date().toISOString(),
+      answer,
+    );
+  insert(first, "谁来复核周报？", "周报由编辑复核，周五上午交付。");
+  await page.setViewportSize({ width: 375, height: 740 });
+  await page.goto(url + "/#groups/" + group + "/" + thread);
+  const draft = page.getByPlaceholder("发消息到群聊");
+  await draft.fill("待补充的资料");
+  await copy.last().click();
+  await expect.poll(() => links.length).toBe(3);
+  await expect
+    .poll(() =>
+      server.db.all("SELECT * FROM unread_replies WHERE group_turn=?", first),
+    )
+    .toHaveLength(0);
+  await page.goto(links[0]);
+  await expect(page.locator(".bot-user")).toBeFocused();
+  await page.goto(links[1]);
+  await expect(page.locator(".bot-reply-head")).toBeFocused();
+  const newest = crypto.randomUUID();
+  for (let i = 0; i < 88; i++)
+    insert(i === 87 ? newest : crypto.randomUUID(), "后续 " + i, "已收到 " + i);
+  const count = () =>
+    server.db.all("SELECT * FROM unread_replies WHERE group_turn IS NOT NULL");
+  await page.goto(links[2].replace(first, crypto.randomUUID()));
+  await expect(page.getByText("这条消息已不可用。")).toBeVisible();
+  expect(count()).toHaveLength(88);
+  await page.goto(links[2]);
+  const hit = page.locator('[data-message-id="' + first + '"] .bot-reply-head');
+  await expect(hit).toBeFocused();
+  await expect(hit).toBeInViewport();
+  await expect(draft).toHaveValue("待补充的资料");
+  await expect(
+    page.getByText("周报由编辑复核，周五上午交付。"),
+  ).toBeInViewport();
+  expect(count().some((row) => row.group_turn === newest)).toBe(true);
+  await page.screenshot({ path: info.outputPath("message-links.png") });
+});
+
 test("find in main chat pages through results before loading an old message and keeps the draft", async ({
   page,
   chats,

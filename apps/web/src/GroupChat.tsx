@@ -19,6 +19,7 @@ import { msg } from "./i18n.ts";
 import { Markdown } from "./Markdown.tsx";
 import { useHistory } from "./useHistory.ts";
 import { useHistoryViewport } from "./HistoryViewport.tsx";
+import { CopyMessageLink, MissingMessage } from "./MessageLink.tsx";
 import { ChatReply, useReplyTarget } from "./UnreadReply.tsx";
 import type { Bot } from "../../../packages/contracts/src/bots.ts";
 import type {
@@ -181,6 +182,7 @@ function Thread({
     input.current?.focus();
   }
   const link = "#groups/" + group.id + "/";
+  const messageRoute = "groups/" + group.id + "/" + thread;
   const hint = members.some((m) => m.automatic)
     ? msg("Choose a member with @ or let Main Bot coordinate.")
     : msg("Use @ to choose who responds.");
@@ -236,7 +238,7 @@ function Thread({
         </div>
         {!loaded || !target.position ? (
           <Status error={error} />
-        ) : !rows.length ? (
+        ) : target.missing ? <MissingMessage /> : !rows.length ? (
           <div className="bot-log">
             <div className="bot-intro">
               <div className="group-avatars">
@@ -272,18 +274,20 @@ function Thread({
             itemContent={(_, m) => (
               <div data-message-id={m.id} tabIndex={-1} ref={el => target.focus(el, m.seq)}>
                 <article className="bot-turn">
-                  <div className="bot-user">
+                  <div className="bot-user" tabIndex={-1}>
                     <small>
-                      {msg("You")} · {dt(m.created)}
+                      {msg("You")} · {dt(m.created)}{" "}
+                      <CopyMessageLink route={messageRoute} row={m} part="question" />
                     </small>
                     <p className="bot-request">{m.content}</p>
                   </div>
-                  <div className="bot-reply-head">
+                  <div className="bot-reply-head" tabIndex={-1}>
                     <strong>
                       {m.steps.length > 1
                         ? msg("Team progress")
                         : (m.steps[0]?.name ?? msg("Main Bot"))}
                     </strong>
+                    {m.reply && <CopyMessageLink route={messageRoute} row={m} part="reply" />}
                     {m.root && (
                       <a href={"#goal/" + m.root}>{msg("View assignment")}</a>
                     )}

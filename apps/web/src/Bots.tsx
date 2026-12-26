@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
 import { useHistoryViewport } from "./HistoryViewport.tsx";
+import { CopyMessageLink, MissingMessage } from "./MessageLink.tsx";
 import { ChatReply, useReplyTarget } from "./UnreadReply.tsx";
 import { useHistory } from "./useHistory.ts";
 import {
@@ -503,6 +504,7 @@ export function BotChat({
         )}
       </>
     );
+  const messageRoute = "bots/" + id + "/" + bot.conversation.id;
   const suggestions = bot.folders.length
     ? [
         [
@@ -541,7 +543,7 @@ export function BotChat({
       />
       {!target.position ? (
         <Status error={error} />
-      ) : !last ? (
+      ) : target.missing ? <MissingMessage /> : !last ? (
         <div className="bot-log" role="log">
           <div className="bot-intro">
             <div aria-hidden="true" className="bot-portrait">
@@ -604,16 +606,18 @@ export function BotChat({
           itemContent={(_, m) => (
             <div data-message-id={m.id} tabIndex={-1} ref={el => target.focus(el, m.seq)}>
               <article className="bot-turn">
-                <div className="bot-user">
+                <div className="bot-user" tabIndex={-1}>
                   <small>
-                    {msg("You")} · {dt(m.created)}
+                    {msg("You")} · {dt(m.created)}{" "}
+                    <CopyMessageLink route={messageRoute} row={m} part="question" />
                   </small>
                   <p className="bot-request">{m.content}</p>
                 </div>
-                <div className="bot-reply-head">
+                <div className="bot-reply-head" tabIndex={-1}>
                   <span aria-hidden="true">{bot.avatar}</span>
                   <strong>{bot.name}</strong>
                   <small>{provider(m.provider)}</small>
+                  {m.reply && <CopyMessageLink route={messageRoute} row={m} part="reply" />}
                   {m.run && <a href={"#run/" + m.run}>{msg("Run details")}</a>}
                 </div>
                 {m.reply && <ChatReply scope="bot" turn={m}><Markdown text={m.reply} /></ChatReply>}
