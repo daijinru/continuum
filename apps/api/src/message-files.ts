@@ -1,8 +1,9 @@
+import { z } from "zod";
 import { say } from "./language.ts";
 import { execFile } from "node:child_process";
 import { constants, realpathSync, statSync } from "node:fs";
 import { open } from "node:fs/promises";
-import { previewImage } from "../../../packages/contracts/src/message-files.ts";
+import { previewImage, searchableDocument } from "../../../packages/contracts/src/message-files.ts";
 import type { ReplyFile } from "../../../packages/contracts/src/outputs.ts";
 import { imageMime } from "./chat-images.ts";
 import { basename } from "node:path";
@@ -76,6 +77,107 @@ export function messageFile(db: Store, id: string, reference: string, preview = 
     throw new Problem(say("This file type cannot be opened directly."));
   }
   return file.path;
+}
+
+const textSource = z.union([
+  z
+    .object({
+      message: z.string().min(1).max(256),
+      path: z.string().min(1).max(4000),
+    })
+    .strict(),
+  z.object({ artifact: z.string().uuid() }).strict(),
+]);
+
+function resolveText(db: Store, source: z.infer<typeof textSource>) {
+  if ("message" in source) return messageFile(db, source.message, source.path);
+  // A library entry only identifies a recorded delivery. Recheck its run's
+  // current permission and require the same canonical path as at delivery.
+  const file = db.must(
+    `SELECT a.run_id,a.path FROM artifacts a
+    WHERE a.id=? AND a.kind='file' AND a.verified IS NOT NULL AND NOT EXISTS (
+      SELECT 1 FROM bot_conversation_goals b JOIN bot_conversations c ON c.id=b.conversation_id
+      WHERE b.goal_id=a.goal_id AND c.state!='active')`,
+    source.artifact,
+  );
+  const root = db.allowed(db.runWorkspace(file.run_id));
+  if (verifiedFile(root, file.path) !== file.path)
+    throw new Problem(
+      say(
+        "File missing from the project folder for this run. It may have moved or been deleted.",
+      ),
+      404,
+    );
+  return file.path as string;
+}
+
+const textLimit = 512 * 1024;
+export async function readFileText(db: Store, body: unknown) {
+  const source = textSource.parse(body);
+  const path = resolveText(db, source);
+  const unsupported = () =>
+    new Problem(say("Find in file supports UTF-8 text documents only."));
+  const changed = () =>
+    new Problem(
+      say("The file changed or could not be read. Reopen it to try again."),
+      409,
+    );
+  if (
+    !searchableDocument.test(path) ||
+    ("path" in source && !searchableDocument.test(source.path))
+  )
+    throw unsupported();
+  const handle = await open(
+    path,
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+  ).catch(() => {
+    throw changed();
+  });
+  try {
+    const before = await handle.stat();
+    if (!before.isFile() || before.mode & 0o111) throw unsupported();
+    if (before.size > textLimit)
+      throw new Problem(
+        say("This file exceeds the 512 KiB search limit."),
+        413,
+      );
+    // Bound even a growing file. Never render partial data or parse markup.
+    const bytes = Buffer.alloc(before.size);
+    let offset = 0;
+    while (offset < bytes.length) {
+      const { bytesRead } = await handle.read(
+        bytes,
+        offset,
+        bytes.length - offset,
+        offset,
+      );
+      if (!bytesRead) throw changed();
+      offset += bytesRead;
+    }
+    const current = statSync(path, { throwIfNoEntry: false });
+    if (
+      !current ||
+      current.dev !== before.dev ||
+      current.ino !== before.ino ||
+      current.ctimeMs !== before.ctimeMs ||
+      current.size !== before.size ||
+      realpathSync(path) !== path ||
+      resolveText(db, source) !== path
+    )
+      throw changed();
+    try {
+      const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      if (!text.includes("\0")) return text;
+    } catch {
+      /* Invalid UTF-8 is not a text preview. */
+    }
+    throw unsupported();
+  } catch (error) {
+    if (error instanceof Problem) throw error;
+    throw changed();
+  } finally {
+    await handle.close();
+  }
 }
 
 export async function readPreview(db: Store, id: string, reference: string) {

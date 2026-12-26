@@ -3,6 +3,7 @@ import { SKIP, visit } from "unist-util-visit";
 
 // Launch document formats with a viewer. A reply must never launch a program.
 export const previewImage = /\.(?:png|jpe?g|webp|gif|bmp|svg)$/i;
+export const searchableDocument = /\.(?:md|markdown|txt|log|csv|tsv|json|ya?ml|xml)$/i;
 export const documentFile =
   /\.(?:md|markdown|txt|log|csv|tsv|json|ya?ml|xml|pdf|rtf|docx?|xlsx?|pptx?|od[tsp]|png|jpe?g|gif|webp|heic|tiff?|bmp|mp[34]|wav|mov)$/i;
 

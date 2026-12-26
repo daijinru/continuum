@@ -68,7 +68,8 @@ test("从主对话打开本轮文件，重载后仍可打开，并说明文件�
     await expect(report.getByRole("heading", { name: "文章汇总已整理好" })).toBeVisible();
     const file = report.getByRole("list", { name: "报告中的文件" }).getByRole("button", { name, exact: true });
     await expect(file).toBeVisible();
-    await expect(report.getByRole("list", { name: "报告中的文件" }).getByRole("button")).toHaveCount(1);
+    await expect(report.getByRole("list", { name: "报告中的文件" }).locator(".message-file")).toHaveCount(1);
+    await expect(report.getByRole("button", { name: "在 " + name + " 中查找" })).toBeVisible();
     for (const width of [1440, 375]) {
       await page.setViewportSize({ width, height: 812 });
       for (const colorScheme of ["light", "dark"] as const) {

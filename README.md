@@ -350,7 +350,9 @@ Use New group beside Recent chats to name a group and choose its Bots. Start sep
 
 Open Conversation details from the chat toolbar. Recent activity links to messages, runs and assignments. Library shows recent deliveries and up to 100 recorded files from this conversation, linked to their source runs. It does not search folders or check whether files still exist. Use Members to open a private chat or edit a group, and Bot settings to inspect the current Bot. The panel becomes a drawer on smaller screens.
 
-In **Library**, search by file name, recorded path or a phrase in a recent delivery. Select a file to see its source run or a matching delivery to return to the message. Press Escape in the search box to clear the filter. The search uses the records already loaded and leaves file contents untouched.
+In **Library**, search by file name, recorded path or a phrase in a recent delivery. Select a file to see its source run or a matching delivery to return to the message. Press Escape in the search box to clear the filter. The filter uses the records already loaded and leaves file contents untouched.
+
+Select the search icon beside a text file in **Library** or in a Main chat reply to open **Find in file**. It reads just the selected file from an enabled project. Search for literal text, use Enter and Shift+Enter to cycle through matches, and press Escape to return. Reopen to see later edits. Supported files are UTF-8 Markdown, TXT, LOG, CSV, TSV, JSON, YAML and XML up to 512 KiB. Select the file name in a reply to open it in the original app.
 
 In Bot settings → Skills, add a preset or write a reusable set of instructions for that Bot. Only enabled skills go to its executor. The Main Bot also uses its skills for replies. Each Bot supports eight skills and up to 4,000 enabled instruction characters. Editing skills preserves visible history and starts a fresh CLI thread for the next run. Skills grant no permissions.
 

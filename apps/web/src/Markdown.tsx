@@ -5,6 +5,7 @@ import { parseMessageFilePaths } from "../../../packages/contracts/src/parse-mes
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+import { FileSearchButton } from "./FileSearch.tsx";
 import { ImagePreview } from "./ImagePreview.tsx";
 import { remarkImageLinks } from "../../../packages/contracts/src/markdown-image-links.ts";
 import { remarkMessageFiles } from "../../../packages/contracts/src/message-files.ts";
@@ -45,10 +46,18 @@ export function Markdown({
   }
   function fileButton(path: string, label: React.ReactNode) {
     return (
-      <button type="button" className="message-file" title={msg("Open file ") + path}
-        onClick={() => void openFile(path)}>
-        <FileText size={14} aria-hidden="true" />{label}
-      </button>
+      <>
+        <button
+          type="button"
+          className="message-file"
+          title={msg("Open file ") + path}
+          onClick={() => void openFile(path)}
+        >
+          <FileText size={14} aria-hidden="true" />
+          {label}
+        </button>
+        {messageId && <FileSearchButton path={path} message={messageId} />}
+      </>
     );
   }
   function preview(path: string, alt?: string) {
