@@ -75,6 +75,7 @@ export const chinese = {
   "Check the project-relative path and access": "请检查项目相对路径和权限",
   "Only the first eight requested files were checked": "只检查了前 8 个交付文件",
   "File delivery check": "交付文件核查",
+  "Review needed before using these files": "文件内容待复核",
   "Output files found": "已找到本次交付文件",
   "Check the output files": "交付文件待核实",
   "Checks reflect the files at delivery. Review the results for accuracy.": "核查反映交付时的文件情况，内容是否准确仍需核实。",

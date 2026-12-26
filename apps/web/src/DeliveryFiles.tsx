@@ -42,10 +42,12 @@ export function DeliveryFiles({
   files,
   id,
   repair,
+  needsReview,
 }: {
   files: DeliveryCheck[];
   id: string;
   repair?: "available" | "requested";
+  needsReview?: boolean;
 }) {
   const add = React.useContext(AddToDraft);
   const discovered = !!files[0]?.discovered;
@@ -58,13 +60,19 @@ export function DeliveryFiles({
     <section className="delivery-files" aria-label={msg("File delivery check")}>
       <div className="delivery-heading">
         <strong>
-          {ok ? <CircleCheck size={16} /> : <CircleAlert size={16} />}
+          {ok && !needsReview ? (
+            <CircleCheck size={16} />
+          ) : (
+            <CircleAlert size={16} />
+          )}
           {msg(
-            discovered
-              ? "New documents in this task"
-              : ok
-                ? "Output files found"
-                : "Check the output files",
+            ok && needsReview
+              ? "Review needed before using these files"
+              : discovered
+                ? "New documents in this task"
+                : ok
+                  ? "Output files found"
+                  : "Check the output files",
           )}
         </strong>
         {items.length > 1 &&

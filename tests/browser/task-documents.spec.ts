@@ -297,3 +297,66 @@ test("answer the asking member from Main chat and keep the exact question after 
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("a rejected review stays visible above lengthy reports and still offers the original file", async ({
+  page,
+}) => {
+  const home = mkdtempSync(join(tmpdir(), "ct-quote-"));
+  const { app, token, conversation, s, worker } = await createServer({
+    home,
+    worker: false,
+    seed: false,
+    webDist: fileURLToPath(new URL("../../apps/web/dist/", import.meta.url)),
+  });
+  try {
+    for (const name of ["Entry", "Audit"]) {
+      const bot = await app.inject({
+        method: "POST",
+        url: "/api/v1/bots",
+        headers: { "x-continuum-token": token },
+        payload: {
+          name,
+          role: name,
+          provider: "codex",
+          access: { readOnly: name === "Audit" },
+        },
+      });
+      expect(bot.statusCode).toBe(200);
+    }
+    s.adapters.codex.start = async (c) => {
+      const writer = c.folders?.[0].writable;
+      if (writer)
+        writeFileSync(join(c.workspace, "quote.json"), '{"total":280}');
+      c.reference(crypto.randomUUID(), c.id);
+      c.emit({ type: "run.started", key: "start", title: "start" });
+      c.emit({
+        type: "agent.message",
+        key: "message",
+        title: writer
+          ? "原始记录".repeat(250)
+          : "合计多记 10 元\n验收结论：不通过",
+      });
+      c.emit({ type: "run.completed", key: "done", title: "done" });
+    };
+    await conversation.send({
+      key: crypto.randomUUID(),
+      text: "@Entry 录入\n→ @Audit 复核\n交付文件：quote.json",
+      documents: [{ name: "fixture.txt", text: "example" }],
+      sharedTaskFolder: true,
+    });
+    for (let i = 0; i < 3; i++) await worker.tick();
+    const url = await app.listen({ host: "127.0.0.1", port: 0 });
+    await page.goto(url + "/#chat");
+    const problem = page.locator('article[data-kind="problem"]');
+    await expect(problem.getByText(/@Audit 复核未通过/)).toBeVisible();
+    const files = problem.getByRole("region", { name: "交付文件核查" });
+    await expect(files).toContainText("文件内容待复核");
+    await expect(files).toContainText("JSON 语法正确");
+    await expect(
+      files.getByRole("button", { name: /下载 quote.json/ }),
+    ).toBeVisible();
+  } finally {
+    await app.close();
+    rmSync(home, { recursive: true, force: true });
+  }
+});
