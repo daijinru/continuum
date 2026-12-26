@@ -13,7 +13,7 @@ import { offerRevision } from "./document-revision.ts";
 import { assess, documentReviewGuide, documentReview, documentVerdictLine, checkEvidence, requiredCheckProgress, reviewDecision, reviewGuide, saveVerdict } from "./team-verification.ts";
 import { maxTeamSize, type TeamStep } from "./main-model.ts";
 import { botFolders, canWriteTeamProject, checkDestination } from "./bot-folders.ts";
-import { botCapabilities } from "./bot-capabilities.ts";
+import { taskFileAccess } from "./bot-capabilities.ts";
 import { mentionedBot } from "./bots.ts";
 import { now, uid, Problem, type Store, type Row } from "./db.ts";
 import { say } from "./language.ts";
@@ -73,8 +73,7 @@ export function queuePlan(
       true,
       isolatedReview,
     );
-    const access=botCapabilities(db,bot.id).access;
-    const restricted=access?.readOnly || (bot.provider==="claude" && access?.claudeFiles===false);
+    const restricted=taskFileAccess(db,bot.id,bot.provider)!=="write";
     if(restricted && steps[i].development)throw new Problem(say("This Bot is read-only. Choose a developer with write access."));
     let reader = !!restricted || readOnly === true || (folders.length > 0 && folders.every(f => !f.writable));
     if ((team?.projectOnly || sharedTaskFolder) && project) {
