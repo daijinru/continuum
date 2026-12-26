@@ -17,7 +17,7 @@ import {
   Link2,
   Infinity as Loop,
 } from "lucide-react";
-import { CopyMessageLink } from "./MessageLink.tsx";
+import { MessageActions } from "./MessageLink.tsx";
 import { Action, api, Form, field, useApp, type Data } from "./lib.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { ProjectFolder } from "./ProjectFolder.tsx";
@@ -207,7 +207,7 @@ function Message({
             </b>
             {m.botName && <strong>@{m.botName}</strong>}
             <time dateTime={m.created}>{messageTime(m.created)}</time>
-            {!m.delivery && <CopyMessageLink row={{id: m.id, seq: m.seq}} />}
+            {!m.delivery && <MessageActions row={{id: m.id, seq: m.seq}} text={m.body} />}
             {m.delivery && (
               <span role="status">
                 {

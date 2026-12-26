@@ -308,6 +308,97 @@ test("quote previews only resolve a local link, keep old group replies unread an
   ).toBeFocused();
 });
 
+test("copy message as Markdown keeps a folded answer intact and separates questions from replies", async ({
+  chats,
+  page,
+}, info) => {
+  const { server, url, group, editor } = chats;
+  const body =
+    [
+      "## 本周进度\n\n下周一交付，等待复核。",
+      "| 事项 | 进度 |\n| --- | --- |\n| 样稿 | 已完成 |",
+      "~~~js\n  report();  \n~~~",
+      "补充资料".repeat(205),
+    ].join("\n\n") + "\n";
+  server.db.run(
+    "INSERT INTO main_messages(id,role,kind,body,created) VALUES(?,'assistant','answer',?,?)",
+    crypto.randomUUID(),
+    body,
+    new Date().toISOString(),
+  );
+  const copies: string[] = [];
+  let finish!: () => void;
+  const pending = new Promise<void>((ok) => {
+    finish = ok;
+  });
+  let denied = false;
+  await page.exposeFunction("captureMarkdown", async (value: string) => {
+    if (denied) throw Error("denied");
+    copies.push(value);
+    await pending;
+  });
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: (value: string) =>
+          Reflect.get(window, "captureMarkdown")(value),
+      },
+    }),
+  );
+  await page.setViewportSize({ width: 375, height: 760 });
+  await page.goto(url + "/#chat");
+  const draft = page.getByRole("textbox", { name: "发到主对话" });
+  await draft.fill("下一步的计划");
+  const copy = page.getByRole("button", { name: "将整条消息复制为 Markdown" });
+  const status = page.locator(".message-link [role=status]");
+  await copy.press("Enter");
+  await expect.poll(() => copies).toEqual([body]);
+  await expect(status).toHaveCount(0);
+  finish();
+  await expect(status).toHaveText("已复制");
+  await expect(page.locator(".long-message details")).not.toHaveAttribute(
+    "open",
+    "",
+  );
+  await expect(draft).toHaveValue("下一步的计划");
+  await page.screenshot({ path: info.outputPath("copy-message.png") });
+  denied = true;
+  await copy.click();
+  await expect(status).toContainText("复制失败");
+  denied = false;
+  const thread = groupDetail(server.db, group).threads[0].id;
+  server.db.run(
+    "INSERT INTO bot_group_turns(id,thread_id,revision,content,created,answer) VALUES(?,?,1,?,?,?)",
+    crypto.randomUUID(),
+    thread,
+    "复核时间？",
+    new Date().toISOString(),
+    "**周一**上午",
+  );
+  await page.goto(url + "/#groups/" + group + "/" + thread);
+  await expect(copy).toHaveCount(2);
+  await copy.first().click();
+  await copy.last().click();
+  await expect
+    .poll(() => copies.slice(1))
+    .toEqual(["复核时间？", "**周一**上午"]);
+  server.s.adapters.codex.start = async (c) => {
+    c.reference(c.id, c.id);
+    c.emit({ key: "start", type: "run.started", title: "start" });
+    c.emit({ key: "reply", type: "agent.message", title: "**周三**备份" });
+    c.emit({ key: "done", type: "run.completed", title: "done" });
+  };
+  messageBot(server.s, editor, {
+    key: crypto.randomUUID(),
+    text: "备份时间？",
+  });
+  await server.worker.tick();
+  await page.goto(url + "/#bots/" + editor);
+  await expect(copy).toHaveCount(2);
+  await copy.last().press("Enter");
+  await expect.poll(() => copies.at(-1)).toBe("**周三**备份");
+});
+
 test("find in main chat pages through results before loading an old message and keeps the draft", async ({
   page,
   chats,

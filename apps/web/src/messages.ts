@@ -144,6 +144,7 @@ export const chinese = {
   "Unpin {0}": "取消置顶 {0}",
   "Quoted message": "引用消息",
   "Remove message link": "移除消息链接",
+  "Copy message as Markdown": "将整条消息复制为 Markdown",
   "Copy message link": "复制消息链接",
   "This message is unavailable.": "这条消息已不可用。",
   "Mark as unread": "标为未读",

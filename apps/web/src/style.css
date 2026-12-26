@@ -2007,7 +2007,8 @@ dialog::backdrop {
 .message-link {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  flex-wrap: wrap;
+  gap: 2px;
   max-width: 100%;
   vertical-align: middle;
 }

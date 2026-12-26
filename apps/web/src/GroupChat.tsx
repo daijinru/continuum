@@ -20,7 +20,7 @@ import { Markdown } from "./Markdown.tsx";
 import { useHistory } from "./useHistory.ts";
 import { useHistoryViewport } from "./HistoryViewport.tsx";
 import { DraftLink } from "./QuotePreview.tsx";
-import { CopyMessageLink, MissingMessage, RequestText } from "./MessageLink.tsx";
+import { MessageActions, MissingMessage, RequestText } from "./MessageLink.tsx";
 import { ChatReply, useReplyTarget } from "./UnreadReply.tsx";
 import type { Bot } from "../../../packages/contracts/src/bots.ts";
 import type {
@@ -278,7 +278,7 @@ function Thread({
                   <div className="bot-user" tabIndex={-1}>
                     <small>
                       {msg("You")} · {dt(m.created)}{" "}
-                      <CopyMessageLink route={messageRoute} row={m} part="question" />
+                      <MessageActions route={messageRoute} row={m} part="question" text={m.content} />
                     </small>
                     <p className="bot-request"><RequestText text={m.content} /></p>
                   </div>
@@ -288,7 +288,7 @@ function Thread({
                         ? msg("Team progress")
                         : (m.steps[0]?.name ?? msg("Main Bot"))}
                     </strong>
-                    {m.reply && <CopyMessageLink route={messageRoute} row={m} part="reply" />}
+                    {m.reply && <MessageActions route={messageRoute} row={m} part="reply" text={m.reply} />}
                     {m.root && (
                       <a href={"#goal/" + m.root}>{msg("View assignment")}</a>
                     )}

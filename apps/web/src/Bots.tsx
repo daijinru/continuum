@@ -26,7 +26,7 @@ import {
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
 import { useHistoryViewport } from "./HistoryViewport.tsx";
 import { DraftLink } from "./QuotePreview.tsx";
-import { CopyMessageLink, MissingMessage, RequestText } from "./MessageLink.tsx";
+import { MessageActions, MissingMessage, RequestText } from "./MessageLink.tsx";
 import { ChatReply, useReplyTarget } from "./UnreadReply.tsx";
 import { useHistory } from "./useHistory.ts";
 import {
@@ -610,7 +610,7 @@ export function BotChat({
                 <div className="bot-user" tabIndex={-1}>
                   <small>
                     {msg("You")} · {dt(m.created)}{" "}
-                    <CopyMessageLink route={messageRoute} row={m} part="question" />
+                    <MessageActions route={messageRoute} row={m} part="question" text={m.content} />
                   </small>
                   <p className="bot-request"><RequestText text={m.content} /></p>
                 </div>
@@ -618,7 +618,7 @@ export function BotChat({
                   <span aria-hidden="true">{bot.avatar}</span>
                   <strong>{bot.name}</strong>
                   <small>{provider(m.provider)}</small>
-                  {m.reply && <CopyMessageLink route={messageRoute} row={m} part="reply" />}
+                  {m.reply && <MessageActions route={messageRoute} row={m} part="reply" text={m.reply} />}
                   {m.run && <a href={"#run/" + m.run}>{msg("Run details")}</a>}
                 </div>
                 {m.reply && <ChatReply scope="bot" turn={m}><Markdown text={m.reply} /></ChatReply>}
