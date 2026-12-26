@@ -3,7 +3,7 @@ import {execFileSync} from "node:child_process";
 import {writeFileSync, readFileSync, readdirSync} from "node:fs";
 import { downloadDelivery } from "../apps/api/src/delivery-download.ts";
 import {checkDelivery,requestedOutputs} from "../apps/api/src/delivery-checks.ts";
-import {availableMessageFiles,messageFile} from "../apps/api/src/message-files.ts";
+import {availableMessageFiles,messageFile,readFileText,readPreview} from "../apps/api/src/message-files.ts";
 import {checkUpdates} from "../apps/api/src/bot-updates.ts";
 import {acceptEvents} from "../apps/api/src/connectors/intake.ts";
 import test, { type TestContext } from "node:test";
@@ -254,6 +254,43 @@ test("an unlisted file from the first team step is downloadable after restarting
     messageFile(f.api.db, row.id, "客服摘要.md"),
     join(f.runs[0].workspace, "客服摘要.md"),
   );
+});
+
+test("receipt links, text lookup and image preview reject newer versions and aliases",async t=>{
+ const f=await fixture(t);
+ await f.request("/conversation/messages",{key:uid(),text:"交付文件：note.md\n交付文件：map.svg\n交付文件：keep.txt",documents:[{name:"brief.txt",text:"Overview"}]});
+ await f.api.worker.tick();
+ const c=f.runs[0],note=join(c.workspace,"note.md"),map=join(c.workspace,"map.svg");
+ writeFileSync(note,"first");
+ writeFileSync(map,"<svg></svg>");
+ writeFileSync(join(c.workspace,"keep.txt"),"unchanged");
+ finish(c,"File `./note.md` and `map.svg` plus `keep.txt`");
+ await f.restart();
+ const {db}=f.api;
+ const id=db.must("SELECT id FROM main_messages WHERE origin=?","run:"+c.id).id;
+ const source={message:id,path:"note.md"};
+ assert.equal(await readFileText(db,source),"first");
+ const image=await readPreview(db,id,"map.svg");
+ assert.equal(image.mime,"image/svg+xml");
+ image.stream.destroy();
+ const available=()=>availableMessageFiles(db,id).map(f=>f.reference);
+ assert.ok(available().includes("note.md"));
+ assert.ok(available().includes("map.svg"));
+ await assert.rejects(downloadDelivery(db,id,1));
+ writeFileSync(note,"other");
+ renameSync(map,map+".bak");
+ writeFileSync(map,"<svg></svg>");
+ assert.deepEqual(available(),["keep.txt"]);
+ assert.throws(()=>messageFile(db,id,"note.md"),/文件已变更/);
+ assert.throws(()=>messageFile(db,id,"./note.md"));
+ assert.equal(messageFile(db,id,"keep.txt"),join(c.workspace,"keep.txt"));
+ await assert.rejects(readFileText(db,source),/文件已变更/);
+ await assert.rejects(readPreview(db,id,"map.svg"),/文件已变更/);
+ await assert.rejects(downloadDelivery(db,id,0));
+ // A missing pin for a downloadable item is never a legacy link.
+ db.run("DELETE FROM delivery_downloads WHERE origin=?","run:"+c.id);
+ assert.throws(()=>messageFile(db,id,"keep.txt"));
+ assert.equal(messageFile(db,id,"map.svg",true),map);
 });
 
 test("only explicit output paths count, including quoted filenames", () => {

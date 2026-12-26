@@ -9,7 +9,7 @@ import { open } from "node:fs/promises";
 import { previewImage, searchableDocument } from "../../../packages/contracts/src/message-files.ts";
 import type { ReplyFile } from "../../../packages/contracts/src/outputs.ts";
 import { imageMime } from "./chat-images.ts";
-import { basename } from "node:path";
+import { basename, resolve } from "node:path";
 import { promisify } from "node:util";
 import {
   parseMessageFilePaths,
@@ -45,20 +45,36 @@ function fileReferences(message: Row) {
 function runFileResolver(db: Store, message: Row) {
   const root = db.allowed(message.workspace_id);
   const checks: DeliveryCheck[] = JSON.parse(message.receipt ?? "[]");
+  const versions = new Map<number,string>();
+  if (checks.length) for (const row of db.all(
+    "SELECT position,version FROM delivery_downloads WHERE origin=? AND workspace=?",
+    message.origin,message.workspace_id,
+  )) versions.set(row.position,row.version);
   const artifacts = new Map<string, string | null>();
   for (const { path } of db.all("SELECT path FROM artifacts WHERE run_id=?", message.run_id)) {
     const name = basename(path);
     artifacts.set(name, artifacts.has(name) ? null : path);
   }
   return (reference: string) => {
-    const checked = checks.some(item => item.path === reference && item.state === "updated");
-    if (checked && (deliveryWorkspace(db, message.run_id) !== root ||
-        inspectProduct(root, reference).state !== "available"))
-      return { kind: "missing" } as const;
-    const artifact = checked ? undefined : artifacts.get(reference);
+    const direct = checks.findIndex(item=>item.path===reference);
+    const artifact = direct >= 0 ? undefined : artifacts.get(reference);
     if (artifact === null) return { kind: "ambiguous" } as const;
     const path = verifiedFile(root, artifact ?? reference);
     if (!path) return { kind: "missing" } as const;
+    // A reply can also spell the same receipt path with ./, use an absolute
+    // reference, or link to an artifact resolving to the same file.
+    const index = direct>=0 ? direct : checks.findIndex(item=>
+      item.path && (resolve(root,item.path)===path || resolve(root,item.path)===resolve(root,reference)));
+    if (index >= 0) {
+      const item=checks[index];
+      const file=deliveryWorkspace(db,message.run_id)===root && item.state==="updated"
+        ? inspectProduct(root,item.path,true) : undefined;
+      // Receipts predating version records retain their documented live link.
+      // An advertised download, however, must always have its metadata.
+      const pinned = versions.get(index);
+      if (file?.state!=="available" || ((item.downloadable || pinned) && file.version!==pinned) ||
+          verifiedFile(root,item.path)!==path) return { kind:"changed" } as const;
+    }
     const stat = statSync(path, { throwIfNoEntry: false });
     if (!stat?.isFile()) return { kind: "missing" } as const;
     return {
@@ -88,6 +104,8 @@ export function messageFile(db: Store, id: string, reference: string, preview = 
   if (!fileReferences(message).has(reference))
     throw new Problem(say("File not found in this reply"), 404);
   const file = runFileResolver(db, message)(reference);
+  if (file.kind === "changed")
+    throw new Problem(say("This file has changed or is no longer available. Check the latest delivery."), 409);
   if (file.kind === "ambiguous")
     throw new Problem(say("Multiple files share that name. Use the full path."), 409);
   if (file.kind === "missing")
@@ -221,6 +239,8 @@ export async function readPreview(db: Store, id: string, reference: string) {
     else if (head.toString("ascii", 0, 2) === "BM") mime = "image/bmp";
     else if (/\.svg$/i.test(path) && /<svg[\s>]/.test(head.toString("utf8")))
       mime = "image/svg+xml";
+    if (messageFile(db,id,reference,true)!==path)
+      throw new Problem(say("The image changed or is unreadable."), 409);
     if (!mime) throw new Problem(say("Unknown image format"));
     return {
       mime,

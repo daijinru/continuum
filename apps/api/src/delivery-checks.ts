@@ -2,7 +2,7 @@ import { captureComparison } from "./project-comparison.ts";
 import { emptyTaskFolder, producedDocuments } from "./produced-documents.ts";
 import { deliveryFormat, defective } from "./delivery-format.ts";
 import { offerRepair, type Gap } from "./delivery-repair.ts";
-import { documentFile } from "../../../packages/contracts/src/message-files.ts";
+import { documentFile, previewImage } from "../../../packages/contracts/src/message-files.ts";
 import type { DeliveryCheck } from "../../../packages/contracts/src/outputs.ts";
 import { isAbsolute } from "node:path";
 import { maskSecrets } from "../../../packages/agent-core/src/index.ts";
@@ -308,7 +308,9 @@ export function checkDelivery(db: Store, origin: string) {
         return { path, bytes, format, state: "broken" };
       }
       const downloadable = canDownload(path, bytes);
-      if (downloadable)
+      // Pin links and previews too. The download route separately requires
+      // the receipt's downloadable flag and enforces type and size limits.
+      if (documentFile.test(path) || previewImage.test(path))
         db.run(
           "INSERT INTO delivery_downloads VALUES(?,?,?,?)",
           origin,
