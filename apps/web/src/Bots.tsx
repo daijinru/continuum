@@ -6,7 +6,8 @@ import { BotSkills, checkedSkills } from "./BotSkills.tsx";
 import React, { useEffect, useRef, useState } from "react";
 import { GroupEditor } from "./GroupChat.tsx";
 import type { Group } from "../../../packages/contracts/src/groups.ts";
-import { BotConversations, draftKey } from "./BotConversations.tsx";
+import { BotConversations } from "./BotConversations.tsx";
+import { ChatDrafts, draftKey, saveDraft } from "./ChatDrafts.tsx";
 import { BotActions, DailyLimits } from "./BotSettings.tsx";
 import {
   UsersRound, Plus, Search, Pin, MailOpen, Infinity as MainIcon,
@@ -370,7 +371,7 @@ function useChatPins() {
   return { pins, togglePin };
 }
 
-export function BotNavigation({ current, main }: { current?: string; main:boolean }) {
+export function BotNavigation({ current, main, close }: { current?: string; main:boolean; close: () => void }) {
   const { data, error } = useData<Bot[]>("/bots");
   const [editing, set] = useState(false);
   const groups=useData<Group[]>("/groups");
@@ -389,6 +390,7 @@ export function BotNavigation({ current, main }: { current?: string; main:boolea
       <nav className="main-link">
         <a href="#chat" aria-current={main?"page":undefined}><MainIcon size={21}/>{msg("Main chat")}<Pin size={13}/></a>
       </nav>
+      <ChatDrafts onSelect={() => { find(undefined); close(); }} />
       <div className="workspace-tag bot-label">
         <span>{msg("Recent chats")}</span>
         <button aria-pressed={unreadOnly} aria-label={msg("Unread only")} title={msg("Unread only")}
@@ -473,16 +475,13 @@ export function BotChat({
   const chatId = current?.id;
   useEffect(() => {
     if (!chatId) return;
-    setDraft(sessionStorage.getItem(draftKey(chatId)) || "");
+    setDraft(sessionStorage.getItem(draftKey("bot", chatId)) || "");
     if (!conversationId && location.hash === "#bots/" + id)
       history.replaceState(null, "", "#bots/" + id + "/" + chatId);
   }, [chatId, conversationId, id]);
   function write(value: string) {
     setDraft(value);
-    if (chatId) {
-      if (value) sessionStorage.setItem(draftKey(chatId), value);
-      else sessionStorage.removeItem(draftKey(chatId));
-    }
+    if (chatId) saveDraft(draftKey("bot", chatId), value);
   }
   const pending = useRef({ key: crypto.randomUUID(), text: "" });
   const composer = useRef<HTMLTextAreaElement>(null);

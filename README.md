@@ -206,6 +206,8 @@ Choose **New conversation** to start a separate thread under the same Bot. The t
 
 Each conversation has its own draft and CLI context. They share the Bot’s role, notes, authorized folders and daily limits. Changes to files in shared folders are visible across conversations. Upgrading keeps existing messages and the current thread together. Main Bot still has one conversation.
 
+**Drafts** below Main chat counts unsent messages in Bot and group conversations. Open it to preview a draft and return to its exact conversation. Sending or clearing the text removes that entry. Archiving hides it until you restore the conversation. Drafts survive a reload in this tab. They live in session storage, so save important text elsewhere before closing the window.
+
 Use the chart icon in the header to see today’s usage and the current conversation’s token total. Use the sliders icon to edit the Bot. The composer shows the executor and folder count. In a new chat, review folder access and choose a suggested task to fill the composer. Nothing runs until you send. Press Shift + Enter for a new line.
 
 Changing the executor, folders or access starts a fresh CLI session and preserves history. Names, avatars, limits, routing, role and notes keep the current thread. Updated instructions apply on the next message. Earlier context may still be visible to the CLI. Keep credentials out of notes. Direct replies stay out of main chat. Runs remain visible in workspace activity.

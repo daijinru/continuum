@@ -2739,6 +2739,31 @@ test("optional probes remain visible without certifying tests or masking verific
   }
 });
 
+test("draft targets only resolve requested live Bot and group conversations", async t => {
+  const f = await fixture(t);
+  const bot = await f.request("/bots", profile);
+  const path = "/bots/" + bot + "/conversations";
+  const thread = await f.request(path, {});
+  const group = await f.request("/groups", { name: "周报", members: [bot] });
+  const other = (await f.request("/groups/" + group)).threads[0].id;
+  const url = "/conversation/draft-targets?ids=";
+  const lookup = () => f.request(url + [thread, other, uid()].join(","));
+  const change = (action: string) => f.request(path, { action, id: thread }, "PATCH");
+  await f.request(path, { action: "rename", id: thread, title: "汇总" }, "PATCH");
+  const direct = { kind: "bot", thread, owner: bot, name: profile.name, title: "汇总" };
+  const shared = { kind: "group", thread: other, owner: group, name: "周报", title: "" };
+  assert.deepEqual(await lookup(), [direct, shared]);
+  await change("archive");
+  assert.deepEqual(await lookup(), [shared]);
+  await change("restore");
+  assert.deepEqual(await lookup(), [direct, shared]);
+  await change("delete");
+  assert.deepEqual(await lookup(), [shared]);
+  await f.request(url + "bad-id", undefined, undefined, 422);
+  await f.request(url + Array(81).fill(bot).join(","), undefined, undefined, 422);
+  assert.equal(f.runs.length, 0);
+});
+
 test("unread replies survive restarts, stay in their thread and ignore stale reads", async t => {
   const f = await fixture(t);
   const bot = await f.request("/bots", profile);

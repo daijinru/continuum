@@ -159,7 +159,7 @@ function App() {
             <img src="/favicon.png" width="30" height="30" alt="" />
             Continuum
           </a>
-          <BotNavigation current={page==="bots"||page==="groups"?id:undefined} main={page==="chat"} />
+          <BotNavigation current={page==="bots"||page==="groups"?id:undefined} main={page==="chat"} close={() => setMenu(false)} />
           <div className="aside-bottom">
             <nav>
               {shortcuts.map(sidebarLink)}
