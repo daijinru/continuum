@@ -74,11 +74,16 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
   const [sharedTaskFolder, setSharedTaskFolder] = useState(() =>
     !!documents.length && conversationStorage().getItem("main-draft-shared-folder") === "1");
   const manualTeam = text.trimStart().startsWith("@") && /\n(?:\+|->|→)[ \t]+@/u.test(text);
+  const [reviewFolder, setReviewFolder] = useState("");
   const [approvedImages, approveImages] = useState("");
   const namedImages = !!images.length && !focus && !reply && manualTeam;
   const recipients = namedImages ? imageRecipients(text, settings?.bots ?? []) : undefined;
   const imageSelection = recipients && JSON.stringify([recipients,images.map(i=>i.id)]);
   const confirmedImages = !!imageSelection && approvedImages === imageSelection;
+  const canReviewImages = confirmedImages && !project && !sharedTaskFolder &&
+    text.match(/\n(\+|->|→)[ \t]+@/u)?.[1] !== "+" &&
+    recipients?.every(r=>settings?.bots?.some((bot:Data)=>bot.id===r.id&&!bot.hasFolders));
+  const reviewingImages = canReviewImages && reviewFolder===imageSelection;
   const unbound = candidates.filter(bot=>!bot.hasFolders && documentTeam.includes(bot.id));
   const canShareFolder = documents.length > 0 && !reply && !focus && !images.length && !project &&
     (activeTeam ? unbound.length >= 2 : manualTeam);
@@ -128,6 +133,7 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
   const canScopeTeam = project && !reply && !focus && !images.length && !documents.length && !text.trim().startsWith("@") &&
     (settings?.bots?.filter((bot: Data) => bot.automatic).length ?? 0) >= 2;
   function changeProject(value: ChatProject | null) {
+    setReviewFolder("");
     setTeamProjectOnly(false);
     draftKey.current = crypto.randomUUID();
     if (value) shareFolder(false);
@@ -145,6 +151,7 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
   const pasteInFlight = useRef(false);
   function changeImages(next: typeof images) {
     draftKey.current = crypto.randomUUID();
+    setReviewFolder("");
     approveImages("");
     setImages(next);
     if (next.length) conversationStorage().setItem("main-draft-images", JSON.stringify(next));
@@ -249,6 +256,7 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
       ...(!quick && sharedTaskFolder ? {sharedTaskFolder:true} : {}),
       ...(!quick && images.length ? { images: images.map(i => i.id) } : {}),
       ...(!quick && confirmedImages ? { imageTeam:recipients } : {}),
+      ...(!quick && reviewingImages ? { imageReviewFolder:true } : {}),
       ...(!quick && answering ? { answerRun: answering.run } : {}),
       ...(quote?.type === "message" ? { replyTo: quote.id } : quote ? { focus: quote.id } : {}),
     }, quote, quick ? undefined : project?.name);
@@ -265,6 +273,7 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
   };
   const replyTo = useCallback((m: Data) => { setReply(m); editor.current?.focus(); }, []);
   function write(value: string) {
+    setReviewFolder("");
     approveImages("");
     draftKey.current = crypto.randomUUID();
     setText(value);
@@ -340,10 +349,16 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
           {namedImages && <div className="file-team">
             {recipients && imageSelection ? <>
               <label><input type="checkbox" checked={confirmedImages}
-                onChange={e=>{draftKey.current=crypto.randomUUID();approveImages(e.target.checked?imageSelection:"");}}/>
+                onChange={e=>{draftKey.current=crypto.randomUUID();setReviewFolder("");approveImages(e.target.checked?imageSelection:"");}}/>
                 {msg("Share these images with each named Bot")}</label>
               <small>{msg("Each receives the original images for this assignment.")}
                 {" "}{recipients.map(b=>"@"+b.name+" ("+(b.provider==="claude"?"Claude Code":"Codex")+")").join(" · ")}</small>
+              {canReviewImages && <>
+                <label><input type="checkbox" checked={!!reviewingImages}
+                  onChange={e=>{draftKey.current=crypto.randomUUID();setReviewFolder(e.target.checked?imageSelection:"");}}/>
+                  {msg("Share a new folder for the output file")}</label>
+                {reviewingImages && <small>{msg("@{0} writes the file. Later members can only read it. Images stay out of the folder.", recipients[0].name)}</small>}
+              </>}
               </> : <small role="status">{msg("Choose 2–6 distinct Bots for an image review.")}</small>}
           </div>}
           {uploading && <small role="status">{msg("Reading attachments…")}</small>}

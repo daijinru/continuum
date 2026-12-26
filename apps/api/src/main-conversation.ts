@@ -1,4 +1,4 @@
-import { checkRecipients, imageTeamInput, sameRecipients, storeRecipients, imageTeamChanged } from "./image-team.ts";
+import { imageReviewSteps, checkRecipients, imageTeamInput, sameRecipients, storeRecipients, imageTeamChanged } from "./image-team.ts";
 import { supplementView } from "./document-supplements.ts";
 import {planDocuments} from "./document-team.ts";
 import { checkDelivery } from "./delivery-checks.ts";
@@ -87,6 +87,7 @@ export const sendInput = z
     documentTeam: z.array(z.string().uuid()).min(2).max(128).refine(ids=>new Set(ids).size===ids.length).optional(),
     images: z.array(z.string().uuid()).min(1).max(maxImages).optional(),
     imageTeam: imageTeamInput.optional(),
+    imageReviewFolder: z.literal(true).optional(),
     replyTo: z.string().uuid().optional(),
     answerRun: z.string().uuid().optional(),
     focus: z.string().uuid().optional(),
@@ -94,6 +95,7 @@ export const sendInput = z
     teamProjectOnly: z.literal(true).optional(),
   })
   .strict().refine(input => !input.documents || (input.text && !input.teamProjectOnly))
+  .refine(input=>!input.imageReviewFolder || (input.imageTeam && !input.workspaceId && !input.sharedTaskFolder))
   .refine(input=>!input.imageTeam || (input.images && !input.replyTo && !input.focus && input.text.startsWith("@")))
   .refine(input=>!input.answerRun || (input.text && input.replyTo && !input.focus && !input.workspaceId && !input.images && !input.documents))
   .refine(input=>!input.sharedTaskFolder || (input.documents && !input.images && !input.focus && !input.replyTo &&
@@ -814,17 +816,19 @@ export class MainConversation {
     const named = !steps && mentionedBot(db, text);
     if (named && named.daily) throw new Problem(say("Attach documents to an immediate task."));
     if (b.imageTeam || (steps && b.images)) checkRecipients(db,steps,b.imageTeam);
+    const manual = b.imageReviewFolder && steps ? imageReviewSteps(db,steps) : steps;
     return db.tx(() => {
       const user = post(db, "user", "message", text, [], "in:" + b.key, null, b.key);
       if (project) db.run("UPDATE main_messages SET project_id=? WHERE id=?", project.id, user);
       if (b.images) attachImages(db, user, b.images);
       const created = planned ? acceptTeam(this.s,planned(),text,text.split("\n")[0].slice(0,80),project?.id,false,b.sharedTaskFolder)
-        : steps ? queuePlan(this.s, steps, project?.id, undefined, b.sharedTaskFolder) : this.accept({
+        : manual ? queuePlan(this.s, manual, project?.id, undefined, b.sharedTaskFolder || b.imageReviewFolder) : this.accept({
         type:"work", target:"", text:named ? named.request : text, at:"", cadence:"once", notify:"always",
       }, new Date(), project, b.images ? user : undefined, undefined, named ? named.bot : undefined);
       db.run("INSERT INTO main_refs VALUES(?,?)", user, created.goal);
       if (b.documents) storeDocuments(db, user, created.goal, b.documents, true);
       if (b.imageTeam) storeRecipients(db,created.goal,user,b.imageTeam);
+      if (b.imageReviewFolder) db.run("INSERT INTO image_workspaces SELECT ?,workspace_id,id FROM goals WHERE id=?", user, created.goal);
       if (b.sharedTaskFolder) db.run("INSERT INTO document_workspaces SELECT ?,workspace_id FROM goals WHERE id=?",user,created.goal);
       if(b.documentTeam)db.run("INSERT INTO document_teams VALUES(?,?)",user,JSON.stringify(b.documentTeam));
       post(db, "assistant", "ack", created.answer, [created.goal], "ack:" + user, user);
@@ -877,6 +881,7 @@ export class MainConversation {
         previous.role !== "user" ||
         previous.body !== text ||
         !sameRecipients(db,b.key,b.imageTeam) ||
+        !!db.one("SELECT 1 FROM image_workspaces WHERE message=?", b.key) !== !!b.imageReviewFolder ||
         db.one("SELECT payload FROM assignment_documents WHERE message_id=?",b.key)?.payload !== (b.documents && packet(b.documents)) ||
         (b.documents && !!db.one("SELECT 1 FROM document_workspaces WHERE message=?",b.key) !== !!b.sharedTaskFolder) ||
         (b.documents && db.one("SELECT candidates FROM document_teams WHERE message=?",b.key)?.candidates !==

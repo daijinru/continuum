@@ -44,17 +44,19 @@ test("named screenshot review shows the exact recipients and requires fresh conf
   });
   try {
     const actual: string[][] = [];
+    const folders: { path: string; writable: boolean }[] = [];
     for (const provider of ["codex", "claude"]) {
       const name = provider === "codex" ? "设计" : "质量";
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/bots",
         headers: { "x-continuum-token": token },
-        payload: { name, role: name, provider, access: { readOnly: true } },
+        payload: { name, role: name, provider },
       });
       expect(response.statusCode).toBe(200);
       s.adapters[provider].start = async (ctx) => {
         actual.push(ctx.imageUrls ?? []);
+        if (ctx.folders) folders.push(...ctx.folders);
         ctx.emit({ key: "start", type: "run.started", title: provider });
         ctx.emit({ key: "end", type: "agent.message", title: "对比完成" });
         ctx.emit({ key: "done", type: "run.completed", title: "完成" });
@@ -77,6 +79,9 @@ test("named screenshot review shows the exact recipients and requires fresh conf
     await expect(label).toContainText("@质量 (Claude Code)");
     await accept.check();
     await expect(send).toBeEnabled();
+    const shared = page.getByRole("checkbox", { name: "为交付文件新建共用目录" });
+    await expect(shared).not.toBeChecked();
+    await shared.check();
     await input.fill("@设计 核对两张图\n→ @质量 复查");
     await expect(accept).not.toBeChecked();
     await accept.check();
@@ -87,6 +92,9 @@ test("named screenshot review shows the exact recipients and requires fresh conf
     await page.reload();
     await expect(accept).not.toBeChecked();
     await accept.check();
+    await expect(shared).not.toBeChecked();
+    await shared.check();
+    await expect(label).toContainText("由 @设计 写文件");
     expect(await label.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
       true,
     );
@@ -95,6 +103,9 @@ test("named screenshot review shows the exact recipients and requires fresh conf
       .poll(() => db.all("SELECT * FROM image_team_steps").length)
       .toBe(2);
     for (let i = 0; i < 3; i++) await worker.tick();
+    expect(folders).toHaveLength(2);
+    expect(folders[0].writable).toBe(true);
+    expect(folders[1]).toMatchObject({path: folders[0].path, writable:false});
     expect(actual).toEqual([
       [a, b],
       [a, b],

@@ -157,8 +157,7 @@ export function manualDeliveryPaths(db: Store, key: string) {
   const row = db.one(
     `SELECT d.baseline, t.task_key=writer.task_key author
  FROM bot_tasks t
- JOIN assignment_documents a ON a.goal_id=t.root AND a.initial=1
- JOIN document_workspaces w ON w.message=a.message_id
+ JOIN shared_output_folders w ON w.root=t.root
  JOIN delivery_checks d ON d.origin='plan:'||t.root
  JOIN bot_tasks writer ON writer.root=t.root AND writer.stage<=t.stage
  WHERE t.task_key=?

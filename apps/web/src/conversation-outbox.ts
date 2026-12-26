@@ -18,6 +18,7 @@ type Submission = {
   teamProjectOnly?: true;
   documentTeam?:string[];
   sharedTaskFolder?: true;
+  imageReviewFolder?: true;
 };
 type Entry = {
   submission: Submission;
