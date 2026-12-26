@@ -60,6 +60,8 @@ SQLite 由本机 API 单实例持有写连接。改执行链路时，核对同�
 
 [任务附件](../apps/api/src/assignment-documents.ts)的正文直接放入执行指令。附件名只标明来源，不能据此查找本机同名文件。组队时，规划模型只接收任务说明与候选成员。实际交付的文件仍需打开核验。见[执行指令与恢复测试](../tests/bots.test.ts)。
 
+[查看表格](../apps/web/src/TableReview.tsx)在本地分页，最多 128 列、32,000 个单元格。再次核验回执后，将[按原分隔符编码的行](../packages/contracts/src/table-data.ts)交给现有草稿逻辑检查大小及脱敏。[浏览器测试](../tests/browser/office-export.spec.ts)覆盖跨页筛选、窄屏及原件变更。
+
 [日程表识别](../packages/contracts/src/schedule-table.ts)只在 CSV、TSV 的文件核查结果中标记表头是否匹配。[日历预览](../apps/web/src/CalendarExport.tsx)仅用于完整且无需复核的交付，保存前重查原文件。[导出逻辑](../apps/web/src/calendar-output.ts)要求明确时区，按 [RFC 5545](https://www.rfc-editor.org/rfc/rfc5545.html) 处理文本转义和 UTF-8 折行。见[日历测试](../tests/calendar.test.ts)和[页面测试](../tests/browser/office-export.spec.ts)。
 
 [PowerPoint 导出](../apps/web/src/PowerPointExport.tsx)在预览与保存时分别读取核查过的版本。后台线程只接受[简短提纲](../apps/web/src/briefing.ts)，遇到不支持的内容会停止转换。预览与[可编辑幻灯片](../apps/web/src/powerpoint-output.ts)共用布局，只在下载时加载生成库。参见[提纲限制](../tests/briefing.test.ts)和[浏览器复读与变更检查](../tests/browser/office-export.spec.ts)。

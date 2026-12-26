@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { writeTable } from "../../packages/contracts/src/table-data.ts";
 import { createServer } from "../../apps/api/src/server.ts";
 const { ZipReader, Uint8ArrayReader, TextWriter } = createRequire(
   new URL("../../apps/web/package.json", import.meta.url),
@@ -66,6 +67,68 @@ async function deliver(
     rmSync(home, { recursive: true, force: true });
   }
 }
+
+for (const width of [1280, 375])
+  test(
+    "inspect and reattach only matching rows at " + width + "px",
+    async ({ page }) => {
+      const sep = width === 375 ? "\t" : ",";
+      const ext = width === 375 ? "tsv" : "csv";
+      const name = "receipts." + ext;
+      const rows = [
+        ["ref", "currency", "note"],
+        ["011", "EUR", 'A,\t"B"\nline 2'],
+        ...Array.from({ length: 13 }, (_, i) => ["US-" + i, "USD", "EUR"]),
+        ["015", "eUr", ""],
+        ["016", "EURX", "exclude"],
+      ];
+      const source = writeTable(rows, sep);
+      await page.setViewportSize({ width, height: 763 });
+      await deliver(page, name, source, async (file) => {
+        const open = page.getByRole("button", { name: "查看并筛选 " + name });
+        const dialog = page.getByRole("dialog", { name: "查看表格" });
+        await open.click();
+        await expect(dialog.getByRole("row")).toHaveCount(13);
+        await dialog.getByRole("button", { name: "下一页" }).click();
+        await expect(dialog).toContainText("US-12");
+        await dialog.getByLabel("查找表格内容").fill("eur");
+        await expect(dialog.getByRole("status")).toContainText("匹配 16 行");
+        await dialog.getByLabel("筛选列").selectOption("1");
+        await expect(dialog.getByRole("status")).toContainText("匹配 3 行");
+        await dialog.getByLabel("匹配整个单元格").check();
+        await expect(dialog.getByRole("row")).toHaveCount(3);
+        await expect(dialog).not.toContainText("US-");
+        expect(
+          await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth),
+        ).toBe(true);
+        await dialog.getByLabel("查找表格内容").fill("absent");
+        await expect(
+          dialog.getByRole("button", { name: "将这 0 行加入草稿" }),
+        ).toBeDisabled();
+        await dialog.getByLabel("查找表格内容").fill("EUR");
+        const add = dialog.getByRole("button", { name: "将这 2 行加入草稿" });
+        await add.click();
+        await expect(dialog).toHaveCount(0);
+        const draft = "receipts-filtered." + ext;
+        await expect(page.getByText(draft, { exact: true })).toBeVisible();
+        expect(
+          await page.evaluate(() =>
+            JSON.parse(sessionStorage.getItem("main-draft-documents") || "[]"),
+          ),
+        ).toEqual([
+          {
+            name: draft,
+            text: writeTable([rows[0], rows[1], rows.at(-2)!], sep),
+          },
+        ]);
+        expect(readFileSync(file, "utf8")).toBe(source);
+        await open.click();
+        writeFileSync(file, source + "changed");
+        await dialog.getByRole("button", { name: /加入草稿/ }).click();
+        await expect(dialog.getByRole("alert")).toContainText("文件已变更");
+      });
+    },
+  );
 
 test("calendar preview and local import file keep the submitted offsets", async ({
   page,

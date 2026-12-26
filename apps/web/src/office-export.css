@@ -1,3 +1,29 @@
+.office-preview.table-review {
+  width: min(940px, calc(100vw - 28px));
+}
+.table-review .office-selection {
+  margin: 16px 0 4px;
+}
+.table-review .office-size {
+  margin: 10px 0;
+  font-size: 13px;
+}
+.table-review .office-size label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.table-review .sample-grid {
+  max-height: 44dvh;
+}
+.table-review th {
+  position: sticky;
+  top: 0;
+}
+.table-review footer {
+  flex-wrap: wrap;
+}
+
 .calendar-export ol {
   margin: 0;
   padding: 0 0 0 24px;

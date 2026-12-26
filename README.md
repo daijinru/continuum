@@ -152,6 +152,8 @@ Choose “Download” on a new receipt to save a copy. This works for supported 
 
 Use “Download … files as ZIP” on a receipt with at least two downloadable outputs totaling up to 32 MiB. The archive includes just those files. It keeps base names, removes directories and distinguishes duplicates with a number. The browser checks all versions and permissions again before saving. If any file changes, no partial archive is saved. Individual downloads are still available for larger sets.
 
+To pass part of a checked CSV or TSV to another Bot, select **View table** on its receipt in the main chat. Pick a column and search for text, or match a whole cell such as `EUR`. **Add rows to draft** includes the header and all matches across pages in a separate file. Review the draft and recipients before sending. The original and the Excel export still contain the full table.
+
 For a CSV or TSV that passed the table check, select “Excel” to preview and save an XLSX copy locally. The first row is pinned for filtering. Values stay as text unless you explicitly select numeric columns. Leading zeroes, identifiers longer than 15 digits and formula-like strings stay as text. Exports support up to 32,000 cells, 16,384 columns and 32,767 characters per cell.
 
 For calendar import, ask a team to write and verify a CSV or TSV with columns `title,start,end,location,description`. The last two columns are optional. Use times such as `2027-03-15T23:45+08:00` or `2027-03-15T15:45Z`. On a completed receipt select **Calendar**, check all 1–200 events and choose **Download .ics**. The preview uses the original offsets. This only saves a local file. Events, attendees and invitations in your calendar are untouched.

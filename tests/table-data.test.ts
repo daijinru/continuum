@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readTable } from "../packages/contracts/src/table-data.ts";
+import { readTable, writeTable } from "../packages/contracts/src/table-data.ts";
 
 test("delimited tables retain quoted newlines, escaped quotes, tabs, leading zeroes and empty cells", () => {
   assert.deepEqual(
@@ -29,4 +29,17 @@ test("delimited tables retain quoted newlines, escaped quotes, tabs, leading zer
     'a,b"c',
   ])
     assert.equal(readTable(invalid, ","), undefined);
+});
+
+test("selected CSV and TSV rows can be read without losing any cells", () => {
+  for (const separator of [",", "\t"] as const) {
+    for (const rows of [
+      [
+        ["ref", "note", "net", "optional"],
+        ["007", 'A, B\t"notes"\r\nnext line', "=1+1", ""],
+      ],
+      [["column"], [""], [" "]],
+    ])
+      assert.deepEqual(readTable(writeTable(rows, separator), separator), rows);
+  }
 });
