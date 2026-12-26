@@ -365,7 +365,7 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
             <input hidden ref={picker} type="file" multiple accept={documentTypes.join(",")} aria-label={msg("Choose task files")}
               onChange={e=>{void addDocuments(Array.from(e.target.files ?? []));e.target.value="";}}/>
             <button type="button" className="attach-documents" aria-label={msg("Attach files")} disabled={uploading}
-              title={msg("XLSX, DOCX or text · up to 48 KB of selected text")} onClick={()=>picker.current?.click()}><Paperclip size={15}/>{msg("Attach files")}</button>
+              title={msg("PDF, PPTX, XLSX, DOCX or text · up to 48 KB of selected text")} onClick={()=>picker.current?.click()}><Paperclip size={15}/>{msg("Attach files")}</button>
             <button
               type="button"
               disabled={outbox.some(entry => entry.submission.text === msg("How is everything going?") && ["queued","sending"].includes(entry.status))}

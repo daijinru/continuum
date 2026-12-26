@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { FileSpreadsheet, FileText } from "lucide-react";
+import { FileSpreadsheet, FileText, Presentation } from "lucide-react";
 import type { openPdf } from "./pdf-text.ts";
 import type { OfficeLines, openOffice } from "./office-text.ts";
 import { maxSourceBytes } from "./AssignmentDocuments.tsx";
@@ -26,13 +26,16 @@ export function useOfficePreview() {
     };
   }, []);
   async function choose(file: File, remaining: number) {
+    const slides = /\.pptx$/i.test(file.name);
     const pdf = /\.pdf$/i.test(file.name);
     if (file.size > maxSourceBytes(file.name))
       throw Error(
         msg(
           pdf
             ? "Choose a PDF up to 10 MB."
-            : "Choose a Word or Excel file up to 5 MB.",
+            : slides
+              ? "Choose a PowerPoint file up to 5 MB."
+              : "Choose a Word or Excel file up to 5 MB.",
         ),
       );
     const open = pdf
@@ -43,7 +46,9 @@ export function useOfficePreview() {
         msg(
           pdf
             ? "Cannot read {0}. Choose an unencrypted PDF with selectable text."
-            : "Cannot read {0}. Use an unencrypted XLSX or DOCX file.",
+            : slides
+              ? "Cannot read {0}. Choose an unencrypted PPTX file."
+              : "Cannot read {0}. Use an unencrypted XLSX or DOCX file.",
           file.name,
         ),
       );
@@ -102,17 +107,18 @@ function OfficePreview({
       node.close();
     };
   }, []);
-  const pdf = "pages" in book ? book : undefined;
-  const max = pdf?.pages ?? data?.lines.at(-1)?.index ?? 1;
+  const slides = "slides" in book;
+  const paged = "pages" in book ? book : undefined;
+  const max = paged?.pages ?? data?.lines.at(-1)?.index ?? 1;
   const valid =
     Number.isInteger(start) &&
     Number.isInteger(end) &&
     start > 0 &&
     end <= max &&
     start <= end;
-  const pageError = pdf && (!valid || end - start >= 16);
-  const firstPage = pdf ? start : 0,
-    lastPage = pdf ? end : 0;
+  const pageError = paged && (!valid || end - start >= 16);
+  const firstPage = paged ? start : 0,
+    lastPage = paged ? end : 0;
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -121,12 +127,12 @@ function OfficePreview({
     if (pageError) return;
     const load = async () => {
       try {
-        const result = pdf
-          ? await pdf.read(firstPage, lastPage, signal)
+        const result = paged
+          ? await paged.read(firstPage, lastPage, signal)
           : await book.read(sheet);
         if (signal.aborted) return;
         setData(result);
-        if (!pdf) {
+        if (!paged) {
           from(result.lines.at(0)?.index ?? 1);
           to(result.lines.at(-1)?.index ?? 1);
         }
@@ -136,15 +142,19 @@ function OfficePreview({
     };
     void load();
     return () => controller.abort();
-  }, [book, sheet, pdf, firstPage, lastPage, pageError]);
+  }, [book, sheet, paged, firstPage, lastPage, pageError]);
   const lines =
     data?.lines.filter(
       (line) => valid && line.index >= start && line.index <= end,
     ) ?? [];
   const text = lines.some((l) => l.text)
     ? [
-        pdf
-          ? msg("PDF · pages {0}–{1}", start, end)
+        paged
+          ? msg(
+              slides ? "PowerPoint · slides {0}–{1}" : "PDF · pages {0}–{1}",
+              start,
+              end,
+            )
           : excel
             ? msg(
                 "Worksheet {0} · rows {1}–{2}",
@@ -154,10 +164,12 @@ function OfficePreview({
               )
             : msg("Word · paragraphs {0}–{1}", start, end),
         ...lines.map((l) =>
-          pdf
+          paged
             ? msg("Page {0}", l.index) +
               "\n" +
-              (l.text || msg("[No extractable text]"))
+              (l.hidden
+                ? msg("[Hidden slide skipped]")
+                : l.text || msg("[No extractable text]"))
             : excel
               ? l.text
               : "¶" + l.index + " " + l.text,
@@ -170,16 +182,20 @@ function OfficePreview({
     ? msg("Choose a valid range of up to 16 pages.")
     : failed
       ? msg(
-          pdf
-            ? "These PDF pages are too large or could not be read. Try a smaller selection."
+          paged
+            ? slides
+              ? "These slides are too large or could not be read. Try a smaller selection."
+              : "These PDF pages are too large or could not be read. Try a smaller selection."
             : "This selection could not be read.",
         )
       : !data
         ? msg("Reading attachments…")
         : !text || !usableText(text)
           ? msg(
-              pdf
-                ? "No text could be extracted. Scanned pages require OCR first."
+              paged
+                ? slides
+                  ? "No visible text was found. Choose another slide range."
+                  : "No text could be extracted. Scanned pages require OCR first."
                 : "Choose a range with readable text.",
             )
           : bytes > remaining
@@ -196,14 +212,22 @@ function OfficePreview({
       }}
     >
       <header>
-        {excel ? <FileSpreadsheet size={20} /> : <FileText size={20} />}
+        {slides ? (
+          <Presentation size={20} />
+        ) : excel ? (
+          <FileSpreadsheet size={20} />
+        ) : (
+          <FileText size={20} />
+        )}
         <strong>{name}</strong>
       </header>
       <p>
-        {pdf
+        {paged
           ? msg(
-              "{0} pages. Choose up to 16 consecutive pages. Check reading order and tables in the preview. Images are omitted.",
-              pdf.pages,
+              slides
+                ? "{0} slides. Choose up to 16 consecutive slides. Check text and tables in the preview. Hidden slides, notes, images and charts are omitted."
+                : "{0} pages. Choose up to 16 consecutive pages. Check reading order and tables in the preview. Images are omitted.",
+              paged.pages,
             )
           : excel
             ? msg(
@@ -233,27 +257,27 @@ function OfficePreview({
           </label>
         )}
         <label>
-          {msg(pdf ? "First page" : excel ? "First row" : "First paragraph")}
+          {msg(paged ? "First page" : excel ? "First row" : "First paragraph")}
           <input
             type="number"
             min={1}
             max={max}
             value={start || ""}
             onChange={(e) => {
-              if (pdf) setData(undefined);
+              if (paged) setData(undefined);
               from(Number(e.target.value));
             }}
           />
         </label>
         <label>
-          {msg(pdf ? "Last page" : excel ? "Last row" : "Last paragraph")}
+          {msg(paged ? "Last page" : excel ? "Last row" : "Last paragraph")}
           <input
             type="number"
             min={1}
             max={max}
             value={end || ""}
             onChange={(e) => {
-              if (pdf) setData(undefined);
+              if (paged) setData(undefined);
               to(Number(e.target.value));
             }}
           />
