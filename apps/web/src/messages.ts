@@ -1,5 +1,14 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "Check the file content": "请检查文件内容",
+  "Metadata only": "仅核对文件信息",
+  "Readable text": "文字可读",
+  "Valid JSON syntax": "JSON 语法正确",
+  "Consistent columns": "各行列数一致",
+  "Blank text": "正文全为空白",
+  "Unreadable UTF-8 text": "无法读取 UTF-8 正文",
+  "Invalid JSON syntax": "JSON 语法有误",
+  "Check the quotes and column counts": "请检查引号和各行列数",
   "Add to draft": "加入草稿",
   "Add {0} to draft": "将 {0} 加入草稿",
   "The draft already has a file named {0}.": "草稿已有同名文件 {0}。请先移除原文件再添加。",
@@ -52,7 +61,7 @@ export const chinese = {
   "File delivery check": "交付文件核查",
   "Output files found": "已找到本次交付文件",
   "Check the output files": "交付文件待核实",
-  "Checked paths and file metadata at delivery. Review the content separately.": "交付时核对了路径和文件信息，内容仍需另行核实。",
+  "Checks reflect the files at delivery. Review the results for accuracy.": "核查反映交付时的文件情况，内容是否准确仍需核实。",
   "Choose up to four different files totaling 48 KB.": "最多选择 4 个不同名称的文件，合计不超过 48 KB。",
   "Choose PDF, XLSX, DOCX, CSV, TSV, Markdown, JSON, TXT or logs.": "请选择 PDF、XLSX、DOCX、CSV、TSV、Markdown、JSON、TXT 或日志文件。",
   "Cannot read {0}. Choose a nonempty UTF-8 file.": "无法读取 {0}，请选择有内容的 UTF-8 文件。",

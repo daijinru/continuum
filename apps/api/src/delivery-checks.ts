@@ -1,4 +1,5 @@
-import { offerRepair } from "./delivery-repair.ts";
+import { deliveryFormat, defective } from "./delivery-format.ts";
+import { offerRepair, type Gap } from "./delivery-repair.ts";
 import { documentFile } from "../../../packages/contracts/src/message-files.ts";
 import type { DeliveryCheck } from "../../../packages/contracts/src/outputs.ts";
 import { isAbsolute } from "node:path";
@@ -148,42 +149,49 @@ export function checkDelivery(db: Store, origin: string) {
   else {
     const root = deliveryWorkspace(db, input.run_id);
     const targets: Target[] = JSON.parse(input.baseline);
-    const gaps: { path: string; stamp: string }[] = [];
+    const gaps: Gap[] = [];
     checks = targets.map(({ path, stamp, invalid }, i): DeliveryCheck => {
       if (i === 8) return { path: "", state: "limit" };
       if (invalid) return { path, state: "invalid" };
       if (!root || !stamp) return { path, state: "unavailable" };
       const file = inspectProduct(root, path, true);
-      if (
-        "stamp" in file &&
-        file.stamp &&
-        (file.state !== "available" || file.stamp === stamp)
-      )
+      if (!("stamp" in file) || !file.stamp)
+        return { path, state: "unavailable" };
+      if (file.state === "unavailable") {
         gaps.push({ path, stamp: file.stamp });
-      if (file.state === "unavailable") return { path, state: "unavailable" };
-      const downloadVersion =
-        file.state === "available" &&
-        file.stamp !== stamp &&
-        canDownload(path, file.bytes) &&
-        file.version;
-      if (downloadVersion)
+        return { path, state: "unavailable" };
+      }
+      const { bytes, version } = file;
+      if (file.state === "empty" || file.stamp === stamp) {
+        gaps.push({ path, stamp: file.stamp, version });
+        return {
+          path,
+          bytes,
+          state: file.state === "empty" ? "empty" : "unchanged",
+        };
+      }
+      if (!version) return { path, state: "unavailable" };
+      const format = deliveryFormat(root, path, bytes, version);
+      if (!format) return { path, state: "unavailable" };
+      if (defective(format)) {
+        gaps.push({ path, stamp: file.stamp, version, defect: format });
+        return { path, bytes, format, state: "broken" };
+      }
+      const downloadable = canDownload(path, bytes);
+      if (downloadable)
         db.run(
           "INSERT INTO delivery_downloads VALUES(?,?,?,?)",
           origin,
           i,
           db.runWorkspace(input.run_id),
-          downloadVersion,
+          version,
         );
       return {
         path,
-        ...(downloadVersion && { downloadable: true }),
-        bytes: file.bytes,
-        state:
-          file.state === "empty"
-            ? "empty"
-            : file.stamp === stamp
-              ? "unchanged"
-              : "updated",
+        bytes,
+        format,
+        state: "updated",
+        ...(downloadable && { downloadable: true }),
       };
     });
     db.run(

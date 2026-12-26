@@ -7,7 +7,19 @@ import { post } from "./main-messages.ts";
 import { inspectProduct } from "./work-products.ts";
 import { say } from "./language.ts";
 
-type Gap = { path: string; stamp: string };
+import type { Defect } from "./delivery-format.ts";
+export type Gap = {
+  path: string;
+  stamp: string;
+  version?: string;
+  defect?: Defect;
+};
+const fix = {
+  blank: "Write non-blank text.",
+  "bad-json": "Fix the JSON syntax.",
+  "bad-table": "Check quoting and make the column counts consistent.",
+  "bad-text": "Write readable UTF-8 text.",
+} as const;
 
 // A plan's public owner can continue only if it was the sole writer. Never
 // redirect the repair to a private step, a reviewer or a reporting thread.
@@ -58,7 +70,11 @@ function writable(db: Store, run: string, workspace: string) {
     const root = db.allowed(workspace);
     const folders = runFolders(db, goal, workspace);
     if (folders && !folders.some((f) => f.path === root && f.writable)) return;
-    return { goal_id: goal as string, project_id: owner.project_id as string | null, root };
+    return {
+      goal_id: goal as string,
+      project_id: owner.project_id as string | null,
+      root,
+    };
   } catch {
     return;
   }
@@ -106,9 +122,13 @@ function current(db: Store, repair: Row) {
     return;
   const gaps: Gap[] = JSON.parse(repair.gaps);
   if (
-    !gaps.every(({ path, stamp }) => {
+    !gaps.every(({ path, stamp, version }) => {
       const file = inspectProduct(owner.root, path, true);
-      return "stamp" in file && file.stamp === stamp;
+      return (
+        "stamp" in file &&
+        file.stamp === stamp &&
+        (!version || ("version" in file && file.version === version))
+      );
     })
   )
     return;
@@ -135,7 +155,10 @@ export function requestRepair(db: Store, id: string) {
       say(
         "Complete only these outstanding files using the original requirements. Leave other outputs alone and do not repeat external actions.",
       ),
-      ...gaps.map(({ path }: Gap) => say("Deliverable: {0}", path)),
+      ...gaps.flatMap(({ path, defect }: Gap) => [
+        say("Deliverable: {0}", path),
+        ...(defect ? [say(fix[defect])] : []),
+      ]),
     ].join("\n");
     post(db, "user", "message", request, [owner.goal_id], "in:" + key, id, key);
     db.run(
@@ -153,7 +176,10 @@ export function requestRepair(db: Store, id: string) {
       key,
       repair.origin,
     );
-    db.run("INSERT OR REPLACE INTO conversation_changes(message_id) VALUES(?)", id);
+    db.run(
+      "INSERT OR REPLACE INTO conversation_changes(message_id) VALUES(?)",
+      id,
+    );
     return true;
   });
 }
