@@ -139,7 +139,7 @@ function span(a: string, b: string) {
   };
 }
 
-export function projectComparison(
+function comparison(
   db: Store,
   gate: Row,
   recipient: string,
@@ -150,20 +150,23 @@ export function projectComparison(
     gate.developer,
     gate.root,
   );
-  if (!baseline || baseline.workspace !== workspace) return;
+  if (!baseline) return;
   const dir = location(db, baseline.goal_id, workspace);
   if (
     !dir ||
+    baseline.workspace !== workspace ||
     dir !== location(db, recipient, workspace) ||
     folderStamp(dir) !== baseline.folder_stamp
   )
-    return { unavailable: true };
+    return { report: { unavailable: true } };
   const files: File[] = JSON.parse(baseline.files);
-  return {
+  const versions: string[] = [];
+  const report = {
     omitted: baseline.omitted,
     files: files.map(({ path, digest }) => {
       const current = digest && inspect(dir, path);
       if (!current) return { path, state: "unavailable" };
+      versions.push(current.digest);
       if (current.digest === digest) return { path, state: "unchanged" };
       const original = originals.get(db)?.get(gate.root)?.get(path);
       return {
@@ -173,6 +176,45 @@ export function projectComparison(
       };
     }),
   };
+  const snapshot =
+    !baseline.omitted && versions.length === files.length
+      ? JSON.stringify(versions)
+      : undefined;
+  return { report, snapshot };
+}
+
+export function projectComparison(
+  db: Store,
+  gate: Row,
+  recipient: string,
+  workspace: string,
+  startingRun?: string,
+) {
+  const view = comparison(db, gate, recipient, workspace);
+  // Rebuilding a context for cancellation or reconciliation must never
+  // refresh the version seen at dispatch.
+  if (startingRun && view?.snapshot)
+    db.run(
+      "INSERT INTO comparison_reviews VALUES(?,?)",
+      startingRun,
+      view.snapshot,
+    );
+  return view?.report;
+}
+
+export function currentReview(db: Store, gate: Row, reviewer: Row) {
+  if (!db.one("SELECT 1 FROM project_comparisons WHERE root=?", gate.root))
+    return true;
+  if (!reviewer?.run) return false;
+  const pinned = db.one(
+    "SELECT versions FROM comparison_reviews WHERE run_id=?",
+    reviewer.run,
+  );
+  if (!pinned) return false;
+  return (
+    comparison(db, gate, reviewer.goal_id, db.runWorkspace(reviewer.run))
+      ?.snapshot === pinned.versions
+  );
 }
 
 export const comparisonGuide =

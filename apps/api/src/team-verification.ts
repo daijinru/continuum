@@ -1,4 +1,4 @@
-import { forgetOriginals } from "./project-comparison.ts";
+import { currentReview, forgetOriginals } from "./project-comparison.ts";
 import { insufficientBudget } from "./team-budget.ts";
 import type { Row, Store } from "./db.ts";
 import { say } from "./language.ts";
@@ -282,6 +282,11 @@ export function assess(db: Store, gate: Row, tasks: Row[]) {
       reason: say(
         "Verification incomplete. A current test and independent sign-off are required.",
       ),
+    };
+  if (!reviewer || !currentReview(db,gate,reviewer))
+    return {
+      state: "missing",
+      reason: say("A comparison file changed or could not be verified. Repeat the checks and independent review."),
     };
   return {
     state: "passed",

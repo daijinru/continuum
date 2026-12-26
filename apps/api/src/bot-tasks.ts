@@ -306,7 +306,7 @@ function stepGuidance(task: Row, development: boolean) {
     "若用户未要求更多，目标在 6 次工具调用内核实最重要的 1–2 项，证据充分即停止。只交付简短结论、证据定位、建议和验收，默认 300 字以内。涉及源码时给出可复用的文件路径、符号或行号。";
 }
 
-export function handoff(db: Store, key: string, workspace: string, resumedGoal?: string): { text: string; teamStep?: "work" | "report"; projectDevelopment?: boolean; teamBudget?: number; inspection?: "local" | "broad" | "gap"; validationBudget?: number } {
+export function handoff(db: Store, key: string, workspace: string, resumedGoal?: string, startingRun?: string): { text: string; teamStep?: "work" | "report"; projectDevelopment?: boolean; teamBudget?: number; inspection?: "local" | "broad" | "gap"; validationBudget?: number } {
   const reply = db.one("SELECT task_key FROM review_answers WHERE message=?",key);
   if (reply) key = reply.task_key;
   const task = db.one(
@@ -388,8 +388,9 @@ export function handoff(db: Store, key: string, workspace: string, resumedGoal?:
       .filter((t) => t.stage === task.stage && t.continued)
       .map((t) => ({ bot: t.name, openPoint: t.question }));
     const projectDevelopment = gate?.developer===key || gate?.repair===key;
-    const fileComparison = gate && (key===gate.reviewer || key===gate.recheck) ?
-      projectComparison(db,gate,task.goal_id,workspace) : undefined;
+    const fileComparison = gate && (key===gate.reviewer || key===gate.recheck || verify ||
+      db.one("SELECT 1 FROM check_retries WHERE root=? AND review=?",task.root,key)) ?
+      projectComparison(db,gate,task.goal_id,workspace,startingRun) : undefined;
     const requiredCheck = gate && !projectDevelopment ? requiredCheckProgress(db,gate,tasks) : undefined;
     if (key===gate?.recheck) inspection="gap";
     return { inspection, teamBudget, validationBudget, projectDevelopment, teamStep: task.reportOnly ? "report" : "work", text:
