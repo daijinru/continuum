@@ -338,6 +338,8 @@ export const chinese = {
   "Authorized · no watches yet": "已授权，尚未开始监听",
   "Open sign-in settings": "前往授权设置",
   "Copy": "复制",
+  "Code": "代码",
+  "Copy code": "复制代码",
   "Copy table": "复制表格",
   "Copy table as Markdown": "将表格复制为 Markdown",
   "Copy table for a spreadsheet": "复制到电子表格",

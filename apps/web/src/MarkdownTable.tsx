@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useRef } from "react";
+import { useCopyFeedback } from "./useCopyFeedback.ts";
 import { Check, Copy, Table2 } from "lucide-react";
 import { msg } from "./i18n.ts";
 
@@ -23,26 +24,7 @@ export function MarkdownTable({
   children: React.ReactNode;
 }) {
   const table = useRef<HTMLTableElement>(null);
-  const [feedback, set] = useState<"markdown" | "sheet" | "error">();
-  useEffect(() => {
-    if (!feedback || feedback === "error") return;
-    const id = setTimeout(() => set(undefined), 3000);
-    return () => clearTimeout(id);
-  }, [feedback]);
-
-  async function copy(format: "markdown" | "sheet") {
-    if (!table.current) return;
-    const value =
-      format === "markdown" ? source : spreadsheetText(table.current);
-    if (value === undefined) return;
-    try {
-      await navigator.clipboard.writeText(value);
-      set(format);
-    } catch {
-      set("error");
-    }
-  }
-
+  const { copy, feedback, status } = useCopyFeedback();
   return (
     <div className="markdown-table">
       <div className="table-scroll">
@@ -53,7 +35,7 @@ export function MarkdownTable({
         {source && (
           <button
             type="button"
-            onClick={() => copy("markdown")}
+            onClick={() => copy("markdown", source)}
             aria-label={msg("Copy table as Markdown")}
             title={msg("Copy table as Markdown")}
           >
@@ -63,20 +45,16 @@ export function MarkdownTable({
         )}
         <button
           type="button"
-          onClick={() => copy("sheet")}
+          onClick={() =>
+            table.current && copy("sheet", spreadsheetText(table.current))
+          }
           aria-label={msg("Copy table for a spreadsheet")}
           title={msg("Copy table for a spreadsheet")}
         >
           {feedback === "sheet" ? <Check size={14} /> : <Table2 size={14} />}
           {msg("Spreadsheet")}
         </button>
-        <span role="status">
-          {feedback === "error"
-            ? msg("Copy failed. Check clipboard access and try again.")
-            : feedback
-              ? msg("Copied")
-              : ""}
-        </span>
+        <span role="status">{status}</span>
       </div>
     </div>
   );

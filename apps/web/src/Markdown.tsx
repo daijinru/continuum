@@ -6,6 +6,7 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { FileSearchButton } from "./FileSearch.tsx";
+import { MarkdownCode } from "./MarkdownCode.tsx";
 import { MarkdownTable } from "./MarkdownTable.tsx";
 import { ImagePreview } from "./ImagePreview.tsx";
 import { remarkImageLinks } from "../../../packages/contracts/src/markdown-image-links.ts";
@@ -125,6 +126,7 @@ export function Markdown({
               <>{alt}</>
             );
           },
+          pre: MarkdownCode,
           table,
         }}
       >
