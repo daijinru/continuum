@@ -9,6 +9,8 @@ export const chinese = {
   "This team has a new folder for this assignment only.": "已为本次委托新建团队共用目录。",
   "Files or the assignment changed. Check the latest result before requesting a repair.": "文件或委托已变更，请查看最新结果后再安排补交。",
   "Complete only these outstanding files using the original requirements. Leave other outputs alone and do not repeat external actions.": "请沿用原要求，只补交以下文件。不要改动其他成果，也不要重复执行外部操作。",
+  "Recheck the original files and the new submission together. Read only. Do not repeat external actions.": "请只读复核原文件和本次补交的文件。不要重复外部操作。",
+  "The reviewer has not confirmed the repaired files. Check the report before using them.": "复核员尚未确认补交结果，请先核对报告。",
   "Deliverable: {0}": "交付文件：{0}",
   "Choose at least two available Bots with access to the same project.": "请选择至少两位有权处理该项目且可自动分派的 Bot。",
   "File delivery checked against the original request.": "已按原要求核查交付文件。",

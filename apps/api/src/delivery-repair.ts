@@ -6,6 +6,13 @@ import { post } from "./main-messages.ts";
 import { folderStamp, inspectProduct } from "./work-products.ts";
 import { say } from "./language.ts";
 
+import { remainingAllocation } from "./team-budget.ts";
+import {
+  reviewPair,
+  retainedOutputs,
+  retainedIntact,
+  queueRecheck,
+} from "./reviewed-repairs.ts";
 import type { Defect } from "./delivery-format.ts";
 export type Gap = {
   path: string;
@@ -20,8 +27,7 @@ const fix = {
   "bad-text": "Write readable UTF-8 text.",
 } as const;
 
-// A plan's public owner can continue only if it was the sole writer. Never
-// redirect the repair to a private step, a reviewer or a reporting thread.
+// A single-run repair can continue only on the sole public writer.
 function ownerRun(db: Store, origin: string, run: string) {
   if (!origin.startsWith("plan:")) return run;
   return db.one(
@@ -33,25 +39,35 @@ function ownerRun(db: Store, origin: string, run: string) {
   )?.id;
 }
 
-function writable(db: Store, run: string, workspace: string) {
+function participant(
+  db: Store,
+  run: string,
+  workspace: string,
+  role: "public" | "author" | "reader",
+) {
   const owner = db.one(
     `SELECT r.goal_id,r.provider,r.key,w.workspace_id,w.project_id,
  coalesce(c.revision,0) revision,coalesce(b.version,0) version
- FROM agent_runs r JOIN run_workspaces w ON w.run_id=r.id JOIN public_goals g ON g.id=r.goal_id
+ FROM agent_runs r JOIN run_workspaces w ON w.run_id=r.id JOIN goals g ON g.id=r.goal_id
  JOIN dispatchable_goals a ON a.id=r.goal_id JOIN main_run_scope s ON s.run_id=r.id
  LEFT JOIN run_capabilities c ON c.run_id=r.id LEFT JOIN run_briefs b ON b.run_id=r.id
  WHERE r.id=? AND r.status='succeeded' AND r.provider=g.provider AND s.constraints_json=g.constraints_json
  AND (w.project_id IS NOT NULL OR g.workspace_id=w.workspace_id)
- AND NOT EXISTS(SELECT 1 FROM bot_tasks t JOIN bot_task_reads ro USING(task_key) WHERE t.goal_id=g.id)
+ AND (? OR EXISTS(SELECT 1 FROM public_goals WHERE id=g.id))
+ AND (?=0 OR length(r.thread_id)>0)
+ AND ?=EXISTS(SELECT 1 FROM bot_tasks t JOIN bot_task_reads ro USING(task_key) WHERE t.goal_id=g.id)
  AND NOT EXISTS(SELECT 1 FROM bot_tasks t JOIN bot_task_reports rp USING(task_key) WHERE t.goal_id=g.id)
  AND NOT EXISTS(SELECT 1 FROM agent_runs later WHERE later.goal_id=g.id AND later.rowid>r.rowid)`,
     run,
+    Number(role !== "public"),
+    Number(role !== "public"),
+    Number(role === "reader"),
   );
   if (!owner || owner.workspace_id !== workspace) return;
   const goal = owner.goal_id;
   const access = goalAccess(db, goal);
   if (
-    access.readOnly ||
+    (role !== "reader" && access.readOnly) ||
     (owner.provider === "claude" && !access.claudeFiles) ||
     (goalBot(db, goal)?.revision ?? 0) !== owner.revision ||
     executionBrief(db, goal).version !== owner.version
@@ -60,7 +76,26 @@ function writable(db: Store, run: string, workspace: string) {
   try {
     const root = db.allowed(workspace);
     const folders = runFolders(db, goal, workspace);
-    if (folders && !folders.some((f) => f.path === root && f.writable)) return;
+    if (
+      role !== "public" &&
+      (!folders || folders.length !== 1 || folders[0].path !== root)
+    )
+      return;
+    if (
+      role !== "reader" &&
+      folders &&
+      !folders.some((f) => f.path === root && f.writable)
+    )
+      return;
+    if (role !== "public") {
+      const allocation = remainingAllocation(db, goal);
+      if (
+        allocation &&
+        (allocation.remaining == null ||
+          allocation.remaining < (role === "reader" ? 48000 : 120000))
+      )
+        return;
+    }
     return {
       goal_id: goal as string,
       project_id: owner.project_id as string | null,
@@ -80,10 +115,31 @@ export function offerRepair(
   root: string,
   gaps: Gap[],
 ) {
-  const owner = ownerRun(db, origin, run);
   const workspace = db.runWorkspace(run);
+  const pair = reviewPair(db, origin, workspace);
+  const owner = pair?.owner ?? ownerRun(db, origin, run);
   const stamp = folderStamp(root);
-  if (!owner || !stamp || writable(db, owner, workspace)?.root !== root) return;
+  if (
+    !owner ||
+    !stamp ||
+    participant(db, owner, workspace, pair ? "author" : "public")?.root !== root
+  )
+    return;
+  if (pair) {
+    const kept = retainedOutputs(db, origin, root);
+    if (
+      !kept ||
+      participant(db, pair.reviewer, workspace, "reader")?.root !== root
+    )
+      return;
+    db.run(
+      "INSERT INTO reviewed_repairs(root,owner,reviewer,retained) VALUES(?,?,?,?)",
+      pair.root,
+      owner,
+      pair.reviewer,
+      kept,
+    );
+  }
   const source = db.must("SELECT key FROM agent_runs WHERE id=?", owner).key;
   const material =
     db.one("SELECT material FROM file_repairs WHERE message=?", source)
@@ -100,7 +156,28 @@ export function offerRepair(
 }
 
 function current(db: Store, repair: Row) {
-  const owner = writable(db, repair.owner, repair.workspace);
+  const review = db.one(
+    "SELECT * FROM reviewed_repairs WHERE owner=?",
+    repair.owner,
+  );
+  const owner = participant(
+    db,
+    repair.owner,
+    repair.workspace,
+    review ? "author" : "public",
+  );
+  if (
+    review &&
+    (!owner ||
+      participant(db, review.reviewer, repair.workspace, "reader")?.root !==
+        owner.root ||
+      !retainedIntact(owner.root, review.retained) ||
+      db.one(
+        "SELECT 1 FROM user_messages WHERE goal_id=? AND status IN ('queued','dispatching')",
+        review.root,
+      ))
+  )
+    return;
   if (
     !owner ||
     folderStamp(owner.root) !== repair.folder ||
@@ -123,7 +200,7 @@ function current(db: Store, repair: Row) {
     })
   )
     return;
-  return { owner, gaps };
+  return { owner, gaps, review };
 }
 const stale = () =>
   say(
@@ -140,7 +217,7 @@ export function requestRepair(db: Store, id: string) {
     if (repair?.message) return true;
     const active = repair && current(db, repair);
     if (!active) throw new Problem(stale(), 409);
-    const { owner, gaps } = active;
+    const { owner, gaps, review } = active;
     const key = uid();
     const request = [
       say(
@@ -151,7 +228,16 @@ export function requestRepair(db: Store, id: string) {
         ...(defect ? [say(fix[defect])] : []),
       ]),
     ].join("\n");
-    post(db, "user", "message", request, [owner.goal_id], "in:" + key, id, key);
+    post(
+      db,
+      "user",
+      "message",
+      request,
+      [review?.root ?? owner.goal_id],
+      "in:" + key,
+      id,
+      key,
+    );
     db.run(
       "INSERT INTO user_messages(id,goal_id,scope,ref,content,created,status,source_run,project_id) VALUES(?,?,'goal',?,?,?,'queued',?,?)",
       key,
@@ -167,6 +253,7 @@ export function requestRepair(db: Store, id: string) {
       key,
       repair.origin,
     );
+    if (review) queueRecheck(db, review, repair, key, id);
     db.run(
       "INSERT OR REPLACE INTO conversation_changes(message_id) VALUES(?)",
       id,
@@ -184,6 +271,43 @@ export function repairBlock(
   workspace: string,
   source?: string,
 ) {
+  const recheck = db.one(
+    `SELECT r.*,f.workspace,f.folder,f.gaps FROM reviewed_repairs r JOIN file_repairs f USING(owner)
+    WHERE r.recheck=?`,
+    key,
+  );
+  if (recheck) {
+    const reader = participant(
+      db,
+      recheck.reviewer,
+      recheck.workspace,
+      "reader",
+    );
+    if (
+      !reader ||
+      goal !== recheck.root ||
+      source !== recheck.reviewer ||
+      workspace !== recheck.workspace ||
+      folderStamp(reader.root) !== recheck.folder ||
+      !retainedIntact(reader.root, recheck.retained)
+    )
+      return stale();
+    // Freeze the replacements too. A later edit cannot be certified by
+    // a review that began with a different version of the file.
+    const pinned = JSON.parse(recheck.retained);
+    for (const { path } of JSON.parse(recheck.gaps) as Gap[]) {
+      const file = inspectProduct(reader.root, path, true);
+      pinned.push({
+        path,
+        version: file.state === "available" ? file.version : null,
+      });
+    }
+    db.run(
+      "UPDATE reviewed_repairs SET retained=? WHERE recheck=?",
+      JSON.stringify(pinned),
+      key,
+    );
+  }
   const repair = db.one("SELECT * FROM file_repairs WHERE message=?", key);
   if (
     repair &&

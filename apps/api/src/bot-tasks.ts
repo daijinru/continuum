@@ -1,4 +1,5 @@
 import { evidenceGuide, evidenceRequest, reserveEvidence } from "./team-evidence.ts";
+import { recheckFilesIntact } from "./reviewed-repairs.ts";
 import { checkDelivery } from "./delivery-checks.ts";
 import { productGuide, productHandoff } from "./work-products.ts";
 import { fitReports, handoffGuide, memberResult } from "./team-handoff.ts";
@@ -652,7 +653,9 @@ function advance(db: Store, root: string): void {
   const gate=db.one("SELECT * FROM team_verifications LEFT JOIN team_corrections USING(root) WHERE root=?",root);
   const round = db.one("SELECT * FROM team_evidence WHERE root=?",root);
   const ready = !pending || (pending.reportOnly && pending.status==="waiting");
-  if (!round && ready && reserveEvidence(db,root,tasks,gate,pending)) return advance(db,root);
+  const fileReview = ready && db.one(`SELECT x.retained,f.workspace,f.folder FROM reviewed_repairs x
+    JOIN file_repairs f USING(owner) WHERE x.root=? AND x.recheck IS NOT NULL`, root);
+  if (!round && !fileReview && ready && reserveEvidence(db,root,tasks,gate,pending)) return advance(db,root);
   // Correct before any dedicated summary. The worker commits both new steps
   // and their queue intent together, before starting an executor.
   if (!round && gate && ready &&
@@ -689,7 +692,10 @@ function advance(db: Store, root: string): void {
     for (const t of stage) {
       if (done(t)) continue;
       if (!t.isolated && !t.readOnly && reading) break;
-      if (t.status === "waiting")
+      if (t.status === "waiting" && t.dispatch_key !== t.task_key) {
+        db.run(`UPDATE user_messages SET status='queued' WHERE id=? AND status='waiting'
+         AND EXISTS(SELECT 1 FROM reviewed_repairs x WHERE x.root=? AND x.recheck=user_messages.id)`, t.dispatch_key,root);
+      } else if (t.status === "waiting")
         db.run(
           `INSERT INTO user_messages(id,goal_id,scope,ref,content,created,status)
           VALUES(?,?,'goal',?,?,?,'queued')`,
@@ -779,7 +785,10 @@ function advance(db: Store, root: string): void {
     ? reviewDecision(tasks.find(t=>t.task_key===round.verify)?.reply ?? "").decision !== "通过"
     : !!evidenceRequest(tasks.at(-1)));
   if (unresolved) sections.unshift(say("Evidence remains unverified."));
-  const reviewIssue = !failed && !gate && !round && documentReviewIssue(tasks);
+  const needsConfirmation = !failed && fileReview &&
+    (reviewDecision(tasks.at(-1)?.reply ?? "").decision !== "通过" || !recheckFilesIntact(db,fileReview));
+  const reviewIssue = !failed && !gate && !round && (documentReviewIssue(tasks) ||
+    (needsConfirmation && say("The reviewer has not confirmed the repaired files. Check the report before using them.")));
   if (reviewIssue) sections.unshift(reviewIssue);
   if(verdict){
     saveVerdict(db,root,verdict);
