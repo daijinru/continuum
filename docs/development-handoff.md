@@ -114,6 +114,8 @@ For interrupted teams, [dispatch](../apps/api/src/bot-tasks.ts) reads at most 48
 
 ## Verify with isolated data
 
+The [live handoff test](../tests/dual-provider-live.mjs) is opt-in. Run `node tests/dual-provider-live.mjs --user-settings` with signed-in Codex and Claude Code CLIs. This uses both accounts’ model quota and sends synthetic inputs. Omit the flag to keep the terminal's Claude connection. Append `inventory` or `expenses` for just one direction. The inventory case uses explicit assignments and the expenses case uses Main Bot planning. Each checks the shared workspace, read-only reviewer, model identifiers, reported usage, downloaded JSON, independent totals and a mark only the file should contain. These checks use the configured gateways and cannot attest a remote provider’s identity.
+
 Run a linked Node regression from the repository root, for example `node --test tests/recovery.test.ts`.
 
 Follow the [local setup](../README.md#run-locally). To check readiness, run `curl -fsS http://127.0.0.1:4317/api/v1/health` and inspect `data.ready`. For a separate empty workspace on macOS, install dependencies and run `CONTINUUM_DATA="$(mktemp -d)" CONTINUUM_SEED=0 PORT=4396 pnpm dev`.
