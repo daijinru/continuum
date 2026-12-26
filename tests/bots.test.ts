@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
-import {writeFileSync, readFileSync} from "node:fs";
+import {writeFileSync, readFileSync, readdirSync} from "node:fs";
 import { downloadDelivery } from "../apps/api/src/delivery-download.ts";
 import {checkDelivery,requestedOutputs} from "../apps/api/src/delivery-checks.ts";
 import {availableMessageFiles,messageFile} from "../apps/api/src/message-files.ts";
@@ -2267,6 +2267,86 @@ async function namedImages(t: TestContext) {
   };
   return { f, route, body, urls };
 }
+test("a shared screenshot folder holds only output files and restricts normally writable reviewers", async (t) => {
+  const { f, route, body, urls } = await namedImages(t);
+  const task = {
+    ...body,
+    imageReviewFolder: true,
+    text: body.text + "\n交付文件：expenses.csv",
+  };
+  await f.request(route, { ...task, imageTeam: undefined }, undefined, 422);
+  await f.request(route, { ...task, workspaceId: uid() }, undefined, 422);
+  await f.request(
+    route,
+    { ...task, text: body.text.replace("→", "+") },
+    undefined,
+    409,
+  );
+  await f.request(route, task);
+  await f.request(
+    route,
+    { ...task, imageReviewFolder: undefined },
+    undefined,
+    409,
+  );
+  await f.api.worker.tick();
+  const writer = f.runs[0];
+  assert.deepEqual(writer.imageUrls, urls);
+  assert.deepEqual(readdirSync(writer.workspace), []);
+  assert.ok(writer.folders?.[0].writable);
+  assert.match(writer.instruction, /expenses\.csv/);
+  const table = "receipt,total\nR1,12\n";
+  writeFileSync(join(writer.workspace, "expenses.csv"), table);
+  finish(writer, "已录入");
+  await f.restart();
+  await f.request(route, task);
+  await f.api.worker.tick();
+  const reviewer = f.runs[1];
+  assert.equal(reviewer.workspace, writer.workspace);
+  assert.deepEqual(readdirSync(reviewer.workspace), ["expenses.csv"]);
+  assert.deepEqual(reviewer.imageUrls, urls);
+  assert.equal(reviewer.folders?.[0].writable, false);
+  finish(reviewer, "验收结论：通过");
+  await f.api.worker.tick();
+  const plan = (await f.request("/conversation")).find(
+    (m: { origin: string }) => m.origin.startsWith("plan:"),
+  );
+  assert.equal(plan.fileChecks[0].format, "table");
+  assert.equal(
+    (await downloadDelivery(f.api.db, plan.id, 0)).data.toString(),
+    table,
+  );
+  assert.equal(f.api.db.all("SELECT * FROM document_workspaces").length, 0);
+  assert.equal(f.api.db.all("SELECT * FROM agent_runs").length, 2);
+});
+test("the shared screenshot option cannot grant file tools to an unavailable writer or reader", async (t) => {
+  for (const role of ["author", "reviewer"]) {
+    const { f, route, body } = await namedImages(t);
+    const member = body.imageTeam[role === "author" ? 0 : 1];
+    await f.request(
+      "/bots/" + member.id,
+      {
+        ...profile,
+        name: member.name,
+        provider: member.provider,
+        access: role === "author" ? { readOnly: true } : { claudeFiles: false },
+      },
+      "PATCH",
+    );
+    member.revision = (await f.request("/settings")).bots.find(
+      (b: { id: string }) => b.id === member.id,
+    ).revision;
+    await f.request(
+      route,
+      { ...body, imageReviewFolder: true },
+      undefined,
+      409,
+    );
+    assert.equal(f.api.db.all("SELECT * FROM image_team_steps").length, 0);
+    assert.equal(f.api.db.all("SELECT * FROM bot_tasks").length, 0);
+  }
+});
+
 test("named screenshots go only to confirmed original steps and survive replay", async (t) => {
   const { f, route, body, urls } = await namedImages(t);
   await f.request(route, { ...body, imageTeam: undefined }, undefined, 422);

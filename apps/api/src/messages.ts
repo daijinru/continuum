@@ -120,6 +120,7 @@ export const chinese = {
   "This team step cannot be continued.": "这一步当前无法继续，请检查最新分工。",
   "Continuing with @{0}’s report. The open point remains unverified.": "已保留 @{0} 的报告并继续协作，所提问题仍待核实。",
   "Waiting for earlier steps": "等待前序步骤",
+  "Choose a writer first, then a member who can read the file in a later step.": "请先安排能写文件的作者，再用下一步安排可读文件的成员。",
   "Check the image recipients and their providers before sending.": "请核对收图成员和各自使用的执行器，再发送。",
   "Unknown Bot. Choose a Bot from the list.": "找不到这个 Bot，请从列表选择。",
   "Enter an assignment after the Bot name.": "请在 Bot 名称后写下委托内容。",

@@ -117,6 +117,8 @@ In main chat choose **Attach files**. Attach up to four differently named files 
 
 To review screenshots as a team, paste your screenshots into a **new** message. Name 2–6 distinct Bots using a separate step per Bot. Confirm each name and provider under **Share these images with each named Bot** before sending. Each listed Bot receives the same original images, in order, for its own step. Changing the message or images clears confirmation. Image reviews do not use automatic team selection.
 
+For a file such as `expenses.csv`, start with a writer and use `→ @Reviewer` on the next line. With no project selected or folders assigned to these Bots, you can also check **Share a new folder for the output file**. The first Bot writes there. Later members get read-only access for this task. The folder starts empty and the app keeps the screenshots separate.
+
 ```text
 @Compare Compare the order lines and total between these two screenshots.
 → @Check Read both originals, verify the arithmetic and write a bug report.

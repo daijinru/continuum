@@ -13,7 +13,7 @@ export function emptyTaskFolder(
 ) {
   const workspace = db.runWorkspace(run.id);
   const privateFolder = team
-    ? db.one("SELECT 1 FROM document_workspaces WHERE workspace=?", workspace)
+    ? db.one("SELECT 1 FROM shared_output_folders WHERE workspace=?", workspace)
     : db.one(
         "SELECT 1 FROM managed_commissions WHERE goal_id=? AND workspace_id=?",
         run.goal_id,

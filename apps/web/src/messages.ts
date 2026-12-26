@@ -1,5 +1,7 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "Share a new folder for the output file": "为交付文件新建共用目录",
+  "@{0} writes the file. Later members can only read it. Images stay out of the folder.": "由 @{0} 写文件，后续成员只读复核。原图不会放入目录。",
   "Share these images with each named Bot": "把这些图片发给每位点名的 Bot",
   "Each receives the original images for this assignment.": "以下成员都会收到本次委托的原图。",
   "Choose 2–6 distinct Bots for an image review.": "请点名 2 至 6 位不同的 Bot 一起查看图片。",

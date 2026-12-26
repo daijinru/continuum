@@ -1,3 +1,4 @@
+import { taskFileAccess } from "./bot-capabilities.ts";
 import { z } from "zod";
 import { Problem, type Store, type Row } from "./db.ts";
 import { say } from "./language.ts";
@@ -41,6 +42,26 @@ export function checkRecipients(
     )
   )
     throw new Problem(imageTeamChanged(), 409);
+}
+
+// The first named member owns the file. A later reader can never acquire
+// a write grant through this option, even if normally allowed to edit.
+export function imageReviewSteps<T extends { bot: Row; stage: number }>(
+  db: Store,
+  steps: T[],
+) {
+  const valid = steps.every(({ bot, stage }, i) => {
+    const access = taskFileAccess(db, bot.id, bot.provider);
+    return i === 0 ? access === "write" : stage > 0 && access !== "inline";
+  });
+  if (!valid)
+    throw new Problem(
+      say(
+        "Choose a writer first, then a member who can read the file in a later step.",
+      ),
+      409,
+    );
+  return steps.map((s, i) => ({ ...s, readOnly: i > 0 }));
 }
 
 export function storeRecipients(
