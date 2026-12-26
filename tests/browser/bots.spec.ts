@@ -507,16 +507,19 @@ test("Bot keeps the reading position across history pages and live updates in a 
     );
     expect(gap).toBeLessThan(2);
   }).toPass({ timeout: 5000 });
+  // Position the pointer before the update. Hovering after the append can
+  // wait out the virtual list's measurement retry, hiding a snap back.
+  await log.hover();
   latest++;
   await page.evaluate(() =>
     document.dispatchEvent(new Event("visibilitychange")),
   );
   await expect(log.locator('[data-message-id="10002"]')).toBeInViewport();
   await expect(page.locator(".jump-latest")).toHaveCount(0);
-  // A final reply can replace the text of the last turn in place.
-  await log.hover();
+  // Immediately scrolling up must take priority over following new output.
   await page.mouse.wheel(0, -3000);
   await expect(page.getByRole("button", { name: "回到最新" })).toBeInViewport();
+  // A final reply can replace the text of the last turn in place.
   revision++;
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   const jump = page.getByRole("button", { name: "下方有新消息" });
