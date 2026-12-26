@@ -190,6 +190,7 @@ export function saveBot(db: Store, body: unknown, id?: string) {
 // Keep search and history on the same visible reply for each direct turn.
 export const directReply = `coalesce(
   (SELECT body FROM bot_updates WHERE message=u.id),
+  (SELECT body FROM supplement_replies WHERE message=u.id),
   (SELECT b.body FROM private_reviews v JOIN bot_group_receipts b ON b.origin='plan:'||v.root WHERE v.message=u.id),
   (SELECT reason FROM bot_folder_errors WHERE message_id=u.id),
   (SELECT title FROM raw_events e WHERE e.run_id=r.id AND

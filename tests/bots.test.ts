@@ -2396,6 +2396,46 @@ test("live supplements are bound to the private turn and never replay on ambiguo
   assert.equal(f.runs.length, 2);
   assert.equal((await f.request(chat)).messages[2].status, "unconfirmed");
 });
+test("Claude receipts survive restart without replaying uncertain supplements", async (t) => {
+  const f = await fixture(t);
+  const bot = await f.request("/bots", profile);
+  const path = "/bots/" + bot;
+  const send = path + "/messages";
+  await f.request(send, { key: uid(), text: "draft" });
+  await f.api.worker.tick();
+  const current = f.runs[0];
+  f.api.s.adapters.claude.steer = async (_id, _thread, _turn, key, text) => {
+    current.liveInput!(key, "queued");
+    if (text === "received") current.liveInput!(key, "received");
+    return "pending" as const;
+  };
+  const items = ["queued", "received"].map((text) => ({
+    key: uid(),
+    text,
+    conversationId: bot,
+    run: current.id,
+  }));
+  for (const item of items) await f.request(send + "/steer", item);
+  await f.restart();
+  for (const item of items) {
+    await f.request(send + "/steer", item);
+    await f.request(
+      send + "/queue",
+      { key: item.key, conversationId: bot },
+      undefined,
+      409,
+    );
+  }
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 1);
+  assert.deepEqual(
+    (await f.request(path)).messages
+      .slice(1)
+      .map((m: { status: string }) => m.status),
+    ["unconfirmed", "claude_unlinked"],
+  );
+});
+
 test("a supplement does not move to a replacement turn, a changed task or a routine", async (t) => {
   const f = await fixture(t),
     bot = await f.request("/bots", { ...profile, provider: "codex" });

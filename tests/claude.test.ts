@@ -56,7 +56,7 @@ const send = o => console.log(JSON.stringify(o));
 if (flags.includes("--version") || flags.includes("--help"))
   assert.notEqual(process.env.ANTHROPIC_CUSTOM_HEADERS,"X-Example: fixture-header");
 if (flags.includes("--version")) return console.log("2.1.336 (Claude Code)");
-if (flags.includes("--help")) return console.log("--restricted --safe-mode --json-schema");
+if (flags.includes("--help")) return console.log("--restricted --safe-mode --json-schema"+(process.env.TEST_LIVE_INPUT?" --replay-user-messages":""));
 assert(flags.includes("--restricted") && flags.includes("--safe-mode"));
 assert(!flags.includes("--settings") && !flags.join(" ").includes("fixture-login"));
 assert.notEqual(process.env.UNRELATED_SETTING,"not-for-child");
@@ -78,9 +78,43 @@ assert.equal(process.env.ANTHROPIC_CUSTOM_HEADERS,"X-Example: fixture-header");
 assert.equal(process.env.ANTHROPIC_MODEL,"fixture-model");
 assert.equal(process.env.ANTHROPIC_DEFAULT_SONNET_MODEL,"fixture-sonnet");
 for(const f of ["--restricted","--safe-mode","--strict-mcp-config","--disable-slash-commands","-p"]) assert(flags.includes(f));
-const input = fs.readFileSync(0,"utf8");
 const result = {type:"result", subtype:"success",is_error:false,
   usage:{input_tokens:5,cache_creation_input_tokens:2,cache_read_input_tokens:3,output_tokens:4}};
+if(flags.includes("--replay-user-messages")){
+  assert.equal(arg("--input-format"),"stream-json");
+  const session_id=arg(flags.includes("--resume")?"--resume":"--session-id");
+  const mode=process.env.TEST_LIVE_INPUT;
+  let first;
+  require("node:readline").createInterface({input:process.stdin}).on("line",line=>{
+    const frame=JSON.parse(line);
+    assert.equal(frame.session_id,session_id);
+    assert.equal(frame.client_composed,true);
+    assert.equal(frame.priority,"next");
+    assert.equal(frame.origin.kind,"human");
+    if(!first){
+      first=frame.uuid;
+      return send({type:"system",subtype:"init",session_id});
+    }
+    const {uuid}=frame;
+    assert.notEqual(uuid,first);
+    assert.equal(frame.message.content[0].text,"只看本周");
+    send({type:"command_lifecycle",command_uuid:uuid,state:"queued",session_id});
+    send({type:"user",uuid,isReplay:true,session_id:"other"});
+    send({type:"user",uuid,isReplay:true,session_id,parent_tool_use_id:"child"});
+    if(mode==="lost")return send({...result,result:"只完成了初稿",session_id,user_message_uuid:first});
+    send({type:"user",uuid,isReplay:true,session_id});
+    if(mode==="interrupt")return;
+    const initial={...result,uuid:"r1",session_id,result:"初稿",user_message_uuid:first,user_message_uuids:mode==="merge"?[first,uuid]:[first]};
+    send(initial);send(initial);
+    if(mode==="failed"){
+      process.exitCode=1;
+      send({...result,subtype:"error_during_execution",is_error:true,uuid:"r2",session_id,user_message_uuid:uuid});
+    }
+    if(mode==="next")send({...result,uuid:"r2",session_id,result:"本周报告",user_message_uuid:uuid});
+  });
+  return;
+}
+const input = fs.readFileSync(0,"utf8");
 if(flags.includes("--json-schema")) {
   assert(flags.includes("--no-session-persistence"));
   assert.equal(arg("--tools"), "");
@@ -232,6 +266,103 @@ test("Claude checks keep process authentication separate from user settings", as
   assert.equal(await check(), false);
   rmSync(settings);
   assert.equal(await check(), false);
+});
+
+test("Claude private input matches replay and result UUIDs without duplicating turns or usage", async (t) => {
+  const { send, s, db, worker } = await fixture(t);
+  process.env.TEST_LIVE_INPUT = "merge";
+  const bot = (
+    await send({ name: "整理员", role: "统计", provider: "claude" }, "/bots")
+  ).json().data;
+  const path = "/bots/" + bot + "/messages";
+  const chat = async (mode: string) => {
+    process.env.TEST_LIVE_INPUT = mode;
+    const key = uid(),
+      extra = uid();
+    assert.equal((await send({ key, text: "整理周报" }, path)).statusCode, 200);
+    await worker.tick();
+    await until(
+      () => db.one("SELECT turn_id FROM agent_runs WHERE key=?", key)?.turn_id,
+    );
+    const run = db.must("SELECT * FROM agent_runs WHERE key=?", key);
+    const status = () =>
+      db.one("SELECT status FROM user_messages WHERE id=?", extra)?.status;
+    assert.equal(
+      await s.adapters.claude.steer!(run.id, uid(), run.id, uid(), "wrong"),
+      "rejected",
+    );
+    assert.equal(
+      await s.adapters.claude.steer!(
+        run.id,
+        run.thread_id,
+        uid(),
+        uid(),
+        "wrong",
+      ),
+      "rejected",
+    );
+    const body = {
+      key: extra,
+      text: "只看本周",
+      conversationId: bot,
+      run: run.id,
+    };
+    const route = path + "/steer";
+    const result = await send(body, route);
+    assert.equal(result.statusCode, 200, result.body);
+    if (mode === "interrupt") {
+      await until(() => status() === "claude_received");
+      await s.adapters.claude.interrupt(run.id);
+    }
+    await until(() => s.run(run.id).finished);
+    assert.equal((await send(body, route)).statusCode, 200);
+    assert.equal(
+      db.all("SELECT * FROM agent_runs WHERE key=?", extra).length,
+      0,
+    );
+    assert.equal(
+      (await send({ key: extra, conversationId: bot }, path + "/queue"))
+        .statusCode,
+      409,
+    );
+    if (mode !== "interrupt") {
+      assert.equal(s.run(run.id).status, "succeeded");
+      assert.equal(
+        db.must("SELECT total FROM model_calls WHERE source=?", run.id).total,
+        mode === "next" || mode === "failed" ? 28 : 14,
+      );
+    }
+    return {
+      status: status(),
+      reply: db.one(
+        "SELECT body FROM supplement_replies WHERE message=?",
+        extra,
+      )?.body,
+      original: db.one(
+        "SELECT title FROM raw_events WHERE type='agent.message' AND run_id=?",
+        run.id,
+      )?.title,
+    };
+  };
+  assert.deepEqual(await chat("merge"), {
+    status: "claude_included",
+    original: "初稿",
+    reply: undefined,
+  });
+  assert.deepEqual(await chat("next"), {
+    status: "claude_continued",
+    original: "初稿",
+    reply: "本周报告",
+  });
+  assert.deepEqual(await chat("failed"), {
+    status: "claude_unlinked",
+    original: "初稿",
+    reply: undefined,
+  });
+  assert.equal((await chat("lost")).status, "unconfirmed");
+  assert.equal((await chat("unlinked")).status, "claude_unlinked");
+  assert.equal((await chat("interrupt")).status, "claude_unlinked");
+  assert.equal(db.all("SELECT * FROM agent_runs").length, 6);
 });
 
 test("Claude group assessment is metered separately and skips private memory", async (t) => {

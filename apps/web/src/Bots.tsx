@@ -520,7 +520,7 @@ export function BotChat({
   const pending = useRef({ key: crypto.randomUUID(), text: "" });
   const composer = useRef<HTMLTextAreaElement>(null);
   const last = rows.at(-1);
-  const queued = rows.some((row) => ["queued", "dispatching", "reviewing", "steering"].includes(row.status));
+  const queued = rows.some((row) => ["queued", "dispatching", "reviewing", "steering", "claude_queued", "claude_received"].includes(row.status));
   // A queued turn may fail before it creates a run or a live event.
   useEffect(() => {
     if (!queued) return;
@@ -659,6 +659,16 @@ export function BotChat({
                   <button disabled={!!draft} onClick={()=>{write(msg("Please check the impact of this change."));composer.current?.focus();}}>{msg("Draft follow-up")}</button>}
                 {m.review ? null : m.status === "steering" ? (
                   <small>{msg("Checking whether the current turn received this…")}</small>
+                ) : m.status === "claude_queued" ? (
+                  <small>{msg("Queued inside Claude Code · awaiting pickup")}</small>
+                ) : m.status === "claude_received" ? (
+                  <small>{msg("Claude Code received it · awaiting reply")}</small>
+                ) : m.status === "claude_included" ? (
+                  <small>{msg("Claude Code linked this to the current reply")}</small>
+                ) : m.status === "claude_continued" ? (
+                  <small>{msg("Claude Code answered in a subsequent turn of this session")}</small>
+                ) : m.status === "claude_unlinked" ? (
+                  <small role="status">{msg("Received by Claude Code. No matching reply confirmed. Check before resending.")}</small>
                 ) : m.status === "steered" ? (
                   <small>{msg("Received by the running turn · no extra run")}</small>
                 ) : m.status === "unconfirmed" ? (
@@ -722,8 +732,8 @@ export function BotChat({
         >
           <div className="bot-compose">
             {bot.activeTurn && <div className="steer-turn">
-              <small>{msg("Send queues a separate turn. A supplement cannot undo completed actions.")}</small>
-              <button type="submit" name="steer" value={bot.activeTurn} disabled={!draft.trim()}>{msg("Add to running turn")}</button>
+              <small>{bot.provider==="claude"?msg("Claude Code can pick this up after tools finish or answer next in the same process. Send queues a separate run."):msg("Send queues a separate turn. A supplement cannot undo completed actions.")}</small>
+              <button type="submit" name="steer" value={bot.activeTurn} disabled={!draft.trim()}>{msg(bot.provider==="claude"?"Add to running Claude Code":"Add to running turn")}</button>
             </div>}
             <DraftLink draft={draft} write={write} editor={composer} />
             <textarea

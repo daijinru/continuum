@@ -10,6 +10,7 @@ import {blockedSource,recentEvents} from "./bot-connectors.ts";
 import { checksAllowed, goalAccess, goalBot,skillInstructions } from "./bot-capabilities.ts";
 import { settleRoutines } from "./routines.ts";
 import { revokedParticipation } from "./participation.ts";
+import { claudeDelivery } from "./bot-steering.ts";
 import { queueStudy } from "./bot-study.ts";
 import { learnPreference } from "./bot-learning.ts";
 import { executionBrief } from "./task-briefs.ts";
@@ -226,6 +227,11 @@ export class Service {
       : 0;
     return {
       id: run.id,
+      liveInput: perRun && this.db.one(`SELECT 1 FROM bot_conversation_goals g JOIN user_messages m ON m.goal_id=g.goal_id
+        WHERE g.goal_id=? AND m.id=? AND m.scope IN ('goal','steer')
+        AND NOT EXISTS(SELECT 1 FROM routine_runs WHERE message=m.id)`,goal.id,run.key)
+        ? (key,status,reply)=>{if(!this.closed)claudeDelivery(this.db,run.id,goal.id,key,status,reply);}
+        : undefined,
       model:this.db.one("SELECT model FROM main_goal_models WHERE goal_id=?",goal.id)?.model,
       workspace,
       withdrawalRequested: () => !this.closed && !!this.db.one("SELECT 1 FROM run_withdrawals WHERE run_id=?",run.id),
@@ -1180,8 +1186,9 @@ export class Service {
   }
   async recover() {
     const db = this.db;
-    // A crash may lose the acknowledgement after Codex already accepted the input.
-    db.run("UPDATE user_messages SET status='unconfirmed' WHERE scope='steer' AND status='steering'");
+    // A crash can lose a receipt or the final result after the CLI picked up input.
+    db.run(`UPDATE user_messages SET status=CASE status WHEN 'claude_received' THEN 'claude_unlinked' ELSE 'unconfirmed' END
+      WHERE scope='steer' AND status IN ('steering','claude_queued','claude_received')`);
     db.run("UPDATE model_calls SET outcome='unknown' WHERE source LIKE 'exec:%' AND outcome='running'");
     db.run(
       "DELETE FROM goal_approval_grants WHERE source NOT IN (SELECT source FROM active_goal_approval_grants)",
