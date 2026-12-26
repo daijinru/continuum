@@ -1,5 +1,14 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "Choose up to four different files totaling 48 KB.": "最多选择 4 个不同名称的文件，合计不超过 48 KB。",
+  "Choose a CSV, TSV, Markdown, JSON, TXT or log file.": "请选择 CSV、TSV、Markdown、JSON、TXT 或日志文件。",
+  "Cannot read {0}. Choose a nonempty UTF-8 file.": "无法读取 {0}，请选择有内容的 UTF-8 文件。",
+  "Keep the original project or remove the reply to send files.": "请移除新选的项目或取消引用，再发送文件。",
+  "Describe the task. Send shares the file text with the assigned Bots and starts work immediately.": "请写明任务。发送后，参与执行的 Bot 会收到文件正文并立即开始工作。",
+  "Reading attachments…": "正在读取附件…",
+  "Choose task files": "选择任务文件",
+  "CSV, TSV, Markdown, JSON, TXT or logs · 48 KB total": "CSV、TSV、Markdown、JSON、TXT 或日志，合计 48 KB",
+  "Attach files": "添加文件",
   "Queued inside Claude Code · awaiting pickup": "已进入 Claude Code 队列 · 等待处理",
   "Claude Code received it · awaiting reply": "Claude Code 已接收 · 等待答复",
   "Claude Code linked this to the current reply": "Claude Code 已将这条补充关联到本轮答复",

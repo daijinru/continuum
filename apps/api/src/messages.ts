@@ -1,4 +1,10 @@
 export const chinese = {
+  "Resolve the pending plan before adding documents.": "请先处理待确认的方案，再补充文件。",
+  "Choose an active main chat assignment for the documents.": "请选择主对话中仍可继续的委托来补充文件。",
+  "Attachments need a task description. Use a new message for a different project.": "请写明附件要完成的任务。要更换项目，请另外发送。",
+  "Send documents to a single assignment or an explicit Bot team.": "请把文件发给一项委托或明确指定的 Bot 团队。",
+  "Documents received and queued with this assignment.": "文件已收到，已随委托排队。",
+  "Attach documents to an immediate task.": "文件仅支持立即执行的任务。",
   "Update settings changed. Reopen this conversation.": "提醒设置已改变，请重新打开会话。",
   "Check the connected source, Git project or relative file path.": "请检查连接器授权、Git 项目或文件相对路径。",
   "New issue {0}": "新建了 Issue {0}",

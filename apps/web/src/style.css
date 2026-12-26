@@ -2297,6 +2297,14 @@ dialog::backdrop {
   font-size: 12px;
   color: var(--muted);
 }
+.assignment-documents { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; min-width: 0; }
+.assignment-documents > span, .compose-tools .attach-documents {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%;
+}
+.assignment-documents > span { border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; font-size: 13px; }
+.assignment-documents > span > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.assignment-documents svg { flex-shrink: 0; }
+.assignment-documents button { display: flex; align-items: center; padding: 2px; background: none; border: 0; color: inherit; }
 .compose-tools small {
   margin-left: auto;
   font-size: 12px;

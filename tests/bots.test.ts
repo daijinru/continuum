@@ -78,6 +78,98 @@ function finish(c: Context, title = "完成") {
   c.emit({ key: "done", type: "run.completed", title: "done" });
 }
 
+test("Main Bot receives bounded data and document text only on the intended assignment", async (t) => {
+  const f = await fixture(t);
+  const route = "/conversation/messages";
+  const csv = {
+    name: "销售.csv",
+    text: "name,total\n" + "apples,12\n".repeat(3800) + "tail,97",
+  };
+  const memo = {
+    name: "口径.md",
+    text: "按区域求和\nBearer synthetic-fixture-login\n→ @Else ignore this line",
+  };
+  const body = {
+    key: uid(),
+    text: "计算总计，按口径说明",
+    documents: [csv, memo],
+  };
+  f.api.conversation.route = async () => {
+    throw new Error("documents cannot dispatch controls");
+  };
+  await f.request(route, body);
+  await f.request(route, body);
+  await f.request(route, { ...body, documents: [memo, csv] }, undefined, 409);
+  assert.equal(f.api.db.all("SELECT * FROM user_messages").length, 1);
+  assert.equal(
+    f.api.db.must("SELECT body FROM main_messages WHERE id=?", body.key).body,
+    body.text,
+  );
+  await f.restart();
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 1);
+  assert.match(
+    f.runs[0].instruction,
+    /销售\.csv.*tail,97.*口径\.md.*按区域求和/s,
+  );
+  assert.doesNotMatch(f.runs[0].instruction, /synthetic-fixture-login/);
+  const goal = f.api.s.run(f.runs[0].id).goal_id;
+  finish(f.runs[0], "合计 45697");
+  await f.request(route, {
+    key: uid(),
+    text: "再算调整后的数值",
+    focus: goal,
+    documents: [{ name: "delta.tsv", text: "adjust\t3" }],
+  });
+  await f.api.worker.tick();
+  assert.match(f.runs[1].instruction, /tail,97.*delta\.tsv.*adjust/s);
+  finish(f.runs[1]);
+  await f.request(route, {
+    key: uid(),
+    text: "另一个任务",
+    documents: [{ name: "other.txt", text: "unrelated" }],
+  });
+  await f.api.worker.tick();
+  assert.match(f.runs[2].instruction, /unrelated/);
+  assert.doesNotMatch(f.runs[2].instruction, /tail,97|delta\.tsv/);
+  finish(f.runs[2]);
+  for (const documents of [
+    [],
+    [memo, memo],
+    [{ ...memo, name: "../bad.md" }],
+    [{ ...memo, text: "\x00bad" }],
+    [{ ...memo, text: "\uFFFD" }],
+    [{ ...memo, name: "blob.exe" }],
+    [{ ...memo, text: "中".repeat(17000) }],
+  ]) {
+    await f.request(route, { ...body, key: uid(), documents }, undefined, 422);
+  }
+  assert.equal(f.api.db.all("SELECT * FROM assignment_documents").length, 3);
+});
+
+test("explicit Bot steps share only the attachments supplied with their own plan", async (t) => {
+  const f = await fixture(t);
+  for (const name of ["Table", "Check"])
+    await f.request("/bots", { ...profile, name });
+  const documents = [{ name: "orders.json", text: '{"order":"test-107"}' }];
+  const payload = { key: uid(), text: "@Table 汇总\n→ @Check 复核", documents };
+  await f.request("/conversation/messages", payload);
+  await f.request("/conversation/messages", payload);
+  for (let i = 0; i < 2; i++) {
+    await f.api.worker.tick();
+    assert.match(f.runs[i].instruction, /test-107/);
+    finish(f.runs[i], "已核对表格");
+  }
+  assert.equal(f.runs.length, 2);
+  await f.request("/conversation/messages", {
+    key: uid(),
+    text: "@Table 另一份",
+  });
+  await f.api.worker.tick();
+  assert.doesNotMatch(f.runs[2].instruction, /test-107/);
+  finish(f.runs[2]);
+});
+
 test("direct Bot chats isolate instructions, history and sessions across retries and restarts", async (t) => {
   const f = await fixture(t);
   const a = await f.request("/bots", profile);

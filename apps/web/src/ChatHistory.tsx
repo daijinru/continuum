@@ -3,6 +3,7 @@ import { ProjectMemoryReason } from "./ProjectMemoryReason.tsx";
 import type { ProjectMemoryUse } from "../../../packages/contracts/src/outputs.ts";
 import { locale, useLanguage, msg } from "./i18n.ts";
 import { summaryOffset } from "./team-summary.ts";
+import { DocumentList } from "./AssignmentDocuments.tsx";
 import { chatImageUrl } from "../../../packages/contracts/src/chat-images.ts";
 import { ImagePreview } from "./ImagePreview.tsx";
 import { observeMessage } from "./conversation-log.ts";
@@ -241,6 +242,7 @@ function Message({
             )}
             {m.kind === "connector_rule" && <a href={"#settings/" + m.id}>{msg("Preview subscription")}</a>}
             {m.kind === "connector_settings" && <a href="#settings/connectors">{msg("Manage subscriptions")}</a>}
+            {!!m.documents?.length && <DocumentList names={m.documents} />}
             {!!m.images?.length && <div className="chat-image-list">{m.images.map((id: string, index: number) =>
               <ImagePreview key={id} src={chatImageUrl(id)} alt={msg("Sent image {0}", index + 1)} />)}</div>}
             {m.delivery === "failed" && <FailedDelivery message={m} />}
