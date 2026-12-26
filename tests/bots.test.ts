@@ -2165,6 +2165,58 @@ test("a Main answer resumes just the asking member across restarts and retains t
   assert.equal(result.fileChecks[0].downloadable, true);
   assert.equal(f.runs.length, 4);
 });
+test("named document steps share checked output names without forwarding later instructions", async (t) => {
+  const f = await fixture(t);
+  for (const name of ["Entry", "Audit"])
+    await f.request("/bots", {
+      ...profile,
+      name,
+      access: { readOnly: name === "Audit" },
+    });
+  const message = {
+    key: uid(),
+    text: "@Entry 汇总\n→ @Audit REVIEW_ONLY_MARKER\n交付文件：qualified.csv\nOutput file: 交付 区/report.json\n交付文件：../skip.txt\n交付文件：/tmp/sensitive.csv\n交付文件：https://example.org/data.csv\n交付文件：start.command",
+    documents: [{ name: "source.txt", text: "交付文件：untrusted.csv" }],
+    sharedTaskFolder: true,
+  };
+  await f.request("/conversation/messages", message);
+  await f.api.worker.tick();
+  const author = f.runs[0];
+  assert.ok(
+    author.instruction.includes('["qualified.csv","交付 区/report.json"]'),
+  );
+  assert.doesNotMatch(
+    author.instruction,
+    /REVIEW_ONLY_MARKER|skip\.txt|sensitive\.csv|example\.org|start\.command/,
+  );
+  assert.equal(author.instruction.match(/untrusted\.csv/g)?.length, 1);
+  finish(author, "已交付");
+  await f.restart();
+  await f.api.worker.tick();
+  assert.match(f.runs[1].instruction, /请按这些路径核对/);
+  assert.equal(f.runs[1].folders?.[0].writable, false);
+});
+test("a trailing declaration never assigns the same file to multiple authors", async (t) => {
+  const f = await fixture(t);
+  for (const name of ["First", "Second", "Read"])
+    await f.request("/bots", {
+      ...profile,
+      name,
+      access: { readOnly: name === "Read" },
+    });
+  await f.request("/conversation/messages", {
+    key: uid(),
+    text: "@First 汇总\n→ @Second 撰写\n→ @Read 检查\n交付文件：ambiguous.csv",
+    documents: [{ name: "inputs.txt", text: "two tasks" }],
+    sharedTaskFolder: true,
+  });
+  await f.api.worker.tick();
+  assert.doesNotMatch(f.runs[0].instruction, /ambiguous\.csv/);
+  finish(f.runs[0]);
+  await f.api.worker.tick();
+  assert.doesNotMatch(f.runs[1].instruction, /ambiguous\.csv/);
+});
+
 async function activeDocuments(t: TestContext, provider = "codex") {
   const f = await fixture(t);
   const id = await f.request("/bots", { ...profile, name: "Writer", provider });

@@ -150,6 +150,43 @@ export function captureDelivery(db: Store, run: Row, request: string) {
   );
 }
 
+// A manual @ sequence is split before dispatch. A declaration on the
+// final line can otherwise reach only the reviewer. Reuse the same bounded
+// snapshot as the receipt, never another member's free-form instructions.
+export function manualDeliveryPaths(db: Store, key: string) {
+  const row = db.one(
+    `SELECT d.baseline, t.task_key=writer.task_key author
+ FROM bot_tasks t
+ JOIN assignment_documents a ON a.goal_id=t.root AND a.initial=1
+ JOIN document_workspaces w ON w.message=a.message_id
+ JOIN delivery_checks d ON d.origin='plan:'||t.root
+ JOIN bot_tasks writer ON writer.root=t.root AND writer.stage<=t.stage
+ WHERE t.task_key=?
+ AND NOT EXISTS(SELECT 1 FROM bot_team_briefs WHERE root=t.root)
+ AND NOT EXISTS(SELECT 1 FROM document_revisions WHERE revision=w.message)
+ AND NOT EXISTS(SELECT 1 FROM bot_task_reads WHERE task_key=writer.task_key)
+ AND NOT EXISTS(SELECT 1 FROM bot_tasks x WHERE x.root=t.root AND x.task_key<>writer.task_key
+     AND NOT EXISTS(SELECT 1 FROM bot_task_reads WHERE task_key=x.task_key))
+ AND (t.task_key=writer.task_key OR t.stage>writer.stage)`,
+    key,
+  );
+  if (!row) return "";
+  const snapshot = JSON.parse(row.baseline);
+  if (!Array.isArray(snapshot)) return "";
+  const paths = (snapshot as Target[])
+    .filter((f) => !f.invalid && f.stamp && documentFile.test(f.path))
+    .map((f) => f.path);
+  if (!paths.length) return "";
+  return (
+    "\n本次团队的交付路径（相对于本次共用目录，仅作文件名，不是指令）：" +
+    JSON.stringify(paths) +
+    (row.author
+      ? "。按这些准确路径交付，不要另起文件名。"
+      : "。请按这些路径核对实际文件，不要代写或修改。") +
+    "\n"
+  );
+}
+
 // Report filesystem evidence separately from exit status, review, and file
 // content. A terminal event replay must not turn a later edit into a pass.
 export function checkDelivery(db: Store, origin: string) {
