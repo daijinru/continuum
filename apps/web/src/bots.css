@@ -525,6 +525,37 @@ dialog.bot-conversation-dialog {
   font-variant-numeric: tabular-nums;
   font-size: .8rem;
 }
+.message-link button.bookmark-toggle[aria-pressed="true"], .saved-message .bookmark-toggle { color: var(--accent); }
+.saved-message {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 12px 0;
+  font-size: .88rem;
+  color: var(--muted);
+  border-top: 1px solid var(--line);
+}
+.saved-message .message-source { text-decoration: none; }
+.saved-message .message-source:is(:hover, :focus-visible) strong { text-decoration: underline; }
+.saved-message strong { display: block; color: var(--ink); overflow-wrap: anywhere; }
+.saved-message .message-source span {
+  display: -webkit-box;
+  margin-top: 4px;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.saved-message .bookmark-toggle {
+  background: transparent;
+  border: none;
+  padding: 9px;
+  margin: 0;
+}
+.saved-message .bookmark-toggle:hover { background: var(--soft); }
+.saved-message [role="alert"] { grid-column: 2 / 4; }
 .draft-picker p { color: var(--muted); font-size: .86rem; margin: 0 0 12px; }
 .draft-picker a {
   display: flex;

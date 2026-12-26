@@ -6,7 +6,7 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { FileSearchButton } from "./FileSearch.tsx";
-import { localMessageLink } from "./MessageLink.tsx";
+import { localMessageLink } from "./message-location.ts";
 import { MarkdownCode } from "./MarkdownCode.tsx";
 import { MarkdownTable } from "./MarkdownTable.tsx";
 import { ImagePreview } from "./ImagePreview.tsx";

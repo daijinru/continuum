@@ -7,7 +7,7 @@ import { messageQuote, messageTime, sender, type ReplyQuote } from "./reply-quot
 import type { VirtuosoHandle } from "react-virtuoso";
 import { ChatDetails } from "./ChatDetails.tsx";
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
-import { parseMessageLink } from "./MessageLink.tsx";
+import { parseMessageLink } from "./message-location.ts";
 import { api, useApp, useData, type Data } from "./lib.tsx";
 import { conversationStorage, outgoingRow, queueMessage, useOutbox } from "./conversation-outbox.ts";
 import { tokenTotal } from "./TokenUsage.tsx";

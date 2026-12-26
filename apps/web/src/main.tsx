@@ -1,4 +1,5 @@
 import { msg, useLanguage, setLanguage } from "./i18n.ts";
+import { BookmarkProvider } from "./MessageBookmarks.tsx";
 import { useTheme } from "./theme.ts";
 import { useFonts } from "./fonts.ts";
 import { Permissions } from "./Permissions.tsx";
@@ -67,7 +68,7 @@ function App() {
   const fontSettings = useFonts();
   useEffect(() => {
     const esc = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !toolsMenu.current?.matches(":popover-open")) setMenu(false);
+      if (e.key === "Escape" && !toolsMenu.current?.matches(":popover-open") && !document.querySelector("dialog[open]")) setMenu(false);
     };
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
@@ -154,7 +155,15 @@ function App() {
         },
       }}
     >
-      <div className="shell">
+      <div className="shell" onClick={event => {
+        // A second click on the same message fragment fires no hashchange.
+        if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        const link = (event.target as Element).closest("a.message-source, a.quote-source");
+        if (link && link.getAttribute("href") === location.hash) {
+          event.preventDefault();
+          revisit(value => value + 1);
+        }
+      }}>
         <aside id="navigation" className={menu ? "open" : ""}>
           <a className="brand" href="#chat">
             <img src="/favicon.png" width="30" height="30" alt="" />
@@ -238,21 +247,13 @@ function App() {
           </header>
           {import.meta.env.MODE === "desktop-dev" && <DevUpdateNotice />}
           <DetailsState.Provider value={{ open: details, set: showDetails }}>
-          <main key={page} onClick={event => {
-            // A second click on the same message fragment fires no hashchange.
-            if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-            const link = (event.target as Element).closest("a.message-source, a.quote-source");
-            if (link && link.getAttribute("href") === location.hash) {
-              event.preventDefault();
-              revisit(value => value + 1);
-            }
-          }}>
+          <main key={page}>
             {page === "chat" ? (
               <Conversation route={route} linkVisit={linkVisit} live={!!live} />
             ) : page === "groups" && id ? (
-              <GroupChat key={route + linkVisit} id={id} threadId={conversationId}/>
+              <GroupChat key={route + ":" + linkVisit} id={id} threadId={conversationId}/>
             ) : page === "bots" && id ? (
-              <BotChat key={route + linkVisit} id={id} conversationId={conversationId}/>
+              <BotChat key={route + ":" + linkVisit} id={id} conversationId={conversationId}/>
             ) : page === "today" ? (
               <Today />
             ) : page === "goals" ? (
@@ -290,4 +291,4 @@ function App() {
     </AppCtx.Provider>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(<BookmarkProvider><App /></BookmarkProvider>);
