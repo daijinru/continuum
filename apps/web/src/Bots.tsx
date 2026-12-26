@@ -492,14 +492,13 @@ export function BotChat({
   const pending = useRef({ key: crypto.randomUUID(), text: "" });
   const composer = useRef<HTMLTextAreaElement>(null);
   const last = rows.at(-1);
-  const busy =
-    last && !["failed", "interrupted", "succeeded"].includes(last.status);
+  const queued = rows.some((row) => ["queued", "dispatching"].includes(row.status));
   // A queued turn may fail before it creates a run or a live event.
   useEffect(() => {
-    if (last?.status !== "queued" && last?.status !== "dispatching") return;
+    if (!queued) return;
     const timer = setInterval(() => refresh.current(), 2500);
     return () => clearInterval(timer);
-  }, [last?.status, refresh]);
+  }, [queued, refresh]);
   if (!bot)
     return (
       <>
@@ -626,7 +625,16 @@ export function BotChat({
                   {m.run && <a href={"#run/" + m.run}>{msg("Run details")}</a>}
                 </div>
                 {m.reply && <ChatReply scope="bot" turn={m}><Markdown text={m.reply} /></ChatReply>}
-                {(m.status !== "succeeded" || !m.reply) && (
+                {m.status === "queued" && !m.run ? (
+                  <div className="row">
+                    <small>{msg("Queued · will run in order as a separate turn")}</small>
+                    <Action run={() => api("/bots/" + id + "/messages/withdraw", {
+                      key: m.id, conversationId: chatId,
+                    })}>{msg("Withdraw message")}</Action>
+                  </div>
+                ) : m.status === "withdrawn" ? (
+                  <small>{msg("Withdrawn · never sent to the Bot")}</small>
+                ) : (m.status !== "succeeded" || !m.reply) && (
                   <Badge value={m.status} />
                 )}
               </article>
@@ -654,7 +662,7 @@ export function BotChat({
         <Form
           onSubmit={async (f) => {
             const text = field(f, "text").trim();
-            if (!text || busy) return;
+            if (!text) return;
             if (pending.current.text !== text)
               pending.current = { key: crypto.randomUUID(), text };
             await api("/bots/" + id + "/messages", {
@@ -676,7 +684,7 @@ export function BotChat({
               aria-label={msg("Message {0}", bot.name)}
               placeholder={msg("Message {0}", bot.name)}
               onChange={(e) => write(e.target.value)}
-              onKeyDown={(e) => shortcut.onKeyDown(e, busy || !draft.trim())}
+              onKeyDown={(e) => shortcut.onKeyDown(e, !draft.trim())}
             />
             <div className="bot-compose-tools">
               <span>
@@ -694,7 +702,7 @@ export function BotChat({
                 className="primary"
                 aria-label={msg("Send")}
                 title={shortcut.title}
-                disabled={busy || !draft.trim()}
+                disabled={!draft.trim()}
               >
                 <ArrowUp size={17} />
               </button>
