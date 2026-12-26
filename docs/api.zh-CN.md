@@ -15,6 +15,7 @@
 | 引用消息预览 | `POST /conversation/preview` 接收 `scope`（main、bot 或 group）、消息 UUID `id` 和正整数 `seq`。私聊和群聊还需要 `owner`、`thread` 两个 UUID 和 `part`（question 或 reply）。返回创建时间、是否为提问、可选会话名和最多 240 个字符的摘录，超长时加省略号。找不到目标时返回 null。查阅预览不会标记已读。 |
 | 会话内查找 | `POST /conversation/search` 只读本机消息。提交 `scope`（main、bot 或 group）和 1 至 160 字的 `query`，私聊和群聊还需在 `id` 中指定会话或话题 UUID。按原文匹配，`matches` 从新到旧返回最多 25 条，每条包含 `id`、`seq`、`created` 及命中的提问或回复片段（`question`、`reply`）。若 `more` 为真，把最后一条的 seq 作为 `before` 继续。关键词只放在请求体里。排除已归档或已删除的私聊、审批控件和运行过程记录。 |
 | Bot 定时委托 | `GET /bots/:id/schedules` 和 `GET /main-bot/schedules` 分别列出自定义 Bot 和主 Bot 名下的定时委托。每项委托只列一次，返回编号、标题、排期状态、本轮执行状态 `runStatus` 和最早的有效时间 `nextAt`。暂停或受阻时，时间为 null。查询不会触发执行。 |
+| 答复协作成员 | 主对话暂停消息带有 `teamQuestion` 时，向 `POST /conversation/messages` 提交 `key`、`text`、`replyTo`（消息编号）和 `answerRun`（提问运行编号）。只接受文字。相同请求重发返回原回执。过期的答复返回 409。 |
 | 分派 | `POST /conversation/messages` 可直接描述即时协作任务，主 Bot 从 `automatic=true` 的可用成员中组队。也可用 `@名称` 直接点名，后面可加 `/daily HH:mm`。通过 `GET /goals/:id` 的 `tasks` 核对分工及状态。向 `POST /connector-subscriptions` 传入 `botId` 可指定接收事件的 Bot，省略时使用默认执行器。 |
 | 记忆管理 | `GET /memory/manager` 返回已保存的记忆及来源、项目规则最近的使用、待确认建议和正在累计的选择。向 `/conversation/memory/:id` POST `{"apply":true}` 或 `{"apply":false}` 采纳或忽略建议，响应携带实际回执文本。 |
 | 项目选择的记忆依据 | 主对话消息的 `projectMemories` 列出命中的规则和当时的项目。调用 `GET /conversation/project-memory/:id` 查看来源消息和规则现状。向同一路径 POST `{"workspaceId":"…"}` 更正目录或 `{"forget":true}` 忘记规则；版本冲突返回 HTTP 409。 |

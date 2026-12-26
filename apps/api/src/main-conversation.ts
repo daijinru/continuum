@@ -3,7 +3,7 @@ import { checkDelivery } from "./delivery-checks.ts";
 import { documentsInput, packet, storeDocuments } from "./assignment-documents.ts";
 import { recoveryView } from "./check-retries.ts";
 import { basename } from "node:path";
-import { acceptTeam, queuePlan, botPlan, commissionPlan, pendingPlan, botTasks } from "./bot-tasks.ts";
+import { acceptTeam, queuePlan, botPlan, commissionPlan, pendingPlan, botTasks, teamQuestion, answerTeamQuestion } from "./bot-tasks.ts";
 import {recentEvents} from "./bot-connectors.ts";
 import { skillInstructions } from "./bot-capabilities.ts";
 import { mainBot } from "./main-bot.ts";
@@ -85,11 +85,13 @@ export const sendInput = z
     documentTeam: z.array(z.string().uuid()).min(2).max(128).refine(ids=>new Set(ids).size===ids.length).optional(),
     images: z.array(z.string().uuid()).min(1).max(maxImages).optional(),
     replyTo: z.string().uuid().optional(),
+    answerRun: z.string().uuid().optional(),
     focus: z.string().uuid().optional(),
     workspaceId: z.string().uuid().optional(),
     teamProjectOnly: z.literal(true).optional(),
   })
   .strict().refine(input => !input.documents || (input.text && !input.teamProjectOnly))
+  .refine(input=>!input.answerRun || (input.text && input.replyTo && !input.focus && !input.workspaceId && !input.images && !input.documents))
   .refine(input=>!input.sharedTaskFolder || (input.documents && !input.images && !input.focus && !input.replyTo &&
     !input.workspaceId && (input.documentTeam || (input.text.startsWith("@") && /\n(?:\+|->|→)[ \t]+@/u.test(input.text)))))
   .refine(input=>!input.documentTeam || (input.documents && !input.images && !input.focus && !input.replyTo && !input.text.startsWith("@")))
@@ -206,6 +208,8 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
       const { teamRoot, fileChecks, ...row } = m;
       if (fileChecks && fileChecks !== "[]") row.fileChecks = JSON.parse(fileChecks);
       if (!row.fileRepair) delete row.fileRepair;
+      const asking = teamQuestion(db, m);
+      if (asking) row.teamQuestion = { name: asking.name, run: asking.run };
       const tasks = teamRoot ? botTasks(db,teamRoot) : [];
       const team = teamRoot ? tasks.map(t => ({
         name: t.name, stage: t.stage, description: t.description, run: t.run,
@@ -858,11 +862,13 @@ export class MainConversation {
         previous.project_id !== (b.workspaceId ?? null) ||
         JSON.stringify(db.all("SELECT id FROM conversation_images WHERE message_id=? ORDER BY position", b.key).map(i => i.id)) !== JSON.stringify(b.images ?? []) ||
         previous.reply_to !== (b.replyTo || null) ||
+        db.one("SELECT source_run FROM review_answers WHERE message=?",b.key)?.source_run !== b.answerRun ||
         (previous.reply_goal && previous.reply_goal !== b.focus)
       )
         throw new Problem(say("Message ID conflict"), 409);
       return { id: b.key };
     }
+    if (b.answerRun && b.replyTo) return answerTeamQuestion(db, b.replyTo, b.answerRun, b.key, text);
     const reply = b.replyTo
       ? db.must("SELECT * FROM main_messages WHERE id=?", b.replyTo)
       : undefined;

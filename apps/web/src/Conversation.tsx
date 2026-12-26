@@ -131,8 +131,8 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
   }
   useEffect(() => {
     if (reply) {
-      const {id,role,kind,created,origin,body} = reply;
-      conversationStorage().setItem("main-draft-reply",JSON.stringify({id,role,kind,created,origin,body:body.slice(0,240)}));
+      const {id,role,kind,created,origin,body,teamQuestion} = reply;
+      conversationStorage().setItem("main-draft-reply",JSON.stringify({id,role,kind,created,origin,body:body.slice(0,240),teamQuestion}));
     } else conversationStorage().removeItem("main-draft-reply");
   }, [reply]);
   const [uploading, setUploading] = useState(false);
@@ -222,7 +222,8 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
   }, [visible.at(-1)?.id]);
   const projectReply = !!(focus || reply?.kind === "project" || reply?.origin?.startsWith("run:") ||
     (reply?.kind === "question" && reply.origin?.startsWith("event:")));
-  const canSend = documents.length ? !teamConflict && (!sharedTaskFolder || canShareFolder) && !!text.trim() && !(project && (focus || reply)) : !!(text.trim() || images.length || (project && projectReply));
+  const answering = reply?.teamQuestion;
+  const canSend = answering ? !!text.trim() && !documents.length && !images.length && !project : documents.length ? !teamConflict && (!sharedTaskFolder || canShareFolder) && !!text.trim() && !(project && (focus || reply)) : !!(text.trim() || images.length || (project && projectReply));
   const send = (quick = false) => {
     if (!quick && (pasteInFlight.current || !canSend)) return;
     jumpToSent.current = true;
@@ -240,6 +241,7 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
       ...(!quick && activeTeam ? {documentTeam} : {}),
       ...(!quick && sharedTaskFolder ? {sharedTaskFolder:true} : {}),
       ...(!quick && images.length ? { images: images.map(i => i.id) } : {}),
+      ...(!quick && answering ? { answerRun: answering.run } : {}),
       ...(quote?.type === "message" ? { replyTo: quote.id } : quote ? { focus: quote.id } : {}),
     }, quote, quick ? undefined : project?.name);
     if (!quick) {
@@ -290,7 +292,7 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
         <div className="compose-inner">
           {reply ? (
             <QuotePreview
-              title={msg("Reply to {0} · {1}", sender(reply.role, reply.kind), messageTime(reply.created))}
+              title={answering ? msg("Answer @{0} and resume", answering.name) : msg("Reply to {0} · {1}", sender(reply.role, reply.kind), messageTime(reply.created))}
               text={messageQuote(reply).text}
               open={() => reveal({ id: reply.id })}
               remove={() => { setReply(null); editor.current?.focus(); }}
@@ -314,6 +316,7 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
               </button>
             </div>
           )}
+          {answering && <small className="meta">{msg("Send text only. The team will continue in the same folder.")}</small>}
           {!!documents.length && <>
             <DocumentList names={documents.map(d=>d.name)} remove={uploading ? undefined : index=>changeDocuments(documents.filter((_,i)=>i!==index))}/>
             <small className="meta">{project && (reply || focus)

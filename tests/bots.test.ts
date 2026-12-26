@@ -1644,6 +1644,188 @@ test("separate teams sharing a secondary folder allow readers but wait for a con
   assert.equal(f.runs[4].folders?.[1].writable, true);
 });
 
+function askTeamMember(c: Context, question: string, total = 1000) {
+  c.selection?.({});
+  c.threadUsage?.(c.thread ?? c.id, { input: total - 10, output: 10, total });
+  c.emit({
+    key: "reply",
+    type: "agent.message",
+    title: "待补充：" + question,
+    data: { followup: question },
+  });
+  c.emit({ key: "done", type: "run.completed", title: "done" });
+}
+
+test("a Main answer resumes just the asking member across restarts and retains the shared delivery", async (t) => {
+  const f = await fixture(t);
+  const send = "/conversation/messages";
+  for (const name of ["Writer", "Reviewer"])
+    await f.request("/bots", {
+      ...profile,
+      name,
+      provider: name === "Writer" ? "claude" : "codex",
+      access: { readOnly: name === "Reviewer" },
+    });
+  await f.request(send, {
+    key: uid(),
+    text: "@Writer 整理会议信息\n→ @Reviewer 检查时间\n交付文件：invite.md",
+    documents: [{ name: "meeting.txt", text: "09:30" }],
+    sharedTaskFolder: true,
+  });
+  await f.api.worker.tick();
+  const first = f.runs[0];
+  const thread = f.api.s.run(first.id).thread_id;
+  const current = async () =>
+    (await f.request("/conversation")).find((m: { origin: string }) =>
+      m.origin.startsWith("plan:"),
+    );
+  for (const [i, question] of ["请指定时区", "需要几种语言"].entries()) {
+    const member = f.runs[i];
+    askTeamMember(member, question);
+    await f.api.worker.tick();
+    await f.restart();
+    const stop = await current();
+    assert.deepEqual(stop.teamQuestion, { name: "Writer", run: member.id });
+    const answer = {
+      key: uid(),
+      replyTo: stop.id,
+      answerRun: member.id,
+      text: i ? "使用中文" : "上海时间",
+    };
+    await f.request(send, { ...answer, answerRun: uid() }, undefined, 409);
+    await f.request(send, { ...answer, replyTo: uid() }, undefined, 404);
+    await f.request(send, answer);
+    await f.request(send, { ...answer, key: uid() }, undefined, 409);
+    await f.request(send, { ...answer, answerRun: uid() }, undefined, 409);
+    await f.restart();
+    await f.request(send, answer);
+    await f.api.worker.tick();
+    assert.equal(f.runs.length, i + 2);
+    const resumed = f.runs.at(-1)!;
+    assert.equal(resumed.thread, thread);
+    assert.equal(resumed.workspace, first.workspace);
+    assert.ok(resumed.instruction.includes(answer.text));
+    assert.equal(resumed.folders?.[0].writable, true);
+    assert.equal(
+      (await f.request("/conversation")).find(
+        (m: { id: string }) => m.id === stop.id,
+      ).teamQuestion,
+      undefined,
+    );
+  }
+  writeFileSync(join(first.workspace, "invite.md"), "上海时间 9:30");
+  finish(f.runs[2], "已写入 `invite.md`");
+  await f.api.worker.tick();
+  const review = f.runs[3];
+  assert.equal(review.workspace, first.workspace);
+  assert.equal(review.folders?.[0].writable, false);
+  assert.match(review.instruction, /invite.md.*available/s);
+  finish(review, "核对完成");
+  await f.api.worker.tick();
+  const result = await current();
+  assert.equal(result.kind, "result");
+  assert.equal(result.fileChecks[0].downloadable, true);
+  assert.equal(f.runs.length, 4);
+});
+test("a completed write before a question stays with the step through the answer", async (t) => {
+  const f = await fixture(t);
+  for (const name of ["A", "B"])
+    await f.request("/bots", {
+      ...profile,
+      name,
+      access: { readOnly: name === "B" },
+    });
+  await f.request("/conversation/messages", {
+    key: uid(),
+    text: "@A 归档\n→ @B 核对原件",
+    documents: [{ name: "input.txt", text: "interview" }],
+    sharedTaskFolder: true,
+  });
+  await f.api.worker.tick();
+  const first = f.runs[0];
+  writeFileSync(join(first.workspace, "archive.md"), "summary");
+  first.emit({
+    key: "write",
+    type: "file.changed",
+    title: "归档完成",
+    data: { path: "archive.md", status: "completed" },
+  });
+  askTeamMember(first, "保留原稿吗？");
+  await f.api.worker.tick();
+  const stop = f.api.db.must(
+    "SELECT id FROM main_messages WHERE origin LIKE 'plan:%'",
+  );
+  await f.request("/conversation/messages", {
+    key: uid(),
+    answerRun: first.id,
+    replyTo: stop.id,
+    text: "保留",
+  });
+  await f.api.worker.tick();
+  finish(f.runs[1], "已保留");
+  await f.api.worker.tick();
+  assert.match(f.runs[2].instruction, /archive\.md.*available/s);
+  finish(f.runs[2], "已核对");
+  await f.api.worker.tick();
+  const result = (await f.request("/conversation")).find(
+    (m: { kind: string }) => m.kind === "result",
+  );
+  assert.equal(result.fileChecks[0].path, "archive.md");
+  assert.equal(result.fileChecks[0].downloadable, true);
+});
+
+test("automatic team answers retain read-only scope, account for usage and do not replay peers", async (t) => {
+  const f = await fixture(t);
+  const path = realpathSync(mkdtempSync(join(f.api.db.home, "handoff-")));
+  const ids: string[] = [];
+  for (const name of ["A", "B", "C"])
+    ids.push(
+      await f.request("/bots", {
+        ...profile,
+        name,
+        automatic: true,
+        folders: [{ path, writable: true }],
+      }),
+    );
+  const plan = teamWork(ids);
+  f.api.conversation.route = async () => [
+    {
+      ...plan,
+      project: "?",
+      team: plan.team.map((s, i) => ({
+        ...s,
+        readOnly: true,
+        parallel: i === 1,
+      })),
+    },
+  ];
+  await f.api.conversation.send({ key: uid(), text: "团队评审" });
+  await f.api.worker.tick();
+  const [one, other] = f.runs;
+  askTeamMember(one, "哪个版本？", 10000);
+  finish(other, "独立记录");
+  await f.api.worker.tick();
+  const stop = f.api.db.must(
+    "SELECT id FROM main_messages WHERE origin LIKE 'plan:%'",
+  );
+  await f.request("/conversation/messages", {
+    key: uid(),
+    replyTo: stop.id,
+    answerRun: one.id,
+    text: "三月",
+  });
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 3);
+  const next = f.runs[2];
+  assert.equal(next.thread, f.api.s.run(one.id).thread_id);
+  assert.equal(next.folders?.[0].writable, false);
+  assert.equal(next.teamBudget, one.teamBudget! - 10000);
+  finish(next, "复查完成");
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 4);
+  assert.match(f.runs[3].instruction, /复查完成.*独立记录/s);
+});
+
 test("an explicit team continuation retains evidence, forwards the open point and never repeats a run", async (t) => {
   const f = await fixture(t);
   const path = realpathSync(mkdtempSync(join(f.api.db.home, "handoff-")));
@@ -3780,6 +3962,71 @@ function checkReceipt(c:Context, key:string, exitCode:number, blocked=false) {
   c.emit({key,type:"team.activity",title:"项目检查",data:{
     managedCheck:true,command:"pnpm test",exitCode,passed:exitCode===0,blocked,checkType:"test",
   }});
+}
+
+for (const mode of ["recheck", "low", "changed"]) {
+  test(
+    "developer answers preserve protected budget and the original grant - " +
+      mode,
+    async (t) => {
+      const f = await developmentTeam(t, false, { argv: ["pnpm", "test"], once: true });
+      const first = f.runs[0],
+        thread = f.api.s.run(first.id).thread_id;
+      const total = mode === "low" ? first.teamBudget! - 1 : 20000;
+      first.selection?.({});
+      first.threadUsage?.(thread, { input: total - 10, output: 10, total });
+      first.emit({
+        key: "ask",
+        type: "agent.message",
+        title: "请指定版本",
+        data: { followup: "请指定版本" },
+      });
+      first.emit({ key: "done", type: "run.completed", title: "done" });
+      await f.api.worker.tick();
+      const stop = f.api.db.must(
+        "SELECT id FROM main_messages WHERE origin LIKE 'plan:%'",
+      );
+      await f.request("/conversation/messages", {
+        key: uid(),
+        answerRun: first.id,
+        replyTo: stop.id,
+        text: "使用版本 3",
+      });
+      if (mode === "changed") {
+        const bot = f.api.db.must("SELECT id FROM custom_bots WHERE name='Dev'");
+        await f.request("/bots/" + bot.id, {
+          ...profile, name: "Dev", provider: "codex", automatic: true,
+          folders: [{ path: first.workspace, writable: true }],
+          access: { readOnly: true },
+        }, "PATCH");
+      }
+      await f.api.worker.tick();
+      if (mode !== "recheck") {
+        assert.equal(f.runs.length, 1);
+        assert.equal(f.api.db.all("SELECT 1 FROM bot_blocks").length, 1);
+        return;
+      }
+      const resumed = f.runs[1];
+      assert.equal(resumed.thread, thread);
+      assert.equal(resumed.teamBudget, first.teamBudget! - total);
+      assert.ok(resumed.requiredTest);
+      assert.equal(resumed.requiredTest.id, first.requiredTest!.id);
+      assert.equal(resumed.requiredTest.captureBaseline, false);
+      resumed.selection?.({});
+      resumed.threadUsage?.(thread, {
+        input: total + 1900,
+        output: 100,
+        total: total + 2000,
+      });
+      finish(resumed);
+      await f.api.worker.tick();
+      const activity = (await f.request("/conversation")).find(
+        (m: { team?: unknown }) => m.team,
+      );
+      assert.equal(activity.team[0].usage.total, total + 2000);
+      assert.equal(activity.team[0].followupTokens, undefined);
+    },
+  );
 }
 
 test("development delivery needs a current check and a separate review; failures survive restart",async t=>{

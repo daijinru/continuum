@@ -441,7 +441,11 @@ export class Service {
     const team = db.one(
       `SELECT t.task_key,b.request FROM bot_tasks t JOIN bot_team_briefs b USING(root)
        WHERE t.goal_id=?`,goalId);
-    const continuedTeam = team && previous?.thread_id && reuseThread && key !== team.task_key;
+    const answer = message?.source_run && db.one(
+      `SELECT a.task_key FROM review_answers a JOIN main_messages m ON m.id=a.message
+       WHERE a.message=? AND a.source_run=?`, key, message.source_run);
+    const stepKey = answer?.task_key ?? key;
+    const continuedTeam = (team || answer) && previous?.thread_id && reuseThread && key !== team?.task_key;
     const brief = team?.task_key === key ? team.request : undefined;
     const prompt = [
       ...(continuedTeam || goal.description.startsWith(goal.title) || brief === goal.title ? [] : [goal.title]),
@@ -450,13 +454,18 @@ export class Service {
       redact(JSON.parse(goal.criteria).join("\n")),
       "约束",
       redact(JSON.parse(goal.constraints_json).filter((value: string) => value !== request).join("\n")),
+      ...(answer ? [
+        "用户已回答你上一轮的问题。延续原进度，只完成自己的分工，不重复已完成的操作。后续分工由系统另行调度，答复中提及的其他成员任务不要代做。",
+        "你原来的分工 " + JSON.stringify(goal.description),
+        "以下是这次答复。",
+      ] : []),
       ...(request === goal.description && !continuedTeam ? [] : [request]),
     ].join("\n");
     let run: Row, context: Context, blocked: string | undefined;
     try {
       ({ run, context, blocked } = db.tx(() => {
         const repairIssue = repairBlock(db, key, goalId, project ?? goal.workspace_id, previous?.id);
-        const corrected = origin === "queue" && learnPreference(db,goalId,key);
+        const corrected = !answer && origin === "queue" && learnPreference(db,goalId,key);
         if (corrected) briefVersion = executionBrief(db,goalId).version;
         const run = this.reserve(
           goal,
@@ -465,6 +474,11 @@ export class Service {
           reuseThread && !corrected ? previous?.thread_id || null : null,
           project,
         );
+        if (answer && (!run.thread_id || run.thread_id !== previous?.thread_id ||
+            previous?.workspace_id !== db.runWorkspace(run.id))) {
+          db.run("INSERT INTO bot_blocks VALUES(?)",run.id);
+          return {run,context:this.context(run),blocked:say("This team step cannot be continued.")};
+        }
         if (repairIssue) {
           db.run("INSERT INTO bot_blocks VALUES(?)",run.id);
           return {run,context:this.context(run),blocked:repairIssue};
@@ -513,7 +527,7 @@ export class Service {
         try {
           context.folders = runFolders(db,goal.id,db.runWorkspace(run.id));
           // Only narrow permissions after validating the full folder snapshot.
-          if (review || access.readOnly || (run.provider==="claude"&&!access.claudeFiles) || followup?.readOnly || db.one("SELECT 1 FROM bot_task_reads WHERE task_key=?", key)) {
+          if (review || access.readOnly || (run.provider==="claude"&&!access.claudeFiles) || followup?.readOnly || db.one("SELECT 1 FROM bot_task_reads WHERE task_key=?", stepKey)) {
             context.folders = (context.folders ?? [{ path: context.workspace }])
               .map(({ path }) => ({ path, writable: false }));
           }
@@ -527,13 +541,13 @@ export class Service {
           context.tools = {batchRead:false,checks:false,claudeFiles:false,claudeSearch:false};
         } else if(run.provider==="codex"){
           context.extensions=grantedTools(db,goal.id,()=>!this.closed);
-          const test=requiredTest(db,key,db.runWorkspace(run.id));
+          const test=requiredTest(db,stepKey,db.runWorkspace(run.id));
           if(test && !checksAllowed(db,goal.id,test.desktop)){
             db.run("INSERT INTO bot_blocks VALUES(?)",run.id);
             return {run,context,blocked:say("Bot permissions prevent the required check. Review Tools and permissions.")};
           }
           if(test && context.folders?.some(f=>f.path===context.workspace && f.writable)){
-            context.requiredTest={...test,authorize:(path,launch)=>
+            context.requiredTest={...test,captureBaseline:!answer && test.captureBaseline,authorize:(path,launch)=>
               !this.closed && checksAllowed(db,goal.id,test.desktop)?test.authorize(path,launch):undefined};
           }
         }

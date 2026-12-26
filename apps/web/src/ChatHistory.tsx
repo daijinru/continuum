@@ -325,7 +325,7 @@ function MessageLinks({
         {inbox && <a href={"#inbox/" + inbox}>{msg("View request")}</a>}
         {canReply && (
           <button onClick={reply}>
-            <CornerUpLeft size={14} />{msg("Reply")}</button>
+            <CornerUpLeft size={14} />{m.teamQuestion ? msg("Answer @{0} and resume", m.teamQuestion.name) : msg("Reply")}</button>
         )}
         {(refs.length > 0 || run) && (
           <button

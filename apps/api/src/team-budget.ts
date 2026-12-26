@@ -140,7 +140,14 @@ export function followupBudget(
   if (!step) return;
   if (step.remaining == null || threadBaseline == null || recovery?.valid === false)
     return { blocked: say("Team usage is incomplete. No follow-up started.") };
-  const remaining = step.remaining - (recovery?.reserved ?? 0);
+  // A mid-step answer continues the original work. Keep the independent
+  // repair and recheck allowances intact until the first report arrives.
+  const answer = db.one(
+    `SELECT r.followup FROM review_answers a JOIN team_reserves r USING(task_key)
+     WHERE a.message=?`,
+    run.key,
+  );
+  const remaining = step.remaining - (recovery?.reserved ?? answer?.followup ?? 0);
   if (remaining < (step.reportOnly ? 12000 : step.readOnly ? 48000 : 120000))
     return {
       blocked: say(

@@ -359,6 +359,8 @@ Main chat counts the team as one assignment and shows the active members and the
 
 In manual plans, each stage receives only the previous stage’s text results. Both modes keep private chats separate and leave files in place. Unbound parallel tasks have independent folders. Independent read-only steps in the same stage can run together on a shared project. Automatic teams can restrict a step to read-only even for a Bot with write access. Manual steps use the configured access of all folders. Steps with write access wait for other team steps using overlapping folders. Failures, missing replies and requests for input stop dependent work. The last Bot handles follow-ups.
 
+When a member needs a detail before the next step, select **Answer @name and resume** in Main chat. Send a text answer for that member. Continuum reopens the original thread and keeps the same assignment folder. The next step waits for their report. You can answer a second question the same way. Reusing the action on an old message cannot restart that step again.
+
 If an intermediate member of an automatic team submits a report and a question stops the team, open **Related records** and review the question under **Bot tasks**. Choose **Continue with existing reports** only if the work can finish without an answer. Remaining members receive the open point and completed steps stay intact. Failed runs, questions without a report and questions from the final member do not support this action.
 
 ### Project acceptance checks

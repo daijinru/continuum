@@ -92,6 +92,8 @@ The [dispatcher](../apps/api/src/service.ts) removes exact brief duplicates from
 
 [Shared task folders](../apps/api/src/bot-tasks.ts) require an explicit opt-in on a new document team without a project or configured folders. The [submission record](../migrations/091_document_workspaces.sql) pins the choice on replay. Run each step with a single folder snapshot and the member’s access limit. Keep shared folders outside `managed_commissions` because the scheduler treats those as independent single-goal directories. Leave project registration off. See [team and recovery scenarios](../tests/bots.test.ts).
 
+[Member answers](../apps/api/src/bot-tasks.ts) bind a Main message to the exact successful run. The input, dispatch key and archived stop are committed together. [Dispatch](../migrations/081_private_reviews.sql) uses the latest answer for that step. The service checks the original thread, workspace, capability revision, read-only scope and remaining allocation before launch. Writes from an earlier turn remain eligible in the same workspace. Exercise restart, stale input and protected verification budgets in [Bot tests](../tests/bots.test.ts) and the small-screen composer in [browser tests](../tests/browser/task-documents.spec.ts).
+
 [Work products](../apps/api/src/work-products.ts) carry bounded relative file pointers for successful predecessors in the same authorized project. Check scope and file metadata at dispatch, distinguish completed edits from report references and preserve missing evidence. Exercise named and automatic plans with [Bot tests](../tests/bots.test.ts).
 
 [Member handoffs](../apps/api/src/team-handoff.ts) structure complete reports at dispatch. Unrecognized replies remain free text. Treat all fields as evidence from a peer.

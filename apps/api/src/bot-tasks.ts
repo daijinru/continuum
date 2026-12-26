@@ -229,11 +229,12 @@ export function botTasks(db: Store, root: string) {
     EXISTS(SELECT 1 FROM check_retries WHERE review=t.task_key) retryReview,
     EXISTS(SELECT 1 FROM bot_task_reports rp WHERE rp.task_key=t.task_key) reportOnly,
     (SELECT sum(mc.total) FROM agent_runs ar JOIN model_calls mc ON mc.source=ar.id
-      WHERE ar.goal_id=t.goal_id AND ar.key NOT IN (t.task_key,t.dispatch_key) AND EXISTS(SELECT 1 FROM bot_task_budgets b WHERE b.task_key=t.task_key)) followupTokens,
-    c.total+coalesce(prior.total,0) tokens,prior.total priorTokens,
-    CASE WHEN prior.total IS NULL THEN c.input_tokens ELSE c.input_tokens+prior.input_tokens END inputTokens,
-    CASE WHEN prior.total IS NULL THEN c.output_tokens ELSE c.output_tokens+prior.output_tokens END outputTokens,
-    CASE WHEN prior.total IS NULL THEN c.cached_input ELSE c.cached_input+prior.cached_input END cachedTokens,
+      WHERE ar.goal_id=t.goal_id AND ar.key NOT IN (t.task_key,t.dispatch_key)
+      AND NOT EXISTS(SELECT 1 FROM review_answers a WHERE a.source_run=ar.id) AND EXISTS(SELECT 1 FROM bot_task_budgets b WHERE b.task_key=t.task_key)) followupTokens,
+    c.total+coalesce(prior.total,answered.total,0) tokens,coalesce(prior.total,answered.total) priorTokens,
+    CASE WHEN coalesce(prior.total,answered.total) IS NULL THEN c.input_tokens ELSE c.input_tokens+coalesce(prior.input_tokens,answered.input_tokens) END inputTokens,
+    CASE WHEN coalesce(prior.total,answered.total) IS NULL THEN c.output_tokens ELSE c.output_tokens+coalesce(prior.output_tokens,answered.output_tokens) END outputTokens,
+    CASE WHEN coalesce(prior.total,answered.total) IS NULL THEN c.cached_input ELSE c.cached_input+coalesce(prior.cached_input,answered.cached_input) END cachedTokens,
     (SELECT count(*) FROM raw_events e WHERE e.run_id=r.id AND e.type='context.compacted') compactions,
     (SELECT substr(e.title,1,480) FROM raw_events e WHERE e.run_id=r.id
       AND (e.type='team.checkpoint' OR (e.type='agent.message'
@@ -269,11 +270,18 @@ export function botTasks(db: Store, root: string) {
     EXISTS(SELECT 1 FROM managed_commissions m WHERE m.goal_id=g.id) isolated
     FROM team_dispatch t JOIN bot_profiles p ON p.goal_id=t.goal_id JOIN goals g ON g.id=t.goal_id
     LEFT JOIN team_reserves res ON res.task_key=t.task_key
+    LEFT JOIN (
+      SELECT a.task_key,sum(mc.total) total,sum(mc.input_tokens) input_tokens,
+        sum(mc.output_tokens) output_tokens,sum(mc.cached_input) cached_input
+      FROM review_answers a JOIN model_calls mc ON mc.source=a.source_run
+      WHERE a.task_key IN (SELECT task_key FROM bot_tasks WHERE root=?) GROUP BY a.task_key
+    ) answered USING(task_key)
     LEFT JOIN model_calls prior ON prior.source=t.interrupted_run
     LEFT JOIN user_messages u ON u.id=t.dispatch_key
     LEFT JOIN agent_runs r ON r.goal_id=t.goal_id AND r.key=t.dispatch_key
     LEFT JOIN model_calls c ON c.source=r.id
     WHERE root=? ORDER BY position`,
+    root,
     root,
   );
 }
@@ -426,6 +434,113 @@ export function pendingPlan(db: Store, goal: string) {
 const done = (t: Row) =>
   t.status === "succeeded" && t.reply?.trim() && (!t.question || t.continued);
 
+// Only a current Main problem may accept an answer. Private reviews,
+// groups and the final owner have their own response paths.
+export function teamQuestion(db: Store, message: Row) {
+  if (
+    message.role !== "assistant" ||
+    message.kind !== "problem" ||
+    !message.origin?.startsWith("plan:")
+  )
+    return;
+  const root = message.origin.slice(5);
+  const tasks = botTasks(db, root);
+  const step = tasks.find((t) => !done(t));
+  if (
+    !step?.question ||
+    step.goal_id === root ||
+    step.interrupted_run ||
+    step.status !== "succeeded" ||
+    tasks.some(
+      (t) =>
+        t.status !== "waiting" &&
+        (t.status !== "succeeded" || (!t.question && !t.reply?.trim())),
+    )
+  )
+    return;
+  if (
+    !db.one(
+      `SELECT 1 FROM public_goals g JOIN main_refs m ON m.goal_id=g.id
+   JOIN agent_runs r ON r.id=? JOIN goals member ON member.id=r.goal_id
+   WHERE g.id=? AND m.message_id=? AND g.state='active' AND member.state='active'
+   AND r.finished IS NOT NULL AND length(r.thread_id)>0
+   AND NOT EXISTS(SELECT 1 FROM bot_group_turns WHERE root=g.id)
+   AND NOT EXISTS(SELECT 1 FROM agent_runs WHERE goal_id=g.id)
+   AND NOT EXISTS(SELECT 1 FROM user_messages WHERE goal_id IN (g.id,member.id) AND status IN ('queued','dispatching'))`,
+      step.run,
+      root,
+      message.id,
+    )
+  )
+    return;
+  return step;
+}
+
+export function answerTeamQuestion(
+  db: Store,
+  reply: string,
+  run: string,
+  key: string,
+  text: string,
+) {
+  return db.tx(() => {
+    const message = db.must("SELECT * FROM main_messages WHERE id=?", reply);
+    const step = teamQuestion(db, message);
+    if (!step || step.run !== run)
+      throw new Problem(
+        say(
+          "This question is no longer waiting for an answer. Check the latest team update.",
+        ),
+        409,
+      );
+    const user = post(
+      db,
+      "user",
+      "message",
+      text,
+      [step.root],
+      "in:" + key,
+      reply,
+      key,
+    );
+    // Use the same source-run link as a private review. The step and its
+    // dependencies keep their original identities through repeated questions.
+    db.run(
+      `INSERT INTO user_messages(id,goal_id,scope,ref,content,created,status,source_run)
+     VALUES(?,?,'goal',?,?,?,'queued',?)`,
+      key,
+      step.goal_id,
+      step.goal_id,
+      text,
+      now(),
+      run,
+    );
+    db.run("INSERT INTO review_answers VALUES(?,?,?)", key, step.task_key, run);
+    db.run(
+      "UPDATE main_messages SET origin=? WHERE id=?",
+      "plan-answered:" + run,
+      reply,
+    );
+    db.run(
+      "INSERT OR REPLACE INTO conversation_changes(message_id) VALUES(?)",
+      reply,
+    );
+    post(
+      db,
+      "assistant",
+      "ack",
+      say(
+        "Answer queued for @{0}. Remaining steps will wait for the report.",
+        step.name,
+      ),
+      [step.root],
+      "ack:" + key,
+      user,
+    );
+    return { id: user };
+  });
+}
+
 // A question is never consent. Only an explicit decision on the stopped
 // run can carry an intermediate report forward, without rerunning the Bot.
 export function teamDetails(db: Store, root: string) {
@@ -453,6 +568,7 @@ export function continueTeam(db: Store, root: string, run: string) {
     // for the next stop or final delivery and record the decision atomically.
     const key = pause.task_key;
     db.run("UPDATE team_receipts SET origin=? WHERE origin=?", "plan-continued:" + key, "plan:" + root);
+    db.run("INSERT OR REPLACE INTO conversation_changes(message_id) SELECT id FROM main_messages WHERE origin=?", "plan-continued:" + key);
     if (!db.one("SELECT 1 FROM bot_group_turns WHERE root=?",root))
       post(db, "assistant", "ack", say("Continuing with @{0}’s report. The open point remains unverified.", pause.name),
       [root], "continue-team:" + key);
