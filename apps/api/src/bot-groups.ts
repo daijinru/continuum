@@ -90,6 +90,7 @@ export function groupPage(db: Store, thread: string, query: unknown) {
   // Deliver receipts for earlier turns even if a newer request finished first.
   const rows = db.all(
     `SELECT t.version,t.id,t.seq,t.created,t.content,t.root,coalesce(t.answer,r.body) reply,
+ (SELECT id FROM unread_replies WHERE group_turn=t.id) unreadId,
  coalesce(r.kind,CASE WHEN t.root IS NULL THEN 'result' WHEN g.state!='active' THEN g.state ELSE 'running' END) status
  FROM bot_group_turns t LEFT JOIN bot_group_receipts r ON r.origin='plan:'||t.root
  LEFT JOIN goals g ON g.id=t.root

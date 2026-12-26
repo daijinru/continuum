@@ -102,10 +102,14 @@ function App() {
       logPage("notice", { version: Number(e.data) });
       window.dispatchEvent(new CustomEvent("conversation-changed", { detail: Number(e.data) }));
     });
-    es.addEventListener("change", (e) => {
-      sessionStorage.setItem("continuum-seq", e.lastEventId);
+    const refresh = () => {
       clearTimeout(timer);
       timer = setTimeout(() => setRev((x) => x + 1), 80);
+    };
+    es.addEventListener("unread", refresh);
+    es.addEventListener("change", (e) => {
+      sessionStorage.setItem("continuum-seq", e.lastEventId);
+      refresh();
     });
     return () => {
       clearTimeout(timer);

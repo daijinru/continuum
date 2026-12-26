@@ -333,6 +333,8 @@ Within one Codex run, simultaneous managed check requests with identical purpose
 
 Main chat stays at the top. Use the pin beside a Bot or group to keep it below Main and above other recent chats. Select the pin again to return it to recent activity order. This preference is local to the browser or desktop app. Search by name or active conversation title.
 
+A blue dot marks a new reply in a Bot or group. Select **Unread only** to narrow the list. Open a marked chat to jump to its earliest unread reply, even in an older thread. Only replies shown on screen in a visible tab are marked read. Existing messages start as read on upgrade.
+
 Enter just a name to create a general assistant with the Main Bot executor and a separate folder. Templates can select a different executor. Configure working folders and automatic routing explicitly.
 
 Use New group beside Recent chats to name a group and choose its Bots. Start separate conversations in the same group. Leading @Name directs one request to a member, including a mention-only Bot. Without @, Main Bot can coordinate only members who allow automatic assignment. It receives up to two recent turns from this conversation since the last group edit. You can still read older messages. Editing membership does not reassign accepted work or grant new folder access. Group results stay in their original conversation, with assignment details available under My assignments.

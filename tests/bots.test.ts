@@ -2684,6 +2684,58 @@ test("optional probes remain visible without certifying tests or masking verific
   }
 });
 
+test("unread replies survive restarts, stay in their thread and ignore stale reads", async t => {
+  const f = await fixture(t);
+  const bot = await f.request("/bots", profile);
+  const path = "/bots/" + bot;
+  const pending = async () => (await f.request("/bots"))[0].unread;
+  const detail = async () => (await f.request(path + "?conversationId=" + bot)).messages[0];
+  const read = (ids: number[]) => f.request("/chat-replies/read", { ids });
+  await f.request(path + "/messages", { text: "起草周报", key: uid() });
+  await f.api.worker.tick();
+  f.runs[0].emit({ key: "progress", type: "agent.message", title: "整理中", data: { phase: "commentary" } });
+  assert.equal(await pending(), undefined);
+  await f.request(path + "/conversations", {});
+  f.runs[0].emit({ key: "first", type: "agent.message", title: "初稿" });
+  const first = (await detail()).unreadId;
+  assert.ok(first > 0);
+  finish(f.runs[0], "终稿");
+  await f.restart();
+  const latest = await detail();
+  assert.ok(latest.unreadId > first);
+  assert.equal(await read([first]), 0);
+  assert.deepEqual(await pending(), { thread: bot, title: "起草周报", seq: latest.seq });
+  assert.equal(await read([latest.unreadId]), 1);
+  assert.equal(await read([latest.unreadId]), 0);
+  assert.equal(await pending(), undefined);
+  assert.equal((await detail()).reply, "终稿");
+  await f.request("/chat-replies/read", { ids: [] }, undefined, 422);
+});
+
+test("a group tracks inline replies separately from worker deliveries and direct messages", async t => {
+  const f = await fixture(t);
+  const bot = await f.request("/bots", { ...profile, automatic: true });
+  const group = await f.request("/groups", { name: "小组", members: [bot] });
+  const url = "/groups/" + group;
+  const first = (await f.request(url)).threads[0].id;
+  const send = (thread: string, text: string) =>
+    f.request("/group-threads/" + thread + "/messages", { key: uid(), text, revision: 1 });
+  const pending = async () => (await f.request("/groups"))[0].unread;
+  await send(first, "@调研员 按计划调研");
+  assert.equal(await pending(), undefined);
+  const second = await f.request(url + "/threads", {});
+  f.api.conversation.route = async () => [{ type: "talk", text: "收到", target: "", at: "", cadence: "once", notify: "always" }];
+  await send(second, "你好");
+  assert.equal((await pending()).thread, second);
+  await f.api.worker.tick();
+  finish(f.runs[0]);
+  await f.api.worker.tick();
+  assert.equal((await f.request("/bots"))[0].unread, undefined);
+  const reply = (await f.request("/group-threads/" + second + "/messages")).messages[0];
+  assert.equal(await f.request("/chat-replies/read", { ids: [reply.unreadId] }), 1);
+  assert.equal((await pending()).thread, first);
+});
+
 test("group chats survive restart, isolate direct messages, and never double-dispatch a mention",async t=>{
  const f=await fixture(t), a=await f.request("/bots",profile),b=await f.request("/bots",{...profile,name:"编辑"});
  const group=await f.request("/groups",{name:"小组",members:[a]});

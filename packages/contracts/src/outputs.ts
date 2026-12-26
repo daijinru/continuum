@@ -176,6 +176,7 @@ export const outputs: Record<string, ZodTypeAny> = {
   "GET /main-bot": mainBotView,
   "PATCH /main-bot": mainBotView,
   "GET /groups": z.array(groupSummary),
+  "POST /chat-replies/read": z.number().int().nonnegative(),
   "POST /groups": id,
   "GET /groups/:id": groupDetail,
   "PATCH /groups/:id": id,

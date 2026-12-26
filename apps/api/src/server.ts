@@ -57,6 +57,7 @@ import { groups,groupDetail,saveGroup,newThread,groupPage,sendGroup } from "./bo
 import { listTools, saveTool, removeTool } from "./tool-library.ts";
 import { sharedSkills, writeSkill, deleteSkill } from "./shared-skills.ts";
 import { listBots, saveBot, botDetail, messageBot } from "./bots.ts";
+import { markRepliesRead, withUnread } from "./unread-replies.ts";
 import { checkClaude } from "../../../packages/claude-adapter/src/index.ts";
 import { checkCodex } from "../../../packages/codex-adapter/src/index.ts";
 export async function createServer(
@@ -166,14 +167,15 @@ export async function createServer(
   post("/shared-skills/:id/remove",({id,body})=>deleteSkill(db,id,body));
   get("/main-bot",()=>mainBotView(s));
   route("PATCH","/main-bot",({body})=>saveMainBot(s,body));
-  get("/groups",()=>groups(db));
+  get("/groups", () => withUnread(db, "group", groups(db)));
+  post("/chat-replies/read", ({ body }) => markRepliesRead(db, body));
   get("/groups/:id",({id})=>groupDetail(db,id));
   post("/groups",({body})=>db.tx(()=>saveGroup(db,body)));
   route("PATCH","/groups/:id",({id,body})=>db.tx(()=>saveGroup(db,body,id)));
   post("/groups/:id/threads",({id})=>db.tx(()=>newThread(db,id)));
   get("/group-threads/:id/messages",({id,q})=>groupPage(db,id,q));
   post("/group-threads/:id/messages",({id,body})=>sendGroup(s,conversation.route,id,body));
-  get("/bots", () => listBots(db));
+  get("/bots", () => withUnread(db, "bot", listBots(db)));
   post("/bots", ({body}) => db.tx(()=>saveBot(db,body)));
   get("/bots/:id/conversations",({id})=>conversations(db,id));
   post("/bots/:id/conversations",({id})=>db.tx(()=>newConversation(db,id)));
@@ -865,6 +867,21 @@ export async function createServer(
   });
   db.db.exec(`CREATE TEMP TRIGGER wake_chat AFTER INSERT ON conversation_changes
     BEGIN SELECT wake_conversation(); END`);
+  // Inline group replies and reads in another window have no raw run event.
+  let unreadVersion = 0;
+  let unreadWake: ReturnType<typeof setImmediate> | undefined;
+  db.db.function("wake_unread", () => {
+    unreadWake ??= setImmediate(() => {
+      unreadWake = undefined;
+      unreadVersion++;
+      s.bus.emit("unread");
+    });
+    return null;
+  });
+  db.db.exec(`CREATE TEMP TRIGGER unread_added AFTER INSERT ON unread_replies
+    BEGIN SELECT wake_unread(); END;
+    CREATE TEMP TRIGGER unread_removed AFTER DELETE ON unread_replies
+    BEGIN SELECT wake_unread(); END`);
   // Invalidate just the parent card on public progress, not on raw tool traffic.
   const eventKey = "(SELECT key FROM agent_runs WHERE id=NEW.run_id)";
   for (const [name, event, key] of [
@@ -913,7 +930,7 @@ export async function createServer(
     const trace = (stage: string, version?: number) =>
       db.run("INSERT INTO conversation_log(stage,page_id,version) VALUES(?,?,?)", stage, client.success ? client.data : null, version ?? null);
     trace("stream_open");
-    let blocked = false, chatCursor = -1, latestChat = chatVersion();
+    let blocked = false, chatCursor = -1, latestChat = chatVersion(), unreadCursor = unreadVersion;
     const drain = () => {
       blocked = true;
       trace("backpressure", chatCursor);
@@ -921,6 +938,10 @@ export async function createServer(
     };
     const flush = () => {
       if (blocked || res.destroyed || res.writableEnded) return;
+      if (unreadCursor !== unreadVersion) {
+        unreadCursor = unreadVersion;
+        if (!res.write("event: unread\ndata: " + unreadCursor + "\n\n")) return drain();
+      }
       if (chatCursor !== latestChat) {
         chatCursor = latestChat;
         trace("stream_write", chatCursor);
@@ -951,6 +972,7 @@ export async function createServer(
     const chatChanged = (version: number) => { latestChat = version; flush(); };
     s.bus.on("conversation", chatChanged);
     s.bus.on("event", flush);
+    s.bus.on("unread", flush);
     flush();
     const timer = setInterval(() => {
       if (!blocked && !res.writableEnded) res.write(": heartbeat\n\n");
@@ -961,6 +983,7 @@ export async function createServer(
       clearInterval(timer);
       s.bus.off("conversation", chatChanged);
       s.bus.off("event", flush);
+      s.bus.off("unread", flush);
     });
   });
   const dist = resolve(options.webDist ?? "apps/web/dist");

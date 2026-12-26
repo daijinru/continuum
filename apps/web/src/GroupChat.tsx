@@ -18,6 +18,7 @@ import { msg } from "./i18n.ts";
 import { Markdown } from "./Markdown.tsx";
 import { useHistory } from "./useHistory.ts";
 import { useHistoryViewport } from "./HistoryViewport.tsx";
+import { ChatReply, useReplyTarget } from "./UnreadReply.tsx";
 import type { Bot } from "../../../packages/contracts/src/bots.ts";
 import type {
   GroupDetail,
@@ -151,6 +152,7 @@ function Thread({
     error,
   } = useHistory<GroupTurn>(path);
   const list = useRef<VirtuosoHandle>(null);
+  const position = useReplyTarget(rows, more, loadEarlier);
   const { viewport } = useHistoryViewport(list, firstIndex, {
     more,
     offline,
@@ -232,7 +234,7 @@ function Thread({
           </div>
           {failure && <small role="alert">{failure}</small>}
         </div>
-        {!loaded ? (
+        {!loaded || position === undefined ? (
           <Status error={error} />
         ) : !rows.length ? (
           <div className="bot-log">
@@ -264,7 +266,7 @@ function Thread({
             role="log"
             className="bot-log bot-history"
             data={rows}
-            initialTopMostItemIndex={{ index: "LAST", align: "end" }}
+            initialTopMostItemIndex={{ index: position, align: "end" }}
             computeItemKey={(_, m) => m.id}
             itemContent={(_, m) => (
               <div data-message-id={m.id}>
@@ -305,7 +307,11 @@ function Thread({
                     ) : (
                       <strong>{msg("Needs attention")}</strong>
                     ))}
-                  {m.reply && <GroupReply turn={m} text={m.reply} />}
+                  {m.reply && (
+                    <ChatReply id={m.unreadId}>
+                      <GroupReply turn={m} text={m.reply} />
+                    </ChatReply>
+                  )}
                 </article>
               </div>
             )}
