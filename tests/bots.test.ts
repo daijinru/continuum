@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
-import {writeFileSync} from "node:fs";
+import {writeFileSync, readFileSync} from "node:fs";
 import {checkUpdates} from "../apps/api/src/bot-updates.ts";
 import {acceptEvents} from "../apps/api/src/connectors/intake.ts";
 import test, { type TestContext } from "node:test";
@@ -3480,6 +3480,107 @@ async function researchTeam(t:TestContext) {
 function teamInput(run:Context) {
   return JSON.parse(run.instruction.split("\n").find(s=>s.startsWith('{"request":'))!);
 }
+
+test("an automatic editor can locate a source after restart and distinguish gaps from usable files", async (t) => {
+  const f = await researchTeam(t);
+  const source = f.runs[0];
+  const root = source.workspace;
+  writeFileSync(join(root, "访谈记录.csv"), "person,score\n1,10\n2,13\n");
+  writeFileSync(join(root, "empty.txt"), "");
+  writeFileSync(join(root, "old.md"), "former version");
+  symlinkSync(f.api.db.home, join(root, "jump"));
+  finish(
+    source,
+    "成果：完成整理\n位置：访谈记录.csv、old.md、empty.txt、jump/test.md、missing.md\n验证：抽查\n待核实：总分",
+  );
+  renameSync(join(root, "old.md"), join(root, "moved.md"));
+  await f.restart();
+  await f.api.worker.tick();
+  const editor = f.runs[1];
+  const packets = teamInput(editor).previousResults[0].workProducts;
+  assert.deepEqual(
+    packets.map((p: { path: string; state: string }) => [p.path, p.state]),
+    [
+      ["访谈记录.csv", "available"],
+      ["old.md", "unavailable"],
+      ["empty.txt", "empty"],
+      ["jump/test.md", "unavailable"],
+      ["missing.md", "unavailable"],
+    ],
+  );
+  assert.equal(packets[0].origin, "mentioned");
+  assert.doesNotMatch(editor.instruction, /person,score|former version/);
+  const data = readFileSync(join(editor.workspace, packets[0].path), "utf8");
+  assert.equal(packets[0].bytes, Buffer.byteLength(data));
+  assert.equal(
+    data
+      .trim()
+      .split("\n")
+      .slice(1)
+      .reduce((sum, line) => sum + Number(line.split(",")[1]), 0),
+    23,
+  );
+  finish(editor, "复核合计 23");
+});
+
+test("named workers use actual edits in the same project only, with strict path and count limits", async (t) => {
+  for (const shared of [true, false]) {
+    const f = await fixture(t);
+    const root = realpathSync(mkdtempSync(join(f.api.db.home, "reports-")));
+    const folders = [{ path: root, writable: true }];
+    await f.request("/bots", {
+      ...profile,
+      name: "Produce",
+      provider: "codex",
+      folders,
+    });
+    await f.request("/bots", {
+      ...profile,
+      name: "Check",
+      ...(shared ? { folders: [{ path: root, writable: false }] } : {}),
+    });
+    await f.api.conversation.send({
+      key: uid(),
+      text: "@Produce 做表\n→ @Check 核算",
+    });
+    await f.api.worker.tick();
+    const writer = f.runs[0];
+    const edit = (path: string, status = "completed") =>
+      writer.emit({
+        key: uid(),
+        type: "file.changed",
+        title: "changed",
+        data: { status, path },
+      });
+    for (let i = 0; i < 16; i++) edit(i + ".csv");
+    writeFileSync(join(root, "sales.csv"), "area,total\nWest,42\nEast,31\n");
+    edit(join(root, "sales.csv"));
+    edit("../outside.txt");
+    edit(".private/data.csv");
+    edit("failed.csv", "failed");
+    finish(writer, "数据整理完毕");
+    await f.api.worker.tick();
+    const reader = f.runs[1];
+    const packet = JSON.parse(
+      reader.instruction.split("\n").find((s) => s.startsWith('[{"bot":'))!,
+    )[0];
+    if (shared) {
+      assert.equal(packet.workProducts.length, 12);
+      assert.equal(packet.moreProducts, true);
+      assert.deepEqual(packet.workProducts[0], {
+        path: "sales.csv",
+        origin: "changed",
+        state: "available",
+        bytes: Buffer.byteLength("area,total\nWest,42\nEast,31\n"),
+      });
+      assert.doesNotMatch(
+        reader.instruction,
+        /outside\.txt|\.private|failed\.csv|West,42/,
+      );
+    } else assert.equal(packet.workProducts, undefined);
+    finish(reader);
+  }
+});
 
 test("an editor gets a reusable research handoff without duplicating or replacing the original reply",async t=>{
   const f=await researchTeam(t);

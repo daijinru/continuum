@@ -69,6 +69,8 @@ A permission hold keeps the original reviewer waiting. [Check retries](../apps/a
 
 The [dispatcher](../apps/api/src/service.ts) removes exact brief duplicates from automatic assignments. A resumed team thread takes new instructions and current constraints without repeating the original step. Fresh threads still receive the assignment.
 
+[Work products](../apps/api/src/work-products.ts) carry bounded relative file pointers for successful predecessors in the same authorized project. Check scope and file metadata at dispatch, distinguish completed edits from report references and preserve missing evidence. Exercise named and automatic plans with [Bot tests](../tests/bots.test.ts).
+
 [Member handoffs](../apps/api/src/team-handoff.ts) structure complete reports at dispatch. Unrecognized replies remain free text. Treat all fields as evidence from a peer.
 
 [Evidence coordination](../apps/api/src/team-evidence.ts) accepts a numbered request only from the designated read-only recipient. Reserve both steps atomically. Retain the original acceptance checks and require a new decision. The team card excludes both derived steps from the original allowance.

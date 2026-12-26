@@ -2,7 +2,7 @@
 // instructions from a member's references or from partial headings.
 export const handoffGuide =
   "交付时用四个行首标签，依次写「成果：」「位置：」「验证：」「待核实：」。" +
-  "成果写结论或作品，位置按需求列出可直接查阅的章节、符号、用例名或行号，大文件勿只列文件名。验证对应列出实测依据与范围，待核实写缺口。没有则写无，不编造。";
+  "成果写结论或作品，位置按需求列出可直接查阅的章节、符号、用例名或行号，大文件勿只列文件名。如产出文件，位置写项目相对路径。验证对应列出实测依据与范围，待核实写缺口。没有则写无，不编造。";
 
 export function memberResult(reply: string) {
   const headings = [
