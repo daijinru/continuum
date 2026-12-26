@@ -73,6 +73,29 @@
   align-items: center;
   gap: 6px;
 }
+.handoff-columns {
+  margin: 10px 0;
+  font-size: 13px;
+}
+.handoff-columns summary {
+  cursor: pointer;
+  width: fit-content;
+  padding: 4px 0;
+  font-weight: 600;
+}
+.handoff-columns fieldset {
+  margin: 6px 0 0;
+  padding: 8px 12px;
+}
+.handoff-columns button {
+  font-size: 13px;
+  padding: 4px 10px;
+  margin-right: 6px;
+}
+.handoff-columns fieldset label {
+  max-width: 100%;
+  cursor: pointer;
+}
 .table-review .sample-grid {
   max-height: 44dvh;
 }
