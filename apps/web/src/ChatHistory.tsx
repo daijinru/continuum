@@ -53,7 +53,7 @@ export default memo(function ChatHistory({
   }) {
   useLanguage();
   const memory = useRef(new Map<string, unknown>());
-  const {scroller,clearAnchor,viewport} = useHistoryViewport(list,firstIndex, {more,offline,earlier});
+  const {scroller,clearAnchor,viewport,latest} = useHistoryViewport(list,firstIndex, {more,offline,earlier}, rows.at(-1));
   const [jump, setJump] = useState<{ id: string; align: "center" | "start" } | null>(null);
   const [position, setPosition] = useState({ revision: 0, index: "LAST" as "LAST" | number, align: "end" as "end" | "center" | "start" });
   const focusOnMount = useRef<string | null>(null);
@@ -138,6 +138,7 @@ export default memo(function ChatHistory({
           );
         }}
       />
+      {latest}
     </div>
   );
 });

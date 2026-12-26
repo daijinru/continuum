@@ -1,4 +1,5 @@
 import React, { useCallback, useState, useRef, useLayoutEffect } from "react";
+import { ArrowDown } from "lucide-react";
 import type { VirtuosoHandle } from "react-virtuoso";
 import { msg } from "./i18n.ts";
 export type HeaderProps = {
@@ -38,10 +39,76 @@ export function focusMessage(el: HTMLElement, done: () => void) {
   return () => cancelAnimationFrame(frame);
 }
 
+type LastRow = { seq?: number; reply?: string | null };
+
+function LatestMessage({
+  scroller,
+  last,
+  jump,
+}: {
+  scroller: HTMLElement;
+  last: LastRow;
+  jump: () => void;
+}) {
+  const [away, setAway] = useState(false);
+  const [fresh, setFresh] = useState(false);
+  const previous = useRef(last);
+  useLayoutEffect(() => {
+    // Observe the real footer. A virtual list can mount the last row early,
+    // or briefly report "at bottom" while restoring a previous page.
+    const footer = scroller.querySelector(".chat-history-foot");
+    if (!footer) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const end = entries.at(-1);
+        if (!end) return;
+        const near = end.intersectionRatio === 1;
+        setAway(!near);
+        if (near) setFresh(false);
+      },
+      {
+        root: scroller,
+        rootMargin: "0px 0px " + atBottomThreshold + "px",
+        threshold: 1,
+      },
+    );
+    observer.observe(footer);
+    return () => observer.disconnect();
+  }, [scroller]);
+  useLayoutEffect(() => {
+    const old = previous.current;
+    previous.current = last;
+    if (!away || !old.seq || !last.seq) return;
+    if (
+      last.seq > old.seq ||
+      (last.seq === old.seq && last.reply && last.reply !== old.reply)
+    )
+      setFresh(true);
+  }, [last, away]);
+  if (!away) return null;
+  const label = msg(fresh ? "New messages below" : "Jump to latest");
+  return (
+    <button
+      type="button"
+      className="jump-latest"
+      title={label}
+      aria-label={label}
+      onClick={() => {
+        scroller.focus({ preventScroll: true });
+        jump();
+      }}
+    >
+      <ArrowDown size={17} aria-hidden="true" />
+      {fresh && <span>{label}</span>}
+    </button>
+  );
+}
+
 export function useHistoryViewport(
   list: React.RefObject<VirtuosoHandle | null>,
   firstIndex: number,
   { more, offline, earlier }: HeaderProps,
+  last: LastRow | undefined,
 ) {
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
   const bindScroller = useCallback((el: HTMLElement | Window | null) => {
@@ -134,6 +201,16 @@ export function useHistoryViewport(
   return {
     scroller,
     clearAnchor,
+    latest: scroller && last && (
+      <LatestMessage
+        scroller={scroller}
+        last={last}
+        jump={() => {
+          clearAnchor();
+          list.current?.scrollToIndex({ index: "LAST", align: "end" });
+        }}
+      />
+    ),
     viewport: {
       scrollerRef: bindScroller,
       rangeChanged: keepBottom,

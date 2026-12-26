@@ -111,6 +111,7 @@ test("长会话只挂载阅读附近的行，向上加载和收到新消息时�
       return max;
     }, y);
   expect(drift).toBeLessThan(5);
+  await expect(page.getByRole("button", { name: "下方有新消息" })).toBeInViewport();
 
   const long = row(anchor - (anchor % 7));
   await long.scrollIntoViewIfNeeded();
@@ -134,6 +135,11 @@ test("长会话只挂载阅读附近的行，向上加载和收到新消息时�
   }, offset);
   await expect(long.locator("details")).toHaveAttribute("open", "");
   expect(await page.locator(".chat-row").count()).toBeLessThan(50);
+  const jump = page.getByRole("button", { name: "回到最新" });
+  await expect(jump).toBeInViewport();
+  await jump.press("Enter");
+  await expect(row(latest)).toBeInViewport();
+  await expect(jump).toHaveCount(0);
 });
 
 test("窄屏在旧页填写的目录，滚出再回来仍然保留", async ({ page }) => {

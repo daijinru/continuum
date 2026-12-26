@@ -1734,6 +1734,23 @@ dialog::backdrop {
 }
 .chat-history-layout { display: flex; flex: 1; min-height: 0; position: relative; }
 .chat-history-layout > .chat-stream { min-width: 0; }
+.jump-latest {
+  position: absolute;
+  inset-inline-end: 16px;
+  bottom: 12px;
+  z-index: 1;
+  border-radius: 24px;
+  padding: 8px 10px;
+  min-height: 39px;
+  background: var(--paper);
+  box-shadow: 0 2px 12px #0002;
+}
+.jump-latest:has(span) {
+  padding-inline-end: 14px;
+  background: var(--ink);
+  color: var(--paper);
+  border-color: var(--ink);
+}
 .turn-nav {
   position: relative;
   z-index: 2;
