@@ -34,6 +34,7 @@ import {
   type Data,
 } from "./lib.tsx";
 import { MainBotButton } from "./MainBot.tsx";
+import { DetailsSearch, matchPreview } from "./DetailsSearch.tsx";
 
 export const DetailsState = createContext<((open: boolean) => void) | null>(
   null,
@@ -49,11 +50,13 @@ type Props = {
 };
 export function ChatDetails(props: Props) {
   const set = useContext(DetailsState);
-  return set ? <Panel {...props} close={() => set(false)} /> : null;
+  return set ? <Panel key={props.id} {...props} close={() => set(false)} /> : null;
 }
 
 function Panel({ close, ...props }: Props & { close: () => void }) {
   const [tab, select] = useState("activity");
+  const [librarySearch, setLibrarySearch] = useState("");
+  const query = librarySearch.trim();
   const [narrow, change] = useState(
     () => window.matchMedia("(max-width: 1160px)").matches,
   );
@@ -101,16 +104,19 @@ function Panel({ close, ...props }: Props & { close: () => void }) {
               props.edit?.();
             }}
           />
-        ) : (
+        ) : tab === "library" ? (
           <>
-            {tab === "library" && (
-              <>
-                <Files {...props} />
-                <h3>{msg("Recent deliveries")}</h3>
-              </>
-            )}
-            <Recent {...props} jump={jump} results={tab === "library"} />
+            <DetailsSearch
+              label={msg("Search files and deliveries")}
+              value={librarySearch}
+              change={setLibrarySearch}
+            />
+            <Files {...props} query={query} />
+            <h3>{msg("Recent deliveries")}</h3>
+            <Recent {...props} jump={jump} results query={query} />
           </>
+        ) : (
+          <Recent {...props} jump={jump} results={false} />
         )}
       </div>
     </div>
@@ -264,12 +270,14 @@ function BotSchedules({ botId }: { botId?: string }) {
   );
 }
 
-function Files({ scope, id }: Props) {
+function Files({ scope, id, query }: Props & { query: string }) {
   const { data, error } = useData(
     "/conversation/library?scope=" +
       scope +
       (id ? "&id=" + encodeURIComponent(id) : ""),
   );
+  const needle = query.toLowerCase();
+  const files = data?.filter((file) => file.path.toLowerCase().includes(needle));
   return (
     <>
       <h3>{msg("Recorded files")}</h3>
@@ -277,12 +285,14 @@ function Files({ scope, id }: Props) {
         <Status error={error} />
       ) : !data.length ? (
         <p>{msg("No files recorded in this conversation.")}</p>
+      ) : !files?.length ? (
+        <p role="status">{msg("No matching files")}</p>
       ) : (
         <>
           <small>
             {msg("Latest 100 file records. Open a run to see its source.")}
           </small>
-          {data.map((file) => (
+          {files.map((file) => (
             <a
               key={file.id}
               title={file.path}
@@ -292,7 +302,7 @@ function Files({ scope, id }: Props) {
               <File size={16} />
               <div>
                 <strong>{file.path.split("/").pop()}</strong>
-                <small>{file.path}</small>
+                <small>{query ? matchPreview(file.path, query) : file.path}</small>
               </div>
               <ArrowUpRight size={14} />
             </a>
@@ -308,7 +318,8 @@ function Recent({
   scope,
   jump,
   results,
-}: Props & { jump: (index: number) => void; results: boolean }) {
+  query = "",
+}: Props & { jump: (index: number) => void; results: boolean; query?: string }) {
   const entries = [];
   // Bound the work even after paging through a very long history.
   for (
@@ -328,6 +339,8 @@ function Recent({
         row.verification?.reason ??
         (steps.length ? steps.map((s) => "@" + s.name).join(" · ") : row.body));
     if (!text) continue;
+    const match = query ? matchPreview(text, query) : null;
+    if (query && !match) continue;
     const blocked = [
       "problem",
       "blocked",
@@ -360,7 +373,7 @@ function Recent({
           onClick={() => jump(i)}
         >
           <span>
-            {messagePreview(
+            {match ?? messagePreview(
               text,
               row.teamReporter ?? (results ? steps.at(-1)?.name : undefined),
             )}
@@ -399,5 +412,10 @@ function Recent({
       </div>,
     );
   }
-  return entries.length ? <>{entries}</> : <p>{msg("Nothing to show yet.")}</p>;
+  if (entries.length) return <>{entries}</>;
+  return query ? (
+    <p role="status">{msg("No matching deliveries")}</p>
+  ) : (
+    <p>{msg("Nothing to show yet.")}</p>
+  );
 }
