@@ -513,7 +513,7 @@ export function BotChat({
   const pending = useRef({ key: crypto.randomUUID(), text: "" });
   const composer = useRef<HTMLTextAreaElement>(null);
   const last = rows.at(-1);
-  const queued = rows.some((row) => ["queued", "dispatching", "reviewing"].includes(row.status));
+  const queued = rows.some((row) => ["queued", "dispatching", "reviewing", "steering"].includes(row.status));
   // A queued turn may fail before it creates a run or a live event.
   useEffect(() => {
     if (!queued) return;
@@ -647,7 +647,20 @@ export function BotChat({
                 </div>
                 {m.review && <ReviewProgress bot={bot} turn={m}/>}
                 {m.reply && <ChatReply scope="bot" turn={m}><Markdown text={m.reply} /></ChatReply>}
-                {m.review ? null : m.status === "queued" && !m.run ? (
+                {m.review ? null : m.status === "steering" ? (
+                  <small>{msg("Checking whether the current turn received this…")}</small>
+                ) : m.status === "steered" ? (
+                  <small>{msg("Received by the running turn · no extra run")}</small>
+                ) : m.status === "unconfirmed" ? (
+                  <small role="status">{msg("Delivery unconfirmed. Check the reply before sending again.")}</small>
+                ) : m.status === "rejected" ? (
+                  <div className="row">
+                    <small>{msg("The turn did not accept this supplement.")}</small>
+                    {!current?.archived && <Action run={()=>api("/bots/"+id+"/messages/queue",{conversationId:chatId,key:m.id})}>
+                      {msg("Queue for next turn")}
+                    </Action>}
+                  </div>
+                ) : m.status === "queued" && !m.run ? (
                   <div className="row">
                     <small>{msg("Queued · will run in order as a separate turn")}</small>
                     <Action run={() => api("/bots/" + id + "/messages/withdraw", {
@@ -687,8 +700,10 @@ export function BotChat({
             if (!text) return;
             if (pending.current.text !== text)
               pending.current = { key: crypto.randomUUID(), text };
-            await api("/bots/" + id + "/messages", {
+            const run = field(f, "steer");
+            await api("/bots/" + id + "/messages" + (run ? "/steer" : ""), {
               ...pending.current,
+              ...(run && {run}),
               conversationId: chatId,
             });
             pending.current = { key: crypto.randomUUID(), text: "" };
@@ -696,6 +711,10 @@ export function BotChat({
           }}
         >
           <div className="bot-compose">
+            {bot.activeTurn && <div className="steer-turn">
+              <small>{msg("Send queues a separate turn. A supplement cannot undo completed actions.")}</small>
+              <button type="submit" name="steer" value={bot.activeTurn} disabled={!draft.trim()}>{msg("Add to running turn")}</button>
+            </div>}
             <DraftLink draft={draft} write={write} editor={composer} />
             <textarea
               ref={composer}

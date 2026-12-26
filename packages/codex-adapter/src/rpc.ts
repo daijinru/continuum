@@ -90,7 +90,7 @@ export class Rpc {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         fail(Error("Codex 请求超时"));
-        if (method !== "model/list") this.close();
+        if (method !== "model/list" && method !== "turn/steer") this.close();
       }, timeout);
       this.pending.set(id, { done, fail, timer });
       this.send({ id, method, params }).catch((e) => {

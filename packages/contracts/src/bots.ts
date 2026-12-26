@@ -101,6 +101,7 @@ export type BotConversation = z.infer<typeof botConversation>;
 export const botDetail = botSummary.extend({
   ...capabilities.shape,
   conversation: botConversation,
+  activeTurn: z.string().uuid().nullish(),
   topics: botProfile.shape.topics,
   memory: z.string(),
   privateNote: z.string().optional(),

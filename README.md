@@ -213,6 +213,8 @@ In a private topic open **Conversation details → Bot settings → Routines and
 
 In **Conversation details → Bot settings** (or **Members** in a group), open **Task record** to keep confirmed requirements, objectives, progress, questions, deliverable references and next steps across turns. Only explicitly saved text is kept here. Edit or clear the fields and save to replace the record and start fresh execution context. Changes to the roster, execution environment or access reset affected records. Chat history remains visible.
 
+During a running Codex private turn, choose **Add to running turn** to deliver new instructions immediately. Only a matching acknowledgement counts as received. This cannot undo completed actions or guarantee the instructions will affect the result. If declined, choose **Queue for next turn**. If delivery is uncertain, check the reply first. Continuum never retries uncertain input automatically. Claude Code, routines and reviews use separate turns.
+
 Send follow-ups while a private Bot is working. Each queued message runs in order as a separate turn in that conversation. **Withdraw message** keeps the text in the history and stops it before dispatch. It cannot change an active turn or undo its actions.
 
 Click + beside Bots. Enter a name and responsibilities or pick a role template in the upper right. Click the avatar to change it and choose Codex or Claude Code under **Executor**. Expand Advanced settings for notes, automatic routing and limits. Give the Bot a name, responsibilities, a CLI and optional notes. Select its name to chat directly without calling the main interpreter. Unbound direct chats use their own folder and CLI session.

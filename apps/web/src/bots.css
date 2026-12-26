@@ -98,6 +98,9 @@
   min-height: 3.2em;
   max-height: 24dvh;
 }
+.steer-turn { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 8px; }
+.steer-turn small { color: var(--muted); }
+.steer-turn button { flex: none; }
 .bot-compose textarea:focus-visible { outline: none; }
 .bot-compose-tools { margin-top: 8px; gap: 14px; color: var(--muted); font-size: .81rem; }
 .bot-compose-tools span { gap: 5px; }

@@ -1175,6 +1175,8 @@ export class Service {
   }
   async recover() {
     const db = this.db;
+    // A crash may lose the acknowledgement after Codex already accepted the input.
+    db.run("UPDATE user_messages SET status='unconfirmed' WHERE scope='steer' AND status='steering'");
     db.run("UPDATE model_calls SET outcome='unknown' WHERE source LIKE 'exec:%' AND outcome='running'");
     db.run(
       "DELETE FROM goal_approval_grants WHERE source NOT IN (SELECT source FROM active_goal_approval_grants)",

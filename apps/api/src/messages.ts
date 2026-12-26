@@ -1,4 +1,5 @@
 export const chinese = {
+  "This turn cannot take more input. Check the conversation and send a new turn if needed.": "这一轮已无法接收补充。请查看当前会话，必要时再单独发送。",
   "Review stopped at @{0}. No final report was produced.": "审查在 @{0} 处停止，未生成最终报告。",
   "Choose other Bots as reviewers.": "请选择其他 Bot 担任审查者。",
   "This review has changed. Refresh the topic.": "审查状态已变化，请刷新当前话题。",
