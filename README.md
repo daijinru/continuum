@@ -158,6 +158,8 @@ To pass part of a checked CSV or TSV to another Bot, select **View table** on it
 
 To compare up to 32 matching rows, open **View table → Show chart**. Choose a label and a numeric column, add a unit if useful, and save a PNG locally. Every matching row is plotted in table order. Negative values extend to the left of zero. Narrow the filter if the chart has too many rows. Empty values, formulas and zero-padded codes are not plotted as numbers.
 
+To ask another Bot about just this chart, select **Add chart to draft**. It attaches the PNG, including the number of displayed and total rows. Other draft items stay in place. Check all attachments and confirm named image recipients before sending.
+
 For a CSV or TSV that passed the table check, select “Excel” to preview and save an XLSX copy locally. The first row is pinned for filtering. Values stay as text unless you explicitly select numeric columns. Leading zeroes, identifiers longer than 15 digits and formula-like strings stay as text. Exports support up to 32,000 cells, 16,384 columns and 32,767 characters per cell.
 
 For calendar import, ask a team to write and verify a CSV or TSV with columns `title,start,end,location,description`. The last two columns are optional. Use times such as `2027-03-15T23:45+08:00` or `2027-03-15T15:45Z`. On a completed receipt select **Calendar**, check all 1–200 events and choose **Download .ics**. The preview uses the original offsets. This only saves a local file. Events, attendees and invitations in your calendar are untouched.

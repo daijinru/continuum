@@ -237,6 +237,68 @@ test("a chart must never omit extra rows or turn blanks or formulas into numbers
   });
 });
 
+test("move a filtered chart into an unsent image draft and preserve existing text and images", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await deliver(
+    page,
+    "ledger.csv",
+    "month,total\nJuly,123\nAugust,-88\n",
+    async (file) => {
+      const pending: string[] = [];
+      page.on("request", (r) => {
+        if (r.method() === "POST" && r.url().endsWith("/conversation/messages"))
+          pending.push(r.url());
+      });
+      const draft = page.getByRole("textbox", { name: "发到主对话" });
+      const dialog = page.getByRole("dialog", { name: "查看表格" });
+      async function chart() {
+        await page
+          .getByRole("button", { name: "查看并筛选 ledger.csv" })
+          .click();
+        await dialog.getByLabel("查找表格内容").fill("July");
+        await dialog.getByRole("button", { name: "查看图表" }).click();
+      }
+      const attach = dialog.getByRole("button", { name: "把图表加入草稿" });
+      for (let i = 1; i <= 2; i++) {
+        if (i === 2) await draft.fill("请根据这两张图写一段说明");
+        await chart();
+        const png = page.waitForRequest(
+          (r) =>
+            r.url().endsWith("/conversation/images") && r.method() === "POST",
+        );
+        await attach.click();
+        const image = await png;
+        expect(image.headers()["content-type"]).toBe("image/png");
+        await expect
+          .poll(() =>
+            page
+              .locator(".draft-image img")
+              .last()
+              .evaluate((el: HTMLImageElement) => el.naturalHeight),
+          )
+          .toBe((142 + 48) * 2);
+        await expect(dialog).toHaveCount(0);
+        await expect(page.locator(".draft-image")).toHaveCount(i);
+        await expect(draft).toHaveValue(
+          i === 1 ? "" : "请根据这两张图写一段说明",
+        );
+      }
+      await page.reload();
+      await expect(page.locator(".draft-image")).toHaveCount(2);
+      await chart();
+      writeFileSync(file, "changed");
+      await attach.click();
+      await expect(dialog.getByRole("alert")).toContainText("文件已变更");
+      await dialog.getByRole("button", { name: "关闭" }).click();
+      await expect(page.locator(".draft-image")).toHaveCount(2);
+      await expect(draft).toHaveValue("请根据这两张图写一段说明");
+      expect(pending).toEqual([]);
+    },
+  );
+});
+
 test("calendar preview and local import file keep the submitted offsets", async ({
   page,
 }) => {

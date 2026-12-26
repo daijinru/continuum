@@ -1,9 +1,12 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
-import type { DeliveredDocument } from "./AssignmentDocuments.tsx";
+import {
+  AddImagesToDraft,
+  type DeliveredDocument,
+} from "./AssignmentDocuments.tsx";
 import { numericCell } from "../../../packages/contracts/src/table-data.ts";
 import { msg } from "./i18n.ts";
 import { saveCopy } from "./save-copy.ts";
-import { Download } from "lucide-react";
+import { Download, Paperclip } from "lucide-react";
 
 type Point = { label: string; value: string };
 type Props = DeliveredDocument & {
@@ -74,7 +77,8 @@ export function TableChart({
     observer.observe(el);
     return () => observer.disconnect();
   }, [title, subtitle, data, warning]);
-  async function save() {
+  const attach = React.useContext(AddImagesToDraft);
+  async function save(draft: boolean) {
     const el = canvas.current;
     if (!el || saving || warning) return;
     busy(true);
@@ -87,8 +91,13 @@ export function TableChart({
       );
       if (!png) throw Error(msg("Could not save the chart."));
       await read();
-      if (el === canvas.current && el.isConnected)
-        saveCopy(png, name.replace(/\.(csv|tsv)$/i, "-chart.png"));
+      if (el !== canvas.current || !el.isConnected) return;
+      const file = name.replace(/\.(csv|tsv)$/i, "-chart.png");
+      if (!draft) saveCopy(png, file);
+      else if (attach) {
+        await attach([new File([png], file, { type: "image/png" })]);
+        close();
+      }
     } catch (e) {
       fail((e as Error).message);
     } finally {
@@ -159,12 +168,22 @@ export function TableChart({
         <button
           type="button"
           className="primary"
-          onClick={save}
+          onClick={() => save(false)}
           disabled={!!warning || saving}
         >
           <Download size={15} aria-hidden="true" />
           {msg("Save chart as PNG")}
         </button>
+        {attach && (
+          <button
+            type="button"
+            disabled={!!warning || saving}
+            onClick={() => save(true)}
+          >
+            <Paperclip size={15} aria-hidden="true" />
+            {msg("Add chart to draft")}
+          </button>
+        )}
       </div>
     </section>
   );
