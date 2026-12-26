@@ -9,6 +9,7 @@ type Submission = {
   key: string;
   text: string;
   images?: string[];
+  imageTeam?: import("../../../packages/contracts/src/image-recipients.ts").ImageRecipient[];
   documents?: import("../../../packages/contracts/src/assignment-documents.ts").AssignmentDocument[];
   replyTo?: string;
   answerRun?: string;

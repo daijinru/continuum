@@ -15,6 +15,7 @@ import {blockedSource,recentEvents} from "./bot-connectors.ts";
 import { checksAllowed, goalAccess, goalBot,skillInstructions } from "./bot-capabilities.ts";
 import { settleRoutines } from "./routines.ts";
 import { revokedParticipation } from "./participation.ts";
+import { imageGrant, imageTeamChanged, teamImageGuide } from "./image-team.ts";
 import { documentAuthor, supplementDelivery, supplementInstruction } from "./document-supplements.ts";
 import { claudeDelivery } from "./bot-steering.ts";
 import { queueStudy } from "./bot-study.ts";
@@ -229,6 +230,7 @@ export class Service {
     const profile = botInstruction(this.db,goal.id,run.key)+(owner?skillInstructions(this.db,owner.bot_id):"");
     const transfer = handoff(this.db, run.key, workspaceId, run.thread_id ? goal.id : undefined);
     const perRun = run.provider === "claude";
+    const grant = imageGrant(this.db,run);
     const liveDocument = perRun && !!documentAuthor(this.db,run.id);
     const baseline = !perRun && run.thread_id
       ? this.db.one("SELECT total FROM token_usage WHERE source=?", "thread:" + run.thread_id)?.total
@@ -253,10 +255,10 @@ export class Service {
           AND NOT EXISTS (SELECT 1 FROM run_withdrawals WHERE run_id=?)`,
         run.id, run.id,
       ).changes,
-      imageUrls: this.db.all(`SELECT i.mime,i.bytes FROM user_messages u
-        JOIN main_input_images m ON m.message_id=coalesce(u.image_message,u.id)
+      imageUrls: grant === null ? [] : this.db.all(`SELECT i.mime,i.bytes FROM user_messages u
+        JOIN main_input_images m ON m.message_id=coalesce(?,u.image_message,u.id)
         JOIN conversation_images i ON i.id=m.image_id WHERE u.id=? AND u.goal_id=?
-        ORDER BY m.input_order,m.position`, run.key, goal.id)
+        ORDER BY m.input_order,m.position`, grant ?? null,run.key, goal.id)
         .map(i => "data:" + i.mime + ";base64," + Buffer.from(i.bytes).toString("base64")),
       managedCommission: !!this.db.one(
         "SELECT 1 FROM managed_commissions WHERE goal_id=? AND workspace_id=?",
@@ -269,7 +271,7 @@ export class Service {
       teamBudget: transfer.teamBudget,
       threadBaseline: baseline,
       validationBudget: transfer.validationBudget,
-      instruction: profile + executionBrief(this.db,goal.id).instruction + run.instruction + documentInstruction(this.db,goal.id,run.key) + transfer.text + supplementInstruction(this.db,run.key) + followupInstruction(this.db, run.goal_id, run.key, run.thread_id) +
+      instruction: profile + executionBrief(this.db,goal.id).instruction + run.instruction + (grant ? teamImageGuide : "") + documentInstruction(this.db,goal.id,run.key) + transfer.text + supplementInstruction(this.db,run.key) + followupInstruction(this.db, run.goal_id, run.key, run.thread_id) +
         (!run.thread_id && this.config().memoryMode === "automatic" && (!profile || this.db.one("SELECT 1 FROM bot_goals JOIN main_bot USING(bot_id) WHERE goal_id=?",goal.id)) ? memoryInstruction(this.db,goal.id) : ""),
       thread: run.thread_id,
       turn: run.turn_id,
@@ -495,6 +497,10 @@ export class Service {
         captureDelivery(db, run, message?.content ?? request);
         if (briefVersion) db.run("INSERT INTO run_briefs VALUES(?,?)",run.id,briefVersion);
         const context = this.context(run);
+        if (!context.imageUrls?.length && db.one("SELECT 1 FROM image_team_steps WHERE task_key=?",run.key)) {
+          db.run("INSERT INTO bot_blocks VALUES(?)",run.id);
+          return {run,context,blocked:imageTeamChanged()};
+        }
         if (revokedParticipation(db,goal.id)) {
           db.run("INSERT INTO bot_blocks VALUES(?)",run.id);
           return {run,context,blocked:say("Group participation changed. Send the request again.")};

@@ -17,7 +17,7 @@ import { say } from "./language.ts";
 
 export function teamCandidates(db: Store) {
   const bound = new Set(db.all("SELECT DISTINCT bot_id FROM bot_folders").map(row=>row.bot_id));
-  return listBots(db).map(({id,name,automatic})=>({id,name,automatic,hasFolders:bound.has(id)}));
+  return listBots(db).map(({id,name,provider,revision,automatic})=>({id,name,provider,revision,automatic,hasFolders:bound.has(id)}));
 }
 
 export function listBots(db: Store) {
@@ -36,6 +36,8 @@ export function listBots(db: Store) {
       ...b,
       id: b.id,
       name: b.name,
+      provider: b.provider,
+      revision: b.revision,
       avatar: b.avatar ?? undefined,
       automatic: !!b.automatic,
       follow: !!b.follow,

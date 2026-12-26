@@ -2217,6 +2217,125 @@ test("a trailing declaration never assigns the same file to multiple authors", a
   assert.doesNotMatch(f.runs[1].instruction, /ambiguous\.csv/);
 });
 
+async function namedImages(t: TestContext) {
+  const f = await fixture(t);
+  for (const [name, provider] of [
+    ["First", "codex"],
+    ["Check", "claude"],
+    ["Other", "codex"],
+  ])
+    await f.request("/bots", { ...profile, name, provider });
+  const members = (await f.request("/settings")).bots as {
+    id: string;
+    name: string;
+    provider: string;
+    revision: number;
+  }[];
+  const imageTeam = members
+    .slice(0, 2)
+    .map(({ id, name, provider, revision }) => ({
+      id,
+      name,
+      provider,
+      revision,
+    }));
+  const images: string[] = [],
+    urls: string[] = [];
+  for (const n of [1, 2]) {
+    const bytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, n]);
+    const r = await f.api.app.inject({
+      method: "POST",
+      url: "/api/v1/conversation/images",
+      headers: {
+        "x-continuum-token": f.api.token,
+        "content-type": "image/png",
+      },
+      payload: bytes,
+    });
+    images.push(r.json().data.id);
+    urls.push("data:image/png;base64," + bytes.toString("base64"));
+  }
+  const route = "/conversation/messages";
+  const body = {
+    key: uid(),
+    text: "@First 对比前后\n→ @Check 核读原图",
+    images,
+    imageTeam,
+  };
+  f.api.conversation.route = async () => {
+    throw Error("must not ask a planner to inspect screenshots");
+  };
+  return { f, route, body, urls };
+}
+test("named screenshots go only to confirmed original steps and survive replay", async (t) => {
+  const { f, route, body, urls } = await namedImages(t);
+  await f.request(route, { ...body, imageTeam: undefined }, undefined, 422);
+  await f.request(
+    route,
+    { ...body, imageTeam: [...body.imageTeam].reverse() },
+    undefined,
+    409,
+  );
+  await f.request(
+    route,
+    { ...body, text: "@First 对比\n→ @Other 核对" },
+    undefined,
+    409,
+  );
+  await f.request(route, { ...body, text: "@First 只看" }, undefined, 409);
+  await f.request(route, { ...body, focus: uid() }, undefined, 422);
+  assert.equal(f.api.db.all("SELECT * FROM bot_tasks").length, 0);
+  await f.request(route, body);
+  await f.request(route, body);
+  await f.request(route, { ...body, imageTeam: undefined }, undefined, 409);
+  await f.request(
+    route,
+    { ...body, images: [...body.images].reverse() },
+    undefined,
+    409,
+  );
+  await f.api.worker.tick();
+  assert.deepEqual(f.runs[0].imageUrls, urls);
+  assert.match(f.runs[0].instruction, /独立查看原图/);
+  finish(f.runs[0], "有差异");
+  await f.restart();
+  await f.request(route, body);
+  await f.api.worker.tick();
+  assert.deepEqual(f.runs[1].imageUrls, urls);
+  finish(f.runs[1], "检查完成");
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 2);
+  await f.request(route, { key: uid(), text: "@Check 另一个任务" });
+  await f.api.worker.tick();
+  assert.deepEqual(f.runs[2].imageUrls, []);
+  assert.doesNotMatch(f.runs[2].instruction, /独立查看原图/);
+});
+test("a changed named screenshot recipient stops before dispatch", async (t) => {
+  const { f, route, body } = await namedImages(t);
+  const task = {
+    ...body,
+    documents: [{ name: "support.txt", text: "with extra context" }],
+  };
+  await f.request(route, task);
+  await f.api.worker.tick();
+  assert.equal(f.runs[0].imageUrls?.length, 2);
+  assert.match(f.runs[0].instruction, /with extra context/);
+  await f.request(
+    "/bots/" + body.imageTeam[1].id,
+    { ...profile, name: "Check", provider: "codex" },
+    "PATCH",
+  );
+  finish(f.runs[0]);
+  await f.api.worker.tick();
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 1);
+  const result = f.api.db.must(
+    "SELECT kind,body FROM main_messages WHERE origin LIKE 'plan:%'",
+  );
+  assert.equal(result.kind, "problem");
+  assert.match(result.body, /收图成员|权限|已更改/);
+});
+
 async function activeDocuments(t: TestContext, provider = "codex") {
   const f = await fixture(t);
   const id = await f.request("/bots", { ...profile, name: "Writer", provider });
