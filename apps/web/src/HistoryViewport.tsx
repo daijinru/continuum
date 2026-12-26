@@ -118,14 +118,37 @@ export function useHistoryViewport(
     null,
   );
   const bottomFrame = useRef(0);
-  const clearAnchor = () => {
+  const followFrame = useRef(0);
+  const clearAnchor = useCallback(() => {
     anchor.current = null;
     cancelAnimationFrame(bottomFrame.current);
+    cancelAnimationFrame(followFrame.current);
+  }, []);
+  useLayoutEffect(() => clearAnchor, [scroller, clearAnchor]);
+
+  // Virtuoso's built-in follow retries scrollToIndex when older rows are
+  // measured, even if the reader has already scrolled up. Follow the actual
+  // end until its height settles and let user input cancel the next frame.
+  const followAppend = (atBottom: boolean) => {
+    if (
+      !atBottom ||
+      !scroller ||
+      anchor.current ||
+      scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop >
+        atBottomThreshold
+    )
+      return false;
+    cancelAnimationFrame(followFrame.current);
+    let height = -1;
+    const follow = () => {
+      if (anchor.current || height === scroller.scrollHeight) return;
+      height = scroller.scrollHeight;
+      scroller.scrollTop = height;
+      followFrame.current = requestAnimationFrame(follow);
+    };
+    followFrame.current = requestAnimationFrame(follow);
+    return false;
   };
-  useLayoutEffect(
-    () => () => cancelAnimationFrame(bottomFrame.current),
-    [scroller],
-  );
   const keepBottom = () => {
     // Swapping an expanded row for the last page can temporarily shrink the
     // scroll range. Only restore an exact jump to the end, never a nearby row.
@@ -219,13 +242,7 @@ export function useHistoryViewport(
       onPointerDown: clearAnchor,
       onKeyDown: clearAnchor,
       firstItemIndex: firstIndex,
-      // Virtuoso also reports true while scrollToIndex restores an older
-      // row. Check the actual gap before following an incoming message.
-      followOutput: (atBottom: boolean) =>
-        atBottom &&
-        scroller !== null &&
-        scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <=
-          atBottomThreshold,
+      followOutput: followAppend,
       atBottomThreshold,
       defaultItemHeight: 108,
       // Measure before paint so anchor restoration and jumps to the bottom
