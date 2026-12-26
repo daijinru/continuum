@@ -1,3 +1,4 @@
+import { forgetOriginals } from "./project-comparison.ts";
 import { insufficientBudget } from "./team-budget.ts";
 import type { Row, Store } from "./db.ts";
 import { say } from "./language.ts";
@@ -301,6 +302,7 @@ export function saveVerdict(
   root: string,
   verdict: { state: string; reason: string },
 ) {
+  forgetOriginals(db,root);
   db.run(
     "UPDATE team_verifications SET state=?,reason=? WHERE root=?",
     verdict.state,

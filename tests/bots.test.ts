@@ -5032,7 +5032,7 @@ test("automatic teams preserve evidence and reserve report-only mode for a dedic
   finish(report);
 });
 
-async function developmentTeam(t: TestContext, summary=false, testConfig?:object, complexity?:"focused"|"standard"|"complex") {
+async function developmentTeam(t: TestContext, summary=false, testConfig?:object, complexity?:"focused"|"standard"|"complex", compare?:{names:string[],prepare:(path:string)=>void}) {
   const f = await fixture(t);
   const path = realpathSync(mkdtempSync(join(f.api.db.home, "delivery-")));
   const ids: string[] = [];
@@ -5048,10 +5048,67 @@ async function developmentTeam(t: TestContext, summary=false, testConfig?:object
   f.api.conversation.route=async()=>[{...plan,team:plan.team.map((s,i)=>({
     ...s,complexity,development:i===0,readOnly:i!==0,reportOnly:i===2,
   }))}];
-  await f.api.conversation.send({key:uid(),text:"让团队修复导出"});
+  compare?.prepare(path);
+  await f.api.conversation.send({key:uid(),text:"让团队修复导出"+(compare?.names.map(n=>"\n对照文件："+n).join("")??""),
+    ...(compare && {workspaceId:f.api.db.workspace(path).id})});
   await f.api.worker.tick();
   return f;
 }
+
+test("only the independent reviewer gets a comparison of the selected sources, including after restart",async t=>{
+  for(const restart of [false,true]){
+    const f=await developmentTeam(t,true,undefined,undefined,{
+      names:["rule.ts","rule.test.ts","missing.ts"],
+      prepare(dir){
+        writeFileSync(join(dir,"rule.ts"),"// DRAWER-4\nexport const match = n => n > 21;\n");
+        writeFileSync(join(dir,"rule.test.ts"),"// initial-test\n");
+      },
+    });
+    const original=f.api.db.must("SELECT files FROM project_comparisons").files;
+    assert.doesNotMatch(original,/DRAWER|initial-test|export const/);
+    const dev=f.runs[0];
+    assert.doesNotMatch(dev.instruction,/fileComparison/);
+    writeFileSync(join(dev.workspace,"rule.ts"),"// DRAWER-4\nexport const match = n => n >= 21;\n");
+    writeFileSync(join(dev.workspace,"missing.ts"),"// added\n");
+    accountTeam(dev,10000);
+    checkReceipt(dev,"green",0);
+    finish(dev,"Reviewed");
+    if(restart)await f.restart();
+    await f.api.worker.tick();
+    const qa=f.runs[1];
+    assert.match(qa.instruction,/"fileComparison".*"path":"rule.ts","state":"changed"/);
+    assert.match(qa.instruction,/"path":"rule.test.ts","state":"unchanged"/);
+    assert.match(qa.instruction,/"path":"missing.ts","state":"unavailable"/);
+    assert.doesNotMatch(qa.instruction,/DRAWER|initial-test/);
+    if(restart)assert.doesNotMatch(qa.instruction,/"span":/);
+    else assert.match(qa.instruction,/"span":\{"line":2,.*"removed":"","added":"="/);
+    accountTeam(qa,10000);
+    finish(qa,"验收结论：通过");
+    await f.api.worker.tick();
+    assert.doesNotMatch(f.runs[2].instruction,/fileComparison/);
+  }
+});
+
+test("source comparison excludes secrets, links, oversized files and paths outside the project",async t=>{
+ const f=await developmentTeam(t,false,undefined,undefined,{
+  names:["../elsewhere.ts","link.ts","big.ts","secrets.py","extra.ts"],
+  prepare(dir){
+    writeFileSync(join(dir,"big.ts"),"x".repeat(16385));
+    writeFileSync(join(dir,"secrets.py"),"never-send");
+    symlinkSync(join(dir,"secrets.py"),join(dir,"link.ts"));
+    writeFileSync(join(dir,"extra.ts"),"omitted");
+  }
+ });
+ const baseline=f.api.db.must("SELECT * FROM project_comparisons");
+ assert.doesNotMatch(baseline.files,/digest|extra/);
+ assert.equal(baseline.omitted,1);
+ accountTeam(f.runs[0],10000);
+ checkReceipt(f.runs[0],"green",0);
+ finish(f.runs[0],"ok");
+ await f.api.worker.tick();
+ assert.equal(f.runs[1].instruction.match(/"state":"unavailable"/g)?.length,4);
+ assert.doesNotMatch(f.runs[1].instruction,/never-send/);
+});
 
 function checkReceipt(c:Context, key:string, exitCode:number, blocked=false) {
   c.emit({key,type:"team.activity",title:"项目检查",data:{
