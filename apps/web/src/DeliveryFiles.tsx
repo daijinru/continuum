@@ -15,6 +15,7 @@ import { msg, locale } from "./i18n.ts";
 import { Action, api } from "./lib.tsx";
 import { PowerPointExport } from "./PowerPointExport.tsx";
 import { CalendarExport } from "./CalendarExport.tsx";
+import { TableReview } from "./TableReview.tsx";
 import { ExcelExport } from "./ExcelExport.tsx";
 import { saveWord } from "./word-export.ts";
 import { saveCopy } from "./save-copy.ts";
@@ -140,6 +141,9 @@ export function DeliveryFiles({
               )}
               {f.downloadable && f.calendar && ok && !needsReview && (
                 <CalendarExport name={name} read={() => checkedCopy(id, index)} />
+              )}
+              {ok && !needsReview && f.downloadable && f.format === "table" && (
+                <TableReview name={name} read={() => checkedCopy(id, index)} />
               )}
               {f.downloadable && f.format === "table" && (
                 <ExcelExport name={name} read={() => checkedCopy(id, index)} />

@@ -47,3 +47,21 @@ export function readTable(
     return;
   return rows;
 }
+
+// Preserve each parsed cell. An empty single-column record needs quotes
+// so a reader can distinguish it from a blank physical line.
+export function writeTable(rows: string[][], separator: "," | "\t") {
+  return rows
+    .map((row) =>
+      row
+        .map((cell) =>
+          cell.includes(separator) ||
+          /["\r\n]/.test(cell) ||
+          (!cell && row.length === 1)
+            ? '"' + cell.replaceAll('"', '""') + '"'
+            : cell,
+        )
+        .join(separator),
+    )
+    .join("\r\n");
+}
