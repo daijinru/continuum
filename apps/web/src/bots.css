@@ -9,7 +9,6 @@
 .bot-steps { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 6px; }
 .bot-steps button { font-size: .8rem; padding: 4px 8px; }
 .topbar button.main-bot-button { gap: 5px; background: var(--side); font-size: .8rem; padding: 5px 9px; min-height: 29px; }
-@media (max-width: 640px) { .main-bot-button span { display: none; } }
 
 /* Keep the header and composer in view. Only the conversation scrolls. */
 .bot-chat {

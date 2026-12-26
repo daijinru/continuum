@@ -1708,13 +1708,6 @@ dialog::backdrop {
   color: var(--ink);
   font-weight: 600;
 }
-@media (max-width: 420px) {
-  .topbar:has(.work-status) { padding-inline: 8px; }
-  .topbar:has(.work-status) > div { gap: 3px; }
-  .topbar:has(.work-status) .brief-label {
-    display: none;
-  }
-}
 .chat-surface {
   height: 100dvh;
   display: flex;

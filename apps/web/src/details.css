@@ -192,21 +192,40 @@ dialog.details-drawer {
 .details-drawer .section-head {
   padding: 0 18px;
 }
+.chat-surface .topbar {
+  container: chat-toolbar / inline-size;
+  gap: 4px;
+}
 @media (max-width: 560px) {
   .chat-surface .topbar {
     padding-inline: 6px;
   }
+}
+/* The sidebar takes part of the viewport on tablets. Use the actual space
+   left for chat actions when deciding which labels fit. */
+@container chat-toolbar (max-width: 640px) {
   .chat-surface .topbar > div {
     gap: 2px;
   }
   .chat-surface .topbar > div > button {
     padding-inline: 6px;
   }
-  .chat-surface .topbar .brief-label {
+  .chat-surface .topbar .brief-label,
+  .chat-surface .topbar .main-bot-button span {
     display: none;
   }
+  .chat-surface .topbar h1 {
+    white-space: nowrap;
+  }
+  .chat-surface .topbar .toolbar-link {
+    padding-inline: 5px;
+  }
+  .chat-surface .topbar .work-status {
+    text-wrap: balance;
+    line-height: 1.25;
+  }
 }
-@media (max-width: 360px) {
+@container chat-toolbar (max-width: 360px) {
   .chat-surface .topbar:has(.work-status) h1 {
     position: absolute;
     clip-path: inset(50%);

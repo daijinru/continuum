@@ -100,6 +100,7 @@ Ask the repository agent to release, or run `pnpm harness release`. GitHub Actio
 - Press ⌘K to focus the composer and ⌘↵ to send.
 - On wider screens, the markers are centered vertically along the left edge of main chat. Hover over a marker to preview a question and its reply, then click to jump to the message. Open **Conversation outline** to browse by title or load earlier questions.
 - The workspace header stays in view as you scroll any page, including **My assignments** and assignment details. You can switch the language or theme there, or open navigation in a narrow window.
+- In **Main chat**, select the count in the header to review pending decisions or check running work. When space is tight, **Main Bot** and **Daily briefing** appear as icons.
 - In **Decisions**, the title and the **Pending** and **Decision history** tabs stay in view. Select a request to read its details beside that row, or directly below it in a narrow window.
 - Settings starts with **Authorized projects** and **Connectors**, followed by preferences, usage and diagnostics. Use **Settings sections** on the right to jump to a section or see which one you are reading. In a narrow window, choose a section from the dropdown below the header.
 - Under **Settings → Appearance**, choose **Follow system** (the default), **Light mode**, or **Dark mode**. The toolbar theme button switches to a fixed theme. Choose **Follow system** again to resume automatic switching.

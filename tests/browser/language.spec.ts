@@ -2,6 +2,62 @@ import { expect, test } from "@playwright/test";
 
 test.use({ locale: "en-US" });
 
+for (const { kind, href, en, zh } of [
+  {
+    kind: "decision",
+    href: "#inbox",
+    en: "12 awaiting a decision",
+    zh: "12 项待你决定",
+  },
+  { kind: "working", href: "#monitor", en: "12 running", zh: "12 项执行中" },
+]) {
+  test(`all chat actions fit beside a ${kind} status in both languages`, async ({
+    page,
+  }) => {
+    await page.route("**/api/v1/conversation/work-status", (route) =>
+      route.fulfill({ json: { data: { kind, count: 12, targetId: null } } }),
+    );
+    await page.goto("/#chat");
+    const bar = page.getByRole("banner");
+    for (const label of [en, zh]) {
+      if (label === zh)
+        await bar
+          .getByRole("button", { name: "Switch to Simplified Chinese" })
+          .click();
+      const status = bar.getByRole("link", { name: label, exact: true });
+      await expect(status).toHaveAttribute("href", href);
+      // The sidebar reappears at 681px and reduces the space available for actions.
+      for (const width of [
+        320, 361, 373, 375, 420, 561, 680, 681, 768, 800, 900, 901,
+      ]) {
+        await page.setViewportSize({ width, height: 812 });
+        const outside = await bar.evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          return [...el.querySelectorAll("a, button, h1")]
+            .filter((action) => {
+              const r = action.getBoundingClientRect();
+              if (!r.width) return !action.matches(".mobile");
+              return (
+                r.left < box.left ||
+                r.right > box.right ||
+                r.top < box.top ||
+                r.bottom > box.bottom
+              );
+            })
+            .map(
+              (action) =>
+                action.getAttribute("aria-label") || action.textContent,
+            );
+        });
+        expect.soft(outside, label + " at " + width).toEqual([]);
+        expect
+          .soft(await page.evaluate(() => document.documentElement.scrollWidth))
+          .toBe(width);
+      }
+    }
+  });
+}
+
 test("switch languages without losing the draft or translating stored messages", async ({
   page,
 }) => {
