@@ -1,1 +1,1 @@
-{"name":"@continuum/web","private":true,"type":"module","dependencies":{"@zip.js/zip.js":"2.29.0","react-markdown":"10","react-virtuoso":"4","remark-gfm":"4"}}
+{"name":"@continuum/web","private":true,"type":"module","dependencies":{"@zip.js/zip.js":"2.29.0","pdfjs-dist":"6.5.438","react-markdown":"10","react-virtuoso":"4","remark-gfm":"4"}}

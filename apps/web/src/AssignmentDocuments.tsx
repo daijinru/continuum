@@ -16,20 +16,19 @@ export async function readDocuments(
   choose: (file: File, remaining: number) => Promise<string | undefined>,
 ) {
   const limit = msg("Choose up to four different files totaling 48 KB.");
+  const preview = /\.(docx|xlsx|pdf)$/i;
   if (
     current.length + files.length > maxDocuments ||
-    files.some(
-      (f) => !/\.docx$|\.xlsx$/i.test(f.name) && f.size > documentBytes,
-    )
+    files.some((f) => !preview.test(f.name) && f.size > documentBytes)
   )
     throw Error(limit);
   const next = [...current];
   for (const file of files) {
     if (!supportedDocument(file.name))
       throw Error(
-        msg("Choose XLSX, DOCX, CSV, TSV, Markdown, JSON, TXT or logs."),
+        msg("Choose PDF, XLSX, DOCX, CSV, TSV, Markdown, JSON, TXT or logs."),
       );
-    if (/\.(docx|xlsx)$/i.test(file.name)) {
+    if (preview.test(file.name)) {
       const used = next.reduce(
         (n, d) => n + new TextEncoder().encode(d.text).length,
         0,

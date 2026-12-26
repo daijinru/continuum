@@ -1059,7 +1059,7 @@ export async function createServer(
     const path = (req.params as any)["*"];
     if (path.startsWith("api/") || path.includes(".."))
       throw new Problem(say("Path not found"), 404);
-    const asset = /^assets\/[\w.-]+\.(css|js)$/.exec(path);
+    const asset = /^assets\/[\w.-]+\.(css|m?js)$/.exec(path);
     if (path.includes(".") && !asset) throw new Problem(say("Resource not found"), 404);
     try {
       return reply
