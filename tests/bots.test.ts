@@ -441,6 +441,19 @@ test("a receipt downloads only its checked file versions with a live project gra
       payload: { index, ...extra },
       headers: { "x-continuum-token": token },
     });
+  const verify = (indices: number[], extra: object = {}, token = f.api.token) =>
+    f.api.app.inject({
+      method: "POST",
+      url: "/api/v1/conversation/messages/" + receipt.id + "/verify-downloads",
+      payload: { indices, ...extra },
+      headers: { "x-continuum-token": token },
+    });
+  assert.equal((await verify([1, 0])).statusCode, 200);
+  assert.equal((await verify([0, 1], {}, "other")).statusCode, 403);
+  assert.equal((await verify([0, 1], { path: "extra.txt" })).statusCode, 422);
+  for (const indices of [[0], [0, 0], [-1, 1], [1, 8]])
+    assert.equal((await verify(indices)).statusCode, 422);
+  assert.equal((await verify([0, 2])).statusCode, 409);
   const ok = await read(0);
   assert.equal(ok.statusCode, 200, ok.body);
   assert.equal(ok.headers["content-type"], "application/octet-stream");
@@ -462,10 +475,12 @@ test("a receipt downloads only its checked file versions with a live project gra
   for (const index of [2, 3, 4, 5])
     assert.equal((await read(index)).statusCode, 409);
   f.api.db.run("UPDATE workspaces SET enabled=0 WHERE id=?", workspaceId);
+  assert.equal((await verify([0, 1])).statusCode, 409);
   assert.equal((await read(0)).statusCode, 409);
   f.api.db.run("UPDATE workspaces SET enabled=1 WHERE id=?", workspaceId);
   renameSync(csv, csv + ".old");
   writeFileSync(csv, content);
+  assert.equal((await verify([0, 1])).statusCode, 409);
   assert.equal((await read(0)).statusCode, 409);
   writeFileSync(join(root, "doc.pdf"), Buffer.from([37, 80, 68, 70, 0, 1, 2]));
   assert.equal((await read(1)).statusCode, 409);

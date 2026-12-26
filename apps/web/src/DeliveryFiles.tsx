@@ -5,6 +5,7 @@ import {
   CircleCheck,
   CircleAlert,
   Download,
+  FileArchive,
   FileText,
   Paperclip,
 } from "lucide-react";
@@ -48,19 +49,51 @@ export function DeliveryFiles({
 }) {
   const add = React.useContext(AddToDraft);
   const discovered = !!files[0]?.discovered;
+  const items = files.flatMap((f, index) =>
+    f.downloadable && f.bytes ? [{ index, path: f.path, bytes: f.bytes }] : [],
+  );
+  const size = items.reduce((sum, file) => sum + file.bytes, 0);
   const ok = files.every((file) => file.state === "updated");
   return (
     <section className="delivery-files" aria-label={msg("File delivery check")}>
-      <strong>
-        {ok ? <CircleCheck size={16} /> : <CircleAlert size={16} />}
-        {msg(
-          discovered
-            ? "New documents in this task"
-            : ok
-              ? "Output files found"
-              : "Check the output files",
-        )}
-      </strong>
+      <div className="delivery-heading">
+        <strong>
+          {ok ? <CircleCheck size={16} /> : <CircleAlert size={16} />}
+          {msg(
+            discovered
+              ? "New documents in this task"
+              : ok
+                ? "Output files found"
+                : "Check the output files",
+          )}
+        </strong>
+        {items.length > 1 &&
+          (size <= 32 * 1024 * 1024 ? (
+            <Action
+              className="delivery-download"
+              run={async () => {
+                const { downloadBundle } = await import(
+                  "./delivery-archive.ts"
+                );
+                await downloadBundle(
+                  items,
+                  (index) => checkedCopy(id, index),
+                  (indices) =>
+                    api("/conversation/messages/" + id + "/verify-downloads", {
+                      indices,
+                    }),
+                );
+              }}
+            >
+              <FileArchive size={14} aria-hidden="true" />
+              {msg("Download {0} files as ZIP", items.length)}
+            </Action>
+          ) : (
+            <small>
+              {msg("Over 32 MiB in total. Download files separately.")}
+            </small>
+          ))}
+      </div>
       {files.map((f, index) => {
         const name = f.path.split("/").at(-1)!;
         return (

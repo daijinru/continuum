@@ -135,6 +135,8 @@ Continuum reads new and modified JSON, CSV, TSV, plain text, Markdown and log ou
 
 Choose “Download” on a new receipt to save a copy. This works for supported document and media files up to 32 MiB each. A changed file, a replaced path or revoked access blocks the download. The original stays in its task directory. For older receipts, use the file link to open the current version.
 
+Use “Download … files as ZIP” on a receipt with at least two downloadable outputs totaling up to 32 MiB. The archive includes just those files. It keeps base names, removes directories and distinguishes duplicates with a number. The browser checks all versions and permissions again before saving. If any file changes, no partial archive is saved. Individual downloads are still available for larger sets.
+
 For a CSV or TSV that passed the table check, select “Excel” to preview and save an XLSX copy locally. The first row is pinned for filtering. Values stay as text unless you explicitly select numeric columns. Leading zeroes, identifiers longer than 15 digits and formula-like strings stay as text. Exports support up to 32,000 cells, 16,384 columns and 32,767 characters per cell.
 
 For a checked `.md`, `.markdown` or `.txt` report, click “Word” on its receipt to save a DOCX copy on this device. Markdown keeps headings, basic emphasis, list markers and tables. Links and images use their labels or alt text only. Plain text keeps literal characters and line breaks. Large or complex layouts may require downloading the original.

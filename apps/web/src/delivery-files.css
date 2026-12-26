@@ -6,7 +6,14 @@
   font-size: 14px;
   overflow-wrap: anywhere;
 }
-.delivery-files > strong,
+.delivery-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+.delivery-heading > strong,
 .delivery-file {
   display: flex;
   align-items: center;
@@ -18,13 +25,13 @@
   padding: 8px 0;
 }
 .delivery-file .file-result,
-.delivery-file .delivery-download {
+.delivery-files .delivery-download {
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 4px 8px;
 }
-.delivery-file .delivery-download { min-height: 32px; padding: 5px 8px; font-size: 13px; }
+.delivery-files .delivery-download { min-height: 32px; padding: 5px 8px; font-size: 13px; }
 .delivery-file + .delivery-file { border-top: 1px solid var(--line); }
 .delivery-file p { margin: 0; }
 .delivery-repair { margin-top: 8px; }
