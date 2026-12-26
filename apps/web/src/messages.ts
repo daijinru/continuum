@@ -1,5 +1,8 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "Add to draft": "加入草稿",
+  "Add {0} to draft": "将 {0} 加入草稿",
+  "The draft already has a file named {0}.": "草稿已有同名文件 {0}。请先移除原文件再添加。",
   "Choose a PDF up to 10 MB.": "请选择不超过 10 MB 的 PDF。",
   "Cannot read {0}. Choose an unencrypted PDF with selectable text.": "无法读取 {0}，请选择未加密且可选中文字的 PDF。",
   "First page": "起始页",

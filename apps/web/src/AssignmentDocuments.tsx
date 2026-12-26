@@ -10,6 +10,18 @@ import {
 } from "../../../packages/contracts/src/assignment-documents.ts";
 import { msg } from "./i18n.ts";
 
+export type DeliveredDocument = { name: string; read: () => Promise<Blob> };
+export const AddToDraft = React.createContext<
+  ((file: DeliveredDocument) => Promise<void>) | undefined
+>(undefined);
+export function maxSourceBytes(name: string) {
+  return /\.pdf$/i.test(name)
+    ? 10 * 1024 * 1024
+    : /\.(docx|xlsx)$/i.test(name)
+      ? 5 * 1024 * 1024
+      : documentBytes;
+}
+
 export async function readDocuments(
   current: AssignmentDocument[],
   files: File[],
@@ -28,6 +40,8 @@ export async function readDocuments(
       throw Error(
         msg("Choose PDF, XLSX, DOCX, CSV, TSV, Markdown, JSON, TXT or logs."),
       );
+    if (next.some((d) => d.name === maskSecrets(file.name)))
+      throw Error(msg("The draft already has a file named {0}.", file.name));
     if (preview.test(file.name)) {
       const used = next.reduce(
         (n, d) => n + new TextEncoder().encode(d.text).length,
