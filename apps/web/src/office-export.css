@@ -1,3 +1,63 @@
+.table-review header button {
+  margin-left: auto;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  padding: 6px 10px;
+}
+.table-review .table-chart .office-selection {
+  margin-top: 0;
+}
+.table-review .table-chart .office-selection label {
+  flex: 1 1 150px;
+}
+.table-review .chart-frame {
+  max-height: 48dvh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  margin-top: 14px;
+}
+.chart-frame canvas {
+  display: block;
+  width: 100%;
+}
+.table-review .chart-save {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+.table-review .chart-save button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+@media (max-width: 540px) {
+  .table-review .office-selection label:has(select),
+  .table-review .table-chart .office-selection label {
+    flex: 1 1 90px;
+  }
+  .table-review .office-selection label:has(input) {
+    flex: 1.6 1 110px;
+  }
+  .table-review .office-selection {
+    gap: 8px;
+  }
+  .table-review .office-selection input,
+  .table-review .office-selection select {
+    height: 32px;
+    font-size: 13px;
+    margin: 0;
+  }
+  .table-review .chart-frame {
+    max-height: 40dvh;
+  }
+}
 .office-preview.table-review {
   width: min(940px, calc(100vw - 28px));
 }

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Table2 } from "lucide-react";
+import { TableChart } from "./TableChart.tsx";
+import { ChartBar, Table2 } from "lucide-react";
 import {
   readTable,
   writeTable,
@@ -67,6 +68,7 @@ function Rows({
 }) {
   const add = React.useContext(AddToDraft);
   const dialog = useRef<HTMLDialogElement>(null);
+  const [chart, showChart] = useState(false);
   const [column, select] = useState(-1);
   const [query, search] = useState("");
   const [page, go] = useState(0);
@@ -122,8 +124,23 @@ function Rows({
       }}
     >
       <header>
-        <Table2 size={18} />
+        <Table2 size={18} aria-hidden="true" />
         <strong>{name}</strong>
+        {header.length >= 2 && (
+          <button
+            type="button"
+            disabled={saving}
+            aria-pressed={chart}
+            onClick={() => showChart(!chart)}
+          >
+            {chart ? (
+              <Table2 size={16} aria-hidden="true" />
+            ) : (
+              <ChartBar size={16} aria-hidden="true" />
+            )}{" "}
+            {chart ? msg("Back to table") : msg("Show chart")}
+          </button>
+        )}
       </header>
       <div className="office-selection">
         <label>
@@ -174,50 +191,65 @@ function Rows({
           {msg("{0} of {1} rows match", matches.length, body.length)}
         </span>
       </div>
-      <div key={page} className="sample-grid" tabIndex={0}>
-        <table>
-          <thead>
-            <tr>
-              {header.map((h, i) => (
-                <th key={i} scope="col">
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {pageRows.map((row, i) => (
-              <tr key={i}>
-                {row.map((v, j) => (
-                  <td key={j}>{v}</td>
+      {chart ? (
+        <TableChart
+          close={close}
+          name={name}
+          read={read}
+          saving={saving}
+          busy={busy}
+          header={header}
+          rows={matches}
+          total={body.length}
+        />
+      ) : (
+        <>
+          <div key={page} className="sample-grid" tabIndex={0}>
+            <table>
+              <thead>
+                <tr>
+                  {header.map((h, i) => (
+                    <th key={i} scope="col">
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {pageRows.map((row, i) => (
+                  <tr key={i}>
+                    {row.map((v, j) => (
+                      <td key={j}>{v}</td>
+                    ))}
+                  </tr>
                 ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {matches.length > pageSize && (
-        <div className="office-size">
-          <button
-            type="button"
-            onClick={() => go(page - 1)}
-            disabled={saving || !page}
-          >
-            {msg("Previous page")}
-          </button>
-          <span>
-            {start + 1}–{start + pageRows.length} / {matches.length}
-          </span>
-          <button
-            type="button"
-            onClick={() => go(page + 1)}
-            disabled={saving || start + pageSize >= matches.length}
-          >
-            {msg("Next page")}
-          </button>
-        </div>
+              </tbody>
+            </table>
+          </div>
+          {matches.length > pageSize && (
+            <div className="office-size">
+              <button
+                type="button"
+                onClick={() => go(page - 1)}
+                disabled={saving || !page}
+              >
+                {msg("Previous page")}
+              </button>
+              <span>
+                {start + 1}–{start + pageRows.length} / {matches.length}
+              </span>
+              <button
+                type="button"
+                onClick={() => go(page + 1)}
+                disabled={saving || start + pageSize >= matches.length}
+              >
+                {msg("Next page")}
+              </button>
+            </div>
+          )}
+        </>
       )}
-      {add && !!matches.length && (
+      {add && !chart && !!matches.length && (
         <p>
           {tooBig
             ? msg("Filter to 48 KB or less to add rows.")
@@ -228,21 +260,23 @@ function Rows({
         </p>
       )}
       {error && <p role="alert">{error}</p>}
-      <footer>
-        <button type="button" disabled={saving} onClick={close}>
-          {msg("Close")}
-        </button>
-        {add && supportedDocument(target) && (
-          <button
-            type="button"
-            className="primary"
-            disabled={saving || !matches.length || tooBig}
-            onClick={save}
-          >
-            {msg("Add {0} rows to draft", matches.length)}
+      {!chart && (
+        <footer>
+          <button type="button" disabled={saving} onClick={close}>
+            {msg("Close")}
           </button>
-        )}
-      </footer>
+          {add && supportedDocument(target) && (
+            <button
+              type="button"
+              className="primary"
+              disabled={saving || !matches.length || tooBig}
+              onClick={save}
+            >
+              {msg("Add {0} rows to draft", matches.length)}
+            </button>
+          )}
+        </footer>
+      )}
     </dialog>
   );
 }

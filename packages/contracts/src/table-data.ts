@@ -48,6 +48,13 @@ export function readTable(
   return rows;
 }
 
+export function numericCell(value: string) {
+  // Never convert a zero-padded identifier or a value Excel will round.
+  return (
+    /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value) &&
+    value.replace(/\D/g, "").length <= 15
+  );
+}
 // Preserve each parsed cell. An empty single-column record needs quotes
 // so a reader can distinguish it from a blank physical line.
 export function writeTable(rows: string[][], separator: "," | "\t") {

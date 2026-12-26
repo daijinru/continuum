@@ -1,3 +1,4 @@
+import { numericCell } from "../../../packages/contracts/src/table-data.ts";
 import {
   officePackage,
   links,
@@ -31,13 +32,6 @@ function width(text: string) {
           0,
         ),
       ),
-  );
-}
-export function numericCell(value: string) {
-  // Never convert a zero-padded identifier or a value Excel will round.
-  return (
-    /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value) &&
-    value.replace(/\D/g, "").length <= 15
   );
 }
 export async function workbook(rows: string[][], numbers: Set<number>) {
