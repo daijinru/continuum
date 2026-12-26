@@ -94,6 +94,8 @@ SQLite 由本机 API 单实例持有写连接。改执行链路时，核对同�
 
 ## 在隔离数据上验证
 
+[开发协作实测](../tests/code-team-live.mjs)用两个临时项目调用真实模型，消耗两个账号的额度。执行 `node tests/code-team-live.mjs --user-settings` 使用已配置的 Claude 连接，省略选项则沿用终端设置。可追加 `codex` 或 `claude` 只测试指定的开发方。每组修复一个临界值错误，复核已有测试。程序逐字节核对源码及测试，只在另一目录中执行已知样例，并分别检查代码结果和团队验收状态。Codex 负责开发时，预设测试必须通过。Claude Code 负责开发时，目前系统不会生成预设测试记录，因此程序要求团队明确提示缺证或受阻。
+
 [双执行器实测](../tests/dual-provider-live.mjs)需要手动运行。登录 Codex 和 Claude Code 后执行 `node tests/dual-provider-live.mjs --user-settings`。它会向模型提交合成资料，消耗两个账号的额度。省略选项时沿用终端的 Claude 连接。可在命令末尾加 `inventory` 或 `expenses` 单独验证一个方向。库存案例明确点名两位成员，报销案例由主 Bot 组队。测试检查共用目录、复核成员只读权限、模型标识、用量、下载文件的实际内容和独立计算结果。写入者只把交接码写进文件，复核者必须读出。模型标识来自本机配置的服务，无法独立证明远端模型身份。
 
 从仓库根目录运行表中链接的 Node 回归测试。例如，运行 `node --test tests/recovery.test.ts` 可核对目录移动后的行为。

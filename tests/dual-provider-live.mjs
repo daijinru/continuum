@@ -5,7 +5,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { setTimeout as wait } from "node:timers/promises";
+import { livePair } from "./live-pair.mjs";
 import { createServer } from "../apps/api/src/server.ts";
 
 if (process.argv.includes("--user-settings")) {
@@ -114,54 +114,19 @@ async function exercise({ file, writer, names, data, rules, expected }) {
         { name: "policy.txt", text: "批号 " + batch + "。" + rules },
       ],
     });
-    const runs = () =>
-      db.all(`SELECT r.id, r.provider, r.status, r.thread_id, w.workspace_id, c.model, c.total,
-    t.task_key IN (SELECT task_key FROM bot_task_reads) reader
-    FROM agent_runs r JOIN bot_tasks t ON t.goal_id=r.goal_id JOIN run_workspaces w ON w.run_id=r.id
-    LEFT JOIN model_calls c ON c.source=r.id ORDER BY t.position`);
-    let result;
-    let previous = "";
-    while (Date.now() - start < 210000) {
-      await worker.tick();
-      const active = runs();
-      const status = active.map((r) => r.provider + " " + r.status).join(", ");
-      if (previous !== status) console.log(file, (previous = status));
-      assert.ok(
-        !active.some((r) =>
-          ["failed", "interrupted", "unknown", "waiting_approval"].includes(
-            r.status,
-          ),
-        ),
-        "Provider unavailable or blocked: " + status,
-      );
-      result = (await request("/conversation"))
-        .json()
-        .data.find((row) => row.origin?.startsWith("plan:"));
-      if (result) break;
-      await wait(500);
-    }
-    assert.equal(result?.kind, "result", "No successful public team receipt");
-    const pair = runs();
-    assert.deepEqual(
-      pair.map((r) => [r.provider, r.status, r.reader]),
-      [
-        [writer, "succeeded", 0],
-        [reviewer, "succeeded", 1],
-      ],
-    );
+    const { pair, result } = await livePair({
+      db,
+      worker,
+      writer,
+      start,
+      timeout: 210000,
+      receipt: async () =>
+        (await request("/conversation"))
+          .json()
+          .data.find((row) => row.origin?.startsWith("plan:")),
+    });
+    assert.equal(result.kind, "result", "No successful public team receipt");
     const [first, last] = pair;
-    assert.ok(first.workspace_id && first.workspace_id === last.workspace_id);
-    assert.ok(
-      first.thread_id && last.thread_id && first.thread_id !== last.thread_id,
-    );
-    for (const r of pair) {
-      const family =
-        r.provider === "claude" ? /claude[-.\d]/i : /gpt-|codex[-.\d]/i;
-      assert.ok(
-        family.test(r.model) && r.total > 0,
-        "Missing provider model or reported usage",
-      );
-    }
     const [receipt] = result.fileChecks ?? [];
     assert.ok(
       receipt?.path === file &&
