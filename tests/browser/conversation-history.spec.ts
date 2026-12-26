@@ -99,14 +99,33 @@ test("长会话只挂载阅读附近的行，向上加载和收到新消息时�
   await sync;
   await expect(row(latest)).toHaveCount(0);
   expect(Math.abs((await top(anchor)) - y)).toBeLessThan(5);
+  // A second correction can arrive after the first apparently steady frame.
+  const drift = await row(anchor)
+    .locator("article")
+    .evaluate(async (el, start) => {
+      let max = 0;
+      for (let i = 0; i < 5; i++) {
+        await new Promise(requestAnimationFrame);
+        max = Math.max(max, Math.abs(el.getBoundingClientRect().top - start));
+      }
+      return max;
+    }, y);
+  expect(drift).toBeLessThan(5);
 
   const long = row(anchor - (anchor % 7));
   await long.scrollIntoViewIfNeeded();
   await long.locator("summary").click();
   await expect(long.locator("details")).toHaveAttribute("open", "");
-  const offset = await stream.evaluate((e) => e.scrollTop);
-  await stream.evaluate((e) => {
-    e.scrollTop = e.scrollHeight;
+  // Jump while the list is still measuring the expanded reply.
+  const offset = await stream.evaluate(async (e) => {
+    const start = e.scrollTop;
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => {
+        e.scrollTop = e.scrollHeight;
+        resolve();
+      });
+    });
+    return start;
   });
   await expect(long).toHaveCount(0);
   await expect(row(latest)).toBeInViewport();

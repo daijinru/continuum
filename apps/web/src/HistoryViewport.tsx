@@ -50,8 +50,27 @@ export function useHistoryViewport(
   const anchor = useRef<{ id: string; index: number; top: number } | null>(
     null,
   );
+  const bottomFrame = useRef(0);
   const clearAnchor = () => {
     anchor.current = null;
+    cancelAnimationFrame(bottomFrame.current);
+  };
+  useLayoutEffect(
+    () => () => cancelAnimationFrame(bottomFrame.current),
+    [scroller],
+  );
+  const keepBottom = () => {
+    // Swapping an expanded row for the last page can temporarily shrink the
+    // scroll range. Only restore an exact jump to the end, never a nearby row.
+    if (!scroller || anchor.current) return;
+    const top = scroller.scrollTop;
+    if (top <= 0 || scroller.scrollHeight - scroller.clientHeight - top > 1)
+      return;
+    cancelAnimationFrame(bottomFrame.current);
+    bottomFrame.current = requestAnimationFrame(() => {
+      if (!anchor.current && scroller.scrollTop < top - 1)
+        scroller.scrollTop = scroller.scrollHeight;
+    });
   };
   const prepend = () => {
     if (scroller) {
@@ -117,6 +136,7 @@ export function useHistoryViewport(
     clearAnchor,
     viewport: {
       scrollerRef: bindScroller,
+      rangeChanged: keepBottom,
       onWheel: clearAnchor,
       onTouchStart: clearAnchor,
       onPointerDown: clearAnchor,
@@ -131,6 +151,9 @@ export function useHistoryViewport(
           atBottomThreshold,
       atBottomThreshold,
       defaultItemHeight: 108,
+      // Measure before paint so anchor restoration and jumps to the bottom
+      // use the updated heights of prepended or expanded rows.
+      skipAnimationFrameInResizeObserver: true,
       increaseViewportBy: 360,
       components,
       context: { more, offline, earlier: prepend },
