@@ -44,6 +44,81 @@ const test = base.extend<{
   },
 });
 
+test("drafts reopen exact Bot and group threads without taking over unread links", async ({
+  page,
+  chats,
+}, info) => {
+  const { server, editor, group, url } = chats;
+  const lookups: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/draft-targets")) lookups.push(r.url());
+  });
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const draft = page.getByPlaceholder("发消息给 编辑");
+  const drafts = (count: number) => button("草稿 " + count);
+  const picker = page.getByRole("dialog", { name: "草稿" });
+  const first = url + "/#bots/" + editor + "/" + editor;
+  await page.goto(first);
+  await draft.fill("   ");
+  expect(lookups).toHaveLength(0);
+  await draft.fill("整理周一的数据");
+  await expect(drafts(1)).toBeVisible();
+  await draft.fill("整理周一的数据 · Q4");
+  await button("新建会话").click();
+  await expect(draft).toHaveValue("");
+  const second = page.url();
+  await draft.fill("周二的资料");
+  await expect(drafts(2)).toBeVisible();
+  await page.getByRole("link", { name: "周报", exact: true }).click();
+  const groupDraft = page.getByPlaceholder("发消息到群聊");
+  await groupDraft.fill("@编辑 请检查图表");
+  const groupUrl = page.url();
+  await button("新建会话").click();
+  await expect(groupDraft).toHaveValue("");
+  const last = groupDetail(server.db, group).threads[0].id;
+  server.db.run(
+    "INSERT INTO bot_group_turns(id,thread_id,revision,content,created,answer) VALUES(?,?,1,?,?,?)",
+    crypto.randomUUID(),
+    last,
+    "确认时间",
+    new Date().toISOString(),
+    "已确认",
+  );
+  await page.goto(url + "/#chat");
+  await page.reload();
+  await expect(drafts(3)).toBeVisible();
+  await expect(page.locator("#navigation")).not.toContainText("Q4");
+  const unread = page.getByRole("link", { name: "周报", exact: true });
+  await expect(unread).toHaveAttribute("href", new RegExp(last + "/reply-"));
+  await drafts(3).press("Enter");
+  await expect(picker.getByRole("link")).toHaveCount(3);
+  await picker.screenshot({ path: info.outputPath("chat-drafts.png") });
+  await picker.getByRole("link", { name: /周二的资料/ }).press("Enter");
+  await expect(page).toHaveURL(second);
+  await expect(draft).toHaveValue("周二的资料");
+  await draft.fill("");
+  await drafts(2).click();
+  await picker.getByRole("link", { name: /整理周一/ }).click();
+  await expect(page).toHaveURL(first);
+  await expect(draft).toHaveValue("整理周一的数据 · Q4");
+  await expect(unread).toHaveAttribute("href", new RegExp(last + "/reply-"));
+  expect(lookups.every((address) => !address.includes("Q4"))).toBe(true);
+  expect(server.db.all("SELECT id FROM agent_runs")).toHaveLength(0);
+  await button("发送").click();
+  await expect(drafts(1)).toBeVisible();
+  await page.setViewportSize({ width: 375, height: 750 });
+  await button("切换导航").click();
+  await drafts(1).click();
+  await picker.getByRole("link", { name: /请检查图表/ }).click();
+  await expect(page).toHaveURL(groupUrl);
+  await expect(groupDraft).toHaveValue("@编辑 请检查图表");
+  await groupDraft.fill("");
+  await button("切换导航").click();
+  await expect(drafts(1)).toHaveCount(0);
+  await expect(unread).toHaveAttribute("href", new RegExp(last + "/reply-"));
+});
+
 test("unread links open the right conversation and sync only visible replies across tabs", async ({
   page,
   chats,

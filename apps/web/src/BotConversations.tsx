@@ -27,9 +27,9 @@ import {
   useData,
 } from "./lib.tsx";
 import { msg } from "./i18n.ts";
+import { draftKey, saveDraft } from "./ChatDrafts.tsx";
 
 const name = (c: BotConversation) => c.title || msg("Untitled conversation");
-export const draftKey = (id: string) => "bot-draft-" + id;
 
 export function BotConversations({
   bot,
@@ -212,7 +212,7 @@ function Manager({
     setFailure("");
     const next = await api(path, { id, action, title }, "PATCH");
     setEdit(undefined);
-    if (action === "delete") sessionStorage.removeItem(draftKey(id));
+    if (action === "delete") saveDraft(draftKey("bot", id), "");
     if (action === "restore" || (id === current.id && action !== "rename"))
       select(next);
   };

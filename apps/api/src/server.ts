@@ -283,6 +283,21 @@ export async function createServer(
     }
   });
   const chatVersion = () => Number(db.must("SELECT coalesce(max(version),0) v FROM conversation_changes").v);
+  // Resolve only the supplied thread IDs. Draft text stays in the tab.
+  get("/conversation/draft-targets", ({ q }) => {
+    const ids = z.array(z.string().uuid()).min(1).max(80).parse(z.string().parse(q.ids).split(","));
+    return db.all(
+      `WITH requested AS (SELECT value FROM json_each(?))
+       SELECT 'bot' kind, c.id thread, c.bot_id owner, b.name, c.title
+       FROM bot_conversations c JOIN custom_bots b ON b.id=c.bot_id
+       WHERE c.state='active' AND c.id IN requested
+       UNION ALL
+       SELECT 'group', t.id, t.group_id, g.name, t.title
+       FROM bot_group_threads t JOIN bot_groups g ON g.id=t.group_id
+       WHERE t.id IN requested`,
+      JSON.stringify(ids),
+    );
+  });
   // List recorded artifacts only. A path here does not grant permission to open a file.
   get("/conversation/library",({q})=>{
     const scope=z.enum(["bot","group","main"]).parse(q.scope);

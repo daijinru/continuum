@@ -28,6 +28,14 @@ const botSchedule = z.object({
   nextAt: str.nullable(),
 });
 export type BotSchedule = z.infer<typeof botSchedule>;
+const draftTarget = z.object({
+  kind: z.enum(["bot", "group"]),
+  thread: id,
+  owner: id,
+  name: str,
+  title: str,
+});
+export type DraftTarget = z.infer<typeof draftTarget>;
 const goal = row({
     id,
     title: str,
@@ -242,6 +250,7 @@ export const outputs: Record<string, ZodTypeAny> = {
   "POST /memory/:id": row({ id }),
   "POST /memory/:id/forget": row({ id }),
   "GET /conversation/library": z.array(file),
+  "GET /conversation/draft-targets": z.array(draftTarget),
   "GET /conversation": conversationRows,
   "GET /conversation/turns": z.object({ turns: z.array(conversationTurn), more: z.boolean() }),
   "GET /conversation/changes": row({ rows: conversationRows, version: z.number().int(), more: z.boolean() }),

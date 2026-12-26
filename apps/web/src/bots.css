@@ -491,6 +491,38 @@ dialog.bot-conversation-dialog {
 #navigation{overflow-y:auto}
 .main-link{margin-top:20px}
 .main-link svg:last-child{margin-left:auto;color:var(--muted)}
+.chat-drafts {
+  justify-content: flex-start;
+  gap: 11px;
+  margin-top: 4px;
+  background: transparent;
+  border: 0;
+  padding: 8px 12px;
+  color: var(--muted);
+  font-size: .92rem;
+}
+.chat-drafts span {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  font-size: .8rem;
+}
+.draft-picker p { color: var(--muted); font-size: .86rem; margin: 0 0 12px; }
+.draft-picker a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 10px;
+  border-radius: 9px;
+}
+.chat-drafts:hover, .draft-picker a:hover { background: var(--soft); color: var(--ink); }
+.draft-picker a div { flex: 1; min-width: 0; }
+.draft-picker a :is(strong, small) {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.draft-picker a small { color: var(--muted); margin-top: 3px; }
 .bot-label{gap:2px;padding:16px 3px 6px 9px}
 .bot-label span{margin-right:auto;white-space:nowrap}
 .bot-label button{min-width:28px;min-height:30px;box-shadow:none}

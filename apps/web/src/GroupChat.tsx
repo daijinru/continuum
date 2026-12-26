@@ -1,5 +1,6 @@
 import { summaryOffset } from "./team-summary.ts";
 import { ChatDetails } from "./ChatDetails.tsx";
+import { draftKey, saveDraft } from "./ChatDrafts.tsx";
 import React, { useEffect, useRef, useState } from "react";
 import { ArrowUp, Plus, UsersRound, Settings2, AtSign } from "lucide-react";
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
@@ -166,15 +167,14 @@ function Thread({
   const [editing, edit] = useState(false);
   const [creating, create] = useState(false);
   const [failure, fail] = useState("");
-  const key = "group-draft-" + thread;
+  const key = draftKey("group", thread);
   const input = useRef<HTMLTextAreaElement>(null);
   const [draft, set] = useState(() => sessionStorage.getItem(key) || "");
   const sendId = useRef(crypto.randomUUID());
   function write(value: string) {
     set(value);
     sendId.current = crypto.randomUUID();
-    if (value) sessionStorage.setItem(key, value);
-    else sessionStorage.removeItem(key);
+    saveDraft(key, value);
   }
   function mention(name: string) {
     write("@" + name + " " + draft.replace(/^@[^\s]*\s*/u, ""));
