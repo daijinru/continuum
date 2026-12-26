@@ -1823,6 +1823,165 @@ test("private routines publish changes and failures once, persist quiet history,
   assert.equal(f.api.db.all("SELECT * FROM main_messages").length, 0);
 });
 
+test("project insights synthesize grounded facts and repeated habits across one project, with durable controls", async (t) => {
+  const f = await fixture(t);
+  const folder = realpathSync(mkdtempSync(join(f.api.db.home, "proj-")));
+  const opts = { ...profile, folders: [{ path: folder, writable: false }] };
+  const bot = await f.request("/bots", opts),
+    path = "/bots/" + bot;
+  const state = async (thread = bot) =>
+    (await f.request(path + "?conversationId=" + thread)).study;
+  const save = async (action: object) =>
+    f.request(path + "/study", {
+      thread: bot,
+      version: (await state()).version,
+      ...action,
+    });
+  const turn = async (text: string, conversationId = bot) => {
+    const key = uid();
+    await f.request(path + "/messages", { key, conversationId, text });
+    await f.api.worker.tick();
+    const run = f.runs.at(-1)!;
+    finish(run, "DO_NOT_LEARN_OUTPUT");
+    await f.api.worker.tick();
+    await f.api.worker.studying;
+    return { run, key };
+  };
+  const first = "订单服务用 PostgreSQL，每次评审请附上测试结果",
+    second = "这次评审也附上测试结果";
+  const seen: string[] = [];
+  const install = () => {
+    f.api.worker.derive = async (input) => {
+      seen.push(JSON.stringify(input));
+      const habit = {
+        kind: "habit" as const,
+        topic: "评审惯例",
+        summary: "评审需要测试证据",
+        evidence: "附上测试结果",
+        previous: "附上测试结果",
+      };
+      return input.current === first
+        ? [
+            habit,
+            {
+              kind: "project" as const,
+              topic: "订单存储",
+              summary: "订单数据库是 PostgreSQL",
+              evidence: "订单服务用 PostgreSQL",
+              previous: "",
+            },
+          ]
+        : [habit];
+    };
+  };
+  install();
+  await turn("开启前讨论的旧技术");
+  await save({ enabled: true });
+  await turn("测试密码 secret=1234567890");
+  assert.deepEqual(seen, []);
+  const a = await turn(first);
+  assert.equal((await state()).items.length, 1);
+  await f.restart();
+  install();
+  const other = await f.request(path + "/conversations", {});
+  const b = await turn(second, other);
+  assert.match(b.run.instruction, /订单数据库是 PostgreSQL/);
+  const result = await state();
+  assert.equal(result.shared, true);
+  assert.equal(result.items.length, 2);
+  assert.deepEqual(
+    result.items
+      .find((x: { kind: string }) => x.kind === "habit")
+      .sources.map((r: { message: string }) => r.message),
+    [b.key, a.key],
+  );
+  assert.doesNotMatch(seen.join(""), /旧技术|DO_NOT_LEARN_OUTPUT|secret/);
+  const id = result.items.find(
+    (x: { kind: string }) => x.kind === "project",
+  ).id;
+  await save({ id, summary: "订单数据库是 MySQL" });
+  await f.request(
+    path + "/study",
+    { thread: bot, id, version: result.version, summary: null },
+    undefined,
+    409,
+  );
+  const changed = (await turn("核对数据表", other)).run;
+  assert.ok(!changed.thread);
+  assert.match(changed.instruction, /订单数据库是 MySQL/);
+  assert.doesNotMatch(changed.instruction, /PostgreSQL/);
+  await save({ id, summary: null });
+  await save({ enabled: false });
+  assert.doesNotMatch(
+    (await turn("继续核对")).run.instruction,
+    /评审需要测试证据|订单数据库是/,
+  );
+  await save({ enabled: true });
+  assert.equal((await state()).items.length, 1);
+  await f.request(path, { ...profile, folders: [] }, "PATCH");
+  assert.equal((await state()).items.length, 0);
+  assert.equal((await state()).enabled, false);
+});
+
+test("project synthesis rejects unsupported evidence and discards stale model results", async (t) => {
+  const f = await fixture(t),
+    bot = await f.request("/bots", profile),
+    path = "/bots/" + bot;
+  const view = async (thread = bot) =>
+    (await f.request(path + "?conversationId=" + thread)).study;
+  const other = await f.request(path + "/conversations", {});
+  await f.request(path + "/study", {
+    enabled: true,
+    thread: bot,
+    version: null,
+  });
+  const turn = async () => {
+    await f.request(path + "/messages", {
+      key: uid(),
+      text: "整个项目按自然周计算",
+      conversationId: bot,
+    });
+    await f.api.worker.tick();
+    finish(f.runs.at(-1)!);
+    await f.api.worker.tick();
+    await f.api.worker.studying;
+  };
+  const item = {
+    kind: "project" as const,
+    topic: "周期",
+    summary: "统计周期为自然周",
+    previous: "",
+    evidence: "按自然周计算",
+  };
+  f.api.worker.derive = async () => [
+    { ...item, evidence: "没有提到" },
+    { ...item, summary: "token=abc" },
+  ];
+  await turn();
+  assert.equal((await view()).items.length, 0);
+  f.api.worker.derive = async () => [item];
+  await turn();
+  assert.equal((await view()).items.length, 1);
+  assert.equal((await view(other)).items.length, 0);
+  assert.doesNotMatch(JSON.stringify(await f.request("/bots")), /统计周期/);
+  f.api.worker.derive = async () => {
+    throw Error("provider offline");
+  };
+  await turn();
+  assert.equal((await view()).failed, true);
+  f.api.worker.derive = async () => {
+    await f.request(path + "/study", {
+      version: (await view()).version,
+      thread: bot,
+      enabled: false,
+    });
+    return [{ ...item, summary: "被撤回的归纳结果" }];
+  };
+  await turn();
+  assert.equal((await view()).enabled, false);
+  assert.doesNotMatch(JSON.stringify(await view()), /被撤回/);
+});
+
 test("private learning honors opt-in, source, recency, corrections, deletion and restart", async (t) => {
   const f = await fixture(t),
     bot = await f.request("/bots", profile);

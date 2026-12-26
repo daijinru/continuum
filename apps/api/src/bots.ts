@@ -1,6 +1,7 @@
 import { capabilityView,saveCapabilities } from "./bot-capabilities.ts";
 import { conversation, newConversation } from "./bot-conversations.ts";
 import { learning, learnedInstruction, retirePrivateThreads } from "./bot-learning.ts";
+import { studyView, studyInstruction } from "./bot-study.ts";
 import { liveTurn } from "./bot-steering.ts";
 import { reviewSteps } from "./private-reviews.ts";
 import { participation, saveParticipation } from "./participation.ts";
@@ -249,6 +250,7 @@ export function botDetail(
     automatic: !!db.one("SELECT 1 FROM routing_bots WHERE bot_id=?", id),
     conversation: selected,
     learning: learning(db,id),
+    study: studyView(db,id,selected.id),
     activeTurn: liveTurn(db,id,selected.id)?.id ?? null,
     messages: page.map(({ version: _version, manualUnread, scope, goal_id, ...row }) => ({
       ...row, manualUnread: !!manualUnread,
@@ -360,7 +362,7 @@ export function botInstruction(db: Store, goal: string, key?: string) {
   );
   if (!bot || (!bot.role && !bot.memory)) return "";
   // Only direct execution can see private notes. Never snapshot them in bot_profiles.
-  const direct = db.one(`SELECT c.bot_id,n.note FROM bot_conversation_goals g
+  const direct = db.one(`SELECT c.bot_id,c.id,n.note FROM bot_conversation_goals g
     JOIN bot_conversations c ON c.id=g.conversation_id
     LEFT JOIN bot_private_notes n ON n.bot_id=c.bot_id
     WHERE g.goal_id=? AND c.state='active'`,goal);
@@ -372,7 +374,8 @@ export function botInstruction(db: Store, goal: string, key?: string) {
     "\n专属记忆：" +
     bot.memory +
     (direct?.note ? "\n仅供本 Bot 私聊使用，禁止转交：" + direct.note : "") +
-    (direct && key && !db.one("SELECT 1 FROM routine_runs WHERE message=?",key) ? learnedInstruction(db,direct.bot_id) : "") +
+    (direct && key && !db.one("SELECT 1 FROM routine_runs WHERE message=?",key)
+      ? learnedInstruction(db,direct.bot_id)+studyInstruction(db,direct.bot_id,direct.id) : "") +
     "\n\n"
   );
 }
