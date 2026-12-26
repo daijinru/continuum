@@ -818,7 +818,9 @@ function advance(db: Store, root: string): void {
     } else sections.unshift(verdict.reason);
   }
   const fileCheck = !failed && checkDelivery(db, "plan:" + root);
-  if (fileCheck && fileCheck.missing)
+  if (fileCheck && fileCheck.checks.some(f=>f.state==="replaced"))
+    sections.unshift(say("A file changed during review. Check the current version before using it."));
+  else if (fileCheck && fileCheck.missing)
     sections.unshift(say("File delivery is incomplete. Check the output paths before accepting the reply."));
   const message = deliver(
     db,
