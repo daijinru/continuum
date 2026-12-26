@@ -43,7 +43,7 @@ export function botUsage(db: Store, id: string) {
   );
 }
 
-function limitReason(db: Store, id: string, reserved: number) {
+export function limitReason(db: Store, id: string, reserved: number) {
   const { todayRuns, todayTokens, dailyRuns, dailyTokens } = botUsage(db, id);
   if (dailyRuns && todayRuns - reserved >= dailyRuns)
     return say("Daily Bot run limit reached. No CLI started.");

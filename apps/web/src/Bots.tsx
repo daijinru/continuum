@@ -202,6 +202,8 @@ function Editor({ bot, close, initial }: { bot?: BotDetail; close: () => void; i
             folders,
             automatic: f.has("automatic"),
             noteVersion: bot?.noteVersion,
+            follow: f.has("follow"),
+            topics: field(f,"topics").split(/[,，\n]/).map(t=>t.trim()).filter(Boolean),
             dailyRuns: Number(f.get("dailyRuns")),
             dailyTokens: Number(f.get("dailyTokens")),
           };
@@ -320,6 +322,15 @@ function Editor({ bot, close, initial }: { bot?: BotDetail; close: () => void; i
                 />
                 {msg("Let main chat assign matching work and form teams automatically")}
               </label>
+              <label>
+                {msg("Volunteer for group keywords")}
+                <input name="topics" defaultValue={bot?.topics?.join(", ")} placeholder={msg("Leave blank to disable")} />
+              </label>
+              <label className="check">
+                <input type="checkbox" name="follow" defaultChecked={bot?.follow} />
+                {msg("Follow up when asked to continue in the same group topic")}
+              </label>
+              <small>{msg("Read-only work. Up to 12 comma-separated keywords, 2–48 characters each. Mentions take priority.")}</small>
               <label>
                 {msg("Bot memory")}
                 <textarea

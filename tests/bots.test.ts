@@ -3156,6 +3156,70 @@ test("group chats survive restart, isolate direct messages, and never double-dis
  assert.equal((await f.request(path)).threads.length,2);
  assert.equal((await f.request(url)).messages.length,1);
 });
+test("voluntary participation is opt-in, read-only, bounded and subordinate to mentions", async (t) => {
+  const f = await fixture(t);
+  const opted = { ...profile, topics: ["日报", "Release"], follow: true };
+  const a = await f.request("/bots", opted);
+  const b = await f.request("/bots", {
+    ...profile,
+    name: "编辑",
+    topics: ["日报"],
+  });
+  await f.request("/bots", { ...profile, name: "旁观者", topics: ["release"] });
+  const group = await f.request("/groups", { name: "项目群", members: [a, b] });
+  const thread = (await f.request("/groups/" + group)).threads[0].id;
+  const url = "/group-threads/" + thread + "/messages";
+  f.api.conversation.route = async () => {
+    throw Error("must stay local");
+  };
+  const send = async (text: string, key = uid()) => {
+    await f.request(url, { text, key, revision: 1 });
+    return (await f.request(url)).messages.at(-1);
+  };
+  const quiet = await send("大家早上好");
+  assert.equal(quiet.reason, "quiet");
+  assert.equal(quiet.reply, null);
+  assert.equal(quiet.unreadId, null);
+  const choose = await send("请看日报");
+  assert.equal(choose.reason, "ambiguous");
+  assert.match(choose.reply, /@/);
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 0);
+  const named = await send("@编辑 看看 release");
+  assert.equal(named.reason, "mention");
+  assert.equal(named.steps[0].name, "编辑");
+  await f.api.worker.tick();
+  finish(f.runs[0]);
+  await f.api.worker.tick();
+  const key = uid();
+  assert.equal((await send("RELEASE", key)).reason, "topic");
+  await f.restart();
+  await send("RELEASE", key);
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 2);
+  assert.ok(f.runs[1].folders?.every((x) => !x.writable));
+  finish(f.runs[1]);
+  await f.api.worker.tick();
+  assert.equal((await send("继续核实")).reason, "follow");
+  assert.equal((await send("release again")).reason, "busy");
+  await f.api.worker.tick();
+  finish(f.runs[2]);
+  await f.api.worker.tick();
+  await f.request("/bots/" + a, { ...opted, dailyRuns: 2 }, "PATCH");
+  assert.equal((await send("release")).reason, "limit");
+  await f.request("/bots/" + a, opted, "PATCH");
+  assert.equal((await send("release")).reason, "topic");
+  await f.request(
+    "/bots/" + a,
+    { ...opted, topics: [], follow: false },
+    "PATCH",
+  );
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 3);
+  assert.equal((await send("release")).reason, "quiet");
+  assert.equal(f.api.db.all("SELECT * FROM main_messages").length, 0);
+});
+
 test("group planning revalidates membership, rejects outside Bots and delivers only to this thread",async t=>{
  const f=await fixture(t);
  const ids=await Promise.all(["研发","复核","无关"].map(name=>f.request("/bots",{...profile,name,automatic:true})));

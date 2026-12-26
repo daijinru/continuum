@@ -1,5 +1,6 @@
 import { capabilityView,saveCapabilities } from "./bot-capabilities.ts";
 import { conversation, newConversation } from "./bot-conversations.ts";
+import { participation, saveParticipation } from "./participation.ts";
 import { botUsage, saveLimits } from "./bot-budget.ts";
 import { botFolders, saveFolders } from "./bot-folders.ts";
 import { z } from "zod";
@@ -16,6 +17,8 @@ export function listBots(db: Store) {
     (SELECT title FROM bot_conversations WHERE bot_id=bots.id AND state='active' ORDER BY updated DESC,rowid DESC LIMIT 1) recentTitle,
     (SELECT updated FROM bot_conversations WHERE bot_id=bots.id AND state='active' ORDER BY updated DESC,rowid DESC LIMIT 1) recentAt,
     (SELECT avatar FROM bot_avatars WHERE bot_id=bots.id) avatar,
+    (SELECT follow FROM group_participation WHERE bot_id=bots.id) follow,
+    (SELECT topics<>'[]' FROM group_participation WHERE bot_id=bots.id) volunteers,
     coalesce(l.daily_runs,0) dailyRuns,coalesce(l.daily_tokens,0) dailyTokens,EXISTS(SELECT 1 FROM routing_bots WHERE bot_id=bots.id) automatic FROM bots LEFT JOIN bot_limits l ON l.bot_id=id WHERE id NOT IN (SELECT bot_id FROM main_bot) ORDER BY bots.rowid`,
     )
     .map((b) => ({
@@ -24,6 +27,8 @@ export function listBots(db: Store) {
       name: b.name,
       avatar: b.avatar ?? undefined,
       automatic: !!b.automatic,
+      follow: !!b.follow,
+      volunteers: !!b.volunteers,
     }));
 }
 
@@ -168,6 +173,7 @@ export function saveBot(db: Store, body: unknown, id?: string) {
       id,
     );
   }
+  saveParticipation(db,id,profile);
   saveCapabilities(db,id,profile);
   saveLimits(db, id, dailyRuns, dailyTokens);
   db.run(
@@ -227,6 +233,7 @@ export function botDetail(
   const note = db.one("SELECT note,version FROM bot_private_notes WHERE bot_id=?",id);
   return {
     ...bot,
+    ...participation(db,id),
     privateNote: note?.note ?? "",
     noteVersion: note?.version ?? 0,
     ...capabilityView(db,id),

@@ -1,5 +1,5 @@
 import { summaryOffset } from "./team-summary.ts";
-import { ChatDetails } from "./ChatDetails.tsx";
+import { ChatDetails, participationLabel } from "./ChatDetails.tsx";
 import { draftKey, saveDraft } from "./ChatDrafts.tsx";
 import React, { useEffect, useRef, useState } from "react";
 import { ArrowUp, Plus, UsersRound, Settings2, AtSign } from "lucide-react";
@@ -88,9 +88,7 @@ export function GroupEditor({
                   {b.avatar} {b.name}
                 </span>
                 <small>
-                  {b.automatic
-                    ? msg("Available for automatic assignment")
-                    : msg("Mention only")}
+                  {participationLabel(b)}
                 </small>
               </label>
             ))}
@@ -186,7 +184,7 @@ function Thread({
   }
   const link = "#groups/" + group.id + "/";
   const messageRoute = "groups/" + group.id + "/" + thread;
-  const hint = members.some((m) => m.automatic)
+  const hint = members.some(m=>m.volunteers||m.follow) ? msg("Use @ to choose a member. Opted-in Bots can also respond to keywords or follow-ups.") : members.some((m) => m.automatic)
     ? msg("Choose a member with @ or let Main Bot coordinate.")
     : msg("Use @ to choose who responds.");
   return (
@@ -285,11 +283,16 @@ function Thread({
                     <p className="bot-request"><RequestText text={m.content} /></p>
                   </div>
                   <div className="bot-reply-head" tabIndex={-1}>
-                    <strong>
+                    {m.reason && <small>{msg(({
+                      mention:"Mentioned directly", automatic:"Main Bot routing", topic:"Matched a group keyword",
+                      follow:"Authorized follow-up", ambiguous:"Multiple matches", quiet:"No matching member · no run",
+                      limit:"Daily limit reached · no run", busy:"Topic busy · no new run",
+                    } as const)[m.reason])}</small>}
+                    {(m.root || m.reply) && <strong>
                       {m.steps.length > 1
                         ? msg("Team progress")
                         : (m.steps[0]?.name ?? msg("Main Bot"))}
-                    </strong>
+                    </strong>}
                     {m.reply && <MessageActions route={messageRoute} row={m} part="reply" text={m.reply} />}
                     {m.root && (
                       <a href={"#goal/" + m.root}>{msg("View assignment")}</a>

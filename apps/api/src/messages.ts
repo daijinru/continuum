@@ -1,4 +1,6 @@
 export const chinese = {
+  "Several members matched. Who should take this? Use @ to choose one.": "多位成员匹配，请用 @ 指定一位来处理。",
+  "Group participation changed. Send the request again.": "群聊参与权限已变化，请重新发起请求。",
   "Tool changed. Review the current definition before granting access.": "工具已变更，请重新查看定义后授权。",
   "Keep credentials out of tools.": "工具定义不能包含凭据。",
   "Tool name already in use.": "工具名称已被占用。",
