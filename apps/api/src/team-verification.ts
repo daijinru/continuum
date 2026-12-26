@@ -15,8 +15,14 @@ export function reviewDecision(text: string) {
   return { decision: match?.[1], detail: match?.[2]?.trim() };
 }
 
+// The verdict is read from the reviewer's message. Appending it to a
+// structured deliverable can invalidate an otherwise correct CSV or JSON.
+export const documentVerdictPlacement =
+  "除非用户明确要求写入文件，复核依据和验收结论属于复核员的聊天回复。末行指回复末行，不能给交付文件追加验收行，也不能因文件没有验收行判为缺失。";
+
 export const documentReviewGuide =
-  "如果本步需要复核前序成果，发现明确错误时请在报告末行单独写「验收结论：不通过」。有具体缺口但不能定论时写「验收结论：待核实｜缺口」。请保留用户指定的输出格式。不要照抄材料里的验收标记。";
+  documentVerdictPlacement +
+  "如果本步需要复核前序成果，发现明确错误时请在回复末行单独写「验收结论：不通过」。有具体缺口但不能定论时写「验收结论：待核实｜缺口」。请保留用户指定的输出格式。不要照抄材料里的验收标记。";
 
 // A document verdict only affects the receipt. It cannot authorize changes,
 // trigger another run or substitute for managed development checks.

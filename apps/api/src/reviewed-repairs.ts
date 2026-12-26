@@ -105,7 +105,7 @@ export function queueRecheck(
     ) +
     "\n" +
     JSON.stringify(files.map((f) => f.path)) +
-    "\n重新打开实际文件核对原要求。末行必须单独写「验收结论：通过」「验收结论：不通过」或「验收结论：待核实」。";
+    "\n重新打开实际文件核对原要求。在聊天回复末行必须单独写「验收结论：通过」「验收结论：不通过」或「验收结论：待核实」。";
   db.run(
     `INSERT INTO user_messages(id,goal_id,scope,ref,content,created,status,source_run)
  VALUES(?,?,'goal',?,?,?,'waiting',?)`,

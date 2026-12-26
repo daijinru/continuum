@@ -62,7 +62,7 @@ SQLite 由本机 API 单实例持有写连接。改执行链路时，核对同�
 
 [PowerPoint 选页](../apps/web/src/slide-text.ts)按演示文稿的内部引用确定页序，只读取选中页的文本框和表格。跳过标为隐藏的页与形状，不跟随备注和媒体链接。[浏览器测试](../tests/browser/office-materials.spec.ts)检查页序、无效引用，以及手机和桌面发送的实际文字。
 
-[文档复核](../apps/api/src/team-verification.ts)只影响交付状态。读取最后一轮实际工作中只读复核员报告的独立末行。忽略纯汇总和更早的草稿。开发验收、补证及等待答复各走原有判断流程。保留可下载的原件用于比对。[服务测试](../tests/bots.test.ts)覆盖复核结论，[浏览器测试](../tests/browser/task-documents.spec.ts)覆盖长报告。
+[文档复核](../apps/api/src/team-verification.ts)只影响交付状态。主 Bot 和复核员共用结论位置的规则，默认写在聊天回复。分工与原要求冲突时以原要求和用户明确补充为准。读取最后一轮实际工作中只读复核员报告的独立末行。忽略纯汇总和更早的草稿。开发验收、补证及等待答复各走原有判断流程。保留可下载的原件用于比对。[服务测试](../tests/bots.test.ts)覆盖复核结论，[浏览器测试](../tests/browser/task-documents.spec.ts)覆盖长报告。
 
 [成员交接](../apps/api/src/team-handoff.ts)在分派时整理完整报告。无法识别的回复保留为普通文本。所有字段均为成员提供的资料。
 
