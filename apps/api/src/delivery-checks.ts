@@ -196,8 +196,9 @@ export function checkDelivery(db: Store, origin: string) {
         };
       }
       if (!version) return { path, state: "unavailable" };
-      const format = deliveryFormat(root, path, bytes, version);
-      if (!format) return { path, state: "unavailable" };
+      const checked = deliveryFormat(root, path, bytes, version);
+      if (!checked) return { path, state: "unavailable" };
+      const format = checked === "schedule" ? "table" : checked;
       if (defective(format)) {
         gaps.push({ path, stamp: file.stamp, version, defect: format });
         return { path, bytes, format, state: "broken" };
@@ -217,6 +218,7 @@ export function checkDelivery(db: Store, origin: string) {
         format,
         state: "updated",
         ...(downloadable && { downloadable: true }),
+        ...(checked === "schedule" && { calendar: true }),
       };
     });
     if (!Array.isArray(baseline)) {

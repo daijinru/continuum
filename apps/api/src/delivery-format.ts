@@ -1,5 +1,6 @@
 import { openSync, constants, readSync, fstatSync, closeSync } from "node:fs";
 import { join, extname } from "node:path";
+import { scheduleColumns } from "../../../packages/contracts/src/schedule-table.ts";
 import { readTable } from "../../../packages/contracts/src/table-data.ts";
 import { usableText } from "../../../packages/contracts/src/assignment-documents.ts";
 import { fileVersion, inspectProduct } from "./work-products.ts";
@@ -19,7 +20,8 @@ export function defective(format: Format): format is Defect {
   );
 }
 
-function inspectText(ext: string, data: Buffer): Format {
+type Inspection = Format | "schedule";
+function inspectText(ext: string, data: Buffer): Inspection {
   let text: string;
   try {
     text = new TextDecoder("utf-8", { fatal: true }).decode(data);
@@ -36,8 +38,11 @@ function inspectText(ext: string, data: Buffer): Format {
       return "bad-json";
     }
   }
-  if (ext === ".csv" || ext === ".tsv")
-    return readTable(text, ext === ".csv" ? "," : "\t") ? "table" : "bad-table";
+  if (ext === ".csv" || ext === ".tsv") {
+    const rows = readTable(text, ext === ".csv" ? "," : "\t");
+    if (!rows) return "bad-table";
+    return scheduleColumns(rows[0]) ? "schedule" : "table";
+  }
   return "text";
 }
 
@@ -48,7 +53,7 @@ export function deliveryFormat(
   path: string,
   bytes: number,
   version: string,
-): Format | undefined {
+): Inspection | undefined {
   const ext = extname(path).toLowerCase();
   if (
     ![".json", ".csv", ".tsv", ".txt", ".md", ".markdown", ".log"].includes(

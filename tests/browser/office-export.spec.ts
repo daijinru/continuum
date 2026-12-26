@@ -67,6 +67,62 @@ async function deliver(
   }
 }
 
+test("calendar preview and local import file keep the submitted offsets", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 760 });
+  const source =
+    'title,start,end,location,description\n会前准备,2027-01-01T23:40+08:00,2027-01-02T00:15+08:00,"房间, B",仅供测试';
+  await deliver(page, "meet.csv", source, async (file) => {
+    const open = page.getByRole("button", { name: "将 meet.csv 另存为日历" });
+    await open.click();
+    const dialog = page.getByRole("dialog", { name: "预览日程" });
+    await expect(dialog).toContainText("2027-01-02 00:15 UTC+08:00");
+    await expect(dialog).toContainText("房间, B");
+    await expect(dialog).toContainText("仅供测试");
+    expect(await dialog.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(
+      true,
+    );
+    const save = dialog.getByRole("button", { name: "下载 .ics" });
+    await dialog.getByRole("button", { name: "取消" }).click();
+    await open.click();
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      save.click(),
+    ]);
+    expect(download.suggestedFilename()).toBe("meet.ics");
+    const text = readFileSync(await download.path(), "utf8");
+    expect(text).toContain(
+      "DTSTART:20270101T154000Z\r\nDTEND:20270101T161500Z",
+    );
+    expect(text).toContain("LOCATION:房间\\, B");
+    expect(readFileSync(file, "utf8")).toBe(source);
+    await open.click();
+    writeFileSync(file, source + "changed");
+    await save.click();
+    await expect(dialog.getByRole("alert")).toBeVisible();
+  });
+});
+test("calendar preview points to the first row without an offset", async ({
+  page,
+}) => {
+  await deliver(
+    page,
+    "dates.tsv",
+    "标题\t开始\t结束\n例会\t2027-02-12T10:00\t2027-02-12T11:00Z",
+    async () => {
+      await page
+        .getByRole("button", { name: "将 dates.tsv 另存为日历" })
+        .click();
+      const dialog = page.getByRole("dialog", { name: "预览日程" });
+      await expect(dialog.getByRole("alert")).toContainText("第 2 行");
+      await expect(
+        dialog.getByRole("button", { name: "下载 .ics" }),
+      ).toBeDisabled();
+    },
+  );
+});
+
 for (const width of [1280, 375])
   test(
     "save and reopen checked Excel data at " + width + "px",

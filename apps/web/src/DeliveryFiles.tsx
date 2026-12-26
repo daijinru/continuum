@@ -14,6 +14,7 @@ import type { DeliveryCheck, FileRevision } from "../../../packages/contracts/sr
 import { msg, locale } from "./i18n.ts";
 import { Action, api } from "./lib.tsx";
 import { PowerPointExport } from "./PowerPointExport.tsx";
+import { CalendarExport } from "./CalendarExport.tsx";
 import { ExcelExport } from "./ExcelExport.tsx";
 import { saveWord } from "./word-export.ts";
 import { saveCopy } from "./save-copy.ts";
@@ -136,6 +137,9 @@ export function DeliveryFiles({
                   <Download size={14} aria-hidden="true" />
                   {msg("Download")}
                 </Action>
+              )}
+              {f.downloadable && f.calendar && ok && !needsReview && (
+                <CalendarExport name={name} read={() => checkedCopy(id, index)} />
               )}
               {f.downloadable && f.format === "table" && (
                 <ExcelExport name={name} read={() => checkedCopy(id, index)} />
