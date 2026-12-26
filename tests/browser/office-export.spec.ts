@@ -49,13 +49,11 @@ async function deliver(
     await page
       .getByRole("textbox", { name: "发到主对话" })
       .fill("根据资料汇总\n交付文件：" + filename);
-    await page
-      .getByLabel("选择任务文件")
-      .setInputFiles({
-        name: "资料.txt",
-        mimeType: "text/plain",
-        buffer: Buffer.from("区域工作记录"),
-      });
+    await page.getByLabel("选择任务文件").setInputFiles({
+      name: "资料.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("区域工作记录"),
+    });
     await page.getByRole("button", { name: "发送", exact: true }).click();
     await expect
       .poll(() => db.all("SELECT * FROM assignment_documents").length)
@@ -130,3 +128,108 @@ for (const width of [1280, 375])
       });
     },
   );
+
+for (const width of [1280, 375])
+  test(
+    "download and reopen a Word report at " + width + "px",
+    async ({ page }, info) => {
+      const markdown = width === 1280;
+      const name = markdown ? "区域周报.markdown" : "会议记录.txt";
+      const input = markdown
+        ? [
+            "# 区域订单周报",
+            "",
+            "本周 **净数量 70.5**，已计入西南退货。运营 &amp; 财务请在周五前复核。",
+            "",
+            "## 各地明细",
+            "",
+            "| 地区 | 数量 | 处理意见 |",
+            "| --- | ---: | --- |",
+            "| 华东 | 42 | 核对订单 007 |",
+            "| 华北 | 31 | 客户已确认 |",
+            "| 西南 | -2.5 | 核对退货凭证 |",
+            "",
+            "## 下周安排",
+            "",
+            "1. 核对 [订单清单](https://example.invalid/orders)。",
+            "2. 联系 Zürich 团队。",
+            "   - 周三回收意见。",
+            "   - 周五更新 ![区域汇总图](https://example.invalid/chart.png)。",
+          ].join("\n")
+        : "# 会议记录\r\n\r\n*按原文保留*\t<本周> & 下一步\n时间 09:00";
+      let fetched = false;
+      await page.route("https://example.invalid/**", (route) => {
+        fetched = true;
+        return route.abort();
+      });
+      await page.setViewportSize({ width, height: 875 });
+      await deliver(page, name, input, async (file) => {
+        const button = page.getByRole("button", {
+          name: "将 " + name + " 另存为 Word",
+        });
+        await expect(button).toBeVisible();
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+        ).toBeLessThanOrEqual(width);
+        const pending = page.waitForEvent("download", { timeout: 8000 });
+        await button.click();
+        const download = await pending;
+        expect(download.suggestedFilename()).toBe(
+          markdown ? "区域周报.docx" : "会议记录.docx",
+        );
+        const path = info.outputPath("report-" + width + ".docx");
+        await download.saveAs(path);
+        const body = await exportedXml(path, "word/document.xml");
+        expect(body).toContain("&amp;");
+        expect(body).not.toContain("example.invalid");
+        expect(
+          await exportedXml(path, "word/_rels/document.xml.rels"),
+        ).not.toContain("External");
+        if (markdown) {
+          expect(body).toContain('w:val="Heading1"');
+          expect(body).toContain("<w:tbl>");
+          expect(body).toContain("区域汇总图");
+          expect(body).toContain("运营 &amp; 财务");
+          expect(body).toContain("2. ");
+          expect(body).toContain("• ");
+          expect(body).toContain("Zürich");
+        } else {
+          expect(body).toContain("# 会议记录");
+          expect(body).toContain("*按原文保留*");
+          expect(body).toContain("<w:tab/>");
+          expect(body).toContain("&lt;本周&gt;");
+          expect(body).not.toContain("Heading1");
+        }
+        expect(fetched).toBe(false);
+        expect(readFileSync(file, "utf8")).toBe(input);
+        await page.getByLabel("选择任务文件").setInputFiles(path);
+        const preview = page.getByRole("dialog", { name: "预览任务资料" });
+        await expect(preview).toContainText(
+          markdown ? "区域订单周报" : "# 会议记录",
+        );
+        await expect(preview).toContainText(markdown ? "-2.5" : "时间 09:00");
+        await page.screenshot({
+          path: info.outputPath("word-" + width + ".png"),
+        });
+        await page.keyboard.press("Escape");
+        writeFileSync(file, "changed after delivery");
+        await button.click();
+        await expect(page.getByText(/文件已变更/)).toBeVisible();
+      });
+    },
+  );
+test("limits wide Markdown tables without taking away the original", async ({
+  page,
+}) => {
+  const row = (cell: string) => Array(64).fill(cell).join("|");
+  await deliver(page, "多列.md", row("内容") + "\n" + row("---"), async () => {
+    await page.getByRole("button", { name: "将 多列.md 另存为 Word" }).click();
+    await expect(page.getByText(/无法生成 Word 文档/)).toBeVisible();
+    const pending = page.waitForEvent("download");
+    await page
+      .locator(".delivery-download")
+      .filter({ hasText: "下载" })
+      .click();
+    expect((await pending).suggestedFilename()).toBe("多列.md");
+  });
+});

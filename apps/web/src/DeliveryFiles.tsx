@@ -1,11 +1,18 @@
 import React from "react";
 import { AddToDraft, maxSourceBytes } from "./AssignmentDocuments.tsx";
 import { supportedDocument } from "../../../packages/contracts/src/assignment-documents.ts";
-import { CircleCheck, CircleAlert, Download, Paperclip } from "lucide-react";
+import {
+  CircleCheck,
+  CircleAlert,
+  Download,
+  FileText,
+  Paperclip,
+} from "lucide-react";
 import type { DeliveryCheck } from "../../../packages/contracts/src/outputs.ts";
 import { msg, locale } from "./i18n.ts";
 import { Action, api } from "./lib.tsx";
 import { ExcelExport } from "./ExcelExport.tsx";
+import { saveWord } from "./word-export.ts";
 import { saveCopy } from "./save-copy.ts";
 import { Markdown } from "./Markdown.tsx";
 import "./delivery-files.css";
@@ -79,6 +86,20 @@ export function DeliveryFiles({
               {f.downloadable && f.format === "table" && (
                 <ExcelExport name={name} read={() => checkedCopy(id, index)} />
               )}
+              {f.downloadable &&
+                f.format === "text" &&
+                /\.(?:md|markdown|txt)$/i.test(name) && (
+                  <Action
+                    className="delivery-download"
+                    label={msg("Save {0} as Word", name)}
+                    run={async () =>
+                      saveWord(name, await checkedCopy(id, index))
+                    }
+                  >
+                    <FileText size={14} aria-hidden="true" />
+                    Word
+                  </Action>
+                )}
               {add &&
               f.downloadable &&
               f.bytes &&

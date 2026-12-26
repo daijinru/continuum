@@ -1,5 +1,7 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "Save {0} as Word": "将 {0} 另存为 Word",
+  "Could not create a Word document. Download the original or simplify the report.": "无法生成 Word 文档，请下载原文件或简化报告。",
   "This table exceeds the Excel export limits. Download the original instead.": "这张表超出 Excel 导出限制，请下载原文件。",
   "Save {0} as Excel": "将 {0} 另存为 Excel",
   "Save as Excel": "另存为 Excel",
