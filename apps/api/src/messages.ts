@@ -1,4 +1,8 @@
 export const chinese = {
+  "Write non-blank text.": "请写入非空白的正文。",
+  "Fix the JSON syntax.": "请修复 JSON 语法。",
+  "Check quoting and make the column counts consistent.": "请检查引号，并确保各行列数一致。",
+  "Write readable UTF-8 text.": "请用 UTF-8 编码写入可读文字。",
   "This file has changed or is no longer available. Check the latest delivery.": "文件已变更或无法访问，请核对最新的交付结果。",
   "A shared task folder requires a team without configured folders.": "共用任务目录仅适用于未绑定目录的团队。请先核对成员的目录设置。",
   "This team has a new folder for this assignment only.": "已为本次委托新建团队共用目录。",

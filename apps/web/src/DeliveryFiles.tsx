@@ -8,12 +8,23 @@ import { Action, api } from "./lib.tsx";
 import { Markdown } from "./Markdown.tsx";
 import "./delivery-files.css";
 const labels = {
+  broken: "Check the file content",
   updated: "New or modified",
   unchanged: "Unchanged since start",
   empty: "Empty file",
   unavailable: "Missing or inaccessible",
   invalid: "Check the project-relative path and access",
   limit: "Only the first eight requested files were checked",
+} as const;
+const formats = {
+  metadata: "Metadata only",
+  text: "Readable text",
+  json: "Valid JSON syntax",
+  table: "Consistent columns",
+  blank: "Blank text",
+  "bad-text": "Unreadable UTF-8 text",
+  "bad-json": "Invalid JSON syntax",
+  "bad-table": "Check the quotes and column counts",
 } as const;
 const checkedCopy = (id: string, index: number): Promise<Blob> =>
   api("/conversation/messages/" + id + "/download-file", { index });
@@ -57,7 +68,9 @@ export function DeliveryFiles({
             )}
             <div className="file-result">
               <small>
-                {msg(labels[f.state])}
+                {f.state !== "broken" && msg(labels[f.state])}
+                {f.format &&
+                  (f.state === "broken" ? "" : " · ") + msg(formats[f.format])}
                 {f.bytes !== undefined &&
                   " · " + f.bytes.toLocaleString(locale()) + " B"}
               </small>
@@ -91,7 +104,7 @@ export function DeliveryFiles({
       })}
       <small>
         {msg(
-          "Checked paths and file metadata at delivery. Review the content separately.",
+          "Checks reflect the files at delivery. Review the results for accuracy.",
         )}
       </small>
       {!ok && (

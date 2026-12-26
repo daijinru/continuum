@@ -148,3 +148,70 @@ for (const width of [1280, 375])
       }
     },
   );
+
+test("a malformed JSON output has a repair action and no download until it parses", async ({
+  page,
+}, info) => {
+  const home = mkdtempSync(join(tmpdir(), "ct-output-"));
+  const { app, db, s, worker } = await createServer({
+    home,
+    worker: false,
+    seed: false,
+    webDist: fileURLToPath(new URL("../../apps/web/dist/", import.meta.url)),
+  });
+  let runs = 0;
+  s.adapters.codex.start = async (c) => {
+    c.reference(c.thread || crypto.randomUUID(), c.id);
+    c.emit({ type: "run.started", key: "start", title: "开始" });
+    runs++;
+    writeFileSync(
+      join(c.workspace, "schedule.json"),
+      runs === 1 ? '{"PRIVATE_FIELD":' : '{"time":"09:00","room":3}',
+    );
+    c.emit({ type: "agent.message", key: "reply", title: "排期已导出" });
+    c.emit({ type: "run.completed", key: "done", title: "完成" });
+  };
+  try {
+    const url = await app.listen({ host: "127.0.0.1", port: 0 });
+    await page.setViewportSize({ width: 375, height: 880 });
+    await page.goto(url + "/#chat");
+    await page
+      .getByRole("textbox", { name: "发到主对话" })
+      .fill("提取时间地点\n交付文件：schedule.json");
+    await page
+      .getByLabel("选择任务文件")
+      .setInputFiles({
+        name: "安排.txt",
+        mimeType: "text/plain",
+        buffer: Buffer.from("九点，三号会议室"),
+      });
+    await page.getByRole("button", { name: "发送", exact: true }).click();
+    await expect
+      .poll(() => db.all("SELECT * FROM assignment_documents").length)
+      .toBe(1);
+    await worker.tick();
+    await page.reload();
+    const check = page.getByRole("region", { name: "交付文件核查" });
+    await expect(check).toContainText("JSON 语法有误");
+    await expect(
+      check.getByRole("button", { name: /下载|加入草稿/ }),
+    ).toHaveCount(0);
+    await expect(page.getByText(/PRIVATE_FIELD/)).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath("bad-json.png") });
+    await check
+      .getByRole("button", { name: "请原 Bot 补交未完成的文件" })
+      .click();
+    await expect(check).toContainText("已请求补交");
+    await worker.tick();
+    await page.reload();
+    await expect(check).toHaveCount(2);
+    await expect(check.last()).toContainText("JSON 语法正确");
+    await expect(
+      check.last().getByRole("button", { name: /下载/ }),
+    ).toBeVisible();
+    expect(runs).toBe(2);
+  } finally {
+    await app.close();
+    rmSync(home, { recursive: true, force: true });
+  }
+});

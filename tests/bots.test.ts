@@ -150,6 +150,88 @@ test("Main Bot checks new, empty, unchanged, missing and unsafe files against a 
   assert.throws(() => messageFile(f.api.db, item.id, "summary.md"));
 });
 
+test("format checks flag unusable data without copying it, persist across restarts and repair only the failures", async (t) => {
+  const f = await fixture(t);
+  const files = [
+    "broken.json",
+    "bad.csv",
+    "spaces.md",
+    "binary.txt",
+    "ok.tsv",
+    "ok.json",
+    "large.txt",
+    "uncharted.pdf",
+  ];
+  await f.request("/conversation/messages", {
+    key: uid(),
+    text: "汇总并导出\n" + files.map((p) => "交付文件：" + p).join("\n"),
+    documents: [{ name: "a.txt", text: "test" }],
+  });
+  await f.api.worker.tick();
+  const c = f.runs[0];
+  const contents = [
+    '{"PRIVATE_DATA":',
+    "x,y\n1,2,3",
+    "\u200b \t\n",
+    Buffer.from([255, 128, 127]),
+    'A\tB\r\n"hello\nworld"\t42',
+    '\ufeff{"value":"订单"}',
+    "a".repeat(256 * 1024 + 1),
+    "%PDF",
+  ];
+  files.forEach((p, i) => writeFileSync(join(c.workspace, p), contents[i]));
+  finish(c, "所有文件都完成了");
+  await f.restart();
+  const row = (await f.request("/conversation")).find(
+    (r: { origin: string }) => r.origin === "run:" + c.id,
+  );
+  assert.equal(row.kind, "problem");
+  assert.deepEqual(
+    row.fileChecks.map((v: { format: string }) => v.format),
+    [
+      "bad-json",
+      "bad-table",
+      "blank",
+      "bad-text",
+      "table",
+      "json",
+      "metadata",
+      "metadata",
+    ],
+  );
+  assert.ok(
+    row.fileChecks
+      .slice(0, 4)
+      .every(
+        (v: { state: string; downloadable?: boolean }) =>
+          v.state === "broken" && !v.downloadable,
+      ),
+  );
+  assert.doesNotMatch(JSON.stringify(row), /PRIVATE_DATA/);
+  await f.request(repairPath(row.id), {});
+  await f.api.worker.tick();
+  const follow = f.runs[1];
+  const sent = f.api.db.must(
+    "SELECT content FROM user_messages WHERE id=?",
+    f.api.s.run(follow.id).key,
+  ).content;
+  assert.doesNotMatch(sent, /ok.tsv|PRIVATE_DATA|large.txt/);
+  assert.match(sent, /JSON/);
+  assert.match(sent, /列数/);
+  ["{}", "x,y\n1,2", "事项", "正常"].forEach((body, i) =>
+    writeFileSync(join(c.workspace, files[i]), body),
+  );
+  finish(follow);
+  const result = (await f.request("/conversation")).find(
+    (r: { origin: string }) => r.origin === "run:" + follow.id,
+  );
+  assert.equal(result.kind, "result");
+  assert.equal(result.fileChecks.length, 4);
+  assert.ok(
+    result.fileChecks.every((v: { state: string }) => v.state === "updated"),
+  );
+});
+
 test("a receipt downloads only its checked file versions with a live project grant", async (t) => {
   const f = await fixture(t);
   const root = realpathSync(mkdtempSync(join(f.api.db.home, "export-")));
@@ -471,7 +553,7 @@ test("team delivery checks start before the writer, stay bound to the project an
   );
   assert.equal(receipt.kind, "result");
   assert.deepEqual(receipt.fileChecks, [
-    { path: "sales.csv", bytes: 8, state: "updated", downloadable:true },
+    { path: "sales.csv", bytes: 8, state: "updated", downloadable:true, format:"table" },
   ]);
   assert.equal(
     messageFile(f.api.db, receipt.id, "sales.csv"),

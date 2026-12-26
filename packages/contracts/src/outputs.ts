@@ -165,7 +165,8 @@ export type ProjectMemoryDetail = z.infer<typeof projectMemoryDetail>;
 const deliveryFile = z.object({
   path: str,
   downloadable: z.boolean().optional(),
-  state: z.enum(["updated", "unchanged", "empty", "unavailable", "invalid", "limit"]),
+  state: z.enum(["updated", "unchanged", "empty", "unavailable", "invalid", "limit", "broken"]),
+  format: z.enum(["metadata", "text", "json", "table", "bad-json", "bad-table", "bad-text", "blank"]).optional(),
   bytes: z.number().nonnegative().optional(),
 });
 export type DeliveryCheck = z.infer<typeof deliveryFile>;
