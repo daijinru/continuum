@@ -1,5 +1,8 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "Request missing or incomplete files": "请原 Bot 补交未完成的文件",
+  "Repair requested. See the follow-up for the latest result.": "已请求补交，最新结果见后续回复。",
+  "Check the paths and access, then tell the responsible Bot what is missing.": "请核对路径与权限，指定负责的 Bot 补交缺少的文件。",
   "Let Main Bot assemble a team for these files": "让主 Bot 为这些文件组队",
   "Team settings changed or this task cannot use automatic teams. Clear the selection to continue.": "成员已变更，或当前任务不支持自动组队。请先取消勾选。",
   "Selected members can read the file text. Eligible Bots: {0}": "入选成员会收到文件正文。候选成员为 {0}。",

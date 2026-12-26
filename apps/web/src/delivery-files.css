@@ -19,5 +19,7 @@
 }
 .delivery-file + .delivery-file { border-top: 1px solid var(--line); }
 .delivery-file p { margin: 0; }
+.delivery-repair { margin-top: 8px; }
+.delivery-repair button { white-space: normal; max-width: 100%; }
 .delivery-file > * { min-width: 0; }
 .delivery-files small { color: var(--muted); font-size: 12px; }

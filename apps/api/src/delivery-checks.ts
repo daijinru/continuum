@@ -1,3 +1,4 @@
+import { offerRepair } from "./delivery-repair.ts";
 import type { DeliveryCheck } from "../../../packages/contracts/src/outputs.ts";
 import { isAbsolute } from "node:path";
 import { maskSecrets } from "../../../packages/agent-core/src/index.ts";
@@ -66,8 +67,13 @@ export function captureDelivery(db: Store, run: Row, request: string) {
  WHERE t.dispatch_key=? AND m.role='user' ORDER BY m.seq LIMIT 1`,
     run.key,
   );
+  const repair = db.one(
+    "SELECT gaps FROM file_repairs WHERE message=?",
+    run.key,
+  );
   if (
     !team &&
+    !repair &&
     !db.one(
       "SELECT 1 FROM main_tasks WHERE goal_id=? AND mode='work'",
       run.goal_id,
@@ -77,7 +83,9 @@ export function captureDelivery(db: Store, run: Row, request: string) {
   const origin = team ? "plan:" + team.root : "run:" + run.id;
   if (team && db.one("SELECT 1 FROM delivery_checks WHERE origin=?", origin))
     return;
-  const names = requestedOutputs(team?.body ?? request);
+  const names: string[] = repair
+    ? JSON.parse(repair.gaps).map((gap: Target) => gap.path)
+    : requestedOutputs(team?.body ?? request);
   if (!names.length) {
     // A reply to an outstanding worker question continues the original
     // delivery. A separate follow-up or a different project does not.
@@ -130,11 +138,18 @@ export function checkDelivery(db: Store, origin: string) {
   else {
     const root = deliveryWorkspace(db, input.run_id);
     const targets: Target[] = JSON.parse(input.baseline);
+    const gaps: { path: string; stamp: string }[] = [];
     checks = targets.map(({ path, stamp, invalid }, i): DeliveryCheck => {
       if (i === 8) return { path: "", state: "limit" };
       if (invalid) return { path, state: "invalid" };
       if (!root || !stamp) return { path, state: "unavailable" };
       const file = inspectProduct(root, path, true);
+      if (
+        "stamp" in file &&
+        file.stamp &&
+        (file.state !== "available" || file.stamp === stamp)
+      )
+        gaps.push({ path, stamp: file.stamp });
       if (file.state === "unavailable") return { path, state: "unavailable" };
       return {
         path,
@@ -152,6 +167,12 @@ export function checkDelivery(db: Store, origin: string) {
       JSON.stringify(checks),
       origin,
     );
+    if (
+      root &&
+      gaps.length &&
+      gaps.length === checks.filter((c) => c.state !== "updated").length
+    )
+      offerRepair(db, origin, input.run_id, root, gaps);
   }
   return { checks, missing: checks.some((c) => c.state !== "updated") };
 }

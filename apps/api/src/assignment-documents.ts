@@ -51,11 +51,12 @@ export function documentInstruction(db: Store, goal: string, key: string) {
   const rows = db.all(
     `SELECT payload FROM assignment_documents
  WHERE (initial=1 AND goal_id=coalesce((SELECT root FROM bot_tasks WHERE goal_id=?),?))
- OR (initial=0 AND goal_id=? AND message_id=?)
+ OR (initial=0 AND goal_id=? AND message_id=coalesce((SELECT material FROM file_repairs WHERE message=?),?))
  ORDER BY initial DESC`,
     goal,
     goal,
     goal,
+    key,
     key,
   );
   if (!rows.length) return "";
