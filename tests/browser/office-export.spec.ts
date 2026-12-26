@@ -132,6 +132,79 @@ for (const width of [1280, 375])
 
 for (const width of [375, 1280])
   test(
+    "share matching rows with only the chosen columns at " + width + "px",
+    async ({ page }) => {
+      const separator = width === 375 ? "\t" : ",";
+      const ext = separator === "," ? "csv" : "tsv";
+      const file = "ledger." + ext;
+      const rows = [
+        ["ref", "team", "note", "note"],
+        ["001", "B", "OMIT", "wrong team"],
+        ...Array.from({ length: 14 }, (_, i) => [
+          String(i).padStart(3, "0"),
+          "A",
+          "PRIVATE",
+          i ? "ok" : 'A,\t"B"\nnext',
+        ]),
+      ];
+      const source = writeTable(rows, separator);
+      await page.setViewportSize({ width, height: 750 });
+      await deliver(page, file, source, async (path) => {
+        const open = page.getByRole("button", { name: "查看并筛选 " + file });
+        await open.click();
+        const dialog = page.getByRole("dialog", { name: "查看表格" });
+        await dialog.getByLabel("筛选列").selectOption("1");
+        await dialog.getByLabel("查找表格内容").fill("A");
+        await dialog.getByLabel("匹配整个单元格").check();
+        await dialog.getByText("选择交接列 · 已选 4 / 4 列").click();
+        const add = dialog.getByRole("button", { name: "将这 14 行加入草稿" });
+        await dialog.getByRole("button", { name: "清空选择" }).click();
+        await expect(add).toBeDisabled();
+        await expect(dialog.getByRole("table")).toHaveCount(0);
+        await dialog.getByRole("button", { name: "全选", exact: true }).click();
+        await expect(dialog.getByRole("columnheader")).toHaveCount(4);
+        await dialog.getByRole("button", { name: "清空选择" }).click();
+        await dialog.getByRole("checkbox", { name: "4 · note" }).check();
+        await dialog.getByRole("checkbox", { name: "1 · ref" }).check();
+        await expect(dialog.getByRole("columnheader")).toHaveText([
+          "ref",
+          "note",
+        ]);
+        await expect(dialog.getByRole("table")).not.toContainText("PRIVATE");
+        await expect(dialog.getByRole("table")).not.toContainText("wrong team");
+        expect(
+          await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth),
+        ).toBe(true);
+        await dialog.getByRole("button", { name: "下一页" }).click();
+        await expect(dialog.getByRole("cell", { name: "013" })).toBeVisible();
+        await add.click();
+        await expect(dialog).toHaveCount(0);
+        expect(
+          await page.evaluate(() =>
+            JSON.parse(sessionStorage.getItem("main-draft-documents") || "[]"),
+          ),
+        ).toEqual([
+          {
+            name: "ledger-filtered." + ext,
+            text: writeTable(
+              [rows[0], ...rows.slice(2)].map((r) => [r[0], r[3]]),
+              separator,
+            ),
+          },
+        ]);
+        expect(readFileSync(path, "utf8")).toBe(source);
+        await open.click();
+        await dialog.getByText("选择交接列 · 已选 4 / 4 列").click();
+        await dialog.getByRole("checkbox", { name: "3 · note" }).uncheck();
+        writeFileSync(path, source + "changed");
+        await dialog.getByRole("button", { name: /加入草稿/ }).click();
+        await expect(dialog.getByRole("alert")).toContainText("文件已变更");
+      });
+    },
+  );
+
+for (const width of [375, 1280])
+  test(
     "chart every filtered row, including negative and zero values at " +
       width +
       "px",

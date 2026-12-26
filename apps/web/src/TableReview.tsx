@@ -81,6 +81,10 @@ function Rows({
     return () => el.close();
   }, []);
   const [header, ...body] = rows;
+  const [included, choose] = useState(() => header.map(() => true));
+  const columns = header.map((_, i) => i).filter((i) => included[i]);
+  // Filters may depend on fields the next team should never receive.
+  // Project only after matching, and use this same view for export.
   const needle = query.toLowerCase();
   const matches = body.filter(
     (row) =>
@@ -93,13 +97,18 @@ function Rows({
             : value.toLowerCase().includes(needle)),
       ),
   );
+  const selectCells = (row: string[]) => columns.map((i) => row[i]);
+  const selectedHeader = selectCells(header);
+  const visible = matches.map(selectCells);
   const start = page * pageSize;
-  const pageRows = matches.slice(start, start + pageSize);
+  const pageRows = visible.slice(start, start + pageSize);
   const target = name.replace(/\.(csv|tsv)$/i, "-filtered.$1");
-  const selection = new Blob([writeTable([header, ...matches], separator)]);
+  const selection = new Blob([
+    writeTable([selectedHeader, ...visible], separator),
+  ]);
   const tooBig = selection.size > documentBytes;
   const save = async () => {
-    if (!add) return;
+    if (!add || !columns.length || !matches.length || tooBig) return;
     busy(true);
     fail("");
     try {
@@ -126,7 +135,7 @@ function Rows({
       <header>
         <Table2 size={18} aria-hidden="true" />
         <strong>{name}</strong>
-        {header.length >= 2 && (
+        {columns.length >= 2 && (
           <button
             type="button"
             disabled={saving}
@@ -198,35 +207,89 @@ function Rows({
           read={read}
           saving={saving}
           busy={busy}
-          header={header}
-          rows={matches}
+          header={selectedHeader}
+          rows={visible}
           total={body.length}
         />
       ) : (
         <>
-          <div key={page} className="sample-grid" tabIndex={0}>
-            <table>
-              <thead>
-                <tr>
-                  {header.map((h, i) => (
-                    <th key={i} scope="col">
-                      {h}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {pageRows.map((row, i) => (
-                  <tr key={i}>
-                    {row.map((v, j) => (
-                      <td key={j}>{v}</td>
+          {add && header.length > 1 && (
+            <details className="handoff-columns">
+              <summary>
+                {msg(
+                  "Choose columns · {0} of {1} selected",
+                  columns.length,
+                  header.length,
+                )}
+              </summary>
+              <fieldset disabled={saving}>
+                <legend>{msg("Columns for the draft and chart")}</legend>
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => choose(header.map(() => true))}
+                  >
+                    {msg("Select all")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => choose(header.map(() => false))}
+                  >
+                    {msg("Clear selection")}
+                  </button>
+                </div>
+                {header.map((h, i) => (
+                  <label key={i}>
+                    <input
+                      type="checkbox"
+                      checked={included[i]}
+                      onChange={() =>
+                        choose((prev) =>
+                          prev.map((checked, j) =>
+                            j === i ? !checked : checked,
+                          ),
+                        )
+                      }
+                    />
+                    <span>
+                      {i + 1} · {h}
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+            </details>
+          )}
+          {!columns.length ? (
+            <p>{msg("Select at least one column to continue.")}</p>
+          ) : (
+            <div
+              key={page + "-" + columns.join("-")}
+              className="sample-grid"
+              tabIndex={0}
+            >
+              <table>
+                <thead>
+                  <tr>
+                    {selectedHeader.map((h, i) => (
+                      <th key={i} scope="col">
+                        {h}
+                      </th>
                     ))}
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {matches.length > pageSize && (
+                </thead>
+                <tbody>
+                  {pageRows.map((row, i) => (
+                    <tr key={i}>
+                      {row.map((v, j) => (
+                        <td key={j}>{v}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {!!columns.length && matches.length > pageSize && (
             <div className="office-size">
               <button
                 type="button"
@@ -249,7 +312,7 @@ function Rows({
           )}
         </>
       )}
-      {add && !chart && !!matches.length && (
+      {add && !chart && !!columns.length && !!matches.length && (
         <p>
           {tooBig
             ? msg("Filter to 48 KB or less to add rows.")
@@ -269,7 +332,7 @@ function Rows({
             <button
               type="button"
               className="primary"
-              disabled={saving || !matches.length || tooBig}
+              disabled={saving || !columns.length || !matches.length || tooBig}
               onClick={save}
             >
               {msg("Add {0} rows to draft", matches.length)}
