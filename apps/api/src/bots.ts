@@ -278,30 +278,33 @@ export function messageBot(s: Service, id: string, body: unknown) {
         bot.revision,
       );
     }
-    const last = db.one(
-      "SELECT id,finished,thread_id FROM agent_runs WHERE goal_id=? ORDER BY rowid DESC LIMIT 1",
-      goal,
-    );
-    if (
-      (last && !last.finished) ||
-      db.one(
-        "SELECT 1 FROM user_messages WHERE goal_id=? AND status IN ('queued','dispatching')",
-        goal,
-      )
-    )
-      throw new Problem(say("Wait for the current Bot reply."), 409);
     db.run(
-      `INSERT INTO user_messages(id,goal_id,scope,ref,content,created,status,source_run)
-      VALUES(?,?,'goal',?,?,?,'queued',?)`,
+      `INSERT INTO user_messages(id,goal_id,scope,ref,content,created,status)
+      VALUES(?,?,'goal',?,?,?,'queued')`,
       key,
       goal,
       goal,
       redact(text),
       now(),
-      last?.thread_id ? last.id : null,
     );
     return key;
   });
+}
+
+export function withdrawMessage(db: Store, id: string, body: unknown) {
+  const { key, conversationId } = message.omit({ text: true }).parse(body);
+  const chat = conversation(db, id, conversationId);
+  const result = db.run(
+    `UPDATE user_messages SET status='withdrawn'
+     WHERE id=? AND status IN ('queued','withdrawn')
+       AND id IN (SELECT message_id FROM bot_chat_rows WHERE chat_id=?)
+       AND NOT EXISTS (SELECT 1 FROM agent_runs WHERE goal_id=user_messages.goal_id AND key=user_messages.id)`,
+    key,
+    chat.id,
+  );
+  if (!result.changes)
+    throw new Problem(say("Only queued messages can be withdrawn."), 409);
+  return key;
 }
 
 export function botInstruction(db: Store, goal: string) {

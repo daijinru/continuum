@@ -1472,6 +1472,51 @@ test("10,000 private turns page by stable position and sync only changed replies
   assert.equal((await delta(burst.version)).messages[0].content, "81");
 });
 
+test("private follow-ups wait in order, withdraw before claim and resume once after restart", async (t) => {
+  const f = await fixture(t);
+  const bot = await f.request("/bots", profile);
+  const base = "/bots/" + bot;
+  const url = base + "/messages";
+  const send = (text: string, key = uid()) => f.request(url, { key, text, conversationId: bot });
+  const cancel = (key: string, status = 200, conversationId = bot) =>
+    f.request(url + "/withdraw", { key, conversationId }, undefined, status);
+  const a = await send("A");
+  await f.api.worker.tick();
+  await cancel(a, 409);
+  const b = await send("B");
+  const c = await send("C");
+  const other = await f.request(base + "/conversations", {});
+  await cancel(c, 409, other);
+  await cancel(c);
+  await cancel(c);
+  await send("C", c);
+  await f.request(url, { key: uid(), text: "independent", conversationId: other });
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 2);
+  assert.match(f.runs[1].instruction, /independent/);
+  finish(f.runs[1]);
+  finish(f.runs[0]);
+  const thread = f.api.s.run(f.runs[0].id).thread_id;
+  await f.restart();
+  await send("B", b);
+  await f.api.worker.tick();
+  assert.equal(f.runs[2].thread, thread);
+  assert.match(f.runs[2].instruction, /\nB$/);
+  finish(f.runs[2]);
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 3);
+  assert.deepEqual((await f.request(base + "?conversationId=" + bot)).messages.map((m: {status: string}) => m.status),
+    ["succeeded", "succeeded", "withdrawn"]);
+  await send("D");
+  const e = await send("E");
+  await f.api.worker.tick();
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 4);
+  finish(f.runs[3]);
+  await f.api.worker.tick();
+  assert.equal(f.api.db.must("SELECT source_run FROM user_messages WHERE id=?", e).source_run, f.runs[3].id);
+});
+
 test("one Bot keeps independent conversations, profiles, usage and lifecycle across restarts", async (t) => {
   const f = await fixture(t);
   const bot = await f.request("/bots", profile);

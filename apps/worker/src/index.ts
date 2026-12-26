@@ -80,7 +80,12 @@ export class Worker {
         `SELECT m.* FROM user_messages m JOIN dispatchable_goals g ON g.id=m.goal_id WHERE m.status IN('queued','dispatching') AND NOT EXISTS (
             SELECT 1 FROM team_dispatch t WHERE t.goal_id=g.id AND t.dispatch_key<>m.id
             AND NOT EXISTS(SELECT 1 FROM main_messages WHERE origin='plan:'||t.root)
-          ) ORDER BY m.created LIMIT 20`,
+          ) AND (NOT EXISTS(SELECT 1 FROM bot_conversation_goals WHERE goal_id=m.goal_id)
+            OR (NOT EXISTS(SELECT 1 FROM user_messages earlier WHERE earlier.goal_id=m.goal_id
+                  AND earlier.status IN ('queued','dispatching') AND earlier.rowid<m.rowid)
+              AND NOT EXISTS(SELECT 1 FROM agent_runs live WHERE live.goal_id=m.goal_id
+                  AND live.finished IS NULL AND live.key<>m.id)))
+          ORDER BY m.created,m.rowid LIMIT 20`,
       )) {
         const previous = db.one(
           "SELECT * FROM agent_runs WHERE goal_id=? AND key=?",
@@ -118,8 +123,14 @@ export class Worker {
           }
         }
         // An earlier dispatch in this batch may have yielded while the user disabled the project.
+        // A follow-up may have been queued before its predecessor even started.
         const claimed = db.run(
-          `UPDATE user_messages SET status='dispatching' WHERE id=? AND status IN('queued','dispatching')
+          `UPDATE user_messages SET status='dispatching',
+           source_run=CASE WHEN goal_id IN (SELECT goal_id FROM bot_conversation_goals)
+             THEN (SELECT CASE WHEN thread_id IS NOT NULL THEN id END FROM agent_runs
+                   WHERE goal_id=user_messages.goal_id ORDER BY rowid DESC LIMIT 1)
+             ELSE source_run END
+           WHERE id=? AND status IN('queued','dispatching')
            AND goal_id IN (SELECT id FROM dispatchable_goals)`,
           msg.id,
         );
