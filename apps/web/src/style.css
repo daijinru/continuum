@@ -2297,6 +2297,10 @@ dialog::backdrop {
   font-size: 12px;
   color: var(--muted);
 }
+.file-team { display: grid; gap: 3px; margin: 6px 0; }
+.file-team label { display: flex; align-items: center; gap: 7px; font-size: 13px; }
+.file-team input { margin: 0; width: 15px; height: 15px; flex: none; accent-color: var(--accent); }
+.file-team small { color: var(--muted); overflow-wrap: anywhere; }
 .assignment-documents { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; min-width: 0; }
 .assignment-documents > span, .compose-tools .attach-documents {
   display: inline-flex; align-items: center; gap: 6px; max-width: 100%;
