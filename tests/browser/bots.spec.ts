@@ -19,6 +19,7 @@ test("create and reopen a Bot with its own CLI and notes", async ({ page }) => {
   await page.getByLabel("每日运行上限").fill("3");
   await page.getByLabel("每日 token 阈值").fill("5000");
   await page.getByLabel("专属记忆").fill("先给结论");
+  await page.getByLabel("仅私聊资料").fill("我的个人草稿");
   await page.getByRole("radio", { name: "Claude Code" }).check();
   await page.getByRole("button", { name: "创建 Bot" }).click();
   await expect(page.getByPlaceholder("发消息给 编辑")).toBeVisible();
@@ -32,6 +33,8 @@ test("create and reopen a Bot with its own CLI and notes", async ({ page }) => {
   await expect(page.getByLabel("每日运行上限")).toHaveValue("3");
   await expect(page.getByLabel("每日 token 阈值")).toHaveValue("5000");
   await expect(page.getByLabel("专属记忆")).toHaveValue("先给结论");
+  await expect(page.getByLabel("仅私聊资料")).toHaveValue("我的个人草稿");
+  await expect(page.getByText(/已有专属记忆用于私聊/)).toBeVisible();
   await expect(page.getByRole("radio", { name: "Claude Code" })).toBeChecked();
   await page.keyboard.press("Escape");
   await page.goto("/#chat");

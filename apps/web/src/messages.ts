@@ -1,5 +1,9 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "Existing Bot memory is shared across private chats, groups and assignments. Accepted assignments keep their copy.": "已有专属记忆用于私聊、群聊和委托。已接单的委托保留当时的副本。",
+  "Private Bot notes": "仅私聊资料",
+  "Used in all private topics of this Bot. Clear and save to remove. Editing either note starts fresh private sessions.": "仅用于该 Bot 的所有私聊话题。清空后保存即可删除。修改任一记忆后会重建私聊执行会话。",
+  "For this topic only, use Task record. Manage personal and project preferences in Settings. Keep secrets out of notes.": "本话题的要求请写入「任务记录」。个人和项目偏好在设置中管理。请勿填写密钥。",
   "Task record": "任务记录",
   "Task objective": "任务目标",
   "Confirmed requirements": "已确认要求",

@@ -65,6 +65,8 @@ export const botProfile = z
     automatic: z.boolean().default(false),
     role: z.string().trim().min(1).max(1000),
     memory: z.string().trim().max(4000).default(""),
+    privateNote: z.string().trim().max(4000).optional(),
+    noteVersion: z.number().int().nonnegative().optional(),
     provider: z.enum(["codex", "claude"]),
   })
   .strict();
@@ -77,7 +79,7 @@ export const unreadReply = z.object({
 });
 
 export const botSummary = botProfile
-  .omit({ memory: true, folders: true, skills:true, extensions:true, access:true, connectors:true, capabilityRevision:true })
+  .omit({ memory: true, privateNote:true, noteVersion:true, folders: true, skills:true, extensions:true, access:true, connectors:true, capabilityRevision:true })
   .extend({
     id: z.string().uuid(),
     revision: z.number().int(),
@@ -97,6 +99,8 @@ export const botDetail = botSummary.extend({
   ...capabilities.shape,
   conversation: botConversation,
   memory: z.string(),
+  privateNote: z.string().optional(),
+  noteVersion: z.number().int().optional(),
   folders: z.array(folder),
   todayRuns: z.number().int(),
   todayTokens: z.number().int().nullable(),

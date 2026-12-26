@@ -150,6 +150,7 @@ export class Store {
       "075_unread_replies.sql",
       "076_manual_unread.sql",
       "077_task_briefs.sql",
+      "078_private_notes.sql",
     ].entries()) {
       const version = index + 1;
       const migrated =
