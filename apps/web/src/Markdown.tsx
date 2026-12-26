@@ -2,10 +2,11 @@ import { msg } from "./i18n.ts";
 import React, { useMemo, useState } from "react";
 import { FileText } from "lucide-react";
 import { parseMessageFilePaths } from "../../../packages/contracts/src/parse-message-files.ts";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { FileSearchButton } from "./FileSearch.tsx";
+import { MarkdownTable } from "./MarkdownTable.tsx";
 import { ImagePreview } from "./ImagePreview.tsx";
 import { remarkImageLinks } from "../../../packages/contracts/src/markdown-image-links.ts";
 import { remarkMessageFiles } from "../../../packages/contracts/src/message-files.ts";
@@ -25,6 +26,17 @@ export function Markdown({
   linkImages?: boolean;
   baseUrl?: string;
 }) {
+  const source = excerpt ?? text;
+  // A stable renderer keeps keyboard focus and clipboard feedback when
+  // unrelated chat updates render the same Markdown again.
+  const table = useMemo<Components["table"]>(() => ({ children, node }) => {
+    const start = node?.position?.start.offset;
+    const end = node?.position?.end.offset;
+    const raw = start !== undefined && end !== undefined
+      ? source.slice(start, end)
+      : undefined;
+    return <MarkdownTable source={raw}>{children}</MarkdownTable>;
+  }, [source]);
   const [error, setError] = useState("");
   const hasFileRefs = useMemo(() => messageId && parseMessageFilePaths(text).size > 0, [messageId, text]);
   const filesUrl = hasFileRefs ? "/conversation/messages/" + messageId + "/files" : "";
@@ -113,14 +125,10 @@ export function Markdown({
               <>{alt}</>
             );
           },
-          table: ({ children }) => (
-            <div className="markdown-table">
-              <table>{children}</table>
-            </div>
-          ),
+          table,
         }}
       >
-        {excerpt ?? text}
+        {source}
       </ReactMarkdown>
       {extraFiles.length > 0 && (
         <ul className="report-files" aria-label={msg("Files in this report")}>
