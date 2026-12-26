@@ -279,6 +279,8 @@ Main Bot plans for the roles the job needs, including any you explicitly request
 
 **Team progress** shows the steps in main chat. Members in the same stage share a stage number. Select a task to see its full instructions, a status to inspect the run or **Team details** for the assignment. The live strip above the composer shows current activity. You can collapse the card and revisit completed runs later.
 
+When successive Bots share an authorized project, the next step receives up to twelve relative paths from completed file edits and references in earlier reports. The handoff distinguishes recorded changes from mentions and rechecks file availability and byte size at dispatch. A missing or empty output remains a gap. The recipient must check the content. This list never copies files to a different project or changes access.
+
 In automatic teams, intermediate members share the outcome, references, verification and open questions. For example, a researcher can point the editor to interview notes, describe the sample and flag duplicate responses. The original report stays in chat. References grant no permissions.
 
 When a read-only editor or reviewer needs a specific source, Main Bot can send one earlier member to gather it and the requester to verify it. Both extra steps run read-only in fresh sessions with the original allowances. An ordinary caveat, a missing permission or an unanswered user question cannot trigger this round.
