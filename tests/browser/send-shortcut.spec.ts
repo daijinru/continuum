@@ -84,6 +84,50 @@ test("a modified send shortcut syncs between tabs, leaves Enter for writing and 
   await expect(main).toHaveValue("保留默认值\n");
 });
 
+test("choosing a Bot cannot move the caret after the next text has arrived", async ({
+  page,
+  chats,
+}) => {
+  await page.goto(chats.url + "/#chat");
+  const main = page.getByRole("textbox", { name: "发到主对话" });
+  await main.fill("@编辑");
+  await expect(page.getByRole("option", { name: /编辑.*Bot/ })).toBeVisible();
+  // Keep selection and the next edit in one browser task, before the next paint.
+  const position = await main.evaluate(async (input: HTMLTextAreaElement) => {
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await Promise.resolve();
+    input.setRangeText("汇总", input.value.length, input.value.length, "end");
+    input.dispatchEvent(
+      new InputEvent("input", {
+        bubbles: true,
+        inputType: "insertText",
+        data: "汇总",
+      }),
+    );
+    await new Promise(requestAnimationFrame);
+    return [input.value, input.selectionStart, input.selectionEnd];
+  });
+  expect(position).toEqual(["@编辑 汇总", 6, 6]);
+  await main.press("Shift+Enter");
+  await main.pressSequentially("进度");
+  await expect(main).toHaveValue("@编辑 汇总\n进度");
+  await main.fill("@编辑 整理");
+  await page.getByRole("button", { name: "每天定时" }).click();
+  await page.keyboard.insertText("10:15");
+  await expect(main).toHaveValue("@编辑 /daily 10:15 整理");
+  await main.fill("@编辑 整理");
+  await page.getByRole("button", { name: "下一步" }).click();
+  await page.keyboard.insertText("审查");
+  await expect(main).toHaveValue("@编辑 整理\n→ @审查");
+  expect(chats.server.db.all("SELECT * FROM main_messages")).toHaveLength(0);
+});
+
 test("Enter sends in Main after a project choice, keeps Shift+Enter for new lines and ignores composition", async ({
   page,
   chats,

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, Bot, Folder, X } from "lucide-react";
 import { mayRequestProjectDefault } from "../../../packages/contracts/src/chat-project.ts";
 import type { useSendShortcut } from "./SendShortcut.tsx";
@@ -34,6 +34,23 @@ export function ProjectEntry({editor,text,onChange,onPaste,projects,bots=[],sele
     if (mention) list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({block:"nearest"});
   }, [index, mention]);
 
+  // Restore the caret as React commits this edit. Waiting until the next frame
+  // can overwrite a new selection or put fast typing before the previous input.
+  const pendingRange = useRef<{ value: string; start: number; end: number } | null>(null);
+  function insert(value: string, start: number, end = start) {
+    pendingRange.current = { value, start, end };
+    onChange(value);
+  }
+  useLayoutEffect(() => {
+    const range = pendingRange.current;
+    if (!range) return;
+    pendingRange.current = null;
+    const input = editor.current;
+    if (input?.value !== range.value) return;
+    input.focus();
+    input.setSelectionRange(range.start, range.end);
+  });
+
   function findMention(input: HTMLTextAreaElement) {
     const end = input.selectionStart;
     const match = /(?:^|[\s，。；：、（(]|(?<=[\p{Script=Han}]))@([^@\n，。；：、]*)$/u.exec(input.value.slice(0,end));
@@ -47,32 +64,23 @@ export function ProjectEntry({editor,text,onChange,onPaste,projects,bots=[],sele
     const before = text.slice(0,mention.start), after = text.slice(mention.end);
     const folder=projects.find(p=>p===project);
     const prefix=folder ? before : before+"@"+project.name+" ";
-    onChange(prefix + after);
+    insert(prefix + after, prefix.length);
     if(folder) onSelect(folder);
     setMention(null);
-    requestAnimationFrame(() => {
-      editor.current?.focus();
-      editor.current?.setSelectionRange(prefix.length,prefix.length);
-    });
   }
   function addStep(prefix:string) {
     const next=text.trimEnd()+"\n"+prefix+" @";
     if(next.length>4000)return;
-    onChange(next);
+    insert(next, next.length);
     setActive(0);
     setMention({start:next.length-1,end:next.length,query:""});
-    requestAnimationFrame(()=>{editor.current?.focus();editor.current?.setSelectionRange(next.length,next.length)});
   }
   const daily = /^@\S+ \/daily\b/i.test(text);
   function scheduleDaily() {
     const start = text.indexOf(" ") + 1;
     const next = text.slice(0,start)+"/daily 09:00 "+text.slice(start);
     if (next.length>4000) return;
-    onChange(next);
-    requestAnimationFrame(()=>{
-      editor.current?.focus();
-      editor.current?.setSelectionRange(start+7,start+12);
-    });
+    insert(next, start + 7, start + 12);
   }
   const sendsToProject = selection && !mayRequestProjectDefault(text);
   const label = sendsToProject ? msg(continuing ? "Continue in this project" : "Start in this project") : msg("Send");
