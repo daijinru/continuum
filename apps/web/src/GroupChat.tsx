@@ -309,7 +309,7 @@ function Thread({
                       <strong>{msg("Needs attention")}</strong>
                     ))}
                   {m.reply && (
-                    <ChatReply id={m.unreadId}>
+                    <ChatReply scope="group" turn={m}>
                       <GroupReply turn={m} text={m.reply} />
                     </ChatReply>
                   )}

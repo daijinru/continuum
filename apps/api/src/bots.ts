@@ -175,10 +175,11 @@ export function botDetail(
   const delta = since !== undefined;
   const page = db.all(
     `SELECT h.seq,h.version,u.id,u.content,u.created,g.provider,r.id run,coalesce(r.status,u.status) status,
-    (SELECT id FROM unread_replies WHERE direct=h.message_id) unreadId,
+    pending.id unreadId,pending.manual manualUnread,
     ${directReply} reply
     FROM bot_chat_rows h JOIN user_messages u ON u.id=h.message_id JOIN goals g ON g.id=u.goal_id
     LEFT JOIN agent_runs r ON r.goal_id=g.id AND r.key=u.id
+    LEFT JOIN unread_replies pending ON pending.direct=h.message_id
     WHERE h.chat_id=? AND ${delta ? "h.version>? ORDER BY h.version" : "h.seq<? ORDER BY h.seq DESC"} LIMIT 81`,
     selected.id,
     since ?? before ?? Number.MAX_SAFE_INTEGER,
@@ -208,7 +209,7 @@ export function botDetail(
     avatar: db.one("SELECT avatar FROM bot_avatars WHERE bot_id=?", id)?.avatar,
     automatic: !!db.one("SELECT 1 FROM routing_bots WHERE bot_id=?", id),
     conversation: selected,
-    messages: page.map(({ version: _version, ...row }) => row),
+    messages: page.map(({ version: _version, manualUnread, ...row }) => ({ ...row, manualUnread: !!manualUnread })),
     more,
     version,
   };

@@ -412,7 +412,7 @@ export function BotNavigation({ current, main, close }: { current?: string; main
           const action = msg(pinned ? "Unpin {0}" : "Pin {0}", bot.name);
           return (
             <div key={bot.id} className="recent-chat">
-              <a href={unread ? base + "/" + unread.thread + "/reply-" + unread.seq : base}
+              <a href={unread ? base + "/" + unread.thread + "/reply-" + unread.seq + (unread.mark ? "/mark-" + unread.mark : "") : base}
                 aria-label={bot.name} aria-description={unread && msg("Unread reply")}
                 onClick={() => find(undefined)} aria-current={current === bot.id ? "page" : undefined}>
                 <span aria-hidden="true" className={unread ? "chat-unread" : undefined}>
@@ -616,7 +616,7 @@ export function BotChat({
                   <small>{provider(m.provider)}</small>
                   {m.run && <a href={"#run/" + m.run}>{msg("Run details")}</a>}
                 </div>
-                {m.reply && <ChatReply id={m.unreadId}><Markdown text={m.reply} /></ChatReply>}
+                {m.reply && <ChatReply scope="bot" turn={m}><Markdown text={m.reply} /></ChatReply>}
                 {(m.status !== "succeeded" || !m.reply) && (
                   <Badge value={m.status} />
                 )}

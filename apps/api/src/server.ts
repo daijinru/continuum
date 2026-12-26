@@ -58,7 +58,7 @@ import { groups,groupDetail,saveGroup,newThread,groupPage,sendGroup } from "./bo
 import { listTools, saveTool, removeTool } from "./tool-library.ts";
 import { sharedSkills, writeSkill, deleteSkill } from "./shared-skills.ts";
 import { listBots, saveBot, botDetail, botSchedules, messageBot } from "./bots.ts";
-import { markRepliesRead, withUnread } from "./unread-replies.ts";
+import { markRepliesRead, markReplyUnread, withUnread } from "./unread-replies.ts";
 import { checkClaude } from "../../../packages/claude-adapter/src/index.ts";
 import { checkCodex } from "../../../packages/codex-adapter/src/index.ts";
 export async function createServer(
@@ -170,6 +170,7 @@ export async function createServer(
   get("/main-bot/schedules", () => botSchedules(db, mainBot(db).id));
   route("PATCH","/main-bot",({body})=>saveMainBot(s,body));
   get("/groups", () => withUnread(db, "group", groups(db)));
+  post("/chat-replies/unread", ({ body }) => markReplyUnread(db, body));
   post("/chat-replies/read", ({ body }) => markRepliesRead(db, body));
   get("/groups/:id",({id})=>groupDetail(db,id));
   post("/groups",({body})=>db.tx(()=>saveGroup(db,body)));
