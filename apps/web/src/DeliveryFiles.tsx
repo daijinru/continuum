@@ -9,7 +9,8 @@ import {
   FileText,
   Paperclip,
 } from "lucide-react";
-import type { DeliveryCheck } from "../../../packages/contracts/src/outputs.ts";
+import { DocumentRevision } from "./DocumentRevision.tsx";
+import type { DeliveryCheck, FileRevision } from "../../../packages/contracts/src/outputs.ts";
 import { msg, locale } from "./i18n.ts";
 import { Action, api } from "./lib.tsx";
 import { PowerPointExport } from "./PowerPointExport.tsx";
@@ -45,11 +46,13 @@ export function DeliveryFiles({
   repair,
   needsReview,
   repairTeam,
+  revision,
 }: {
   files: DeliveryCheck[];
   id: string;
   repair?: "available" | "requested";
   needsReview?: boolean;
+  revision?: FileRevision;
   repairTeam?: { writer: string; reviewer: string };
 }) {
   const add = React.useContext(AddToDraft);
@@ -184,6 +187,9 @@ export function DeliveryFiles({
             : "Checks reflect the files at delivery. Review the results for accuracy.",
         )}
       </small>
+      {revision && (
+        <DocumentRevision id={id} file={files[0].path} revision={revision} />
+      )}
       {!ok && !discovered && (
         <div className="delivery-repair">
           {repair === "available" ? (

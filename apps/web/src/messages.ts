@@ -1,5 +1,12 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "Revision requested. The original file is still available here.": "已请原作者修订，仍可在这里下载原稿。",
+  "Ask the author to revise": "请原作者修订",
+  "Revise a copy of {0}": "修订 {0} 的副本",
+  "@{0} will revise a copy in a new folder. @{1} will review it with read-only access. Both runs use model quota.": "@{0} 会在新目录修订副本，再由 @{1} 只读复核。两次运行都会使用模型额度。",
+  "Both members receive the original request, review, previous file and the following sources.": "两人会收到原要求、复核意见、原稿和以下资料。",
+  "What should change?": "修改要求",
+  "Send for revision and review": "提交修订并复核",
   "Download {0} files as ZIP": "打包下载 {0} 份文件",
   "Could not collect all the files. Check the latest delivery.": "未能取得全部文件，请检查最新的交付结果。",
   "Deliverables": "交付文件",

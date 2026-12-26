@@ -9,7 +9,8 @@ import { reserveVerification, budgetInstruction, teamAllocation } from "./team-b
 import { observedFiles, repairContext } from "./repair-context.ts";
 import { reserveRecovery } from "./team-recovery.ts";
 import { reserveCorrection } from "./team-correction.ts";
-import { assess, documentReviewGuide, documentReviewIssue, checkEvidence, requiredCheckProgress, reviewDecision, reviewGuide, saveVerdict } from "./team-verification.ts";
+import { offerRevision } from "./document-revision.ts";
+import { assess, documentReviewGuide, documentReview, documentVerdictLine, checkEvidence, requiredCheckProgress, reviewDecision, reviewGuide, saveVerdict } from "./team-verification.ts";
 import { maxTeamSize, type TeamStep } from "./main-model.ts";
 import { botFolders, canWriteTeamProject, checkDestination } from "./bot-folders.ts";
 import { botCapabilities } from "./bot-capabilities.ts";
@@ -787,8 +788,13 @@ function advance(db: Store, root: string): void {
   if (unresolved) sections.unshift(say("Evidence remains unverified."));
   const needsConfirmation = !failed && fileReview &&
     (reviewDecision(tasks.at(-1)?.reply ?? "").decision !== "通过" || !recheckFilesIntact(db,fileReview));
-  const reviewIssue = !failed && !gate && !round && (documentReviewIssue(tasks) ||
-    (needsConfirmation && say("The reviewer has not confirmed the repaired files. Check the report before using them.")));
+  const review = !failed && !gate && !round ? documentReview(tasks) : undefined;
+  const revised = !failed && !gate && !round && db.one(
+    "SELECT 1 FROM document_revisions x JOIN assignment_documents a ON a.message_id=x.revision WHERE a.goal_id=?",root);
+  const reviewIssue = review?.message ||
+    (needsConfirmation && say("The reviewer has not confirmed the repaired files. Check the report before using them.")) ||
+    (revised && reviewDecision(documentVerdictLine(tasks.at(-1)?.reply ?? "")).decision !== "通过" &&
+      say("The reviewer has not confirmed the new copy. Check the report before using it."));
   if (reviewIssue) sections.unshift(reviewIssue);
   if(verdict){
     saveVerdict(db,root,verdict);
@@ -806,6 +812,8 @@ function advance(db: Store, root: string): void {
     question ? "question" : failed || (fileCheck && fileCheck.missing) || unresolved || reviewIssue || (verdict && verdict.state!=="passed") ? "problem" : "result",
     sections.join("\n\n"),
   );
+  if (message && review?.rejected && !unresolved && fileCheck && !fileCheck.missing)
+    offerRevision(db, message, root, fileCheck.checks);
   if (question && message)
     db.run(
       "INSERT OR IGNORE INTO followup_questions(message_id,run_id,question) VALUES(?,?,?)",

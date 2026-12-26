@@ -355,6 +355,31 @@ test("a rejected review stays visible above lengthy reports and still offers the
     await expect(
       files.getByRole("button", { name: /下载 quote.json/ }),
     ).toBeVisible();
+    await page.setViewportSize({ width: 375, height: 780 });
+    const revise = files.getByRole("button", { name: "请原作者修订" });
+    await revise.click();
+    const dialog = page.getByRole("dialog", { name: "请原作者修订" });
+    await expect(dialog).toContainText("quote.json");
+    await expect(dialog).toContainText("fixture.txt");
+    await expect(dialog).toContainText("@Entry");
+    await expect(dialog).toContainText("@Audit");
+    expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    const submit = dialog.getByRole("button", { name: "提交修订并复核" });
+    await expect(submit).toBeDisabled();
+    await dialog.getByRole("button", { name: "取消" }).click();
+    await revise.click();
+    const changes = dialog.getByLabel("修改要求");
+    await changes.fill("交付文件：extra.json");
+    await submit.click();
+    await expect(dialog.getByRole("alert")).toContainText("保留原来的文件名");
+    await changes.fill("修正合计");
+    await submit.click();
+    await expect(dialog).toHaveCount(0);
+    await expect(files).toContainText("已请原作者修订");
+    await expect(files.getByRole("button", { name: /下载 quote.json/ })).toBeVisible();
+    await page.reload();
+    await expect(files).toContainText("已请原作者修订");
+    await expect(revise).toHaveCount(0);
   } finally {
     await app.close();
     rmSync(home, { recursive: true, force: true });

@@ -39,11 +39,12 @@ function ownerRun(db: Store, origin: string, run: string) {
   )?.id;
 }
 
-function participant(
+export function deliveryParticipant(
   db: Store,
   run: string,
   workspace: string,
   role: "public" | "author" | "reader",
+  mode: "resume" | "fresh" = "resume",
 ) {
   const owner = db.one(
     `SELECT r.goal_id,r.provider,r.key,w.workspace_id,w.project_id,
@@ -60,7 +61,7 @@ function participant(
  AND NOT EXISTS(SELECT 1 FROM agent_runs later WHERE later.goal_id=g.id AND later.rowid>r.rowid)`,
     run,
     Number(role !== "public"),
-    Number(role !== "public"),
+    Number(role !== "public" && mode === "resume"),
     Number(role === "reader"),
   );
   if (!owner || owner.workspace_id !== workspace) return;
@@ -87,7 +88,7 @@ function participant(
       !folders.some((f) => f.path === root && f.writable)
     )
       return;
-    if (role !== "public") {
+    if (role !== "public" && mode === "resume") {
       const allocation = remainingAllocation(db, goal);
       if (
         allocation &&
@@ -122,14 +123,14 @@ export function offerRepair(
   if (
     !owner ||
     !stamp ||
-    participant(db, owner, workspace, pair ? "author" : "public")?.root !== root
+    deliveryParticipant(db, owner, workspace, pair ? "author" : "public")?.root !== root
   )
     return;
   if (pair) {
     const kept = retainedOutputs(db, origin, root);
     if (
       !kept ||
-      participant(db, pair.reviewer, workspace, "reader")?.root !== root
+      deliveryParticipant(db, pair.reviewer, workspace, "reader")?.root !== root
     )
       return;
     db.run(
@@ -160,7 +161,7 @@ function current(db: Store, repair: Row) {
     "SELECT * FROM reviewed_repairs WHERE owner=?",
     repair.owner,
   );
-  const owner = participant(
+  const owner = deliveryParticipant(
     db,
     repair.owner,
     repair.workspace,
@@ -169,7 +170,7 @@ function current(db: Store, repair: Row) {
   if (
     review &&
     (!owner ||
-      participant(db, review.reviewer, repair.workspace, "reader")?.root !==
+      deliveryParticipant(db, review.reviewer, repair.workspace, "reader")?.root !==
         owner.root ||
       !retainedIntact(owner.root, review.retained) ||
       db.one(
@@ -277,7 +278,7 @@ export function repairBlock(
     key,
   );
   if (recheck) {
-    const reader = participant(
+    const reader = deliveryParticipant(
       db,
       recheck.reviewer,
       recheck.workspace,

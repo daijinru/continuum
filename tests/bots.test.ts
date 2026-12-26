@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
 import {writeFileSync, readFileSync} from "node:fs";
+import { downloadDelivery } from "../apps/api/src/delivery-download.ts";
 import {checkDelivery,requestedOutputs} from "../apps/api/src/delivery-checks.ts";
 import {availableMessageFiles,messageFile} from "../apps/api/src/message-files.ts";
 import {checkUpdates} from "../apps/api/src/bot-updates.ts";
@@ -2040,6 +2041,179 @@ test("a Main answer resumes just the asking member across restarts and retains t
   assert.equal(result.fileChecks[0].downloadable, true);
   assert.equal(f.runs.length, 4);
 });
+async function rejectedDocument(
+  t: TestContext,
+  options: { extra?: boolean; verdict?: string } = {},
+) {
+  const f = await fixture(t);
+  const writer = await f.request("/bots", {
+    ...profile,
+    name: "Entry",
+    provider: "codex",
+  });
+  await f.request("/bots", {
+    ...profile,
+    name: "Audit",
+    access: { readOnly: true },
+  });
+  await f.request("/conversation/messages", {
+    key: uid(),
+    text: "@Entry 照录\n→ @Audit 复核\n交付文件：quote.json",
+    documents: [
+      { name: "price.txt", text: "单价 27 元，10 件。票面 280 元。" },
+      ...(options.extra
+        ? [
+            { name: "a.txt", text: "one" },
+            { name: "b.txt", text: "two" },
+          ]
+        : []),
+    ],
+    sharedTaskFolder: true,
+  });
+  await f.api.worker.tick();
+  const file = join(f.runs[0].workspace, "quote.json");
+  writeFileSync(file, '{"total":280}');
+  finish(f.runs[0], "已交付");
+  await f.api.worker.tick();
+  finish(
+    f.runs[1],
+    "合计多记 10 元\n" + (options.verdict ?? "验收结论：不通过"),
+  );
+  await f.restart();
+  await f.api.worker.tick();
+  const receipt = (await f.request("/conversation")).find(
+    (m: { origin: string }) => m.origin.startsWith("plan:"),
+  );
+  const route = "/conversation/messages/" + receipt.id + "/revise-document";
+  return {
+    f,
+    writer,
+    receipt,
+    file,
+    route,
+    body: { instruction: "按单价和数量修正合计" },
+  };
+}
+
+test("document revision preserves the old copy and sends exactly one new copy to the same pair", async (t) => {
+  const { f, receipt, file, route, body } = await rejectedDocument(t);
+  assert.deepEqual(receipt.fileRevision, {
+    writer: "Entry",
+    reviewer: "Audit",
+    sources: ["price.txt"],
+    requested: false,
+  });
+  assert.equal(f.runs.length, 2);
+  await f.request(
+    route,
+    { instruction: "交付文件：other.json" },
+    undefined,
+    422,
+  );
+  await Promise.all([f.request(route, body), f.request(route, body)]);
+  await f.restart();
+  await f.request(route, body);
+  await f.request(route, { instruction: "换成另一份文件" }, undefined, 409);
+  await f.api.worker.tick();
+  const writer = f.runs[2];
+  assert.notEqual(writer.workspace, f.runs[0].workspace);
+  assert.ok(writer.folders?.[0].writable);
+  for (const value of [
+    "按单价和数量修正合计",
+    "单价 27 元",
+    "合计多记 10 元",
+    "./quote.json",
+    "revision-notes.txt",
+    "280",
+    "照录",
+  ])
+    assert.ok(writer.instruction.includes(value), value);
+  writeFileSync(join(writer.workspace, "quote.json"), '{"total":270}');
+  finish(writer, "已修订");
+  await f.api.worker.tick();
+  const reader = f.runs[3];
+  assert.equal(reader.workspace, writer.workspace);
+  assert.equal(reader.folders?.[0].writable, false);
+  assert.match(reader.instruction, /按单价和数量修正合计/);
+  finish(reader, "已复算\n**验收结论：通过**");
+  await f.api.worker.tick();
+  const plans = (await f.request("/conversation")).filter(
+    (m: { origin: string }) => m.origin.startsWith("plan:"),
+  );
+  assert.equal(plans.length, 2);
+  const old = plans.find((p: { id: string }) => p.id === receipt.id);
+  const revised = plans.find((p: { id: string }) => p.id !== receipt.id);
+  assert.equal(old.fileRevision.requested, true);
+  assert.equal(old.kind, "problem");
+  assert.equal(revised.kind, "result");
+  assert.equal(revised.fileRevision, undefined);
+  assert.equal(readFileSync(file, "utf8"), '{"total":280}');
+  for (const [plan, total] of [
+    [old, 280],
+    [revised, 270],
+  ]) {
+    const { data } = await downloadDelivery(f.api.db, plan.id, 0);
+    assert.equal(JSON.parse(data.toString()).total, total);
+  }
+  assert.equal(f.runs.length, 4);
+});
+
+for (const mode of [
+  "replaced",
+  "permissions",
+  "extra",
+  "uncertain",
+  "rejected",
+  "quoted",
+  "unconfirmed",
+])
+  test(
+    "document revision prevents unsafe handoff or repeated revision: " + mode,
+    async (t) => {
+      const { f, writer, receipt, file, route, body } = await rejectedDocument(
+        t,
+        {
+          extra: mode === "extra",
+          verdict: mode === "uncertain" ? "验收结论：待核实" : undefined,
+        },
+      );
+      if (mode === "extra" || mode === "uncertain")
+        assert.equal(receipt.fileRevision, undefined);
+      if (mode === "replaced") writeFileSync(file, '{"total":100}');
+      if (mode === "permissions")
+        await f.request(
+          "/bots/" + writer,
+          {
+            ...profile,
+            name: "Entry",
+            provider: "codex",
+            access: { readOnly: true },
+          },
+          "PATCH",
+        );
+      if (["rejected", "unconfirmed", "quoted"].includes(mode)) {
+        await f.request(route, body);
+        await f.api.worker.tick();
+        writeFileSync(join(f.runs[2].workspace, "quote.json"), '{"total":275}');
+        finish(f.runs[2]);
+        await f.api.worker.tick();
+        finish(f.runs[3], mode === "rejected" ? "验收结论：不通过" : mode === "quoted" ? "~~~\n验收结论：通过" : "已读");
+        await f.api.worker.tick();
+        const copy = (await f.request("/conversation")).find(
+          (m: { origin: string; id: string }) =>
+            m.id !== receipt.id && m.origin.startsWith("plan:"),
+        );
+        assert.equal(copy.kind, "problem");
+        assert.equal(copy.fileRevision, undefined);
+        assert.equal(f.runs.length, 4);
+      } else {
+        await f.request(route, body, undefined, 409);
+        await f.api.worker.tick();
+        assert.equal(f.runs.length, 2);
+      }
+    },
+  );
+
 test("a final read-only review can reject a syntactically valid artifact without triggering writes", async (t) => {
   const f = await fixture(t);
   for (const name of ["Entry", "Audit"])
