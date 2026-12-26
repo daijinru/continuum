@@ -70,10 +70,24 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
   });
   const candidates:Data[]=(settings?.bots??[]).filter((bot:Data)=>bot.automatic);
   const activeTeam=documentTeam.length>0;
+  const [sharedTaskFolder, setSharedTaskFolder] = useState(() =>
+    !!documents.length && conversationStorage().getItem("main-draft-shared-folder") === "1");
+  const manualTeam = text.trimStart().startsWith("@") && /\n(?:\+|->|→)[ \t]+@/u.test(text);
+  const unbound = candidates.filter(bot=>!bot.hasFolders && documentTeam.includes(bot.id));
+  const canShareFolder = documents.length > 0 && !reply && !focus && !images.length && !project &&
+    (activeTeam ? unbound.length >= 2 : manualTeam);
+  function shareFolder(value: boolean) {
+    draftKey.current=crypto.randomUUID();
+    setSharedTaskFolder(value);
+    if (value) conversationStorage().setItem("main-draft-shared-folder","1");
+    else conversationStorage().removeItem("main-draft-shared-folder");
+  }
   const canPlanFiles=!!documents.length && !reply && !focus && !images.length && !text.trim().startsWith("@");
-  const teamConflict=activeTeam && (!canPlanFiles || documentTeam.some(id=>!candidates.some(b=>b.id===id)));
+  const teamConflict=activeTeam && (!canPlanFiles || documentTeam.some(id=>
+    !candidates.some(b=>b.id===id && !(sharedTaskFolder && b.hasFolders))));
   function chooseTeam(ids:string[]) {
     draftKey.current=crypto.randomUUID();
+    if (!ids.length) shareFolder(false);
     setDocumentTeam(ids);
     if(ids.length)conversationStorage().setItem("main-draft-team",JSON.stringify(ids));
     else conversationStorage().removeItem("main-draft-team");
@@ -103,6 +117,7 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
   function changeProject(value: ChatProject | null) {
     setTeamProjectOnly(false);
     draftKey.current = crypto.randomUUID();
+    if (value) shareFolder(false);
     setProject(value);
     if (value) conversationStorage().setItem("main-draft-project", JSON.stringify(value));
     else conversationStorage().removeItem("main-draft-project");
@@ -200,7 +215,7 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
   }, [visible.at(-1)?.id]);
   const projectReply = !!(focus || reply?.kind === "project" || reply?.origin?.startsWith("run:") ||
     (reply?.kind === "question" && reply.origin?.startsWith("event:")));
-  const canSend = documents.length ? !teamConflict && !!text.trim() && !(project && (focus || reply)) : !!(text.trim() || images.length || (project && projectReply));
+  const canSend = documents.length ? !teamConflict && (!sharedTaskFolder || canShareFolder) && !!text.trim() && !(project && (focus || reply)) : !!(text.trim() || images.length || (project && projectReply));
   const send = (quick = false) => {
     if (!quick && (pasteInFlight.current || !canSend)) return;
     jumpToSent.current = true;
@@ -216,6 +231,7 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
       ...(!quick && canScopeTeam && teamProjectOnly ? {teamProjectOnly:true} : {}),
       ...(!quick && documents.length ? { documents } : {}),
       ...(!quick && activeTeam ? {documentTeam} : {}),
+      ...(!quick && sharedTaskFolder ? {sharedTaskFolder:true} : {}),
       ...(!quick && images.length ? { images: images.map(i => i.id) } : {}),
       ...(quote?.type === "message" ? { replyTo: quote.id } : quote ? { focus: quote.id } : {}),
     }, quote, quick ? undefined : project?.name);
@@ -310,6 +326,17 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
                 ? msg("Team settings changed or this task cannot use automatic teams. Clear the selection to continue.")
                 : msg("Selected members can read the file text. Eligible Bots: {0}",candidates.filter(b=>documentTeam.includes(b.id)).map(b=>b.name).join(" · "))}</small>}
             </div>}
+          {(canShareFolder || sharedTaskFolder) && <div className="file-team">
+            <label><input type="checkbox" checked={sharedTaskFolder}
+              onChange={e=>{
+                if (e.target.checked && activeTeam) chooseTeam(unbound.map(bot=>bot.id));
+                shareFolder(e.target.checked);
+              }} />
+              {msg("Share a new folder for this assignment")}</label>
+            {sharedTaskFolder && <small role="status">{msg(canShareFolder
+              ? "Only Bots without configured folders can join. They share files for this task and keep their access limits."
+              : "Check the team and project or clear folder sharing to continue.")}</small>}
+          </div>}
           {canScopeTeam && <label className="meta team-project-only">
             <input type="checkbox" checked={teamProjectOnly} onChange={e => {
               draftKey.current = crypto.randomUUID();

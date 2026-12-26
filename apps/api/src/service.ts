@@ -144,6 +144,12 @@ export class Service {
     // same submission must not launch another goal or run.
     return this.db.tx(() => this.createCommission(request, key, workspaceId));
   }
+  newTaskWorkspace(): string {
+    const root = join(realpathSync(this.db.home), "commissions");
+    mkdirSync(root, { recursive: true, mode: 0o700 });
+    if (realpathSync(root) !== root) throw new Problem(say("Assignment directory changed"));
+    return this.db.workspace(mkdtempSync(join(root, "task-")), undefined, false).id;
+  }
   // Also used in the main-conversation transaction: message + all goals +
   // dispatch intents commit together, before any provider action starts.
   createCommission(
@@ -174,12 +180,7 @@ export class Service {
     if (!bot) checkDestination(folders,workspaceId);
     workspaceId ??= folders[0]?.id;
     const managed = !workspaceId;
-    if (managed) {
-      const root = join(realpathSync(this.db.home), "commissions");
-      mkdirSync(root, { recursive: true, mode: 0o700 });
-      if (realpathSync(root) !== root) throw new Problem(say("Assignment directory changed"));
-      workspaceId = this.db.workspace(mkdtempSync(join(root, "task-")), undefined, false).id;
-    }
+    if (managed) workspaceId = this.newTaskWorkspace();
     // The queue retains work for an enabled project even if its folder moved
     // before intake. Dispatch checks the actual location before starting.
     this.db.enabledWorkspace(workspaceId!);

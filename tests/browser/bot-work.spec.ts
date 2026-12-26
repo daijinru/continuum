@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 import type { Context } from "../../packages/agent-core/src/index.ts";
-import {writeFileSync} from "node:fs";
+import {writeFileSync,readFileSync} from "node:fs";
 import {join} from "node:path";
 import {saveBot} from "../../apps/api/src/bots.ts";
 import {checkUpdates} from "../../apps/api/src/bot-updates.ts";
@@ -19,6 +19,13 @@ test("Main Bot can opt into a file team before sending, including after reload",
       automatic: true,
     }),
   );
+  saveBot(server.db, {
+    name: "绑定成员",
+    role: "其他项目",
+    provider: "codex",
+    automatic: true,
+    folders: [{ path: server.db.home, writable: false }],
+  });
   let plan = "";
   server.conversation.route = async (input) => {
     plan = JSON.stringify(input);
@@ -34,54 +41,70 @@ test("Main Bot can opt into a file team before sending, including after reload",
           botId,
           task: i ? "复核金额" : "统计金额",
           parallel: false,
-          readOnly: true,
+          readOnly: i === 1,
         })),
       },
     ];
   };
   const inputs: string[] = [];
+  let total = "";
   server.s.adapters.codex.start = async (c) => {
     inputs.push(c.instruction);
+    const file = join(c.workspace, "统计.txt");
+    if (inputs.length === 1 && c.folders?.[0].writable)
+      writeFileSync(file, "73");
+    if (inputs.length === 2 && c.folders?.[0].writable === false)
+      total = readFileSync(file, "utf8");
     c.reference(crypto.randomUUID(), c.id);
     c.emit({ type: "run.started", key: "start", title: "开始" });
     c.emit({
       type: "agent.message",
       key: "reply",
-      title: inputs.length === 1 ? "分区处理完毕" : "核对合计 73",
+      title:
+        inputs.length === 1
+          ? "分区处理完毕，见 `统计.txt`"
+          : "核对合计 " + total,
     });
     c.emit({ type: "run.completed", key: "done", title: "完成" });
   };
   await page.goto(url + "/#chat");
-  await page
-    .getByLabel("选择任务文件")
-    .setInputFiles({
-      name: "金额.csv",
-      mimeType: "text/csv",
-      buffer: Buffer.from("A,42\nB,31"),
-    });
+  await page.getByLabel("选择任务文件").setInputFiles({
+    name: "金额.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("A,42\nB,31"),
+  });
   const toggle = page.getByRole("checkbox", {
     name: "让主 Bot 为这些文件组队",
   });
   await expect(toggle).not.toBeChecked();
   await toggle.check();
+  const folder = page.getByRole("checkbox", { name: "为本次任务新建共用目录" });
+  await expect(folder).not.toBeChecked();
+  await expect(page.getByText(/候选成员为/)).toContainText("绑定成员");
+  await folder.check();
   await page
     .getByRole("textbox", { name: "发到主对话" })
-    .fill("核对两地区的总金额");
+    .fill("核对两地区的总金额\n交付文件：统计.txt");
   await page.reload();
   await expect(toggle).toBeChecked();
+  await expect(folder).toBeChecked();
+  await expect(page.getByText(/候选成员为/)).not.toContainText("绑定成员");
   await expect(page.getByText(/候选成员为/)).toContainText("统计员");
-  await page.screenshot({ path: info.outputPath("document-team.png") });
+  await page.screenshot({ path: info.outputPath("shared-folder.png") });
   await page.getByRole("button", { name: "发送", exact: true }).click();
   await expect
     .poll(() => server.db.all("SELECT * FROM bot_tasks").length)
     .toBe(2);
+  expect(plan).not.toContain("绑定成员");
   expect(plan).not.toContain("金额.csv");
   expect(plan).not.toContain("A,42");
   for (let i = 0; i < 3; i++) await server.worker.tick();
   expect(inputs).toHaveLength(2);
   for (const input of inputs) expect(input).toContain("A,42");
   await page.reload();
+  expect(total).toBe("73");
   await expect(page.getByText(/核对合计 73/).first()).toBeVisible();
+  await expect(page.getByText(/已找到本次交付文件/)).toBeVisible();
   await expect(toggle).toHaveCount(0);
 });
 

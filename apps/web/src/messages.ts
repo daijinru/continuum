@@ -1,5 +1,8 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "Share a new folder for this assignment": "为本次任务新建共用目录",
+  "Only Bots without configured folders can join. They share files for this task and keep their access limits.": "仅限未绑定目录的成员。共用本次任务的文件，保留各自的读写限制。",
+  "Check the team and project or clear folder sharing to continue.": "请核对团队和项目，或取消共用目录。",
   "Request missing or incomplete files": "请原 Bot 补交未完成的文件",
   "Repair requested. See the follow-up for the latest result.": "已请求补交，最新结果见后续回复。",
   "Check the paths and access, then tell the responsible Bot what is missing.": "请核对路径与权限，指定负责的 Bot 补交缺少的文件。",

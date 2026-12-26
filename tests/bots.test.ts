@@ -720,6 +720,101 @@ const teamWork = (ids: string[]) => ({
   team: ids.map((botId, i) => ({ botId, task: "分工 " + i, parallel: false })),
 });
 
+test("shared task folders keep document work within one assignment and preserve read-only members through restart", async (t) => {
+  const f = await fixture(t);
+  for (const name of ["Writer", "Reviewer"])
+    await f.request("/bots", {
+      ...profile,
+      name,
+      provider: "codex",
+      access: { readOnly: name === "Reviewer" },
+    });
+  const msg = {
+    key: uid(),
+    text: "@Writer 整理报表\n交付文件：totals.csv\n→ @Reviewer 核对结果",
+    documents: [{ name: "items.csv", text: "x\n42\n31" }],
+    sharedTaskFolder: true,
+  };
+  const submit = "/conversation/messages";
+  const projects = f.api.db.projects();
+  await f.request(submit, msg);
+  await f.api.worker.tick();
+  const c = f.runs[0];
+  assert.equal(c.managedCommission, false);
+  assert.deepEqual(c.folders, [{ path: c.workspace, writable: true }]);
+  assert.deepEqual(f.api.db.projects(), projects);
+  writeFileSync(join(c.workspace, "totals.csv"), "qty\n73");
+  finish(c, "详见 `totals.csv`");
+  await f.restart();
+  await f.request(submit, msg);
+  await f.request(
+    submit,
+    { ...msg, sharedTaskFolder: undefined },
+    undefined,
+    409,
+  );
+  await f.api.worker.tick();
+  const reviewer = f.runs[1];
+  assert.equal(reviewer.workspace, c.workspace);
+  assert.deepEqual(reviewer.folders, [{ path: c.workspace, writable: false }]);
+  assert.match(reviewer.instruction, /totals.csv.*available/s);
+  assert.equal(
+    readFileSync(join(reviewer.workspace, "totals.csv"), "utf8"),
+    "qty\n73",
+  );
+  finish(reviewer);
+  await f.api.worker.tick();
+  const result = (await f.request("/conversation")).find(
+    (m: { origin: string }) => m.origin.startsWith("plan:"),
+  );
+  assert.equal(result.fileChecks[0].state, "updated");
+  assert.equal(
+    messageFile(f.api.db, result.id, "totals.csv"),
+    join(c.workspace, "totals.csv"),
+  );
+  await f.request(submit, { ...msg, key: uid() });
+  await f.api.worker.tick();
+  assert.notEqual(f.runs[2].workspace, c.workspace);
+  assert.throws(() => readFileSync(join(f.runs[2].workspace, "totals.csv")));
+  assert.deepEqual(f.api.db.projects(), projects);
+});
+test("shared task folders serialize writers and reject existing grants or an implicit scope change", async (t) => {
+  const f = await fixture(t);
+  const root = realpathSync(mkdtempSync(join(f.api.db.home, "bound-")));
+  const workspaceId = f.api.db.workspace(root).id;
+  for (const name of ["One", "Two", "Last", "Bound"])
+    await f.request("/bots", {
+      ...profile,
+      name,
+      provider: "codex",
+      automatic: true,
+      folders: name === "Bound" ? [{ path: root, writable: false }] : [],
+    });
+  const submit = "/conversation/messages",
+    msg = {
+      key: uid(),
+      documents: [{ name: "items.csv", text: "qty\n42" }],
+      text: "@One 整理\n+ @Two 补充\n→ @Last 汇总",
+      sharedTaskFolder: true,
+    };
+  await f.request(submit, { ...msg, workspaceId }, undefined, 422);
+  await f.request(submit, { ...msg, text: "@One 单独整理" }, undefined, 422);
+  await f.request(
+    submit,
+    { ...msg, text: "@One 整理\n→ @Bound 审阅" },
+    undefined,
+    409,
+  );
+  assert.equal(f.api.db.all("SELECT * FROM bot_tasks").length, 0);
+  await f.request(submit, msg);
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 1);
+  finish(f.runs[0]);
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 2);
+  assert.equal(f.runs[0].workspace, f.runs[1].workspace);
+});
+
 test("a document team routes the caption alone and shares files only after its plan is accepted", async (t) => {
   const f = await fixture(t);
   const root = realpathSync(mkdtempSync(join(f.api.db.home, "team-docs-")));

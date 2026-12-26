@@ -46,8 +46,16 @@ export function queuePlan(
   steps: Step[],
   project?: string,
   team?: { request: string; title: string; projectOnly: boolean },
+  sharedTaskFolder = false,
 ) {
   const { db } = s;
+  if (sharedTaskFolder) {
+    if (project || steps.length < 2 || steps.some(s => s.isolatedReview || botFolders(db, s.bot.id).length))
+      throw new Problem(say("A shared task folder requires a team without configured folders."), 409);
+    // Keep these goals out of managed_commissions. They share a directory,
+    // so normal team writer exclusion and per-member grants must apply.
+    project = s.newTaskWorkspace();
+  }
   const tasks = steps.map(({ bot, request, stage, readOnly, isolatedReview }, i) => {
     const folders = isolatedReview ? [] : botFolders(db, bot.id);
     if (!team?.projectOnly) checkDestination(folders, project);
@@ -67,11 +75,11 @@ export function queuePlan(
     const restricted=access?.readOnly || (bot.provider==="claude" && access?.claudeFiles===false);
     if(restricted && steps[i].development)throw new Problem(say("This Bot is read-only. Choose a developer with write access."));
     let reader = !!restricted || readOnly === true || (folders.length > 0 && folders.every(f => !f.writable));
-    if (team?.projectOnly && project) {
+    if ((team?.projectOnly || sharedTaskFolder) && project) {
       // An explicit one-off grant can replace the location, never override
       // a read-only binding or grant writes to an unconfigured Bot.
       const path = db.allowed(project);
-      reader ||= !canWriteTeamProject(folders, path);
+      if (!sharedTaskFolder) reader ||= !canWriteTeamProject(folders, path);
       const scope = { id: project, path, writable: !reader, scopeRevision: bot.revision };
       db.run("INSERT OR REPLACE INTO bot_goal_folders VALUES(?,?)", goal.id, JSON.stringify([scope]));
     }
@@ -126,6 +134,7 @@ export function queuePlan(
     );
   const answer =
     say("Bot assignment queued. {0}", plan) +
+    (sharedTaskFolder ? " " + say("This team has a new folder for this assignment only.") : "") +
     (shared ? " " + say("Independent read-only steps can run together. Writes run separately.") : "") +
     (team
       ? "\n\n" +
@@ -171,6 +180,7 @@ export function acceptTeam(
   title: string,
   project?: string,
   projectOnly = false,
+  sharedTaskFolder = false,
 ) {
   const { db } = s;
   if (
@@ -206,7 +216,7 @@ export function acceptTeam(
       say("Select a shared project before assigning this team."),
     );
   if (projectOnly && !project) throw new Problem(say("Choose an authorized project."));
-  return queuePlan(s, steps, project, { request, title, projectOnly });
+  return queuePlan(s, steps, project, { request, title, projectOnly }, sharedTaskFolder);
 }
 
 export function botTasks(db: Store, root: string) {
