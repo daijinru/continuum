@@ -1,3 +1,4 @@
+import {planDocuments} from "./document-team.ts";
 import { checkDelivery } from "./delivery-checks.ts";
 import { documentsInput, packet, storeDocuments } from "./assignment-documents.ts";
 import { recoveryView } from "./check-retries.ts";
@@ -80,6 +81,7 @@ export const sendInput = z
     key: z.string().uuid(),
     text: z.string().trim().max(4000),
     documents: documentsInput.optional(),
+    documentTeam: z.array(z.string().uuid()).min(2).max(128).refine(ids=>new Set(ids).size===ids.length).optional(),
     images: z.array(z.string().uuid()).min(1).max(maxImages).optional(),
     replyTo: z.string().uuid().optional(),
     focus: z.string().uuid().optional(),
@@ -87,6 +89,7 @@ export const sendInput = z
     teamProjectOnly: z.literal(true).optional(),
   })
   .strict().refine(input => !input.documents || (input.text && !input.teamProjectOnly))
+  .refine(input=>!input.documentTeam || (input.documents && !input.images && !input.focus && !input.replyTo && !input.text.startsWith("@")))
   .refine(input => !input.teamProjectOnly ||
     (input.workspaceId && !input.replyTo && !input.focus && !input.images?.length && !input.text.startsWith("@")))
   .refine(input => !!input.text || !!input.images?.length || !!(input.workspaceId && (input.replyTo || input.focus)), "请填写消息或粘贴图片");
@@ -771,10 +774,11 @@ export class MainConversation {
       return {id:user};
     });
   }
-  private assignDocuments(b: Send, text: string, project?: Row) {
+  private async assignDocuments(b: Send, text: string, project?: Row) {
     const { db } = this.s;
     // The caption alone selects the executor. Never parse attachment contents
     // as routing instructions, schedule changes or approvals.
+    const planned=b.documentTeam && await planDocuments(db,this.route,text,b.documentTeam,project?.id);
     const steps = botPlan(db, text);
     const named = !steps && mentionedBot(db, text);
     if (named && named.daily) throw new Problem(say("Attach documents to an immediate task."));
@@ -783,11 +787,13 @@ export class MainConversation {
       const user = post(db, "user", "message", text, [], "in:" + b.key, null, b.key);
       if (project) db.run("UPDATE main_messages SET project_id=? WHERE id=?", project.id, user);
       if (b.images) attachImages(db, user, b.images);
-      const created = steps ? queuePlan(this.s, steps, project?.id) : this.accept({
+      const created = planned ? acceptTeam(this.s,planned(),text,text.split("\n")[0].slice(0,80),project?.id)
+        : steps ? queuePlan(this.s, steps, project?.id) : this.accept({
         type:"work", target:"", text:named ? named.request : text, at:"", cadence:"once", notify:"always",
       }, new Date(), project, b.images ? user : undefined, undefined, named ? named.bot : undefined);
       db.run("INSERT INTO main_refs VALUES(?,?)", user, created.goal);
       storeDocuments(db, user, created.goal, b.documents!, true);
+      if(b.documentTeam)db.run("INSERT INTO document_teams VALUES(?,?)",user,JSON.stringify(b.documentTeam));
       post(db, "assistant", "ack", created.answer, [created.goal], "ack:" + user, user);
       return { id: user };
     });
@@ -838,6 +844,8 @@ export class MainConversation {
         previous.role !== "user" ||
         previous.body !== text ||
         db.one("SELECT payload FROM assignment_documents WHERE message_id=?",b.key)?.payload !== (b.documents && packet(b.documents)) ||
+        (b.documents && db.one("SELECT candidates FROM document_teams WHERE message=?",b.key)?.candidates !==
+          (b.documentTeam && JSON.stringify(b.documentTeam))) ||
         previous.project_id !== (b.workspaceId ?? null) ||
         JSON.stringify(db.all("SELECT id FROM conversation_images WHERE message_id=? ORDER BY position", b.key).map(i => i.id)) !== JSON.stringify(b.images ?? []) ||
         previous.reply_to !== (b.replyTo || null) ||

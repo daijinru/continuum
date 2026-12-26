@@ -14,6 +14,7 @@ type Submission = {
   focus?: string;
   workspaceId?: string;
   teamProjectOnly?: true;
+  documentTeam?:string[];
 };
 type Entry = {
   submission: Submission;

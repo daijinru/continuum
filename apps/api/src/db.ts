@@ -161,6 +161,7 @@ export class Store {
       "086_claude_supplements.sql",
       "087_assignment_documents.sql",
       "088_delivery_checks.sql",
+      "089_document_teams.sql",
     ].entries()) {
       const version = index + 1;
       const migrated =

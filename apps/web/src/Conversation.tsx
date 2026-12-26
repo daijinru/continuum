@@ -61,7 +61,25 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
     } catch { /* Ignore invalid drafts. */ }
     return [];
   });
+  const [documentTeam, setDocumentTeam] = useState<string[]>(() => {
+    try {
+      const saved=JSON.parse(conversationStorage().getItem("main-draft-team") || "[]");
+      if(documents.length && Array.isArray(saved) && saved.every(id=>typeof id==="string"))return saved;
+    } catch { /* Ignore invalid drafts. */ }
+    return [];
+  });
+  const candidates:Data[]=(settings?.bots??[]).filter((bot:Data)=>bot.automatic);
+  const activeTeam=documentTeam.length>0;
+  const canPlanFiles=!!documents.length && !reply && !focus && !images.length && !text.trim().startsWith("@");
+  const teamConflict=activeTeam && (!canPlanFiles || documentTeam.some(id=>!candidates.some(b=>b.id===id)));
+  function chooseTeam(ids:string[]) {
+    draftKey.current=crypto.randomUUID();
+    setDocumentTeam(ids);
+    if(ids.length)conversationStorage().setItem("main-draft-team",JSON.stringify(ids));
+    else conversationStorage().removeItem("main-draft-team");
+  }
   function changeDocuments(next: AssignmentDocument[]) {
+    if(!next.length)chooseTeam([]);
     draftKey.current = crypto.randomUUID();
     setDocuments(next);
     setTeamProjectOnly(false);
@@ -182,7 +200,7 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
   }, [visible.at(-1)?.id]);
   const projectReply = !!(focus || reply?.kind === "project" || reply?.origin?.startsWith("run:") ||
     (reply?.kind === "question" && reply.origin?.startsWith("event:")));
-  const canSend = documents.length ? !!text.trim() && !(project && (focus || reply)) : !!(text.trim() || images.length || (project && projectReply));
+  const canSend = documents.length ? !teamConflict && !!text.trim() && !(project && (focus || reply)) : !!(text.trim() || images.length || (project && projectReply));
   const send = (quick = false) => {
     if (!quick && (pasteInFlight.current || !canSend)) return;
     jumpToSent.current = true;
@@ -197,6 +215,7 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
       ...(!quick && project ? {workspaceId:project.id} : {}),
       ...(!quick && canScopeTeam && teamProjectOnly ? {teamProjectOnly:true} : {}),
       ...(!quick && documents.length ? { documents } : {}),
+      ...(!quick && activeTeam ? {documentTeam} : {}),
       ...(!quick && images.length ? { images: images.map(i => i.id) } : {}),
       ...(quote?.type === "message" ? { replyTo: quote.id } : quote ? { focus: quote.id } : {}),
     }, quote, quick ? undefined : project?.name);
@@ -282,6 +301,15 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
               <button type="button" disabled={uploading} aria-label={msg("Remove image {0}", index + 1)} onClick={() => changeImages(images.filter(i => i.id !== image.id))}><X size={14}/></button>
             </div>)}</div>}
           {uploading && <small role="status">{msg("Reading attachments…")}</small>}
+          {(activeTeam || (canPlanFiles && candidates.length>=2)) &&
+            <div className="file-team">
+              <label><input type="checkbox" checked={activeTeam}
+                onChange={e=>chooseTeam(e.target.checked?candidates.map(bot=>bot.id):[])}/>
+                {msg("Let Main Bot assemble a team for these files")}</label>
+              {activeTeam && <small role="status">{teamConflict
+                ? msg("Team settings changed or this task cannot use automatic teams. Clear the selection to continue.")
+                : msg("Selected members can read the file text. Eligible Bots: {0}",candidates.filter(b=>documentTeam.includes(b.id)).map(b=>b.name).join(" · "))}</small>}
+            </div>}
           {canScopeTeam && <label className="meta team-project-only">
             <input type="checkbox" checked={teamProjectOnly} onChange={e => {
               draftKey.current = crypto.randomUUID();

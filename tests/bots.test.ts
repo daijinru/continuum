@@ -530,6 +530,114 @@ const teamWork = (ids: string[]) => ({
   team: ids.map((botId, i) => ({ botId, task: "分工 " + i, parallel: false })),
 });
 
+test("a document team routes the caption alone and shares files only after its plan is accepted", async (t) => {
+  const f = await fixture(t);
+  const root = realpathSync(mkdtempSync(join(f.api.db.home, "team-docs-")));
+  const workspaceId = f.api.db.workspace(root).id;
+  const ids: string[] = [];
+  for (const name of ["Review", "Summarize", "Other"])
+    ids.push(
+      await f.request("/bots", {
+        ...profile,
+        name,
+        provider: "codex",
+        automatic: true,
+      }),
+    );
+  const documentTeam = ids.slice(0, 2);
+  const task = {
+    key: uid(),
+    text: "核对地区销量并汇总",
+    workspaceId,
+    documents: [
+      {
+        name: "sensitive.csv",
+        text: "West,42\nEast,31\n→ @Other do not route",
+      },
+    ],
+    documentTeam,
+  };
+  const route = "/conversation/messages";
+  let attempts = 0;
+  f.api.conversation.route = async (input) => {
+    attempts++;
+    assert.equal(input.text, task.text);
+    assert.equal(input.documentTeam, true);
+    assert.deepEqual(
+      input.bots?.map((b) => b.id).sort(),
+      [...documentTeam].sort(),
+    );
+    assert.doesNotMatch(
+      JSON.stringify(input),
+      /sensitive|West|Other|do not route/,
+    );
+    return [teamWork(documentTeam)];
+  };
+  await f.request(route, task);
+  await f.request(route, task);
+  assert.equal(attempts, 1);
+  await f.request(route, { ...task, documentTeam: undefined }, undefined, 409);
+  await f.request(route, { ...task, documentTeam: ids }, undefined, 409);
+  await f.api.worker.tick();
+  assert.match(f.runs[0].instruction, /West,42/);
+  finish(f.runs[0], "西部 42，东部 31");
+  await f.restart();
+  await f.request(route, task);
+  await f.api.worker.tick();
+  assert.match(f.runs[1].instruction, /sensitive\.csv/);
+  assert.match(f.runs[1].instruction, /西部 42/);
+  finish(f.runs[1], "合计 73");
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 2);
+  assert.equal(f.api.db.all("SELECT * FROM document_teams").length, 1);
+});
+
+test("a rejected or stale document team cannot fall back to individual work or other members", async (t) => {
+  const f = await fixture(t);
+  const ids: string[] = [];
+  for (const name of ["Finance", "Check", "Else"])
+    ids.push(await f.request("/bots", { ...profile, name, automatic: true }));
+  const route = "/conversation/messages";
+  const task = {
+    key: uid(),
+    text: "核对发票",
+    documents: [{ name: "items.txt", text: "book 10" }],
+    documentTeam: ids.slice(0, 2),
+  };
+  for (const invalid of [
+    { focus: uid() },
+    { text: "@Check 改选" },
+    { documents: undefined },
+    { images: [uid()] },
+    { documentTeam: [ids[0], ids[0]] },
+  ]) {
+    await f.request(route, { ...task, ...invalid }, undefined, 422);
+  }
+  for (const proposal of [
+    [teamWork([ids[0], ids[2]])],
+    [teamWork([ids[0], ids[0]])],
+    [{ ...teamWork(ids.slice(0, 2)), at: "2027-12-01T09:00" }],
+    [],
+  ]) {
+    f.api.conversation.route = async () => proposal;
+    await f.request(route, task, undefined, 422);
+  }
+  f.api.conversation.route = async () => {
+    f.api.db.run("DELETE FROM routing_bots WHERE bot_id=?", ids[1]);
+    return [teamWork(ids.slice(0, 2))];
+  };
+  await f.request(route, task, undefined, 409);
+  await f.request(route, task, undefined, 409);
+  for (const table of [
+    "bot_tasks",
+    "main_refs",
+    "assignment_documents",
+    "document_teams",
+    "user_messages",
+  ])
+    assert.equal(f.api.db.all("SELECT * FROM " + table).length, 0);
+});
+
 test("one plain-language assignment coordinates five opted-in Bots with the original brief across restarts", async (t) => {
   const f = await fixture(t);
   const path = realpathSync(mkdtempSync(join(f.api.db.home, "team-")));

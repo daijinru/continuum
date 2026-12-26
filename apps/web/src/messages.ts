@@ -1,5 +1,8 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "Let Main Bot assemble a team for these files": "让主 Bot 为这些文件组队",
+  "Team settings changed or this task cannot use automatic teams. Clear the selection to continue.": "成员已变更，或当前任务不支持自动组队。请先取消勾选。",
+  "Selected members can read the file text. Eligible Bots: {0}": "入选成员会收到文件正文。候选成员为 {0}。",
   "Worksheet {0} · rows {1}–{2}": "工作表 {0} · 第 {1}–{2} 行",
   "Word · paragraphs {0}–{1}": "Word · 第 {0}–{1} 段",
   "[formula result unavailable]": "[无已保存的公式结果]",
