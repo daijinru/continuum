@@ -1,5 +1,13 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "This table exceeds the Excel export limits. Download the original instead.": "这张表超出 Excel 导出限制，请下载原文件。",
+  "Save {0} as Excel": "将 {0} 另存为 Excel",
+  "Save as Excel": "另存为 Excel",
+  "Could not create the Excel file.": "无法生成 Excel 文件。",
+  "{0} rows, {1} columns. The first row is pinned for filtering. Previewing the first rows.": "共 {0} 行、{1} 列。首行固定，支持筛选。下方预览前几行。",
+  "Values stay as text unless you select a numeric column. Formula-like text stays literal.": "默认保留原文。可勾选需要计算的数值列。看起来像公式的内容仍作为文字保存。",
+  "Save as numbers": "按数值保存",
+  "Download Excel": "下载 Excel",
   "Check the file content": "请检查文件内容",
   "Metadata only": "仅核对文件信息",
   "Readable text": "文字可读",

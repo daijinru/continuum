@@ -1,0 +1,47 @@
+.excel-export .sample-grid {
+  overflow: auto;
+  max-height: 32dvh;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.excel-export table {
+  border-collapse: collapse;
+  font-size: 13px;
+  width: 100%;
+}
+.excel-export th,
+.excel-export td {
+  padding: 8px 12px;
+  text-align: left;
+  min-width: 90px;
+  max-width: 220px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.excel-export th {
+  color: white;
+  background: #125764;
+}
+.excel-export tr:nth-child(even) {
+  background: var(--bg);
+}
+.excel-export fieldset {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  min-width: 0;
+  max-height: 24dvh;
+  overflow: auto;
+}
+.excel-export fieldset label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 14px 8px 0;
+  overflow-wrap: anywhere;
+}
+.excel-export input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex-shrink: 0;
+}
