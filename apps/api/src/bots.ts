@@ -141,6 +141,7 @@ export function botDetail(
   const delta = since !== undefined;
   const page = db.all(
     `SELECT h.seq,h.version,u.id,u.content,u.created,g.provider,r.id run,coalesce(r.status,u.status) status,
+    (SELECT id FROM unread_replies WHERE direct=h.message_id) unreadId,
     coalesce((SELECT reason FROM bot_folder_errors WHERE message_id=u.id), (SELECT title FROM raw_events e WHERE e.run_id=r.id AND
       (e.type IN ('run.failed','run.interrupted','system.disconnected') OR
        (e.type='agent.message' AND coalesce(json_extract(e.payload,'$.phase'),'')!='commentary'))

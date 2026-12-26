@@ -3,8 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test as base } from "@playwright/test";
 import { newConversation } from "../../apps/api/src/bot-conversations.ts";
-import { saveGroup } from "../../apps/api/src/bot-groups.ts";
-import { saveBot } from "../../apps/api/src/bots.ts";
+import {
+  groupDetail,
+  saveGroup,
+  sendGroup,
+} from "../../apps/api/src/bot-groups.ts";
+import { messageBot, saveBot } from "../../apps/api/src/bots.ts";
 import { createServer } from "../../apps/api/src/server.ts";
 
 type Server = Awaited<ReturnType<typeof createServer>>;
@@ -38,6 +42,93 @@ const test = base.extend<{
       rmSync(home, { recursive: true, force: true });
     }
   },
+});
+
+test("unread links open the right conversation and sync only visible replies across tabs", async ({
+  page,
+  chats,
+  context,
+}, info) => {
+  const { server, editor, group, url } = chats;
+  server.s.adapters.codex.start = async (c) => {
+    c.reference(c.id, c.id);
+    c.emit({ key: "start", type: "run.started", title: "start" });
+    c.emit({ key: "reply", type: "agent.message", title: "报告已整理" });
+    c.emit({ key: "done", type: "run.completed", title: "done" });
+  };
+  await page.goto(url + "/#chat");
+  const filter = page.getByRole("button", { name: "只看未读" });
+  await filter.click();
+  await expect(page.getByText("没有未读回复")).toBeVisible();
+  messageBot(server.s, editor, { key: crypto.randomUUID(), text: "整理草稿" });
+  newConversation(server.db, editor);
+  await page.reload();
+  const unread = page.locator(".bot-links [aria-description='有未读回复']");
+  await expect(page.locator(".bot-links strong")).toHaveCount(3);
+  await expect(unread).toHaveCount(0);
+  await server.worker.tick();
+  await expect(unread).toHaveCount(1);
+  const thread = groupDetail(server.db, group).threads[0].id;
+  await sendGroup(server.s, server.conversation.route, thread, {
+    key: crypto.randomUUID(),
+    text: "@编辑 汇总周报",
+    revision: 1,
+  });
+  await server.worker.tick();
+  await server.worker.tick();
+  await expect(unread).toHaveCount(2);
+  await page.reload();
+  await page.setViewportSize({ width: 800, height: 760 });
+  await filter.click();
+  await expect(page.locator(".bot-links strong")).toHaveCount(2);
+  expect(
+    await page
+      .locator(".bot-label")
+      .evaluate((el) => el.scrollWidth <= el.clientWidth),
+  ).toBe(true);
+  await page.screenshot({ path: info.outputPath("unread-sidebar.png") });
+  const other = await context.newPage();
+  await other.goto(url + "/#chat");
+  await other.getByRole("link", { name: "编辑", exact: true }).click();
+  await expect(other.getByRole("log")).toContainText("整理草稿");
+  await expect(other.getByRole("log")).toContainText("报告已整理");
+  await expect(unread).toHaveCount(1);
+  await expect(unread).toContainText("周报");
+  await other.close();
+  await page.bringToFront();
+  await unread.click();
+  await expect(page.getByRole("log")).toContainText("报告已整理");
+  await expect(page.getByText("没有未读回复")).toBeVisible();
+  await filter.click();
+  await expect(page.locator(".bot-links strong")).toHaveCount(3);
+});
+
+test("an unread link reaches an older page without marking offscreen replies as read", async ({
+  page,
+  chats,
+}) => {
+  const { server, group, url } = chats;
+  const thread = groupDetail(server.db, group).threads[0].id;
+  for (let i = 1; i <= 46; i++) {
+    server.db.run(
+      "INSERT INTO bot_group_turns(id,thread_id,revision,content,created,answer) VALUES(?,?,1,?,?,?)",
+      crypto.randomUUID(),
+      thread,
+      "原文 " + i,
+      new Date().toISOString(),
+      "回复 " + i,
+    );
+  }
+  server.db.run("DELETE FROM unread_replies WHERE id > 1 AND id < 46");
+  await page.goto(url + "/#chat");
+  const link = page.getByRole("link", { name: "周报", exact: true });
+  await expect(link).toHaveAttribute("href", /reply-1$/);
+  await link.click();
+  await expect(page.getByText("回复 1", { exact: true })).toBeInViewport();
+  await expect(link).toHaveAttribute("href", /reply-46$/);
+  await link.click();
+  await expect(page.getByText("回复 46", { exact: true })).toBeInViewport();
+  await expect(link).not.toHaveAttribute("aria-description", "有未读回复");
 });
 
 test("pinning Bots and groups preserves navigation, drafts and recent order", async ({

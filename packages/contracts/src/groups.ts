@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { unreadReply } from "./bots.ts";
 const id = z.string().uuid();
 export const groupInput = z
   .object({
@@ -14,6 +15,7 @@ export const groupSummary = groupInput.extend({
   id,
   revision: z.number().int(),
   recentTitle: z.string().nullable(),
+  unread: unreadReply.optional(),
   recentAt: z.string(),
 });
 export const groupDetail = groupSummary.extend({
@@ -26,6 +28,7 @@ export const groupTurn = z.object({
   created: z.string(),
   root: id.nullable(),
   reply: z.string().nullable(),
+  unreadId: z.number().int().nullish(),
   status: z.string(),
   steps: z.array(
     z.object({ name: z.string(), status: z.string(), run: id.nullable() }),

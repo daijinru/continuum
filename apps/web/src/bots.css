@@ -493,8 +493,25 @@ dialog.bot-conversation-dialog {
 .main-link{margin-top:20px}
 .main-link svg:last-child{margin-left:auto;color:var(--muted)}
 .bot-label{gap:2px;padding:16px 3px 6px 9px}
-.bot-label span{margin-right:auto}
+.bot-label span{margin-right:auto;white-space:nowrap}
 .bot-label button{min-width:28px;min-height:30px;box-shadow:none}
+.bot-label button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+@media (min-width: 681px) and (max-width: 1099px) {
+  .bot-label { flex-wrap: wrap; }
+  .bot-label span { flex-basis: 100%; }
+}
+.chat-unread { position: relative; }
+.chat-unread::after {
+  content: "";
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #2478dc;
+  border: 2px solid var(--bg);
+}
 .bot-search{font-size:.85rem;margin:3px 0 8px}
 .bot-links{grid-template-columns:minmax(0,1fr);align-content:start;gap:3px;flex:1 1 auto}
 @media(max-height:640px){#navigation .bot-links{min-height:min-content}}

@@ -9,7 +9,7 @@ import type { Group } from "../../../packages/contracts/src/groups.ts";
 import { BotConversations, draftKey } from "./BotConversations.tsx";
 import { BotActions, DailyLimits } from "./BotSettings.tsx";
 import {
-  UsersRound, Plus, Search, Pin, Infinity as MainIcon,
+  UsersRound, Plus, Search, Pin, MailOpen, Infinity as MainIcon,
   ArrowUp,
   ArrowUpRight,
   FileText,
@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
 import { useHistoryViewport } from "./HistoryViewport.tsx";
+import { ChatReply, useReplyTarget } from "./UnreadReply.tsx";
 import { useHistory } from "./useHistory.ts";
 import {
   api,
@@ -375,10 +376,12 @@ export function BotNavigation({ current, main }: { current?: string; main:boolea
   const groups=useData<Group[]>("/groups");
   const [creatingGroup,createGroup]=useState(false);
   const [search, find] = useState<string>();
+  const [unreadOnly, filterUnread] = useState(false);
   const query=search?.trim().toLowerCase() || "";
   const { pins, togglePin } = useChatPins();
   const entries = [...(data ?? []), ...(groups.data ?? [])]
-    .filter(b => [b.name, b.recentTitle].some(s => s?.toLowerCase().includes(query)))
+    .filter(b => !unreadOnly || b.unread)
+    .filter(b => [b.name, b.recentTitle, b.unread?.title].some(s => s?.toLowerCase().includes(query)))
     .sort((a, b) => Number(pins.has(b.id)) - Number(pins.has(a.id))
       || (b.recentAt || "").localeCompare(a.recentAt || ""));
   return (
@@ -388,6 +391,8 @@ export function BotNavigation({ current, main }: { current?: string; main:boolea
       </nav>
       <div className="workspace-tag bot-label">
         <span>{msg("Recent chats")}</span>
+        <button aria-pressed={unreadOnly} aria-label={msg("Unread only")} title={msg("Unread only")}
+          onClick={() => filterUnread(!unreadOnly)}><MailOpen size={15}/></button>
         <button aria-label={msg("Search chats")} aria-expanded={search!==undefined}
           onClick={()=>find(search===undefined?"":undefined)}><Search size={16}/></button>
         <button onClick={()=>createGroup(true)} aria-label={msg("New group")} title={msg("New group")}><UsersRound size={16}/></button>
@@ -399,16 +404,21 @@ export function BotNavigation({ current, main }: { current?: string; main:boolea
       <nav className="bot-links" aria-label="Bots">
         {entries.map(bot => {
           const group = "members" in bot;
+          const unread = bot.unread;
+          const base = (group ? "#groups/" : "#bots/") + bot.id;
           const pinned = pins.has(bot.id);
           const action = msg(pinned ? "Unpin {0}" : "Pin {0}", bot.name);
           return (
             <div key={bot.id} className="recent-chat">
-              <a href={(group ? "#groups/" : "#bots/") + bot.id} aria-label={bot.name}
+              <a href={unread ? base + "/" + unread.thread + "/reply-" + unread.seq : base}
+                aria-label={bot.name} aria-description={unread && msg("Unread reply")}
                 onClick={() => find(undefined)} aria-current={current === bot.id ? "page" : undefined}>
-                <span aria-hidden="true">{group ? <UsersRound size={18}/> : bot.avatar}</span>
+                <span aria-hidden="true" className={unread ? "chat-unread" : undefined}>
+                  {group ? <UsersRound size={18}/> : bot.avatar}
+                </span>
                 <span>
                   <strong>{bot.name}</strong>
-                  <small>{bot.recentTitle || (group ? msg("{0} members", bot.members.length) : provider(bot.provider))}</small>
+                  <small>{(unread?.title ?? bot.recentTitle) || (group ? msg("{0} members", bot.members.length) : provider(bot.provider))}</small>
                 </span>
               </a>
               <button type="button" className="chat-pin" data-pinned={pinned}
@@ -418,8 +428,10 @@ export function BotNavigation({ current, main }: { current?: string; main:boolea
             </div>
           );
         })}
-        {error && <small role="status">{error}</small>}
-        {query && !entries.length && !error && <small>{msg("No matching chats")}</small>}
+        {(error || groups.error) && <small role="status">{error || groups.error}</small>}
+        {(query || unreadOnly) && !entries.length && data && groups.data && (
+          <small role="status">{msg(query ? "No matching chats" : "No unread replies")}</small>
+        )}
       </nav>
       {creatingGroup && <GroupEditor close={()=>{createGroup(false);find(undefined)}}/>}
       {editing && <NewBot close={()=>{set(false);find(undefined)}}/>}
@@ -444,6 +456,7 @@ export function BotChat({
           : ""),
     );
   const list = useRef<VirtuosoHandle>(null);
+  const position = useReplyTarget(rows, more, loadEarlier);
   const { viewport } = useHistoryViewport(list, firstIndex, {
     more,
     offline,
@@ -482,7 +495,7 @@ export function BotChat({
     const timer = setInterval(() => refresh.current(), 2500);
     return () => clearInterval(timer);
   }, [last?.status, refresh]);
-  if (!bot)
+  if (!bot || position === undefined)
     return (
       <>
         <Status error={error} />
@@ -584,7 +597,7 @@ export function BotChat({
           role="log"
           className="bot-log bot-history"
           data={rows}
-          initialTopMostItemIndex={{ index: "LAST", align: "end" }}
+          initialTopMostItemIndex={{ index: position, align: "end" }}
           computeItemKey={(_, m) => m.id}
           itemContent={(_, m) => (
             <div data-message-id={m.id}>
@@ -601,7 +614,7 @@ export function BotChat({
                   <small>{provider(m.provider)}</small>
                   {m.run && <a href={"#run/" + m.run}>{msg("Run details")}</a>}
                 </div>
-                {m.reply && <Markdown text={m.reply} />}
+                {m.reply && <ChatReply id={m.unreadId}><Markdown text={m.reply} /></ChatReply>}
                 {(m.status !== "succeeded" || !m.reply) && (
                   <Badge value={m.status} />
                 )}

@@ -62,6 +62,12 @@ export const botProfile = z
   })
   .strict();
 
+export const unreadReply = z.object({
+  thread: z.string().uuid(),
+  title: z.string(),
+  seq: z.number().int().positive(),
+});
+
 export const botSummary = botProfile
   .omit({ memory: true, folders: true, skills:true, extensions:true, access:true, connectors:true, capabilityRevision:true })
   .extend({
@@ -69,6 +75,7 @@ export const botSummary = botProfile
     revision: z.number().int(),
     recentAt: z.string().nullish(),
     recentTitle: z.string().nullish(),
+    unread: unreadReply.optional(),
   });
 export const botConversation = z.object({
   id: z.string().uuid(),
@@ -97,6 +104,7 @@ export const botDetail = botSummary.extend({
       status: z.string(),
       run: z.string().nullable(),
       reply: z.string().nullable(),
+      unreadId: z.number().int().nullish(),
     }),
   ),
 });
