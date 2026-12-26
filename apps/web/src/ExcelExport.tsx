@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { FileSpreadsheet } from "lucide-react";
 import { Action } from "./lib.tsx";
 import { msg } from "./i18n.ts";
-import { readTable } from "../../../packages/contracts/src/table-data.ts";
+import { readTable, numericCell } from "../../../packages/contracts/src/table-data.ts";
 import { saveCopy } from "./save-copy.ts";
 import "./office-export.css";
 import "./office-preview.css";
@@ -14,7 +14,6 @@ export function ExcelExport({ name, read }: Source) {
   const [preview, setPreview] = useState<Preview>();
   async function load() {
     const text = await (await read()).text();
-    const { numericCell } = await import("./excel-output.ts");
     const rows = readTable(text, /\.tsv$/i.test(name) ? "\t" : ",");
     if (
       !rows ||

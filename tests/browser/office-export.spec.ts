@@ -130,6 +130,113 @@ for (const width of [1280, 375])
     },
   );
 
+for (const width of [375, 1280])
+  test(
+    "chart every filtered row, including negative and zero values at " +
+      width +
+      "px",
+    async ({ page }) => {
+      const rows = [
+        ["region", "delta", "code", "group"],
+        ["East", "10.00", "001", "A"],
+        ["West", "-10.00", "002", "A"],
+        ["North", "0", "003", "A"],
+        ...Array.from({ length: 12 }, (_, i) => [
+          "omit " + i,
+          "12",
+          "004",
+          "B",
+        ]),
+      ];
+      await page.setViewportSize({ width, height: 812 });
+      await deliver(page, "delta.tsv", writeTable(rows, "\t"), async (file) => {
+        await page
+          .getByRole("button", { name: "查看并筛选 delta.tsv" })
+          .click();
+        const dialog = page.getByRole("dialog", { name: "查看表格" });
+        await dialog.getByRole("button", { name: "查看图表" }).click();
+        const image = dialog.getByRole("img");
+        expect(
+          await image.evaluate(
+            (el) => el.clientWidth <= el.parentElement!.clientWidth,
+          ),
+        ).toBe(true);
+        await expect(image).toHaveAccessibleName(/omit 11/);
+        await dialog.getByLabel("筛选列").selectOption("3");
+        await dialog.getByLabel("查找表格内容").fill("A");
+        await dialog.getByLabel("单位（选填）").fill("件");
+        await expect(image).toHaveAccessibleName(
+          /delta \(件\).*3 行.*East 10.00.*West -10.00.*North 0/,
+        );
+        await expect(image).not.toHaveAccessibleName(/omit/);
+        expect(
+          await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth),
+        ).toBe(true);
+        const save = dialog.getByRole("button", { name: "保存图表为 PNG" });
+        await dialog.getByLabel("数值列").selectOption("2");
+        await expect(save).toBeDisabled();
+        await expect(dialog.getByRole("alert")).toContainText("十进制数");
+        await dialog.getByLabel("数值列").selectOption("1");
+        const [png] = await Promise.all([
+          page.waitForEvent("download"),
+          save.click(),
+        ]);
+        expect(png.suggestedFilename()).toEqual("delta-chart.png");
+        const binary = readFileSync(await png.path());
+        expect(binary.subarray(1, 4).toString()).toEqual("PNG");
+        const pixels = await page.evaluate(async (data) => {
+          const image = new Image();
+          image.src = "data:image/png;base64," + data;
+          await image.decode();
+          const canvas = document.createElement("canvas");
+          canvas.width = image.width;
+          canvas.height = image.height;
+          const ctx = canvas.getContext("2d")!;
+          ctx.drawImage(image, 0, 0);
+          return [128, 176, 224].map((y) =>
+            [320, 620].map((x) =>
+              [...ctx.getImageData(x * 2, y * 2, 1, 1).data].slice(0, 3),
+            ),
+          );
+        }, binary.toString("base64"));
+        expect(pixels[0][1]).toEqual([16, 123, 120]);
+        expect(pixels[1][0]).toEqual([182, 71, 49]);
+        expect(pixels[2][0]).toEqual(pixels[2][1]);
+        await dialog.getByRole("button", { name: "返回表格" }).click();
+        await expect(dialog.getByRole("row")).toHaveCount(4);
+        await dialog.getByRole("button", { name: "查看图表" }).click();
+        writeFileSync(file, "replaced");
+        await save.click();
+        await expect(dialog.getByRole("alert")).toContainText("文件已变更");
+      });
+    },
+  );
+
+test("a chart must never omit extra rows or turn blanks or formulas into numbers", async ({
+  page,
+}) => {
+  const rows = [
+    ["label", "value"],
+    ...Array.from({ length: 32 }, (_, i) => ["A" + i, "1"]),
+    ["Empty", ""],
+    ["Formula", "=2+2"],
+  ];
+  await deliver(page, "input.csv", writeTable(rows, ","), async () => {
+    await page.getByRole("button", { name: "查看并筛选 input.csv" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "查看图表" }).click();
+    await expect(dialog.getByRole("alert")).toContainText("32");
+    await dialog.getByLabel("数值列").selectOption("1");
+    for (const term of ["Empty", "Formula"]) {
+      await dialog.getByLabel("查找表格内容").fill(term);
+      await expect(dialog.getByRole("alert")).toContainText("十进制数");
+      await expect(
+        dialog.getByRole("button", { name: "保存图表为 PNG" }),
+      ).toBeDisabled();
+    }
+  });
+});
+
 test("calendar preview and local import file keep the submitted offsets", async ({
   page,
 }) => {
