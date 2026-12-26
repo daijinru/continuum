@@ -498,7 +498,28 @@ dialog.bot-conversation-dialog {
 .bot-search{font-size:.85rem;margin:3px 0 8px}
 .bot-links{grid-template-columns:minmax(0,1fr);align-content:start;gap:3px;flex:1 1 auto}
 @media(max-height:640px){#navigation .bot-links{min-height:min-content}}
-.bot-links a{border-radius:11px;padding:9px 8px;gap:10px;color:var(--ink)}
+.recent-chat { position: relative; min-width: 0; }
+.bot-links a{border-radius:11px;padding:9px 38px 9px 8px;gap:10px;color:var(--ink)}
+.chat-pin {
+  position: absolute;
+  inset: 0 4px 0 auto;
+  margin-block: auto;
+  width: 32px;
+  height: 32px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  color: var(--muted);
+  background: transparent;
+}
+.chat-pin:is(:hover, :focus-visible) { color: var(--ink); background: var(--soft); }
+@media (hover: hover) and (min-width: 681px) {
+  .recent-chat:not(:hover, :focus-within) .chat-pin[data-pinned="false"] { opacity: 0; }
+}
+@media (max-width: 680px) {
+  .chat-pin { width: 44px; height: 44px; }
+  .bot-links a { padding-right: 50px; }
+}
 .bot-links a>span:first-child{width:33px;height:33px;display:grid;place-items:center;background:var(--bg);border:1px solid var(--rule);border-radius:11px}
 .bot-links strong,.bot-links small{display:block;overflow:hidden;text-overflow:ellipsis;line-height:1.5}
 .bot-links strong{font-weight:570;font-size:.91rem}
