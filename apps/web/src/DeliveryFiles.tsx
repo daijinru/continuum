@@ -5,6 +5,8 @@ import { CircleCheck, CircleAlert, Download, Paperclip } from "lucide-react";
 import type { DeliveryCheck } from "../../../packages/contracts/src/outputs.ts";
 import { msg, locale } from "./i18n.ts";
 import { Action, api } from "./lib.tsx";
+import { ExcelExport } from "./ExcelExport.tsx";
+import { saveCopy } from "./save-copy.ts";
 import { Markdown } from "./Markdown.tsx";
 import "./delivery-files.css";
 const labels = {
@@ -28,18 +30,6 @@ const formats = {
 } as const;
 const checkedCopy = (id: string, index: number): Promise<Blob> =>
   api("/conversation/messages/" + id + "/download-file", { index });
-async function saveCopy(id: string, index: number, path: string) {
-  const data = await checkedCopy(id, index);
-  const link = document.createElement("a");
-  const url = URL.createObjectURL(data);
-  link.download = path.split("/").at(-1)!;
-  link.href = url;
-  try {
-    link.click();
-  } finally {
-    window.setTimeout(() => URL.revokeObjectURL(url), 30000);
-  }
-}
 export function DeliveryFiles({
   files,
   id,
@@ -78,11 +68,16 @@ export function DeliveryFiles({
                 <Action
                   className="delivery-download"
                   label={msg("Download a copy of {0}", f.path)}
-                  run={() => saveCopy(id, index, f.path)}
+                  run={async () =>
+                    saveCopy(await checkedCopy(id, index), f.path)
+                  }
                 >
                   <Download size={14} aria-hidden="true" />
                   {msg("Download")}
                 </Action>
+              )}
+              {f.downloadable && f.format === "table" && (
+                <ExcelExport name={name} read={() => checkedCopy(id, index)} />
               )}
               {add &&
               f.downloadable &&
