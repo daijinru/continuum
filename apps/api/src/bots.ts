@@ -68,9 +68,22 @@ export function saveBot(db: Store, body: unknown, id?: string) {
   } = profile;
   if (db.one("SELECT 1 FROM bots WHERE name=? AND id<>?", name, id ?? ""))
     throw new Problem(say("Choose a different Bot name."), 409);
+  const notes = id
+    ? db.one("SELECT note,version FROM bot_private_notes WHERE bot_id=?", id)
+    : undefined;
+  if (
+    profile.noteVersion !== undefined &&
+    profile.noteVersion !== (notes?.version ?? 0)
+  )
+    throw new Problem(say("Bot notes changed. Reopen the editor."), 409);
+  const note =
+    profile.privateNote === undefined
+      ? (notes?.note ?? "")
+      : redact(profile.privateNote);
+  let changed = note !== (notes?.note ?? "");
   if (id) {
     const previous = db.must(
-      "SELECT provider,revision FROM custom_bots WHERE id=?",
+      "SELECT provider,revision,memory FROM custom_bots WHERE id=?",
       id,
     );
     if (
@@ -86,6 +99,7 @@ export function saveBot(db: Store, body: unknown, id?: string) {
         say("Wait for the current Bot reply before editing."),
         409,
       );
+    changed ||= previous.memory !== redact(memory);
     const before = botFolders(db, id);
     saveFolders(db, id, provider, folders);
     // A revision identifies a CLI environment, so labels and budgets can change in place.
@@ -138,6 +152,21 @@ export function saveBot(db: Store, body: unknown, id?: string) {
     );
     saveFolders(db, id, provider, folders);
     newConversation(db, id, id);
+  }
+  if (changed) {
+    db.run(
+      `INSERT INTO bot_private_notes VALUES(?,?,1)
+      ON CONFLICT(bot_id) DO UPDATE SET note=excluded.note,version=version+1`,
+      id,
+      note,
+    );
+    // Retire the old CLI threads without losing this topic's confirmed record.
+    db.run(
+      `INSERT INTO task_briefs(scope,thread,version,fields,boundary)
+      SELECT 'bot',id,1,'{}',0 FROM bot_conversations WHERE bot_id=? AND state<>'deleted'
+      ON CONFLICT(scope,thread) DO UPDATE SET version=version+1`,
+      id,
+    );
   }
   saveCapabilities(db,id,profile);
   saveLimits(db, id, dailyRuns, dailyTokens);
@@ -195,8 +224,11 @@ export function botDetail(
         ).v;
   if (!delta) page.reverse();
   const { dailyRuns, dailyTokens, todayRuns, todayTokens } = botUsage(db, id);
+  const note = db.one("SELECT note,version FROM bot_private_notes WHERE bot_id=?",id);
   return {
     ...bot,
+    privateNote: note?.note ?? "",
+    noteVersion: note?.version ?? 0,
     ...capabilityView(db,id),
     dailyRuns,
     dailyTokens,
@@ -314,6 +346,11 @@ export function botInstruction(db: Store, goal: string) {
     goal,
   );
   if (!bot || (!bot.role && !bot.memory)) return "";
+  // Only direct execution can see private notes. Never snapshot them in bot_profiles.
+  const note = db.one(`SELECT n.note FROM bot_conversation_goals g
+    JOIN bot_conversations c ON c.id=g.conversation_id
+    JOIN bot_private_notes n ON n.bot_id=c.bot_id
+    WHERE g.goal_id=? AND c.state='active'`,goal)?.note;
   return (
     "Bot: " +
     bot.name +
@@ -321,6 +358,7 @@ export function botInstruction(db: Store, goal: string) {
     bot.role +
     "\n专属记忆：" +
     bot.memory +
+    (note ? "\n仅供本 Bot 私聊使用，禁止转交：" + note : "") +
     "\n\n"
   );
 }

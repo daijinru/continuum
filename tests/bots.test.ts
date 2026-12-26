@@ -123,7 +123,7 @@ test("direct Bot chats isolate instructions, history and sessions across retries
   await f.request("/bots/" + a, { ...profile, memory: "新的偏好" }, "PATCH");
   await send(a);
   await f.api.worker.tick();
-  assert.equal(f.runs[3].thread, thread);
+  assert.ok(!f.runs[3].thread);
   assert.match(f.runs[3].instruction, /新的偏好/);
   assert.doesNotMatch(f.runs[3].instruction, /用表格/);
   assert.equal((await f.request("/bots/" + a)).messages.length, 3);
@@ -161,6 +161,87 @@ test("@Bot dispatch bypasses interpretation, keeps the owner across edits and de
     conversation.send({ key: uid(), text: "@Nobody test" }),
     /Bot/,
   );
+});
+
+test("legacy guidance, private notes and a task record reach only the intended executions", async (t) => {
+  const f = await fixture(t);
+  const shared = { ...profile, memory: "SHARED_PREF" };
+  const bot = await f.request("/bots", shared),
+    url = "/bots/" + bot;
+  assert.equal((await f.request(url)).privateNote, "");
+  await f.request(
+    url,
+    { ...shared, privateNote: "DIRECT_ONLY", noteVersion: 0 },
+    "PATCH",
+  );
+  await f.request(
+    url,
+    { ...shared, privateNote: "STALE", noteVersion: 0 },
+    "PATCH",
+    409,
+  );
+  await f.request(url, shared, "PATCH");
+  await f.restart();
+  assert.equal((await f.request(url)).privateNote, "DIRECT_ONLY");
+  assert.doesNotMatch(
+    JSON.stringify(await f.request("/bots")),
+    /DIRECT_ONLY|SHARED_PREF/,
+  );
+  const record = "/bot-briefs/" + bot;
+  await f.request(record, {
+    version: (await f.request(record)).version,
+    progress: "THIS_TOPIC",
+  });
+  const direct = async (conversationId = bot) => {
+    await f.request(url + "/messages", {
+      text: "继续",
+      key: uid(),
+      conversationId,
+    });
+    await f.api.worker.tick();
+    const run = f.runs.at(-1)!;
+    finish(run);
+    return run;
+  };
+  const first = await direct();
+  for (const value of ["SHARED_PREF", "DIRECT_ONLY", "THIS_TOPIC"])
+    assert.ok(first.instruction.includes(value));
+  const second = await direct(await f.request(url + "/conversations", {}));
+  assert.match(second.instruction, /DIRECT_ONLY/);
+  assert.doesNotMatch(second.instruction, /THIS_TOPIC/);
+  const group = await f.request("/groups", { name: "评估", members: [bot] });
+  const thread = (await f.request("/groups/" + group)).threads[0].id;
+  await f.request("/group-threads/" + thread + "/messages", {
+    key: uid(),
+    text: "@调研员 群内工作",
+    revision: 1,
+  });
+  await f.api.worker.tick();
+  finish(f.runs[2]);
+  await f.api.worker.tick();
+  await f.api.conversation.send({ key: uid(), text: "@调研员 主会话委托" });
+  await f.api.worker.tick();
+  finish(f.runs[3]);
+  for (const c of f.runs.slice(2)) {
+    assert.match(c.instruction, /SHARED_PREF/);
+    assert.doesNotMatch(c.instruction, /DIRECT_ONLY|THIS_TOPIC/);
+  }
+  for (const table of [
+    "bot_profiles",
+    "agent_runs",
+    "main_messages",
+    "bot_team_briefs",
+  ])
+    assert.doesNotMatch(
+      JSON.stringify(f.api.db.all("SELECT * FROM " + table)),
+      /DIRECT_ONLY|THIS_TOPIC/,
+    );
+  await f.request(url, { ...shared, privateNote: "", noteVersion: 1 }, "PATCH");
+  const cleared = await direct();
+  assert.ok(!cleared.thread);
+  assert.doesNotMatch(cleared.instruction, /DIRECT_ONLY/);
+  assert.match(cleared.instruction, /THIS_TOPIC/);
+  assert.equal((await f.request(url)).privateNote, "");
 });
 
 test("only opted-in Bot roles are offered to the interpreter, never notes", async (t) => {
@@ -1140,7 +1221,6 @@ test("Bot preferences preserve private threads, execution environment changes is
     name: "编辑",
     avatar: "📚",
     role: "整理手稿",
-    memory: "保持简短",
     automatic: true,
     dailyRuns: 8,
     dailyTokens: 30000,
@@ -1151,8 +1231,9 @@ test("Bot preferences preserve private threads, execution environment changes is
   assert.equal(next.thread, original);
   assert.equal(next.workspace, first.workspace);
   assert.match(next.instruction, /编辑/);
-  assert.match(next.instruction, /保持简短/);
-  assert.doesNotMatch(next.instruction, /调研员|用表格/);
+  assert.match(next.instruction, /整理手稿/);
+  assert.match(next.instruction, /用表格/);
+  assert.doesNotMatch(next.instruction, /调研员/);
   const configured = { ...preferences, folders: [{ path, writable: false }] };
   await f.request(url, configured, "PATCH");
   const bound = await turn();
@@ -1599,7 +1680,8 @@ test("one Bot keeps independent conversations, profiles, usage and lifecycle acr
     await send(id, "follow up");
     await f.api.worker.tick();
     const run = f.runs.at(-1)!;
-    assert.equal(run.thread, thread);
+    assert.notEqual(run.thread, thread);
+    assert.ok(!run.thread);
     assert.match(run.instruction, /new shared notes/);
     finish(run);
   }

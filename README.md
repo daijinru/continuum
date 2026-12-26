@@ -213,13 +213,15 @@ Click + beside Bots. Enter a name and responsibilities or pick a role template i
 
 Choose **New conversation** to start a separate thread under the same Bot. The title comes from the first message without a model call. Click the title to switch conversations and review reported token totals. Open **…** beside a conversation to rename, archive, restore or delete it. Archived chats are read-only. Deletion removes a chat from the list permanently and retains local records for run history and usage. Wait for pending work to finish before archiving or deleting.
 
+Under **Advanced settings**, existing **Bot memory** applies to private chats, groups and assignments. Previously accepted assignments keep their saved copy. **Private Bot notes** apply to all private topics of this Bot only. No existing text is moved. Edit or clear either field and save to start fresh private execution sessions. For one topic use **Task record**. Personal and project preferences remain in Settings. Removing a note cannot erase earlier messages, files or externally stored output.
+
 Each conversation has its own draft and CLI context. They share the Bot’s role, notes, authorized folders and daily limits. Changes to files in shared folders are visible across conversations. Upgrading keeps existing messages and the current thread together. Main Bot still has one conversation.
 
 **Drafts** below Main chat counts unsent messages in Bot and group conversations. Open it to preview a draft and return to its exact conversation. Sending or clearing the text removes that entry. Archiving hides it until you restore the conversation. Drafts survive a reload in this tab. They live in session storage, so save important text elsewhere before closing the window.
 
 Use the chart icon in the header to see today’s usage and the current conversation’s token total. Use the sliders icon to edit the Bot. The composer shows the executor and folder count. In a new chat, review folder access and choose a suggested task to fill the composer. Nothing runs until you send. Press Shift + Enter for a new line.
 
-Changing the executor, folders or access starts a fresh CLI session and preserves history. Names, avatars, limits, routing, role and notes keep the current thread. Updated instructions apply on the next message. Earlier context may still be visible to the CLI. Keep credentials out of notes. Direct replies stay out of main chat. Runs remain visible in workspace activity.
+Changing the executor, folders or access starts a fresh CLI session and preserves history. Names, avatars, limits, routing and role keep the current thread. Updated instructions apply on the next message. Earlier context may still be visible to the CLI. Keep credentials out of notes. Direct replies stay out of main chat. Runs remain visible in workspace activity.
 
 Start a new main chat message with `@Editor Summarize these notes` to dispatch an immediate assignment directly. You can also select an authorized project. Reply to the result to follow up. Enable automatic assignment in individual Bot settings to let the main interpreter choose by name and responsibilities in the same call. Bot notes stay out of that catalog. Ambiguous requests use the default executor. Assigned work keeps its original profile and CLI.
 

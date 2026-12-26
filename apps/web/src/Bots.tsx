@@ -201,6 +201,7 @@ function Editor({ bot, close, initial }: { bot?: BotDetail; close: () => void; i
             role: draft.role.trim() || msg("Help with the current request and ask when something is unclear."),
             folders,
             automatic: f.has("automatic"),
+            noteVersion: bot?.noteVersion,
             dailyRuns: Number(f.get("dailyRuns")),
             dailyTokens: Number(f.get("dailyTokens")),
           };
@@ -331,6 +332,13 @@ function Editor({ bot, close, initial }: { bot?: BotDetail; close: () => void; i
                   defaultValue={bot?.memory}
                 />
               </label>
+              <small>{msg("Existing Bot memory is shared across private chats, groups and assignments. Accepted assignments keep their copy.")}</small>
+              <label>
+                {msg("Private Bot notes")}
+                <textarea name="privateNote" rows={3} maxLength={4000} defaultValue={bot?.privateNote} />
+              </label>
+              <small>{msg("Used in all private topics of this Bot. Clear and save to remove. Editing either note starts fresh private sessions.")}</small>
+              <small>{msg("For this topic only, use Task record. Manage personal and project preferences in Settings. Keep secrets out of notes.")}</small>
               <DailyLimits bot={bot} />
             </div>
           </details>
