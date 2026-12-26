@@ -10,6 +10,7 @@ import {
   ArrowUpRight,
   BookOpen,
   ChevronRight,
+  Clock3,
   File,
   Folder,
   Settings2,
@@ -18,6 +19,7 @@ import {
 } from "lucide-react";
 import type { VirtuosoHandle } from "react-virtuoso";
 import type { Bot, BotDetail } from "../../../packages/contracts/src/bots.ts";
+import type { BotSchedule } from "../../../packages/contracts/src/outputs.ts";
 import { sourceSummary } from "./BotConnectors.tsx";
 import { accessSummary } from "./BotAccess.tsx";
 import { messagePreview } from "./team-summary.ts";
@@ -182,6 +184,7 @@ function Controls({ bot, members, edit }: Props) {
           )}
         </p>
         <MainBotButton />
+        <BotSchedules />
       </>
     );
   return (
@@ -223,7 +226,41 @@ function Controls({ bot, members, edit }: Props) {
         <Settings2 size={15} />
         {msg("Edit Bot")}
       </button>
+      <BotSchedules botId={bot.id} />
     </>
+  );
+}
+
+function BotSchedules({ botId }: { botId?: string }) {
+  const { data, error } = useData<BotSchedule[]>(
+    botId ? "/bots/" + botId + "/schedules" : "/main-bot/schedules",
+  );
+  return (
+    <section aria-label={msg("Scheduled assignments")}>
+      <h3>{msg("Scheduled assignments")}</h3>
+      {!data ? (
+        <Status error={error} />
+      ) : !data.length ? (
+        <p>{msg("No scheduled assignments for this Bot.")}</p>
+      ) : data.map(item => (
+        <a key={item.id} className="details-member" href={"#goal/" + item.id}>
+          <Clock3 size={16} aria-hidden="true" />
+          <div>
+            <strong>{item.title}</strong>
+            <small>
+              {item.state === "active" ? msg("Enabled") : statusLabel(item.state)}
+              {item.nextAt && (
+                <> · {msg("Next: ")}<time dateTime={item.nextAt}>{dt(item.nextAt)}</time></>
+              )}
+            </small>
+            {item.runStatus && (
+              <small>{msg("Current run · {0}", statusLabel(item.runStatus))}</small>
+            )}
+          </div>
+          <ChevronRight size={15} aria-hidden="true" />
+        </a>
+      ))}
+    </section>
   );
 }
 

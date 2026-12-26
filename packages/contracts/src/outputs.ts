@@ -20,6 +20,14 @@ const provider = z.enum(["demo", "codex", "claude"]),
     "interrupted",
     "unknown",
   ]);
+const botSchedule = z.object({
+  id,
+  title: str,
+  state: z.enum(["active", "paused", "blocked"]),
+  runStatus: status.nullable(),
+  nextAt: str.nullable(),
+});
+export type BotSchedule = z.infer<typeof botSchedule>;
 const goal = row({
     id,
     title: str,
@@ -174,6 +182,7 @@ export const outputs: Record<string, ZodTypeAny> = {
   "PATCH /shared-skills/:id": id,
   "POST /shared-skills/:id/remove": id,
   "GET /main-bot": mainBotView,
+  "GET /main-bot/schedules": z.array(botSchedule),
   "PATCH /main-bot": mainBotView,
   "GET /groups": z.array(groupSummary),
   "POST /chat-replies/read": z.number().int().nonnegative(),
@@ -184,6 +193,7 @@ export const outputs: Record<string, ZodTypeAny> = {
   "GET /group-threads/:id/messages": groupPage,
   "POST /group-threads/:id/messages": id,
   "GET /bots": z.array(botSummary),
+  "GET /bots/:id/schedules": z.array(botSchedule),
   "POST /bots": id,
   "GET /bots/:id": botDetail,
   "GET /bots/:id/conversations": z.array(botConversation),

@@ -27,6 +27,32 @@ export function listBots(db: Store) {
     }));
 }
 
+// A pause keeps the saved slot and does not interrupt an in-flight run.
+// The schedule belongs to the Bot across chats, including after a rename.
+export function botSchedules(db: Store, id: string) {
+  return db.all(
+    `WITH jobs AS (
+       SELECT goal_id,min(next_at) next_at FROM schedule_jobs
+       WHERE state='enabled' GROUP BY goal_id
+     ), scheduled AS (
+       SELECT g.id,g.title,coalesce(t.next_at,j.next_at) slot,
+         CASE WHEN g.state='active' AND coalesce(t.mode,'work')='work'
+                   AND d.id IS NULL THEN 'blocked' ELSE g.state END state,
+         (SELECT status FROM agent_runs WHERE goal_id=g.id AND finished IS NULL
+          ORDER BY created DESC,rowid DESC LIMIT 1) runStatus
+       FROM bot_goals b JOIN public_goals g ON g.id=b.goal_id
+       LEFT JOIN main_tasks t ON t.goal_id=g.id
+       LEFT JOIN jobs j ON j.goal_id=g.id
+       LEFT JOIN dispatchable_goals d ON d.id=g.id
+       WHERE b.bot_id=? AND g.state IN ('active','paused','blocked')
+     )
+     SELECT id,title,state,runStatus,CASE WHEN state='active' THEN slot END nextAt
+     FROM scheduled WHERE slot IS NOT NULL
+     ORDER BY nextAt IS NULL,nextAt,title,id`,
+    id,
+  );
+}
+
 export function saveBot(db: Store, body: unknown, id?: string) {
   const profile=botProfile.parse(body);
   const {

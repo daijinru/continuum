@@ -51,12 +51,12 @@ import {
 } from "../../../packages/briefing/src/index.ts";
 import { modelCatalog, selectModel } from "../../../packages/codex-adapter/src/models.ts";
 import { teamDetails, pendingPlan, continueTeam } from "./bot-tasks.ts";
-import { mainBotView, saveMainBot, updateSettings } from "./main-bot.ts";
+import { mainBot, mainBotView, saveMainBot, updateSettings } from "./main-bot.ts";
 import { conversations,newConversation,updateConversation } from "./bot-conversations.ts";
 import { groups,groupDetail,saveGroup,newThread,groupPage,sendGroup } from "./bot-groups.ts";
 import { listTools, saveTool, removeTool } from "./tool-library.ts";
 import { sharedSkills, writeSkill, deleteSkill } from "./shared-skills.ts";
-import { listBots, saveBot, botDetail, messageBot } from "./bots.ts";
+import { listBots, saveBot, botDetail, botSchedules, messageBot } from "./bots.ts";
 import { markRepliesRead, withUnread } from "./unread-replies.ts";
 import { checkClaude } from "../../../packages/claude-adapter/src/index.ts";
 import { checkCodex } from "../../../packages/codex-adapter/src/index.ts";
@@ -166,6 +166,7 @@ export async function createServer(
   route("PATCH","/shared-skills/:id",({id,body})=>writeSkill(db,body,id));
   post("/shared-skills/:id/remove",({id,body})=>deleteSkill(db,id,body));
   get("/main-bot",()=>mainBotView(s));
+  get("/main-bot/schedules", () => botSchedules(db, mainBot(db).id));
   route("PATCH","/main-bot",({body})=>saveMainBot(s,body));
   get("/groups", () => withUnread(db, "group", groups(db)));
   post("/chat-replies/read", ({ body }) => markRepliesRead(db, body));
@@ -176,6 +177,10 @@ export async function createServer(
   get("/group-threads/:id/messages",({id,q})=>groupPage(db,id,q));
   post("/group-threads/:id/messages",({id,body})=>sendGroup(s,conversation.route,id,body));
   get("/bots", () => withUnread(db, "bot", listBots(db)));
+  get("/bots/:id/schedules", ({ id }) => {
+    db.must("SELECT id FROM custom_bots WHERE id=?", id);
+    return botSchedules(db, id);
+  });
   post("/bots", ({body}) => db.tx(()=>saveBot(db,body)));
   get("/bots/:id/conversations",({id})=>conversations(db,id));
   post("/bots/:id/conversations",({id})=>db.tx(()=>newConversation(db,id)));

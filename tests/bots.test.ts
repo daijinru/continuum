@@ -844,6 +844,61 @@ test("failed shared-folder step cannot start a sibling or dependent work", async
   );
 });
 
+test("Bot schedules follow the owner across chats and hide paused or blocked dates", async t => {
+  const f = await fixture(t);
+  const a = await f.request("/bots", profile);
+  const b = await f.request("/bots", { ...profile, name: "编辑" });
+  const send = (text: string) => f.api.conversation.send({ key: uid(), text });
+  await send("@调研员 /daily 09:35 整理资料");
+  await send("@编辑 /daily 10:15 审阅报告");
+  await send("@调研员 立即检查");
+  await f.request("/bots/" + a + "/conversations", {});
+  await f.restart();
+  const { db } = f.api;
+  const before = db.all("SELECT * FROM main_tasks");
+  const list = () => f.request("/bots/" + a + "/schedules");
+  const [item] = await list();
+  const date = db.must("SELECT next_at FROM main_tasks WHERE goal_id=?", item.id).next_at;
+  assert.deepEqual(await list(), [
+    { id: item.id, title: "整理资料", state: "active", nextAt: date, runStatus: null },
+  ]);
+  assert.equal((await f.request("/bots/" + b + "/schedules"))[0].title, "审阅报告");
+  assert.deepEqual(await f.request("/main-bot/schedules"), []);
+  await f.request("/bots/" + uid() + "/schedules", undefined, undefined, 404);
+  const path = "/goals/" + item.id;
+  await f.request(path + "/pause", {});
+  assert.deepEqual(await list(), [{ ...item, state: "paused", nextAt: null }]);
+  await f.request(path + "/resume", {});
+  assert.deepEqual(await list(), [item]);
+  db.run("UPDATE workspaces SET enabled=0 WHERE id=(SELECT workspace_id FROM goals WHERE id=?)", item.id);
+  assert.deepEqual(await list(), [{ ...item, state: "blocked", nextAt: null }]);
+  db.run("UPDATE goals SET state='archived' WHERE id=?", item.id);
+  assert.deepEqual(await list(), []);
+  assert.deepEqual(db.all("SELECT * FROM main_tasks"), before);
+  assert.equal(f.runs.length, 0);
+});
+
+test("Main Bot schedules show the earliest enabled job once and keep live runs separate", async t => {
+  const f = await fixture(t);
+  const goal = f.api.s.createCommission("每日巡检", uid());
+  const path = "/goals/" + goal.id;
+  const schedule = (nextAt: string) => f.request(path + "/schedules", {
+    kind: "interval", instruction: "巡检一次", minutes: 60, nextAt,
+  });
+  const later = await schedule("2035-01-02T04:00:00.000Z");
+  const first = await schedule("2035-01-01T04:00:00.000Z");
+  const list = () => f.request("/main-bot/schedules");
+  const item = { id: goal.id, title: goal.title, state: "active", nextAt: first.next_at, runStatus: null };
+  assert.deepEqual(await list(), [item]);
+  await f.request("/schedules/" + first.id + "/stop", {});
+  assert.equal((await list())[0].nextAt, later.next_at);
+  await f.api.worker.tick();
+  await f.request(path + "/pause", {});
+  assert.deepEqual(await list(), [{ ...item, state: "paused", nextAt: null, runStatus: "running" }]);
+  await f.request("/schedules/" + later.id + "/stop", {});
+  assert.deepEqual(await list(), []);
+});
+
 test("daily work survives restart and shares a run limit with direct chat", async (t) => {
   const f = await fixture(t);
   const id = await f.request("/bots", { ...profile, dailyRuns: 1 });
