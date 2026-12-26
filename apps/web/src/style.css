@@ -1236,6 +1236,38 @@ dd {
   overflow-x: auto;
   max-width: 100%;
 }
+.markdown-code {
+  margin: .65em 0;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  min-width: 0;
+}
+.markdown-body .markdown-code pre {
+  margin: 0;
+  border: none;
+  white-space: pre;
+  overflow-wrap: normal;
+  tab-size: 4;
+}
+.code-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 6px 3px 14px;
+  border-bottom: 1px solid var(--rule);
+  color: var(--muted);
+  font-size: .8rem;
+}
+.code-actions small {
+  margin-right: auto;
+  font: inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.code-actions span { overflow-wrap: anywhere; }
+.code-actions button { flex: none; }
 .markdown-table .table-copy {
   display: flex;
   align-items: center;
@@ -1246,7 +1278,7 @@ dd {
   font-size: .8rem;
 }
 .table-copy small { font: inherit; }
-.table-copy button {
+:is(.table-copy, .code-actions) button {
   background: transparent;
   border: 0;
   font: inherit;
@@ -1254,7 +1286,7 @@ dd {
   padding: 5px 7px;
   gap: 5px;
 }
-.table-copy button:hover, .table-copy button:focus-visible {
+:is(.table-copy, .code-actions) button:is(:hover, :focus-visible) {
   background: var(--side);
   color: var(--ink);
 }
