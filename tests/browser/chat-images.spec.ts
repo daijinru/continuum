@@ -64,10 +64,19 @@ test("named screenshot review shows the exact recipients and requires fresh conf
     }
     const url = await app.listen({ host: "127.0.0.1", port: 0 });
     await page.setViewportSize({ width: 375, height: 834 });
-    await page.goto(url + "/#chat");
+    // Reproduce entering both steps before the initial recipient list loads.
+    let release!: () => void;
+    const ready = new Promise<void>((resolve) => { release = resolve; });
+    await page.route("**/api/v1/settings*", async (route) => {
+      await ready;
+      await route.continue();
+    });
+    await page.goto(url + "/#chat", { waitUntil: "domcontentloaded" });
     const input = page.getByRole("textbox", { name: "发到主对话" });
     await input.fill("@设计 看图\n→ @质量 复查");
     const a = await paste(page);
+    await expect(page.locator("#composer-projects")).toBeVisible();
+    release();
     const accept = page.getByRole("checkbox", {
       name: "把这些图片发给每位点名的 Bot",
     });
@@ -77,6 +86,8 @@ test("named screenshot review shows the exact recipients and requires fresh conf
     const label = page.locator(".file-team");
     await expect(label).toContainText("@设计 (Codex)");
     await expect(label).toContainText("@质量 (Claude Code)");
+    await expect(page.locator("#composer-projects")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "下一步" })).toBeVisible();
     await accept.check();
     await expect(send).toBeEnabled();
     const shared = page.getByRole("checkbox", { name: "为交付文件新建共用目录" });

@@ -88,6 +88,8 @@ SQLite 由本机 API 单实例持有写连接。改执行链路时，核对同�
 
 点名看图时，用户另外勾选 `imageReviewFolder` 才创建空目录。首步需要能写文件，后续步骤只读。[迁移 097](../migrations/097_image_workspaces.sql) 让文件核验和下载可以定位输出，同时保留原图逐步授权的边界。重发时也要核对这个选项。
 
+[输入框](../apps/web/src/ProjectEntry.tsx)在成员名单加载完成时重新识别已输入的点名。等输入框失焦再关菜单可能使确认框在点击途中移位。[延迟加载测试](../tests/browser/chat-images.spec.ts)覆盖第一次勾选和更改后的重新确认。
+
 [点名看图](../apps/api/src/image-team.ts)按顺序核对成员、执行器和配置版本。[迁移 096](../migrations/096_image_team_steps.sql)将每个原始步骤关联到同一条消息，不复制图片。排队中成员信息发生变化会停止该步，后续新消息不会继承收图资格。见[收图权限测试](../tests/bots.test.ts)与[浏览器测试](../tests/browser/chat-images.spec.ts)。
 
 [团队补充要求](../apps/api/src/document-supplements.ts)只绑定到新建共用目录中正在执行的第一位作者，后续是另一名只读复核员。[迁移 095](../migrations/095_document_supplements.sql)独立存放回执，队列不会重复派单。仅将 Codex 明确接收或 Claude Code 已关联回复的要求交给复核员。重启时未确认的消息标记为不确定，复核员未确认修正则保留问题提示。见[服务测试](../tests/bots.test.ts)、[Claude Code 测试](../tests/claude.test.ts)和[浏览器测试](../tests/browser/task-documents.spec.ts)。

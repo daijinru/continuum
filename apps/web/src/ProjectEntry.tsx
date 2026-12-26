@@ -22,11 +22,18 @@ type Props = {
 const searchable = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[\s_-]+/gu, "");
 
 export function ProjectEntry({editor,text,onChange,onPaste,projects,bots=[],selection,onSelect,continuing,disabled,shortcut}: Props) {
-  const [mention, setMention] = useState<{start:number; end:number; query:string} | null>(null);
+  const [candidate, setMention] = useState<{start:number; end:number; query:string} | null>(null);
   const [active,setActive] = useState(0);
   const list = useRef<HTMLDivElement>(null);
+  // A pasted team assignment can arrive before the Bot list. Resolve a
+  // complete name as soon as settings arrive, before blur can move the
+  // confirmation checkbox between pointerdown and pointerup.
+  const atStep = candidate && (!candidate.start ||
+    /\n(?:\+|->|→)[ \t]+$/u.test(text.slice(0,candidate.start)));
+  const mention = candidate && atStep &&
+    bots.some(bot=>candidate.query.startsWith(bot.name+" ")) ? null : candidate;
   const choices = mention ? [
-    ...((!mention.start || /\n(?:\+|->|→)[ \t]+$/u.test(text.slice(0,mention.start))) ? bots.filter(bot=>searchable(bot.name).includes(searchable(mention.query))) : []),
+    ...(atStep ? bots.filter(bot=>searchable(bot.name).includes(searchable(mention.query))) : []),
     ...projects.filter(p => p.enabled && [p.name,p.path].some(value => searchable(value).includes(searchable(mention.query))))
   ] : [];
   const index = Math.min(active, choices.length - 1);
@@ -54,8 +61,7 @@ export function ProjectEntry({editor,text,onChange,onPaste,projects,bots=[],sele
   function findMention(input: HTMLTextAreaElement) {
     const end = input.selectionStart;
     const match = /(?:^|[\s，。；：、（(]|(?<=[\p{Script=Han}]))@([^@\n，。；：、]*)$/u.exec(input.value.slice(0,end));
-    if (!match || end !== input.selectionEnd ||
-      (bots.some(bot=>match[1].startsWith(bot.name+" ")) && (match.index===0 || /\n(?:\+|->|→)[ \t]+$/u.test(input.value.slice(0,end-match[1].length-1))))) return setMention(null);
+    if (!match || end !== input.selectionEnd) return setMention(null);
     setMention({start:end-match[1].length-1,end,query:match[1]});
     setActive(0);
   }
