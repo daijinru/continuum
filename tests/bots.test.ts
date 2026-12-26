@@ -1444,6 +1444,56 @@ test("a live reviewer cannot certify a later edit to the replacement", async (t)
   assert.match(report.body, /复核员尚未确认/);
 });
 
+test("a planner cannot set new document requirements through a review assignment", async (t) => {
+  const f = await fixture(t);
+  const job = await overclassifiedFileTeam(f);
+  const text = [
+    "请整理附件中的工单并让审核员核对。",
+    "汇总需要包含工单编号和等级。请保持来源顺序，不能把已结束的工单混进本轮待办，也不能进行实际分派或发通知。",
+    "只保留 id,level 两列。审核员在回复末行给出验收结论。",
+    "交付文件：dispatch.csv",
+  ].join("\n");
+  const mistaken = "打开表格，在文件末行写明验收结论";
+  f.api.conversation.route = async (input) => {
+    assert.equal(input.text, text);
+    assert.doesNotMatch(JSON.stringify(input), /tickets\.csv|K01/);
+    const action = teamWork(job.documentTeam);
+    return [{
+      ...action,
+      team: action.team.map((step, i) => ({
+        ...step,
+        task: i ? mistaken : "写入 dispatch.csv",
+        readOnly: i === 1,
+      })),
+    }];
+  };
+  await f.request("/conversation/messages", { ...job, text, sharedTaskFolder: true });
+  await f.api.worker.tick();
+  const [writer] = f.runs;
+  const contents = "id,level\nK01,P0\n";
+  const path = join(writer.workspace, "dispatch.csv");
+  writeFileSync(path, contents);
+  finish(writer, "已提交 dispatch.csv");
+  await f.restart();
+  await f.api.worker.tick();
+  const reviewer = f.runs[1];
+  for (const member of [writer, reviewer]) {
+    assert.match(member.instruction, /以原始委托和用户后续明确补充为准/);
+    assert.ok(member.instruction.includes(JSON.stringify(text)));
+  }
+  assert.ok(reviewer.instruction.includes(mistaken));
+  assert.match(reviewer.instruction, /除非用户明确要求写入文件.*末行指回复末行/);
+  assert.match(reviewer.instruction, /不能因文件没有验收行判为缺失/);
+  assert.deepEqual(reviewer.folders, [{ path: writer.workspace, writable: false }]);
+  finish(reviewer, "表格正确\n验收结论：通过");
+  await f.api.worker.tick();
+  assert.equal(readFileSync(path, "utf8"), contents);
+  assert.equal(f.api.db.must("SELECT kind FROM main_messages WHERE origin LIKE 'plan:%'").kind, "result");
+  await f.request("/conversation/messages", { key: uid(), text: "@Triage 核对另一个事项" });
+  await f.api.worker.tick();
+  assert.doesNotMatch(f.runs[2].instruction, /K01|末行指回复末行|已结束的工单/);
+});
+
 test("an office team checks a new file without demanding a software test receipt", async (t) => {
   const f = await fixture(t);
   const job = await overclassifiedFileTeam(f);
@@ -2008,6 +2058,7 @@ test("a final read-only review can reject a syntactically valid artifact without
   writeFileSync(join(f.runs[0].workspace, "quote.json"), '{"total":280}');
   finish(f.runs[0], "已录入");
   await f.api.worker.tick();
+  assert.match(f.runs[1].instruction, /末行指回复末行/);
   finish(f.runs[1], "金额不符\n验收结论：不通过");
   await f.restart();
   await f.api.worker.tick();
