@@ -150,6 +150,8 @@ if(input.includes("直接补交一次")) {
 } else if(input.includes("no-tools-probe") || input.includes("no-search-probe")){
   assert.equal(arg("--tools"),input.includes("no-tools-probe")?"":"Read");
   assert.equal(arg("--permission-mode"),"dontAsk");
+} else if (input.includes("archive-probe") && arg("--permission-mode")==="dontAsk") {
+  assert.equal(arg("--tools"),"Read,Glob,Grep");
 } else if (input.includes("no-answer-probe") && arg("--permission-mode")==="dontAsk") {
   assert.equal(arg("--tools"),"Read,Glob,Grep");
   assert.equal(fs.readFileSync("qa.csv","utf8").split(String.fromCharCode(10))[1],"x,3");
@@ -169,6 +171,29 @@ const content=JSON.parse(input).message.content;
 const resumed=flags.includes("--resume");
 const session_id=arg(resumed?"--resume":"--session-id");
 send({type:"system",subtype:"init",session_id,model:"claude-test"});
+if(input.includes("archive-probe")){
+  const root=process.cwd();
+  const writable=arg("--tools").includes("Write");
+  if(writable){
+    for(const name of ["note.md","edit.md","failed.md","late.md","replay.md","other.md",".secret.md","nested.md","read.md"])fs.writeFileSync(name,"internal body");
+    fs.symlinkSync("note.md","alias.md");
+  }else{
+    assert(input.includes("workProducts") && input.includes("note.md") && input.includes("edit.md"));
+    assert(!input.includes("failed.md") && !input.includes("internal body"));
+  }
+  const start=(id,file_path,name="Write",opts={})=>send({type:"assistant",session_id,message:{id:"same",content:[{type:"tool_use",name,id,input:{file_path,content:"private argument"}}]},...opts});
+  const finish=(tool_use_id,is_error=false,opts={})=>send({type:"user",session_id,message:{content:[{type:"tool_result",tool_use_id,is_error,content:"internal result"}]},...opts});
+  for(const name of ["note.md","edit.md","failed.md","late.md","replay.md","other.md",".secret.md","nested.md","read.md","alias.md","../other.md","gone.md"]){
+    start(name, name==="note.md"?root+"/"+name:name, name==="edit.md"?"Edit":name==="read.md"?"Read":"Write");
+    if(name==="late.md")continue;
+    finish(name,name==="failed.md",name==="replay.md"?{isReplay:true}:name==="nested.md"?{parent_tool_use_id:"sub"}:name==="other.md"?{session_id:"another"}:{});
+  }
+  start("note.md","note.md");
+  finish("note.md");
+  finish("failed.md");
+  finish("unknown");
+  return send({...result,session_id,result:writable?"已归档":"已核对"});
+}
 if(input.includes("write-csv-probe")&&arg("--tools").includes("Write")){
   fs.writeFileSync("qa.csv","id,items"+String.fromCharCode(10)+"x,3");
   return send({...result,session_id,result:"已写入 qa.csv"});
@@ -597,6 +622,41 @@ test("Claude launches read-only with a primary and an additional folder on every
         i + 1,
     );
   }
+});
+
+test("Claude hands off confirmed writes and edits without a filename in the reply", async (t) => {
+  const { send, worker, db, conversation } = await fixture(t);
+  for (const name of ["Archive", "Audit"]) {
+    const bot = await send(
+      { name, role: name, provider: "claude", access: { readOnly: name === "Audit" } },
+      "/bots",
+    );
+    assert.equal(bot.statusCode, 200);
+  }
+  await conversation.send({
+    key: uid(),
+    text: "@Archive archive-probe\n→ @Audit archive-probe",
+    sharedTaskFolder: true,
+    documents: [{ name: "source.txt", text: "sample" }],
+  });
+  await worker.tick();
+  await until(() => !!db.one("SELECT 1 FROM agent_runs WHERE status='succeeded'"));
+  const writes = () => db.all("SELECT title,payload FROM raw_events WHERE type='file.changed' ORDER BY seq");
+  assert.deepEqual(writes().map((r) => JSON.parse(r.payload)), [
+    { status: "completed", path: "note.md" },
+    { status: "completed", path: "edit.md" },
+  ]);
+  await worker.tick();
+  await until(() => db.all("SELECT * FROM agent_runs WHERE status='succeeded'").length === 2);
+  await worker.tick();
+  assert.equal(writes().length, 2);
+  assert.doesNotMatch(JSON.stringify(db.all("SELECT title,payload FROM raw_events")), /private argument|internal (result|body)|failed\.md|\.secret\.md|alias\.md/);
+  const result = db.must(
+    "SELECT kind,body,receipt FROM main_messages JOIN delivery_checks USING(origin) WHERE origin LIKE 'plan:%'",
+  );
+  assert.equal(result.kind, "result");
+  assert.doesNotMatch(result.body, /\.md/);
+  assert.deepEqual(JSON.parse(result.receipt).map((r: { path: string, downloadable: boolean }) => r.downloadable && r.path).sort(), ["edit.md", "note.md"]);
 });
 
 test("Claude team checks and delivers the real file when no additional input is requested", async (t) => {

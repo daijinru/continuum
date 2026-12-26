@@ -375,6 +375,8 @@ export class ClaudeAdapter implements AgentAdapter {
     let warned = false;
     const seen = new Set<string>();
     const reportedTools = new Set<string>();
+    const pendingWrites = new Map<string, string>();
+    let writes = 0;
     let preview: TokenCounts = { input: 0, output: 0, total: 0, cachedInput: 0 };
     child.on("error", (e: NodeJS.ErrnoException) => {
       missing = e.code === "ENOENT";
@@ -412,6 +414,26 @@ export class ClaudeAdapter implements AgentAdapter {
         authRejected = event.error_status === 401;
         if (c.teamStep) c.emit({ key: "activity:" + ++activity, type: "team.activity",
           title: "Claude Code 正在重试请求" });
+      }
+      // A tool invocation is only an attempt. Match a top-level success in
+      // this session, then keep only the verified workspace-relative path.
+      const direct = !event.isReplay && !event.parent_tool_use_id && !event.agent_id;
+      if (direct && event.type === "user" && Array.isArray(event.message?.content)) {
+        for (const part of event.message.content) {
+          if (part?.type !== "tool_result" || !pendingWrites.has(part.tool_use_id)) continue;
+          const candidate = pendingWrites.get(part.tool_use_id)!;
+          pendingWrites.delete(part.tool_use_id);
+          if (part.is_error !== undefined && part.is_error !== false) continue;
+          const path = c.verifiedWrite?.(candidate);
+          if (path) c.emit({
+            key: "write:" + ++writes,
+            type: "file.changed",
+            title: "文件变更 · " + path,
+            unit: "file:" + path,
+            path,
+            data: { status: "completed", path },
+          });
+        }
       }
       // Accept only a deliberately published, single-line checkpoint. Ignore drafts and private blocks.
       if (working && event.type === "assistant" && Array.isArray(event.message?.content)) {
@@ -457,6 +479,10 @@ export class ClaudeAdapter implements AgentAdapter {
             : messageId ? JSON.stringify([messageId, tool.name, index]) : undefined;
           if (key && reportedTools.has(key)) continue;
           if (key) reportedTools.add(key);
+          if (direct && !readOnly && c.verifiedWrite && typeof tool.id === "string" && tool.id &&
+              (tool.name === "Write" || tool.name === "Edit") &&
+              typeof tool.input?.file_path === "string" && tool.input.file_path.length <= 1024)
+            pendingWrites.set(tool.id, tool.input.file_path);
           progress(tool.name === "Write" ? "正在写入项目文件"
             : tool.name === "Edit" ? "正在修改项目文件"
             : ["Read", "Glob", "Grep"].includes(tool.name) ? "正在查阅项目文件" : "正在使用工具");
@@ -472,6 +498,7 @@ export class ClaudeAdapter implements AgentAdapter {
         }
       }
       if (event.type === "result" && (!live || acceptResult)) {
+        pendingWrites.clear();
         // Streamed results report usage per turn. Retain the initial answer,
         // with each continuation displayed on its own supplement.
         const usage = counts(event);

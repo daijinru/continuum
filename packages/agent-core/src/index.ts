@@ -68,6 +68,7 @@ export type ToolExtension = {
 };
 export type LiveDelivery = "queued" | "received" | "included" | "continued" | "unconfirmed" | "unlinked";
 export type Context = {
+  verifiedWrite?: (candidate: string) => string | undefined;
   liveInput?: (key:string,status:LiveDelivery,reply?:string)=>void;
   extensions?: ToolExtension[];
   tools?: {batchRead:boolean;checks:boolean;claudeFiles:boolean;claudeSearch:boolean};
