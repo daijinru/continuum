@@ -1,4 +1,4 @@
-export const documentTypes = [".csv", ".tsv", ".md", ".txt", ".json", ".log"];
+export const documentTypes = [".csv", ".tsv", ".md", ".txt", ".json", ".log", ".docx", ".xlsx"];
 export const maxDocuments = 4;
 export const documentBytes = 48 * 1024;
 export type AssignmentDocument = { name: string; text: string };

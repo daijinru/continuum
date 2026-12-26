@@ -13,17 +13,32 @@ import { msg } from "./i18n.ts";
 export async function readDocuments(
   current: AssignmentDocument[],
   files: File[],
+  choose: (file: File, remaining: number) => Promise<string | undefined>,
 ) {
   const limit = msg("Choose up to four different files totaling 48 KB.");
   if (
     current.length + files.length > maxDocuments ||
-    files.reduce((sum, file) => sum + file.size, 0) > documentBytes
+    files.some(
+      (f) => !/\.docx$|\.xlsx$/i.test(f.name) && f.size > documentBytes,
+    )
   )
     throw Error(limit);
   const next = [...current];
   for (const file of files) {
     if (!supportedDocument(file.name))
-      throw Error(msg("Choose a CSV, TSV, Markdown, JSON, TXT or log file."));
+      throw Error(
+        msg("Choose XLSX, DOCX, CSV, TSV, Markdown, JSON, TXT or logs."),
+      );
+    if (/\.(docx|xlsx)$/i.test(file.name)) {
+      const used = next.reduce(
+        (n, d) => n + new TextEncoder().encode(d.text).length,
+        0,
+      );
+      const selected = await choose(file, documentBytes - used);
+      if (!selected) return current;
+      next.push({ name: maskSecrets(file.name), text: maskSecrets(selected) });
+      continue;
+    }
     let text = "";
     try {
       text = new TextDecoder("utf-8", { fatal: true }).decode(

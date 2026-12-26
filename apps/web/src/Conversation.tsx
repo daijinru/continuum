@@ -1,3 +1,4 @@
+import {useOfficePreview} from "./OfficePreview.tsx";
 import {DocumentList,readDocuments} from "./AssignmentDocuments.tsx";
 import {documentTypes,validDocuments,type AssignmentDocument} from "../../../packages/contracts/src/assignment-documents.ts";
 import {Paperclip} from "lucide-react";
@@ -51,6 +52,7 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
     try { return JSON.parse(conversationStorage().getItem("main-draft-project") || "null"); }
     catch { return null; }
   });
+  const office = useOfficePreview();
   const picker = useRef<HTMLInputElement>(null);
   const [documents, setDocuments] = useState<AssignmentDocument[]>(() => {
     try {
@@ -72,7 +74,7 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
     setUploading(true);
     pasteInFlight.current = true;
     try {
-      changeDocuments(await readDocuments(documents,files));
+      changeDocuments(await readDocuments(documents,files,office.choose));
       editor.current?.focus();
     } catch (err) { setError((err as Error).message); }
     finally { pasteInFlight.current = false; setUploading(false); }
@@ -217,7 +219,7 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
   }
   const chatUsage = settings?.usage?.conversation;
   return (
-    <><div className="conversation">
+    <>{office.dialog}<div className="conversation">
       <React.Suspense fallback={<div className="chat-stream" />}>
         <ChatHistory
           list={list}
@@ -296,7 +298,7 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
             <input hidden ref={picker} type="file" multiple accept={documentTypes.join(",")} aria-label={msg("Choose task files")}
               onChange={e=>{void addDocuments(Array.from(e.target.files ?? []));e.target.value="";}}/>
             <button type="button" className="attach-documents" aria-label={msg("Attach files")} disabled={uploading}
-              title={msg("CSV, TSV, Markdown, JSON, TXT or logs · 48 KB total")} onClick={()=>picker.current?.click()}><Paperclip size={15}/>{msg("Attach files")}</button>
+              title={msg("XLSX, DOCX or text · up to 48 KB of selected text")} onClick={()=>picker.current?.click()}><Paperclip size={15}/>{msg("Attach files")}</button>
             <button
               type="button"
               disabled={outbox.some(entry => entry.submission.text === msg("How is everything going?") && ["queued","sending"].includes(entry.status))}

@@ -1,0 +1,87 @@
+.office-preview {
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 22px;
+  width: min(620px, calc(100vw - 28px));
+  max-height: calc(100dvh - 40px);
+  overflow: auto;
+  font-size: 14px;
+}
+.office-preview::backdrop {
+  background: rgb(0 0 0 / 30%);
+}
+.office-preview header,
+.office-preview footer,
+.office-size {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.office-preview header {
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.office-preview header svg {
+  flex: none;
+}
+.office-preview p,
+.office-size {
+  color: var(--muted);
+  line-height: 1.6;
+}
+.office-selection {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.office-selection label {
+  display: grid;
+  font-size: 13px;
+  gap: 4px;
+  flex: 1 0 70px;
+  min-width: 0;
+}
+.office-selection label:has(select) {
+  flex: 2 0 42%;
+}
+.office-selection input,
+.office-selection select {
+  width: 100%;
+  margin: 0;
+  min-width: 0;
+  height: 36px;
+}
+.office-preview pre {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  padding: 12px;
+  min-height: 120px;
+  max-height: 34dvh;
+  overflow: auto;
+  line-height: 1.75;
+  font-size: 13px;
+  white-space: pre;
+}
+.office-size {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  font-size: 12px;
+}
+.office-preview footer {
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+.office-preview button {
+  margin: 0;
+}
+@media (max-width: 520px) {
+  .office-preview {
+    padding: 16px;
+  }
+  .office-selection label:has(select) {
+    flex-basis: 100%;
+  }
+}
