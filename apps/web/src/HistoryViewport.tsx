@@ -23,6 +23,21 @@ const components = {
   Footer: () => <div className="chat-history-foot" />,
 };
 const atBottomThreshold = 65;
+// Virtuoso briefly hides rows while measuring a newly positioned list.
+export function focusMessage(el: HTMLElement, done: () => void) {
+  let frame: number;
+  const focus = () => {
+    if (getComputedStyle(el).visibility === "hidden") {
+      frame = requestAnimationFrame(focus);
+      return;
+    }
+    el.focus({ preventScroll: true });
+    done();
+  };
+  frame = requestAnimationFrame(focus);
+  return () => cancelAnimationFrame(frame);
+}
+
 export function useHistoryViewport(
   list: React.RefObject<VirtuosoHandle | null>,
   firstIndex: number,

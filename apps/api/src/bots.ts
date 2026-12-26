@@ -151,6 +151,14 @@ export function saveBot(db: Store, body: unknown, id?: string) {
   return id;
 }
 
+// Keep search and history on the same visible reply for each direct turn.
+export const directReply = `coalesce(
+  (SELECT reason FROM bot_folder_errors WHERE message_id=u.id),
+  (SELECT title FROM raw_events e WHERE e.run_id=r.id AND
+    (e.type IN ('run.failed','run.interrupted','system.disconnected') OR
+     (e.type='agent.message' AND coalesce(json_extract(e.payload,'$.phase'),'')!='commentary'))
+    ORDER BY seq DESC LIMIT 1))`;
+
 export function botDetail(
   db: Store,
   id: string,
@@ -168,10 +176,7 @@ export function botDetail(
   const page = db.all(
     `SELECT h.seq,h.version,u.id,u.content,u.created,g.provider,r.id run,coalesce(r.status,u.status) status,
     (SELECT id FROM unread_replies WHERE direct=h.message_id) unreadId,
-    coalesce((SELECT reason FROM bot_folder_errors WHERE message_id=u.id), (SELECT title FROM raw_events e WHERE e.run_id=r.id AND
-      (e.type IN ('run.failed','run.interrupted','system.disconnected') OR
-       (e.type='agent.message' AND coalesce(json_extract(e.payload,'$.phase'),'')!='commentary'))
-      ORDER BY seq DESC LIMIT 1)) reply
+    ${directReply} reply
     FROM bot_chat_rows h JOIN user_messages u ON u.id=h.message_id JOIN goals g ON g.id=u.goal_id
     LEFT JOIN agent_runs r ON r.goal_id=g.id AND r.key=u.id
     WHERE h.chat_id=? AND ${delta ? "h.version>? ORDER BY h.version" : "h.seq<? ORDER BY h.seq DESC"} LIMIT 81`,

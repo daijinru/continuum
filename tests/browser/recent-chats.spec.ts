@@ -44,6 +44,153 @@ const test = base.extend<{
   },
 });
 
+test("find in main chat pages through results before loading an old message and keeps the draft", async ({
+  page,
+  chats,
+}) => {
+  const { server, url } = chats;
+  const original = crypto.randomUUID();
+  server.db.tx(() => {
+    for (let i = 1; i <= 220; i++)
+      server.db.run(
+        "INSERT INTO main_messages(id,role,kind,body,created) VALUES(?,?,'message',?,?)",
+        i === 1 ? original : crypto.randomUUID(),
+        i % 2 ? "user" : "assistant",
+        i <= 26 ? "核对验收标准，第 " + i + " 条" : "之后的消息 " + i,
+        new Date().toISOString(),
+      );
+  });
+  const history: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/conversation?before")) history.push(r.url());
+  });
+  await page.goto(url + "/#chat");
+  const draft = page.getByRole("textbox", { name: "发到主对话" });
+  await draft.fill("接着昨天的讨论");
+  await page.keyboard.press("Meta+f");
+  const input = page.getByRole("searchbox", { name: "查找本会话消息" });
+  await expect(input).toBeFocused();
+  await input.fill("验收标准");
+  await expect(page.locator(".message-match")).toHaveCount(25);
+  await page.getByRole("button", { name: "更早的匹配结果" }).click();
+  await expect(page.locator(".message-match")).toHaveCount(26);
+  expect(history).toHaveLength(0);
+  const hit = page.getByRole("button", { name: /验收标准，第 1 条/ });
+  await hit.press("Enter");
+  const row = page.locator('[data-message-id="' + original + '"]');
+  await expect(row).toBeFocused();
+  await expect(row).toBeInViewport();
+  expect(history).toHaveLength(2);
+  await expect(draft).toHaveValue("接着昨天的讨论");
+  await input.fill("没有这段文字");
+  await expect(page.getByText("没有匹配的消息")).toBeVisible();
+  await input.press("Escape");
+  await expect(input).toHaveValue("");
+  await input.press("Escape");
+  await expect(input).toHaveCount(0);
+});
+
+test("a narrow group search keeps an earlier match unread until the user jumps to it", async ({
+  page,
+  chats,
+}, info) => {
+  const { server, group, url } = chats;
+  const thread = groupDetail(server.db, group).threads[0].id;
+  const first = crypto.randomUUID();
+  for (let i = 0; i < 88; i++)
+    server.db.run(
+      "INSERT INTO bot_group_turns(id,thread_id,revision,content,created,answer) VALUES(?,?,1,?,?,?)",
+      i ? crypto.randomUUID() : first,
+      thread,
+      i ? "记录 " + i : "谁来复核周报？",
+      new Date().toISOString(),
+      i ? "已确认 " + i : "周报由编辑复核，周五上午交付。",
+    );
+  server.db.run("DELETE FROM unread_replies WHERE group_turn<>?", first);
+  const unread = () => server.db.all("SELECT * FROM unread_replies");
+  await page.setViewportSize({ width: 375, height: 740 });
+  await page.goto(url + "/#groups/" + group + "/" + thread);
+  const draft = page.getByPlaceholder("发消息到群聊");
+  await draft.fill("补充资料");
+  await page.getByRole("button", { name: "会话详情" }).click();
+  const drawer = page.getByRole("dialog");
+  const input = drawer.getByRole("searchbox");
+  await input.fill("周报");
+  await expect(drawer.locator("mark")).toHaveText(["周报", "周报"]);
+  await expect(drawer.getByRole("button", { name: /谁来复核/ })).toBeVisible();
+  expect(unread()).toHaveLength(1);
+  expect(await drawer.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+  await drawer.screenshot({ path: info.outputPath("find-in-chat.png") });
+  await drawer.getByRole("button", { name: /周五上午交付/ }).click();
+  await expect(drawer).toHaveCount(0);
+  await expect(
+    page.getByText("周报由编辑复核，周五上午交付。"),
+  ).toBeInViewport();
+  await expect.poll(unread).toHaveLength(0);
+  await expect(draft).toHaveValue("补充资料");
+  expect(server.db.all("SELECT * FROM agent_runs")).toHaveLength(0);
+});
+
+test("direct chat search ignores a late result and resets when changing conversations", async ({
+  page,
+  chats,
+}) => {
+  const { server, editor, url } = chats;
+  server.s.adapters.codex.start = async (c) => {
+    c.reference(c.id, c.id);
+    c.emit({ key: "start", type: "run.started", title: "start" });
+    c.emit({
+      key: "reply",
+      type: "agent.message",
+      title: "Cedar report is ready",
+    });
+    c.emit({ key: "done", type: "run.completed", title: "done" });
+  };
+  messageBot(server.s, editor, {
+    key: crypto.randomUUID(),
+    text: "Prepare a summary",
+  });
+  await server.worker.tick();
+  let release!: () => void;
+  const delayed = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/v1/conversation/search", async (route) => {
+    if (route.request().postDataJSON().query === "summary") await delayed;
+    await route.continue();
+  });
+  await page.goto(url + "/#bots/" + editor + "/" + editor);
+  await page.getByRole("button", { name: "切换到英文" }).click();
+  const draft = page.getByPlaceholder("Message 编辑");
+  await draft.fill("Keep this draft");
+  await page.keyboard.press("Control+f");
+  const input = page.getByRole("searchbox", { name: "Find in conversation" });
+  await expect(input).toBeFocused();
+  const sent = page.waitForRequest("**/api/v1/conversation/search");
+  await input.fill("summary");
+  await sent;
+  await input.fill("cedar");
+  const match = page.locator(".message-match");
+  await expect(match).toContainText("Cedar report is ready");
+  const returned = page.waitForResponse("**/api/v1/conversation/search");
+  release();
+  await returned;
+  await expect(match).toContainText("Cedar report is ready");
+  await input.press("Enter");
+  await expect(page.locator(".bot-history [data-message-id]")).toBeFocused();
+  await expect(draft).toHaveValue("Keep this draft");
+  await page
+    .getByRole("button", { name: "New conversation", exact: true })
+    .click();
+  await expect(draft).toHaveValue("");
+  await page.keyboard.press("Control+f");
+  await expect(input).toHaveValue("");
+  await input.fill("cedar");
+  await expect(page.getByText("No matching messages")).toBeVisible();
+});
+
 test("drafts reopen exact Bot and group threads without taking over unread links", async ({
   page,
   chats,

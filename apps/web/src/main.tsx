@@ -236,7 +236,7 @@ function App() {
             </div>
           </header>
           {import.meta.env.MODE === "desktop-dev" && <DevUpdateNotice />}
-          <DetailsState.Provider value={details?showDetails:null}>
+          <DetailsState.Provider value={{ open: details, set: showDetails }}>
           <main key={page}>
             {page === "chat" ? (
               <Conversation focus={id} live={!!live} />

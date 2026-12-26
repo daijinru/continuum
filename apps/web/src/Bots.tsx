@@ -458,7 +458,7 @@ export function BotChat({
           : ""),
     );
   const list = useRef<VirtuosoHandle>(null);
-  const position = useReplyTarget(rows, more, loadEarlier);
+  const target = useReplyTarget(rows, more, loadEarlier);
   const { viewport } = useHistoryViewport(list, firstIndex, {
     more,
     offline,
@@ -494,7 +494,7 @@ export function BotChat({
     const timer = setInterval(() => refresh.current(), 2500);
     return () => clearInterval(timer);
   }, [last?.status, refresh]);
-  if (!bot || position === undefined)
+  if (!bot)
     return (
       <>
         <Status error={error} />
@@ -539,7 +539,9 @@ export function BotChat({
         hasMessages={!!last}
         onEdit={() => set(true)}
       />
-      {!last ? (
+      {!target.position ? (
+        <Status error={error} />
+      ) : !last ? (
         <div className="bot-log" role="log">
           <div className="bot-intro">
             <div aria-hidden="true" className="bot-portrait">
@@ -591,15 +593,16 @@ export function BotChat({
         </div>
       ) : (
         <Virtuoso
+          key={target.revision}
           ref={list}
           {...viewport}
           role="log"
           className="bot-log bot-history"
           data={rows}
-          initialTopMostItemIndex={{ index: position, align: "end" }}
+          initialTopMostItemIndex={target.position}
           computeItemKey={(_, m) => m.id}
           itemContent={(_, m) => (
-            <div data-message-id={m.id}>
+            <div data-message-id={m.id} tabIndex={-1} ref={el => target.focus(el, m.seq)}>
               <article className="bot-turn">
                 <div className="bot-user">
                   <small>
@@ -698,6 +701,6 @@ export function BotChat({
       )}
       {editing && <Editor bot={bot} close={() => set(false)} />}
     </section>
-    <ChatDetails scope="bot" rows={rows} list={list} bot={bot} id={bot.conversation.id} edit={()=>set(true)}/></>
+    <ChatDetails scope="bot" rows={rows} list={list} bot={bot} id={bot.conversation.id} edit={()=>set(true)} reveal={target.reveal}/></>
   );
 }

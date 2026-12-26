@@ -18,6 +18,7 @@ export function Conversation({ focus, live }: { focus?: string; live: boolean })
   const { data: settings } = useData<Data>("/settings");
   const outbox = useOutbox();
   const {rows:messages,firstIndex,more,loaded,offline,loadEarlier,refresh,setHistory} = useHistory();
+  const [searchHit, reveal] = useState<{ id: string }>();
   const [text, setText] = useState(
       () => conversationStorage().getItem("main-draft") || "",
     ),
@@ -170,6 +171,7 @@ export function Conversation({ focus, live }: { focus?: string; live: boolean })
       <React.Suspense fallback={<div className="chat-stream" />}>
         <ChatHistory
           list={list}
+          searchHit={searchHit}
           rows={visible}
           firstIndex={firstIndex}
           settings={settings}
@@ -245,6 +247,6 @@ export function Conversation({ focus, live }: { focus?: string; live: boolean })
         </div>
       </form>
     </div>
-    <ChatDetails scope="main" rows={visible} list={list}/></>
+    <ChatDetails scope="main" rows={visible} list={list} reveal={hit => reveal({id: hit.id})}/></>
   );
 }

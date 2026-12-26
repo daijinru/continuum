@@ -30,7 +30,7 @@ type Actions = {
   replyTo: (message: Data) => void;
   resolved: (id: string) => Promise<void>;
 };
-import {Header, type HeaderProps, useHistoryViewport} from "./HistoryViewport.tsx";
+import {focusMessage, Header, type HeaderProps, useHistoryViewport} from "./HistoryViewport.tsx";
 export default memo(function ChatHistory({
   rows,
   firstIndex,
@@ -39,6 +39,7 @@ export default memo(function ChatHistory({
   offline,
   earlier,
   list,
+  searchHit,
   settings,
   replyTo,
   resolved,
@@ -48,6 +49,7 @@ export default memo(function ChatHistory({
     firstIndex: number;
     loaded: boolean;
     list: RefObject<VirtuosoHandle | null>;
+    searchHit?: { id: string };
   }) {
   useLanguage();
   const memory = useRef(new Map<string, unknown>());
@@ -55,6 +57,9 @@ export default memo(function ChatHistory({
   const [jump, setJump] = useState<{ id: string; align: "center" | "start" } | null>(null);
   const [position, setPosition] = useState({ revision: 0, index: "LAST" as "LAST" | number, align: "end" as "end" | "center" | "start" });
   const focusOnMount = useRef<string | null>(null);
+  useEffect(() => {
+    if (searchHit) setJump({ id: searchHit.id, align: "start" });
+  }, [searchHit]);
   useEffect(() => {
     if (!jump || !loaded) return;
     const index = rows.findIndex(row => row.id === jump.id);
@@ -113,18 +118,8 @@ export default memo(function ChatHistory({
                 if (!el) return;
                 const unobserve = observeMessage(el);
                 if (focusOnMount.current !== m.id) return unobserve;
-                // Virtuoso briefly hides rows while measuring the new viewport.
-                let frame: number;
-                const focus = () => {
-                  if (getComputedStyle(el).visibility === "hidden") {
-                    frame = requestAnimationFrame(focus);
-                    return;
-                  }
-                  el.focus({ preventScroll: true });
-                  focusOnMount.current = null;
-                };
-                frame = requestAnimationFrame(focus);
-                return () => { unobserve(); cancelAnimationFrame(frame); };
+                const cancel = focusMessage(el, () => { focusOnMount.current = null; });
+                return () => { unobserve(); cancel(); };
               }}
             >
               <ChatRowState.Provider

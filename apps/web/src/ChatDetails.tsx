@@ -2,6 +2,7 @@ import React, {
   createContext,
   useContext,
   useEffect,
+  useRef,
   useState,
   type RefObject,
 } from "react";
@@ -35,28 +36,76 @@ import {
 } from "./lib.tsx";
 import { MainBotButton } from "./MainBot.tsx";
 import { DetailsSearch, matchPreview } from "./DetailsSearch.tsx";
+import { MessageSearch, type MessageHit } from "./MessageSearch.tsx";
 
-export const DetailsState = createContext<((open: boolean) => void) | null>(
-  null,
-);
+export const DetailsState = createContext({
+  open: false,
+  set: (_open: boolean) => {},
+});
 type Props = {
   scope: "main" | "group" | "bot";
   id?: string;
   rows: Data[];
   list: RefObject<VirtuosoHandle | null>;
+  reveal: (hit: MessageHit) => void;
   bot?: BotDetail;
   members?: Bot[];
   edit?: () => void;
 };
 export function ChatDetails(props: Props) {
-  const set = useContext(DetailsState);
-  return set ? <Panel key={props.id} {...props} close={() => set(false)} /> : null;
+  const { open, set } = useContext(DetailsState);
+  const [find, focusSearch] = useState(0);
+  const archived = props.bot?.conversation.archived;
+  useEffect(() => {
+    function shortcut(e: KeyboardEvent) {
+      if (
+        !(e.ctrlKey || e.metaKey) ||
+        e.key.toLowerCase() !== "f" ||
+        e.shiftKey ||
+        e.altKey ||
+        e.isComposing ||
+        e.defaultPrevented ||
+        archived ||
+        document.querySelector("dialog[open]:not(.details-drawer)")
+      )
+        return;
+      e.preventDefault();
+      set(true);
+      focusSearch((n) => n + 1);
+    }
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, [set, archived]);
+  useEffect(() => {
+    if (!open) focusSearch(0);
+  }, [open]);
+  return open ? (
+    <Panel key={props.id} {...props} find={find} close={() => set(false)} />
+  ) : null;
 }
 
-function Panel({ close, ...props }: Props & { close: () => void }) {
+function Panel({
+  close,
+  find,
+  ...props
+}: Props & {
+  close: () => void;
+  find: number;
+}) {
   const [tab, select] = useState("activity");
   const [librarySearch, setLibrarySearch] = useState("");
   const query = librarySearch.trim();
+  const [search, setSearch] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!find) return;
+    select("activity");
+    const frame = requestAnimationFrame(() => {
+      input.current?.focus();
+      input.current?.select();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [find]);
   const [narrow, change] = useState(
     () => window.matchMedia("(max-width: 1160px)").matches,
   );
@@ -95,7 +144,21 @@ function Panel({ close, ...props }: Props & { close: () => void }) {
           </button>
         ))}
       </div>
-      <div key={tab} className="details-scroll">
+      <div
+        key={tab}
+        className="details-scroll"
+        onKeyDown={(e) => {
+          if (e.target !== input.current || e.nativeEvent.isComposing) return;
+          if (e.key !== "Enter" && e.key !== "ArrowDown") return;
+          const first = e.currentTarget.querySelector<HTMLButtonElement>(
+            ".message-match button",
+          );
+          if (!first) return;
+          e.preventDefault();
+          if (e.key === "Enter") first.click();
+          else first.focus();
+        }}
+      >
         {tab === "controls" ? (
           <Controls
             {...props}
@@ -116,7 +179,31 @@ function Panel({ close, ...props }: Props & { close: () => void }) {
             <Recent {...props} jump={jump} results query={query} />
           </>
         ) : (
-          <Recent {...props} jump={jump} results={false} />
+          <>
+            {!props.bot?.conversation.archived && (
+              <DetailsSearch
+                label={msg("Find in conversation")}
+                inputRef={input}
+                maxLength={160}
+                value={search}
+                change={setSearch}
+              />
+            )}
+            {search.trim() && !props.bot?.conversation.archived ? (
+              <MessageSearch
+                key={search.trim()}
+                scope={props.scope}
+                id={props.id}
+                query={search.trim()}
+                select={(hit) => {
+                  if (narrow) close();
+                  props.reveal(hit);
+                }}
+              />
+            ) : (
+              <Recent {...props} jump={jump} results={false} />
+            )}
+          </>
         )}
       </div>
     </div>

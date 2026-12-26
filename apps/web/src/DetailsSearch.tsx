@@ -6,12 +6,17 @@ export function DetailsSearch({
   label,
   value,
   change,
+  inputRef,
+  maxLength,
 }: {
   label: string;
   value: string;
   change: (text: string) => void;
+  inputRef?: React.RefObject<HTMLInputElement | null>;
+  maxLength?: number;
 }) {
-  const input = useRef<HTMLInputElement>(null);
+  const local = useRef<HTMLInputElement>(null);
+  const input = inputRef ?? local;
   function clear() {
     change("");
     input.current?.focus();
@@ -22,6 +27,7 @@ export function DetailsSearch({
       <input
         type="search"
         ref={input}
+        maxLength={maxLength}
         autoComplete="off"
         aria-label={label}
         placeholder={label}

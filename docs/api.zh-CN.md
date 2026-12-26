@@ -11,6 +11,7 @@
 | Bot 会话 | `GET /bots/:id/conversations` 列出当前和已归档会话。向同一路径 POST `{}` 创建，PATCH `{id,action}` 归档、恢复或删除（archive、restore、delete），重命名用 `{id,action:"rename",title}`。写入后返回应打开的会话 ID。删除时保留本地运行和用量记录。读取 Bot 详情的查询串和发消息的请求体可传 `conversationId`，默认使用最近活跃的未归档会话。翻页和增量同步时应固定使用返回的 `conversation.id`。 |
 | 未读回复 | `GET /bots` 和 `GET /groups` 返回的 `unread` 指向最早的未读回复，包含 thread、title 和 seq。没有未读回复时省略。私聊和群聊消息中的 `unreadId` 是该次回复的编号。向 `/chat-replies/read` POST `{ids: [1, 2]}`，提交 1 至 80 个已看到的编号，返回实际清除数。已读或已被替换的编号会忽略。收到事件流的 `unread` 事件后刷新列表。 |
 | 草稿 | `GET /conversation/draft-targets?ids=…` 接收 1 至 80 个用逗号分开的会话 UUID。返回可编辑私聊和群聊的类别、会话编号、所属 Bot 或群聊的编号、名称和话题标题。忽略不存在、已归档或已删除的会话。草稿正文留在当前标签页。 |
+| 会话内查找 | `POST /conversation/search` 只读本机消息。提交 `scope`（main、bot 或 group）和 1 至 160 字的 `query`，私聊和群聊还需在 `id` 中指定会话或话题 UUID。按原文匹配，`matches` 从新到旧返回最多 25 条，每条包含 `id`、`seq`、`created` 及命中的提问或回复片段（`question`、`reply`）。若 `more` 为真，把最后一条的 seq 作为 `before` 继续。关键词只放在请求体里。排除已归档或已删除的私聊、审批控件和运行过程记录。 |
 | Bot 定时委托 | `GET /bots/:id/schedules` 和 `GET /main-bot/schedules` 分别列出自定义 Bot 和主 Bot 名下的定时委托。每项委托只列一次，返回编号、标题、排期状态、本轮执行状态 `runStatus` 和最早的有效时间 `nextAt`。暂停或受阻时，时间为 null。查询不会触发执行。 |
 | 分派 | `POST /conversation/messages` 可直接描述即时协作任务，主 Bot 从 `automatic=true` 的可用成员中组队。也可用 `@名称` 直接点名，后面可加 `/daily HH:mm`。通过 `GET /goals/:id` 的 `tasks` 核对分工及状态。向 `POST /connector-subscriptions` 传入 `botId` 可指定接收事件的 Bot，省略时使用默认执行器。 |
 | 记忆管理 | `GET /memory/manager` 返回已保存的记忆及来源、项目规则最近的使用、待确认建议和正在累计的选择。向 `/conversation/memory/:id` POST `{"apply":true}` 或 `{"apply":false}` 采纳或忽略建议，响应携带实际回执文本。 |
