@@ -1,5 +1,12 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "Queued inside Claude Code · awaiting pickup": "已进入 Claude Code 队列 · 等待处理",
+  "Claude Code received it · awaiting reply": "Claude Code 已接收 · 等待答复",
+  "Claude Code linked this to the current reply": "Claude Code 已将这条补充关联到本轮答复",
+  "Claude Code answered in a subsequent turn of this session": "Claude Code 已在同一会话的后续轮次答复",
+  "Received by Claude Code. No matching reply confirmed. Check before resending.": "Claude Code 已接收，未确认对应答复。请先核对再重发。",
+  "Claude Code can pick this up after tools finish or answer next in the same process. Send queues a separate run.": "Claude Code 可在工具完成后接收补充，也可能在同一进程接着回答。直接发送会另开任务。",
+  "Add to running Claude Code": "补充给运行中的 Claude Code",
   "Proactive updates": "主动提醒",
   "Proactive update": "主动发起",
   "Watching for changes": "关注中",

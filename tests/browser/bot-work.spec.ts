@@ -1,4 +1,5 @@
 import { expect } from "@playwright/test";
+import type { Context } from "../../packages/agent-core/src/index.ts";
 import {writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {saveBot} from "../../apps/api/src/bots.ts";
@@ -149,6 +150,51 @@ test("private learning shows a source and allows correction, pausing and forgett
   await expect(button("开启自动记忆")).toBeVisible();
   await button("忘记这条").click();
   await expect(setting).toHaveCount(0);
+});
+
+test("Claude live input separates receipt from the answer and keeps a subsequent reply", async ({
+  chats,
+  page,
+}, info) => {
+  const { server, url } = chats;
+  const bot = saveBot(server.db, {
+    name: "校对",
+    role: "核对文稿",
+    provider: "claude",
+  });
+  let active: Context | undefined,
+    extra = "";
+  server.s.adapters.claude.start = async (c) => {
+    active = c;
+    c.reference("thread", c.id);
+    c.emit({ key: "start", type: "run.started", title: "work" });
+  };
+  server.s.adapters.claude.steer = async (_run, _thread, _turn, key) => {
+    extra = key;
+    active!.liveInput!(key, "queued");
+    return "pending" as const;
+  };
+  await page.goto(url + "/#bots/" + bot);
+  const draft = page.getByRole("textbox", { name: "发消息给 校对" });
+  await draft.fill("核对稿件");
+  await draft.press("Enter");
+  await expect(page.getByText(/已排队 · 将按顺序/)).toBeVisible();
+  await server.worker.tick();
+  await draft.fill("标题也改为简体");
+  await page
+    .getByRole("button", { name: "补充给运行中的 Claude Code" })
+    .click();
+  await expect(page.getByText(/已进入 Claude Code 队列/)).toBeVisible();
+  active!.liveInput!(extra, "received");
+  await expect(page.getByText(/Claude Code 已接收 · 等待答复/)).toBeVisible();
+  active!.liveInput!(extra, "continued", "标题已统一为简体。");
+  active!.emit({ key: "reply", type: "agent.message", title: "稿件已核对。" });
+  active!.emit({ key: "done", type: "run.completed", title: "done" });
+  await expect(page.getByText("稿件已核对。")).toBeVisible();
+  await expect(page.getByText("标题已统一为简体。")).toBeVisible();
+  await expect(page.getByText(/已在同一会话的后续轮次答复/)).toBeVisible();
+  await page.screenshot({ path: info.outputPath("claude-live.png") });
+  expect(server.db.all("SELECT * FROM agent_runs")).toHaveLength(1);
 });
 
 test("live supplement and normal queued send are separate choices", async ({

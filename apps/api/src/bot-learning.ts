@@ -128,7 +128,7 @@ export function learnPreference(db: Store, goal: string, key: string) {
     JOIN bot_conversations c ON c.id=h.chat_id AND c.state='active'
     JOIN bot_learning l ON l.bot_id=c.bot_id AND l.enabled=1 AND h.seq>l.boundary
     WHERE m.id=? AND m.goal_id=?
-    AND ((m.scope IN ('goal','steer') AND m.status='dispatching') OR (m.scope='steer' AND m.status='steered'))
+    AND ((m.scope IN ('goal','steer') AND m.status='dispatching') OR (m.scope='steer' AND m.status IN ('steered','claude_included','claude_continued')))
     AND NOT EXISTS(SELECT 1 FROM routine_runs WHERE message=m.id)`,
     key,
     goal,

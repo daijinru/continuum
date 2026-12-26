@@ -1,4 +1,5 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { LiveInput } from "./live-input.ts";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -246,9 +247,42 @@ function userMessage(c: Context) {
   );
 }
 
-type Session = { child: ChildProcess; stopped: boolean };
+type Session = {
+  child: ChildProcess;
+  stopped: boolean;
+  live?: LiveInput;
+  withdrawn?: () => boolean;
+};
 export class ClaudeAdapter implements AgentAdapter {
   private sessions = new Map<string, Session>();
+  private replay?: Promise<boolean>;
+
+  private supportsReplay() {
+    return (this.replay ??= exec("claude", ["--help"], {
+      env: cliEnvironment(),
+      timeout: 5000,
+    })
+      .then(({ stdout }) => stdout.includes("--replay-user-messages"))
+      .catch(() => false));
+  }
+
+  async steer(
+    run: string,
+    thread: string,
+    turn: string,
+    key: string,
+    text: string,
+  ) {
+    const session = this.sessions.get(run);
+    if (
+      run !== turn ||
+      !session?.live ||
+      session.stopped ||
+      session.withdrawn?.()
+    )
+      return "rejected" as const;
+    return session.live.send(thread, key, text);
+  }
 
   processRoots() {
     const roots = new Map<number, string>();
@@ -275,6 +309,10 @@ export class ClaudeAdapter implements AgentAdapter {
     const input = rounds ? userMessage({ ...c, instruction: c.instruction +
       "\n只读最多 " + rounds + " 轮（含交卷）。合并独立读取，证据充分或重复查阅无进展就立即交卷。仅为核实具体缺口追加查阅，最后一轮只输出结论与缺口，禁止再调用工具。" }) : userMessage(c);
     const id = c.thread || randomUUID();
+    const liveInput =
+      c.liveInput && !c.teamStep && (await this.supportsReplay())
+        ? c.liveInput
+        : undefined;
     if (c.beforeTurnStart ? !c.beforeTurnStart() : c.withdrawalRequested?.()) {
       c.emit({
         key: "withdrawn",
@@ -294,6 +332,7 @@ export class ClaudeAdapter implements AgentAdapter {
         "--output-format",
         "stream-json",
         "--verbose",
+        ...(liveInput ? ["--replay-user-messages"] : []),
         ...(rounds ? ["--max-turns", String(rounds)] : []),
         "--tools",
         fileTools.join(","),
@@ -309,9 +348,17 @@ export class ClaudeAdapter implements AgentAdapter {
         stdio: ["pipe", "pipe", "ignore"],
       },
     );
-    const session = { child, stopped: false };
+    const live = liveInput && new LiveInput(id, child.stdin, liveInput);
+    const session: Session = {
+      child,
+      stopped: false,
+      live,
+      withdrawn: c.withdrawalRequested,
+    };
     this.sessions.set(c.id, session);
     let result: Result | undefined;
+    let usageTotal: TokenCounts | undefined;
+    let continuation = false;
     let missing = false;
     let authRejected = false;
     let activity = 0;
@@ -339,8 +386,15 @@ export class ClaudeAdapter implements AgentAdapter {
         return;
       }
       if (event?.session_id !== id || session.stopped) return;
+      const acceptResult = live?.accept(event);
       if (event.type === "system" && event.subtype === "init") {
-        c.reference(id, c.id);
+        c.reference(id, !c.liveInput || live ? c.id : undefined);
+        if (live && !result)
+          c.emit({
+            key: "live-input",
+            type: "agent.activity",
+            title: "Claude Code 已可接收补充",
+          });
         if (typeof event.model === "string")
           c.selection?.({ model: event.model });
       }
@@ -396,10 +450,39 @@ export class ClaudeAdapter implements AgentAdapter {
           void this.interrupt(c.id);
         }
       }
-      if (event.type === "result") result = event;
+      if (event.type === "result" && (!live || acceptResult)) {
+        // Streamed results report usage per turn. Retain the initial answer,
+        // with each continuation displayed on its own supplement.
+        const usage = counts(event);
+        if (usage)
+          usageTotal =
+            live && usageTotal
+              ? {
+                  input: usageTotal.input + usage.input,
+                  output: usageTotal.output + usage.output,
+                  total: usageTotal.total + usage.total,
+                  cachedInput:
+                    usageTotal.cachedInput != null && usage.cachedInput != null
+                      ? usageTotal.cachedInput + usage.cachedInput
+                      : undefined,
+                }
+              : usage;
+        if (live && result) continuation = true;
+        else {
+          result = event;
+          if (live && live.waiting)
+            c.emit({
+              key: "live-draining",
+              method: "claude/input_closed",
+              type: "agent.activity",
+              title: "Claude Code 正在处理已提交的补充",
+            });
+        }
+      }
     });
     child.once("close", (code) => {
       this.sessions.delete(c.id);
+      live?.close();
       if (session.stopped) {
         c.emit({
           key: "stop",
@@ -411,8 +494,7 @@ export class ClaudeAdapter implements AgentAdapter {
         return;
       }
       if (result) {
-        const usage = counts(result);
-        if (usage) c.threadUsage?.(id, usage);
+        if (usageTotal) c.threadUsage?.(id, usageTotal);
         if (rounds && result.subtype === "error_max_turns") {
           c.emit({ key: "round-limit", type: "run.interrupted",
             title: "只读探索已到轮次上限，尚未交卷",
@@ -423,7 +505,9 @@ export class ClaudeAdapter implements AgentAdapter {
         if (model) c.selection?.({ model });
       }
       if (
-        code !== 0 ||
+        // A failed continuation has its own unresolved receipt. Keep the
+        // valid initial reply even if that later turn exits nonzero.
+        (code !== 0 && !continuation) ||
         !result ||
         !success(result) ||
         typeof result.result !== "string" ||
@@ -456,14 +540,16 @@ export class ClaudeAdapter implements AgentAdapter {
         title: "Claude Code 已完成",
       });
     });
-    child.stdin.on("error", () => {});
-    child.stdin.end(input);
+    child.stdin.on("error", () => live?.close());
+    if (live) live.start(input);
+    else child.stdin.end(input);
   }
 
   async interrupt(run: string) {
     const session = this.sessions.get(run);
     if (!session || session.stopped) return;
     session.stopped = true;
+    session.live?.close();
     session.child.kill("SIGTERM");
     const timeout = setTimeout(() => session.child.kill("SIGKILL"), 3000);
     timeout.unref();

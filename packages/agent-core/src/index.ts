@@ -66,7 +66,9 @@ export type ToolExtension = {
   spec: string[];
   authorized: () => boolean;
 };
+export type LiveDelivery = "queued" | "received" | "included" | "continued" | "unconfirmed" | "unlinked";
 export type Context = {
+  liveInput?: (key:string,status:LiveDelivery,reply?:string)=>void;
   extensions?: ToolExtension[];
   tools?: {batchRead:boolean;checks:boolean;claudeFiles:boolean;claudeSearch:boolean};
   requiredTest?: {
@@ -120,7 +122,7 @@ export interface AgentAdapter {
     answers: Record<string, string>,
   ): Promise<void>;
   // A transport error is ambiguous. Only a definite refusal permits a queued retry.
-  steer?(id:string,thread:string,turn:string,key:string,text:string):Promise<"accepted"|"rejected">;
+  steer?(id:string,thread:string,turn:string,key:string,text:string):Promise<"accepted"|"rejected"|"pending">;
   interrupt(id: string): Promise<void>;
   reconcile(context: Context): Promise<RunStatus>;
   close(): void;
