@@ -98,7 +98,8 @@ if(flags.includes("--replay-user-messages")){
     }
     const {uuid}=frame;
     assert.notEqual(uuid,first);
-    assert.equal(frame.message.content[0].text,"只看本周");
+    if(mode==="document")assert.ok(frame.message.content[0].text.endsWith("只看本周"));
+    else assert.equal(frame.message.content[0].text,"只看本周");
     send({type:"command_lifecycle",command_uuid:uuid,state:"queued",session_id});
     send({type:"user",uuid,isReplay:true,session_id:"other"});
     send({type:"user",uuid,isReplay:true,session_id,parent_tool_use_id:"child"});
@@ -111,7 +112,7 @@ if(flags.includes("--replay-user-messages")){
       process.exitCode=1;
       send({...result,subtype:"error_during_execution",is_error:true,uuid:"r2",session_id,user_message_uuid:uuid});
     }
-    if(mode==="next")send({...result,uuid:"r2",session_id,result:"本周报告",user_message_uuid:uuid});
+    if(mode==="next"||mode==="document")send({...result,uuid:"r2",session_id,result:"本周报告",user_message_uuid:uuid});
   });
   return;
 }
@@ -307,6 +308,61 @@ test("Claude checks keep process authentication separate from user settings", as
   assert.equal(await check(), false);
   rmSync(settings);
   assert.equal(await check(), false);
+});
+
+test("Claude document supplement uses the last confirmed answer in the team handoff", async (t) => {
+  const { send, worker, db, s } = await fixture(t);
+  process.env.TEST_LIVE_INPUT = "document";
+  for (const name of ["Writer", "Check"])
+    assert.equal(
+      (
+        await send(
+          {
+            name,
+            provider: "claude",
+            role: name,
+            access: { readOnly: name === "Check" },
+          },
+          "/bots",
+        )
+      ).statusCode,
+      200,
+    );
+  const task = await send(
+    {
+      key: uid(),
+      text: "@Writer 制作周报\n→ @Check 复核",
+      sharedTaskFolder: true,
+      documents: [{ name: "data.txt", text: "两周数据" }],
+    },
+    "/conversation/messages",
+  );
+  assert.equal(task.statusCode, 200, task.body);
+  await worker.tick();
+  await until(() => db.one("SELECT turn_id FROM agent_runs")?.turn_id);
+  const run = db.must("SELECT * FROM agent_runs");
+  const { root } = db.must("SELECT root FROM bot_tasks");
+  const response = await send(
+    { key: uid(), run: run.id, text: "只看本周" },
+    "/conversation/teams/" + root + "/supplement",
+  );
+  assert.equal(response.statusCode, 200, response.body);
+  await until(() => s.run(run.id).finished);
+  assert.equal(
+    db.must("SELECT state FROM document_supplements").state,
+    "continued",
+  );
+  assert.deepEqual(
+    db
+      .all("SELECT title FROM raw_events WHERE type='agent.message'")
+      .map((r) => r.title),
+    ["本周报告"],
+  );
+  assert.equal(
+    db.must("SELECT total FROM model_calls WHERE source=?", run.id).total,
+    28,
+  );
+  assert.equal(db.all("SELECT * FROM supplement_replies").length, 0);
 });
 
 test("Claude private input matches replay and result UUIDs without duplicating turns or usage", async (t) => {

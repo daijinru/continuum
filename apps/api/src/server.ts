@@ -30,6 +30,7 @@ import { MainConversation, projectDecision, sendInput, timeline } from "./main-c
 import { previewMessage, searchMessages } from "./message-search.ts";
 import { registerChatImages } from "./chat-images.ts";
 import { downloadDelivery, verifyDownloads } from "./delivery-download.ts";
+import { supplementTeam } from "./document-supplements.ts";
 import { requestRevision } from "./document-revision.ts";
 import { requestRepair } from "./delivery-repair.ts";
 import { availableMessageFiles, messageFile, openDocument, readFileText, readPreview } from "./message-files.ts";
@@ -399,6 +400,7 @@ export async function createServer(
     }).strict().parse(body);
     return verifyDownloads(db, id, indices);
   });
+  post("/conversation/teams/:id/supplement", ({id,body}) => supplementTeam(s,id,body));
   post("/conversation/messages/:id/revise-document", ({ id, body }) => requestRevision(s, id, body));
   post("/conversation/messages/:id/repair-files", ({ id, body }) => {
     z.object({}).strict().parse(body);
@@ -959,6 +961,9 @@ export async function createServer(
   const eventKey = "(SELECT key FROM agent_runs WHERE id=NEW.run_id)";
   for (const [name, event, key] of [
     ["queued", "INSERT ON user_messages", "NEW.id"],
+    ["turn", "UPDATE OF turn_id ON agent_runs WHEN NEW.turn_id IS NOT OLD.turn_id", "NEW.key"],
+    ["supplement", "INSERT ON document_supplements", "(SELECT key FROM agent_runs WHERE id=NEW.run)"],
+    ["supplement_state", "UPDATE OF state ON document_supplements", "(SELECT key FROM agent_runs WHERE id=NEW.run)"],
     ["started", "INSERT ON agent_runs", "NEW.key"],
     ["changed", "UPDATE OF status ON agent_runs WHEN OLD.status IS NOT NEW.status", "NEW.key"],
     ["usage", "UPDATE OF total ON model_calls WHEN NEW.total IS NOT OLD.total",

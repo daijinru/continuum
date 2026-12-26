@@ -2165,6 +2165,161 @@ test("a Main answer resumes just the asking member across restarts and retains t
   assert.equal(result.fileChecks[0].downloadable, true);
   assert.equal(f.runs.length, 4);
 });
+async function activeDocuments(t: TestContext, provider = "codex") {
+  const f = await fixture(t);
+  const id = await f.request("/bots", { ...profile, name: "Writer", provider });
+  await f.request("/bots", {
+    ...profile,
+    name: "Reader",
+    provider: provider === "claude" ? "codex" : "claude",
+    access: { readOnly: true },
+  });
+  await f.request("/conversation/messages", {
+    key: uid(),
+    text: "@Writer 表格\n→ @Reader 复核\n交付文件：qualified.csv",
+    sharedTaskFolder: true,
+    documents: [{ name: "scores.txt", text: "样本 90, 85" }],
+  });
+  await f.api.worker.tick();
+  const writer = f.runs[0];
+  const card = async () =>
+    (await f.request("/conversation")).find(
+      (m: { teamRoot: string }) => !!m.teamRoot,
+    );
+  const root = (await card()).teamRoot;
+  const route = "/conversation/teams/" + root + "/supplement";
+  const body = { key: uid(), run: writer.id, text: "改为至少 86 分" };
+  const complete = () => {
+    writeFileSync(
+      join(writer.workspace, "qualified.csv"),
+      "sample,score\nA,90\n",
+    );
+    finish(writer, "已写入 qualified.csv");
+  };
+  return { f, id, writer, card, root, route, body, complete };
+}
+test("document supplement waits for the exact live acknowledgement and replays once into review", async (t) => {
+  const { f, writer, card, route, body, complete } = await activeDocuments(t);
+  assert.equal((await card()).supplements.run, writer.id);
+  let acknowledge!: (result: "accepted") => void;
+  const delivery = new Promise<"accepted">((resolve) => { acknowledge = resolve; });
+  let calls = 0;
+  f.api.s.adapters.codex.steer = async (run, thread, turn, key, text) => {
+    calls++;
+    assert.equal(run, writer.id);
+    assert.equal(turn, writer.id);
+    assert.equal(thread, f.api.s.run(writer.id).thread_id);
+    assert.equal(key, body.key);
+    assert.match(text, /86/);
+    return delivery;
+  };
+  await f.request(route, { ...body, run: uid() }, undefined, 409);
+  await f.request(
+    route,
+    { ...body, text: "交付文件：other.csv" },
+    undefined,
+    422,
+  );
+  const sending = f.request(route, body);
+  for (let i = 0; i < 40 && !calls; i++)
+    await new Promise((r) => setTimeout(r, 5));
+  assert.equal(calls, 1);
+  await f.request(route, body);
+  await f.request(route, { ...body, text: "其他" }, undefined, 409);
+  await f.request(route, { ...body, key: uid() }, undefined, 409);
+  complete();
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 1);
+  acknowledge("accepted");
+  await sending;
+  await f.restart();
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 2);
+  assert.equal(f.runs[1].folders?.[0].writable, false);
+  assert.match(f.runs[1].instruction, /改为至少 86 分/);
+  assert.ok(!f.runs[1].liveInput);
+  assert.deepEqual((await card()).supplements.notes, [
+    { content: body.text, state: "accepted" },
+  ]);
+  await f.request(route, body);
+  await f.request(route, { ...body, key: uid() }, undefined, 409);
+  finish(f.runs[1], "已确认\n验收结论：通过");
+  await f.api.worker.tick();
+  assert.equal(
+    f.api.db.must("SELECT kind FROM main_messages WHERE origin LIKE 'plan:%'")
+      .kind,
+    "result",
+  );
+  assert.equal(f.runs.length, 2);
+  assert.equal(calls, 1);
+});
+for (const mode of [
+  "unconfirmed",
+  "received",
+  "included",
+  "continued",
+  "rejected",
+  "revoked",
+  "closed",
+])
+  test("document supplement handles " + mode, async (t) => {
+    const { f, id, writer, card, route, body, complete } =
+      await activeDocuments(t, "claude");
+    assert.ok(writer.liveInput);
+    let sent = 0;
+    f.api.s.adapters.claude.steer = async (_run, _thread, _turn, key) => {
+      sent++;
+      if (mode === "unconfirmed") throw Error("lost");
+      if (mode === "rejected") return "rejected";
+      writer.liveInput!(key, "queued");
+      writer.liveInput!(key, "received");
+      return "pending";
+    };
+    if (mode === "closed" || mode === "revoked") {
+      if (mode === "closed")
+        writer.emit({
+          key: "draining",
+          method: "claude/input_closed",
+          type: "agent.activity",
+          title: "finishing",
+        });
+      else
+        await f.request(
+          "/bots/" + id,
+          { ...profile, name: "Writer", access: { readOnly: true } },
+          "PATCH",
+        );
+      assert.equal((await card()).supplements, undefined);
+      await f.request(route, body, undefined, 409);
+      assert.equal(sent, 0);
+      return;
+    }
+    await f.request(route, body);
+    const accepted = mode === "included" || mode === "continued";
+    if (accepted) {
+      assert.equal((await card()).supplements.notes[0].state, "received");
+      writer.liveInput!(uid(), "included");
+      writer.liveInput!(body.key, mode);
+      writer.liveInput!(body.key, "unlinked");
+    }
+    assert.equal((await card()).supplements.notes[0].state, mode);
+    complete();
+    await f.restart();
+    await f.api.worker.tick();
+    assert.equal(f.runs[1].instruction.includes(body.text), accepted);
+    if (mode === "received")
+      assert.equal((await card()).supplements.notes[0].state, "unlinked");
+    await f.request(route, body);
+    assert.equal(sent, 1);
+    finish(f.runs[1], accepted ? "已看过" : "验收结论：通过");
+    await f.api.worker.tick();
+    const receipt = f.api.db.must(
+      "SELECT * FROM main_messages WHERE origin LIKE 'plan:%'",
+    );
+    assert.equal(receipt.kind, "problem");
+    assert.equal(f.runs.length, 2);
+  });
+
 async function rejectedDocument(
   t: TestContext,
   options: { extra?: boolean; verdict?: string } = {},

@@ -9,6 +9,7 @@ import { reserveVerification, budgetInstruction, teamAllocation } from "./team-b
 import { observedFiles, repairContext } from "./repair-context.ts";
 import { reserveRecovery } from "./team-recovery.ts";
 import { reserveCorrection } from "./team-correction.ts";
+import { acceptedSupplements } from "./document-supplements.ts";
 import { offerRevision } from "./document-revision.ts";
 import { assess, documentReviewGuide, documentReview, documentVerdictLine, checkEvidence, requiredCheckProgress, reviewDecision, reviewGuide, saveVerdict } from "./team-verification.ts";
 import { maxTeamSize, type TeamStep } from "./main-model.ts";
@@ -648,6 +649,9 @@ function deliver(db: Store, root: string, kind: string, body: string) {
 }
 
 function advance(db: Store, root: string): void {
+  // A Codex reply can race the transport acknowledgement. Wait for its
+  // bounded steer call before queuing a reader with stale requirements.
+  if (db.one("SELECT 1 FROM document_supplements WHERE root=? AND state='sending'",root)) return;
   const tasks = botTasks(db, root);
   const pending = tasks.find((t) => !done(t));
   const gate=db.one("SELECT * FROM team_verifications LEFT JOIN team_corrections USING(root) WHERE root=?",root);
@@ -790,7 +794,12 @@ function advance(db: Store, root: string): void {
   const review = !failed && !gate && !round ? documentReview(tasks) : undefined;
   const revised = !failed && !gate && !round && db.one(
     "SELECT 1 FROM document_revisions x JOIN assignment_documents a ON a.message_id=x.revision WHERE a.goal_id=?",root);
+  const uncertain = db.one("SELECT 1 FROM document_supplements WHERE root=? AND state IN ('queued','received','unconfirmed','unlinked','rejected')",root);
   const reviewIssue = review?.message ||
+    (uncertain && say("A correction has no confirmed delivery. Check the file against your latest request.")) ||
+    (!failed && acceptedSupplements(db,root).length>0 &&
+      reviewDecision(documentVerdictLine(tasks.at(-1)?.reply ?? "")).decision !== "通过" &&
+      say("The reviewer has not confirmed the correction. Check the file against your latest request.")) ||
     (needsConfirmation && say("The reviewer has not confirmed the repaired files. Check the report before using them.")) ||
     (revised && reviewDecision(documentVerdictLine(tasks.at(-1)?.reply ?? "")).decision !== "通过" &&
       say("The reviewer has not confirmed the new copy. Check the report before using it."));

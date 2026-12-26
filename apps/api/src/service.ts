@@ -15,6 +15,7 @@ import {blockedSource,recentEvents} from "./bot-connectors.ts";
 import { checksAllowed, goalAccess, goalBot,skillInstructions } from "./bot-capabilities.ts";
 import { settleRoutines } from "./routines.ts";
 import { revokedParticipation } from "./participation.ts";
+import { documentAuthor, supplementDelivery, supplementInstruction } from "./document-supplements.ts";
 import { claudeDelivery } from "./bot-steering.ts";
 import { queueStudy } from "./bot-study.ts";
 import { learnPreference } from "./bot-learning.ts";
@@ -228,12 +229,16 @@ export class Service {
     const profile = botInstruction(this.db,goal.id,run.key)+(owner?skillInstructions(this.db,owner.bot_id):"");
     const transfer = handoff(this.db, run.key, workspaceId, run.thread_id ? goal.id : undefined);
     const perRun = run.provider === "claude";
+    const liveDocument = perRun && !!documentAuthor(this.db,run.id);
     const baseline = !perRun && run.thread_id
       ? this.db.one("SELECT total FROM token_usage WHERE source=?", "thread:" + run.thread_id)?.total
       : 0;
     return {
       id: run.id,
-      liveInput: perRun && this.db.one(`SELECT 1 FROM bot_conversation_goals g JOIN user_messages m ON m.goal_id=g.goal_id
+      liveDocument,
+      liveInput: liveDocument
+        ? (key,status)=>{if(!this.closed)supplementDelivery(this.db,run.id,key,status);}
+        : perRun && this.db.one(`SELECT 1 FROM bot_conversation_goals g JOIN user_messages m ON m.goal_id=g.goal_id
         WHERE g.goal_id=? AND m.id=? AND m.scope IN ('goal','steer')
         AND NOT EXISTS(SELECT 1 FROM routine_runs WHERE message=m.id)`,goal.id,run.key)
         ? (key,status,reply)=>{if(!this.closed)claudeDelivery(this.db,run.id,goal.id,key,status,reply);}
@@ -264,7 +269,7 @@ export class Service {
       teamBudget: transfer.teamBudget,
       threadBaseline: baseline,
       validationBudget: transfer.validationBudget,
-      instruction: profile + executionBrief(this.db,goal.id).instruction + run.instruction + documentInstruction(this.db,goal.id,run.key) + transfer.text + followupInstruction(this.db, run.goal_id, run.key, run.thread_id) +
+      instruction: profile + executionBrief(this.db,goal.id).instruction + run.instruction + documentInstruction(this.db,goal.id,run.key) + transfer.text + supplementInstruction(this.db,run.key) + followupInstruction(this.db, run.goal_id, run.key, run.thread_id) +
         (!run.thread_id && this.config().memoryMode === "automatic" && (!profile || this.db.one("SELECT 1 FROM bot_goals JOIN main_bot USING(bot_id) WHERE goal_id=?",goal.id)) ? memoryInstruction(this.db,goal.id) : ""),
       thread: run.thread_id,
       turn: run.turn_id,
@@ -1232,6 +1237,8 @@ export class Service {
   }
   async recover() {
     const db = this.db;
+    db.run(`UPDATE document_supplements SET state=CASE state WHEN 'received' THEN 'unlinked' ELSE 'unconfirmed' END
+      WHERE state IN ('sending','queued','received')`);
     // A crash can lose a receipt or the final result after the CLI picked up input.
     db.run(`UPDATE user_messages SET status=CASE status WHEN 'claude_received' THEN 'claude_unlinked' ELSE 'unconfirmed' END
       WHERE scope='steer' AND status IN ('steering','claude_queued','claude_received')`);

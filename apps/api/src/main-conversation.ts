@@ -1,3 +1,4 @@
+import { supplementView } from "./document-supplements.ts";
 import {planDocuments} from "./document-team.ts";
 import { checkDelivery } from "./delivery-checks.ts";
 import { documentsInput, packet, storeDocuments } from "./assignment-documents.ts";
@@ -226,6 +227,7 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
       const asking = teamQuestion(db, m);
       if (asking) row.teamQuestion = { name: asking.name, run: asking.run };
       const tasks = teamRoot ? botTasks(db,teamRoot) : [];
+      if (teamRoot) row.supplements = supplementView(db, teamRoot, tasks[0]?.status==='running'?tasks[0].run:undefined);
       const team = teamRoot ? tasks.map(t => ({
         name: t.name, stage: t.stage, description: t.description, run: t.run,
         ...(t.progress && {progress: t.progress}),

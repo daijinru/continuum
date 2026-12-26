@@ -298,6 +298,84 @@ test("answer the asking member from Main chat and keep the exact question after 
   }
 });
 
+test("a correction targets the live document author and remains visible when the reader starts", async ({
+  page,
+}) => {
+  const home = mkdtempSync(join(tmpdir(), "ct-live-team-"));
+  const { app, token, conversation, s, worker, db } = await createServer({
+    home,
+    worker: false,
+    seed: false,
+    webDist: fileURLToPath(new URL("../../apps/web/dist/", import.meta.url)),
+  });
+  try {
+    for (const name of ["作者", "复核"]) {
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/v1/bots",
+        headers: { "x-continuum-token": token },
+        payload: {
+          name,
+          role: name,
+          provider: "codex",
+          access: { readOnly: name === "复核" },
+        },
+      });
+      expect(response.statusCode).toBe(200);
+    }
+    const runs: Parameters<typeof s.adapters.codex.start>[0][] = [];
+    s.adapters.codex.start = async (ctx) => {
+      runs.push(ctx);
+      ctx.emit({ type: "run.started", title: "开始", key: "start" });
+    };
+    let times = 0;
+    s.adapters.codex.steer = async (run, _thread, turn, _key, text) => {
+      times++;
+      expect(run).toBe(runs[0].id);
+      expect(turn).toBe(run);
+      expect(text).toContain("至少 86 分");
+      return "accepted";
+    };
+    await conversation.send({
+      key: crypto.randomUUID(),
+      text: "@作者 汇总成绩\n→ @复核 检查",
+      sharedTaskFolder: true,
+      documents: [{ name: "成绩.txt", text: "A 90, B 85" }],
+    });
+    await worker.tick();
+    const url = await app.listen({ host: "127.0.0.1", port: 0 });
+    await page.setViewportSize({ width: 375, height: 800 });
+    await page.goto(url + "/#chat");
+    const button = page.getByRole("button", { name: "给 @作者 补充要求" });
+    const panel = page.locator(".team-activity");
+    await expect(panel).toBeVisible();
+    await expect(button).toHaveCount(0);
+    runs[0].reference(crypto.randomUUID(), runs[0].id);
+    await button.click();
+    await expect(panel).toContainText("@复核 也会");
+    const submit = page.getByRole("button", { name: "发送给正在工作的作者" });
+    await expect(submit).toBeDisabled();
+    await page.getByLabel("给 @作者 的补充要求").fill("至少 86 分");
+    await submit.click();
+    await expect(panel).toContainText("执行器已确认本轮收到");
+    expect(times).toBe(1);
+    await page.reload();
+    await expect(panel).toContainText("至少 86 分");
+    runs[0].emit({ type: "agent.message", key: "final", title: "合格 A" });
+    runs[0].emit({ type: "run.completed", key: "end", title: "完成" });
+    await worker.tick();
+    expect(runs[1].instruction).toContain("至少 86 分");
+    await expect(button).toHaveCount(0);
+    expect(db.all("SELECT * FROM document_supplements").length).toBe(1);
+    expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+  } finally {
+    await app.close();
+    rmSync(home, { force: true, recursive: true });
+  }
+});
+
 test("a rejected review stays visible above lengthy reports and still offers the original file", async ({
   page,
 }) => {

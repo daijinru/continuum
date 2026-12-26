@@ -8,6 +8,7 @@ import {
   type AssignmentDocument,
 } from "../../../packages/contracts/src/assignment-documents.ts";
 import type { DeliveryCheck } from "../../../packages/contracts/src/outputs.ts";
+import { acceptedSupplements } from "./document-supplements.ts";
 import { storeDocuments } from "./assignment-documents.ts";
 import { queuePlan } from "./bot-tasks.ts";
 import { Problem, type Store } from "./db.ts";
@@ -25,7 +26,7 @@ function materials(
   reviewer: string,
 ): AssignmentDocument[] {
   const input = db.must(
-    `SELECT a.payload,m.body FROM assignment_documents a
+    `SELECT a.payload,a.goal_id,m.body FROM assignment_documents a
     JOIN main_messages m ON m.id=a.message_id WHERE a.message_id=?`,
     source,
   );
@@ -39,7 +40,11 @@ function materials(
     {
       name: "revision-notes.txt",
       text: maskSecrets(
-        JSON.stringify({ originalRequest: input.body, review: review.title }),
+        JSON.stringify({
+          originalRequest: input.body,
+          corrections: acceptedSupplements(db, input.goal_id),
+          review: review.title,
+        }),
       ),
     },
   ];
