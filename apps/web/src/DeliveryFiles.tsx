@@ -12,6 +12,7 @@ import {
 import type { DeliveryCheck } from "../../../packages/contracts/src/outputs.ts";
 import { msg, locale } from "./i18n.ts";
 import { Action, api } from "./lib.tsx";
+import { PowerPointExport } from "./PowerPointExport.tsx";
 import { ExcelExport } from "./ExcelExport.tsx";
 import { saveWord } from "./word-export.ts";
 import { saveCopy } from "./save-copy.ts";
@@ -149,6 +150,14 @@ export function DeliveryFiles({
                     <FileText size={14} aria-hidden="true" />
                     Word
                   </Action>
+                )}
+              {f.downloadable &&
+                f.format === "text" &&
+                /\.(?:md|markdown)$/i.test(name) && (
+                  <PowerPointExport
+                    name={name}
+                    read={() => checkedCopy(id, index)}
+                  />
                 )}
               {add &&
               f.downloadable &&

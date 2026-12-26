@@ -58,6 +58,8 @@ SQLite 由本机 API 单实例持有写连接。改执行链路时，核对同�
 
 [任务附件](../apps/api/src/assignment-documents.ts)的正文直接放入执行指令。附件名只标明来源，不能据此查找本机同名文件。组队时，规划模型只接收任务说明与候选成员。实际交付的文件仍需打开核验。见[执行指令与恢复测试](../tests/bots.test.ts)。
 
+[PowerPoint 导出](../apps/web/src/PowerPointExport.tsx)在预览与保存时分别读取核查过的版本。后台线程只接受[简短提纲](../apps/web/src/briefing.ts)，遇到不支持的内容会停止转换。预览与[可编辑幻灯片](../apps/web/src/powerpoint-output.ts)共用布局，只在下载时加载生成库。参见[提纲限制](../tests/briefing.test.ts)和[浏览器复读与变更检查](../tests/browser/office-export.spec.ts)。
+
 [PowerPoint 选页](../apps/web/src/slide-text.ts)按演示文稿的内部引用确定页序，只读取选中页的文本框和表格。跳过标为隐藏的页与形状，不跟随备注和媒体链接。[浏览器测试](../tests/browser/office-materials.spec.ts)检查页序、无效引用，以及手机和桌面发送的实际文字。
 
 [文档复核](../apps/api/src/team-verification.ts)只影响交付状态。读取最后一轮实际工作中只读复核员报告的独立末行。忽略纯汇总和更早的草稿。开发验收、补证及等待答复各走原有判断流程。保留可下载的原件用于比对。[服务测试](../tests/bots.test.ts)覆盖复核结论，[浏览器测试](../tests/browser/task-documents.spec.ts)覆盖长报告。
