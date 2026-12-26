@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +10,11 @@ for (const width of [1280, 375])
     "send data files with a task at " + width + "px",
     async ({ page }, info) => {
       const home = mkdtempSync(join(tmpdir(), "ct-docs-"));
+      const opened: string[] = [];
       const { app, db, s, worker } = await createServer({
+        openDocument: async (path) => {
+          opened.push(readFileSync(path, "utf8"));
+        },
         home,
         worker: false,
         seed: false,
@@ -21,6 +25,18 @@ for (const width of [1280, 375])
       const inputs: string[] = [];
       s.adapters.codex.start = async (c) => {
         inputs.push(c.instruction);
+        const records = JSON.parse(
+          c.instruction
+            .split("\n")
+            .find((line) => line.startsWith('[{"name":"区域销售.csv"'))!,
+        );
+        const rows = records[0].text.trim().split("\n").slice(1);
+        const total = rows.reduce(
+          (sum: number, row: string) => sum + Number(row.split(",")[1]),
+          0,
+        );
+        if (width > 400)
+          writeFileSync(join(c.workspace, "汇总.md"), "合计 " + total);
         c.emit({ type: "run.started", key: "start", title: "开始" });
         c.emit({
           type: "agent.message",
@@ -53,9 +69,11 @@ for (const width of [1280, 375])
         await expect(send).toBeDisabled();
         await picker.setInputFiles(note);
         await expect(page.getByText(note.name, { exact: true })).toBeVisible();
-        await input.fill("按要求汇总两个区域的销售数量");
+        await input.fill("按要求汇总两个区域的销售数量，保存为 汇总.md");
         await page.reload();
-        await expect(input).toHaveValue("按要求汇总两个区域的销售数量");
+        await expect(input).toHaveValue(
+          "按要求汇总两个区域的销售数量，保存为 汇总.md",
+        );
         await expect(page.getByText(csv.name, { exact: true })).toBeVisible();
         await page.screenshot({
           path: info.outputPath("task-documents-" + width + ".png"),
@@ -70,6 +88,21 @@ for (const width of [1280, 375])
         await expect(page.getByText(csv.name, { exact: true })).toBeVisible();
         await expect(page.getByText(note.name, { exact: true })).toBeVisible();
         await expect(page.getByText(/华东,42/)).toHaveCount(0);
+        const evidence = page.getByRole("region", { name: "交付文件核查" });
+        await expect(evidence).toContainText(
+          width > 400 ? "已新增或修改" : "未找到或无法访问",
+        );
+        if (width > 400) {
+          await evidence
+            .getByRole("button", { name: "汇总.md", exact: true })
+            .click();
+          await expect.poll(() => opened).toEqual(["合计 73"]);
+        } else {
+          await expect(page.getByText(/文件尚未交齐/)).toBeVisible();
+        }
+        await page.screenshot({
+          path: info.outputPath("file-delivery-" + width + ".png"),
+        });
         expect(
           await page.evaluate(() => document.documentElement.scrollWidth),
         ).toBeLessThanOrEqual(width);

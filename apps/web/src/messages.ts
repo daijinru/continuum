@@ -1,5 +1,15 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "New or modified": "已新增或修改",
+  "Unchanged since start": "与执行前相同",
+  "Empty file": "空文件",
+  "Missing or inaccessible": "未找到或无法访问",
+  "Check the project-relative path and access": "请检查项目相对路径和权限",
+  "Only the first eight requested files were checked": "只检查了前 8 个交付文件",
+  "File delivery check": "交付文件核查",
+  "Output files found": "已找到本次交付文件",
+  "Check the output files": "交付文件待核实",
+  "Checked paths and file metadata at delivery. Review the content separately.": "交付时核对了路径和文件信息，内容仍需另行核实。",
   "Choose up to four different files totaling 48 KB.": "最多选择 4 个不同名称的文件，合计不超过 48 KB。",
   "Choose a CSV, TSV, Markdown, JSON, TXT or log file.": "请选择 CSV、TSV、Markdown、JSON、TXT 或日志文件。",
   "Cannot read {0}. Choose a nonempty UTF-8 file.": "无法读取 {0}，请选择有内容的 UTF-8 文件。",

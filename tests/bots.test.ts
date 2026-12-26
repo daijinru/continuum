@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
 import {writeFileSync, readFileSync} from "node:fs";
+import {checkDelivery,requestedOutputs} from "../apps/api/src/delivery-checks.ts";
+import {availableMessageFiles,messageFile} from "../apps/api/src/message-files.ts";
 import {checkUpdates} from "../apps/api/src/bot-updates.ts";
 import {acceptEvents} from "../apps/api/src/connectors/intake.ts";
 import test, { type TestContext } from "node:test";
@@ -77,6 +79,155 @@ function finish(c: Context, title = "完成") {
   c.emit({ key: "reply", type: "agent.message", title });
   c.emit({ key: "done", type: "run.completed", title: "done" });
 }
+
+test("only explicit output paths count, including quoted filenames", () => {
+  assert.deepEqual(
+    requestedOutputs(
+      "阅读 input.csv，无需保存为 old.md。\n把结果保存为 `sales report.csv`。\n交付文件：memo.md\nOutput file: memo.md\nSave as notes.txt.",
+    ),
+    ["sales report.csv", "memo.md", "notes.txt"],
+  );
+  assert.deepEqual(
+    requestedOutputs(
+      "Compare yesterday.csv and today.csv. Do not export to tmp.csv.\n能否保存为 results.md？",
+    ),
+    [],
+  );
+});
+
+test("Main Bot checks new, empty, unchanged, missing and unsafe files against a persisted baseline", async (t) => {
+  const f = await fixture(t);
+  const root = realpathSync(mkdtempSync(join(f.api.db.home, "verify-")));
+  const workspaceId = f.api.db.workspace(root).id;
+  writeFileSync(join(root, "stale.md"), "not this run");
+  writeFileSync(join(root, "update.csv"), "before");
+  const payload = {
+    key: uid(),
+    workspaceId,
+    text: "汇总以下数据\n交付文件：summary.md\n交付文件：stale.md\n交付文件：empty.md\n交付文件：missing.csv\n交付文件：../outside.csv\n交付文件：link.md\n交付文件：update.csv",
+    documents: [{ name: "a.csv", text: "x,y\n1,42" }],
+  };
+  await f.request("/conversation/messages", payload);
+  await f.api.worker.tick();
+  const c = f.runs[0];
+  const origin = "run:" + c.id;
+  writeFileSync(join(root, "summary.md"), "42");
+  writeFileSync(join(root, "update.csv"), "after,42");
+  writeFileSync(join(root, "empty.md"), "");
+  symlinkSync(join(root, "summary.md"), join(root, "link.md"));
+  finish(c, "全部已交付");
+  await f.restart();
+  const item = (await f.request("/conversation")).find(
+    (m: { origin: string }) => m.origin === origin,
+  );
+  assert.equal(item.kind, "problem");
+  assert.match(item.body, /尚未交齐/);
+  assert.deepEqual(
+    item.fileChecks.map((f: { state: string }) => f.state),
+    [
+      "updated",
+      "unchanged",
+      "empty",
+      "unavailable",
+      "invalid",
+      "unavailable",
+      "updated",
+    ],
+  );
+  assert.deepEqual(
+    availableMessageFiles(f.api.db, item.id).map((f) => f.reference),
+    ["summary.md", "update.csv"],
+  );
+  assert.equal(
+    messageFile(f.api.db, item.id, "summary.md"),
+    join(root, "summary.md"),
+  );
+  writeFileSync(join(root, "missing.csv"), "too late");
+  assert.equal(checkDelivery(f.api.db, origin)?.checks[3].state, "unavailable");
+  renameSync(join(root, "summary.md"), join(root, "moved.md"));
+  symlinkSync(join(root, "moved.md"), join(root, "summary.md"));
+  assert.throws(() => messageFile(f.api.db, item.id, "summary.md"));
+});
+
+test("an answered worker question retains the original output baseline without repeating the task", async (t) => {
+  const f = await fixture(t);
+  const route = "/conversation/messages";
+  const documents = [{ name: "memo.md", text: "按行汇总" }];
+  await f.request(route, {
+    key: uid(),
+    text: "生成摘要，保存为 result.md",
+    documents,
+  });
+  await f.api.worker.tick();
+  const c = f.runs[0];
+  writeFileSync(join(c.workspace, "result.md"), "Draft");
+  c.emit({
+    key: "question",
+    type: "agent.message",
+    title: "是否使用这份数据？",
+    data: { followup: "确认数据" },
+  });
+  c.emit({ key: "ok", type: "run.completed", title: "done" });
+  const question = f.api.db.must(
+    "SELECT * FROM main_messages WHERE origin=?",
+    "run:" + c.id,
+  );
+  assert.equal(question.kind, "question");
+  await f.request(route, {
+    key: uid(),
+    text: "确认，沿用初稿",
+    replyTo: question.id,
+    documents,
+  });
+  await f.api.worker.tick();
+  finish(f.runs[1], "报告已交付");
+  const result = (await f.request("/conversation")).find(
+    (m: { origin: string }) => m.origin === "run:" + f.runs[1].id,
+  );
+  assert.equal(result.fileChecks[0].state, "updated");
+  assert.equal(result.kind, "result");
+});
+
+test("team delivery checks start before the writer, stay bound to the project and do not authorize other report links", async (t) => {
+  const f = await fixture(t);
+  const root = realpathSync(mkdtempSync(join(f.api.db.home, "verify-")));
+  const workspaceId = f.api.db.workspace(root).id;
+  for (const name of ["Table", "Edit"])
+    await f.request("/bots", { ...profile, name, provider: "codex" });
+  await f.api.conversation.send({
+    key: uid(),
+    workspaceId,
+    text: "@Table 统计销量\n交付文件：sales.csv\n→ @Edit 检查结果",
+  });
+  await f.api.worker.tick();
+  writeFileSync(join(root, "sales.csv"), "total\n73");
+  writeFileSync(join(root, "extra.txt"), "other");
+  finish(f.runs[0], "已导出");
+  await f.restart();
+  await f.api.worker.tick();
+  finish(f.runs[1], "数字正确，详见 extra.txt");
+  await f.api.worker.tick();
+  const receipt = (await f.request("/conversation")).find(
+    (m: { origin: string }) => m.origin.startsWith("plan:"),
+  );
+  assert.equal(receipt.kind, "result");
+  assert.deepEqual(receipt.fileChecks, [
+    { path: "sales.csv", bytes: 8, state: "updated" },
+  ]);
+  assert.equal(
+    messageFile(f.api.db, receipt.id, "sales.csv"),
+    join(root, "sales.csv"),
+  );
+  assert.throws(() => messageFile(f.api.db, receipt.id, "extra.txt"));
+  await f.api.conversation.send({
+    key: uid(),
+    workspaceId,
+    text: "@Table 只读 sales.csv",
+  });
+  await f.api.worker.tick();
+  finish(f.runs[2], "查看了 sales.csv");
+  assert.equal(f.api.db.all("SELECT * FROM delivery_checks").length, 1);
+});
 
 test("Main Bot receives bounded data and document text only on the intended assignment", async (t) => {
   const f = await fixture(t);

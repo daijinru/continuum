@@ -1,3 +1,4 @@
+import { DeliveryFiles } from "./DeliveryFiles.tsx";
 import { TeamActivity } from "./TeamActivity.tsx";
 import { ProjectMemoryReason } from "./ProjectMemoryReason.tsx";
 import type { ProjectMemoryUse } from "../../../packages/contracts/src/outputs.ts";
@@ -235,6 +236,7 @@ function Message({
           {folded ? <div className="outbox-preview">{m.body.slice(0,120)}</div> : <>
             {m.projectName && <span className="selected-project">@{m.projectName}</span>}
             {m.quote && <Quote quote={m.quote} jump={jump} />}
+            {!!m.fileChecks?.length && <DeliveryFiles files={m.fileChecks} id={m.id} />}
             {m.team?.length ? <TeamActivity steps={m.team} root={m.teamRoot} verification={m.verification} /> : m.body.length > 800 ? (
               <LongMessage text={m.body} messageId={fileMessageId} teamReporter={m.teamReporter} />
             ) : (

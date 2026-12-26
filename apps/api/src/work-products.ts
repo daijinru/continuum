@@ -33,7 +33,7 @@ export function productPath(root: string, value: unknown) {
   return name;
 }
 
-export function inspectProduct(root: string, path: string) {
+export function inspectProduct(root: string, path: string, version = false) {
   const unavailable = { path, state: "unavailable" as const };
   if (productPath(root, path) !== path) return unavailable;
   let location = root;
@@ -41,19 +41,23 @@ export function inspectProduct(root: string, path: string) {
     const parts = path.split(sep);
     for (const [i, part] of parts.entries()) {
       location = join(location, part);
-      const stat = lstatSync(location);
+      const stat = lstatSync(location, { bigint: true });
       if (i < parts.length - 1) {
         if (!stat.isDirectory()) return unavailable;
-      } else if (stat.isFile() && stat.nlink === 1 && !(stat.mode & 0o111)) {
+      } else if (stat.isFile() && stat.nlink === 1n && !(stat.mode & 0o111n)) {
         return {
           path,
           state: stat.size ? ("available" as const) : ("empty" as const),
-          bytes: stat.size,
+          bytes: Number(stat.size),
+          ...(version && {
+            stamp: [stat.dev, stat.ino, stat.mtimeNs, stat.size].join("-"),
+          }),
         };
       }
     }
-  } catch {
-    /* A file can disappear or become inaccessible before handoff. */
+  } catch (error) {
+    if (version && (error as NodeJS.ErrnoException).code === "ENOENT")
+      return { ...unavailable, stamp: "absent" };
   }
   return unavailable;
 }

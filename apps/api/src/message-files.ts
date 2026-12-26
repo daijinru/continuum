@@ -1,4 +1,7 @@
 import { z } from "zod";
+import {deliveryWorkspace} from "./delivery-checks.ts";
+import {inspectProduct} from "./work-products.ts";
+import type {DeliveryCheck} from "../../../packages/contracts/src/outputs.ts";
 import { say } from "./language.ts";
 import { execFile } from "node:child_process";
 import { constants, realpathSync, statSync } from "node:fs";
@@ -16,25 +19,43 @@ import { Problem, verifiedFile, type Row, type Store } from "./db.ts";
 
 function fileMessage(db: Store, id: string) {
   return db.must(
-    `SELECT m.body,r.id run_id,w.workspace_id
+    `SELECT m.body,r.id run_id,w.workspace_id,m.origin,d.receipt
      FROM main_messages m
+     LEFT JOIN delivery_checks d ON d.origin=m.origin AND d.receipt IS NOT NULL
      LEFT JOIN raw_events e ON m.origin='event:'||m.id AND e.id=m.id
-     JOIN agent_runs r ON r.id=coalesce(e.run_id,substr(m.origin,5))
+     JOIN agent_runs r ON r.id=coalesce(e.run_id,d.run_id,substr(m.origin,5))
      JOIN run_workspaces w ON w.run_id=r.id
-     WHERE m.id=? AND m.role='assistant' AND (m.origin LIKE 'run:%' OR e.id IS NOT NULL)`,
+     WHERE m.id=? AND m.role='assistant' AND (m.origin LIKE 'run:%' OR e.id IS NOT NULL OR d.run_id IS NOT NULL)`,
     id,
   );
 }
 
+function fileReferences(message: Row) {
+  // A multi-member message can mention other projects. Its receipt grants
+  // links only to the checked outputs of the recorded workspace.
+  const paths = message.origin.startsWith("plan:") ? new Set<string>() : parseMessageFilePaths(message.body);
+  const checks: DeliveryCheck[] = JSON.parse(message.receipt ?? "[]");
+  for (const file of checks) {
+    if (file.state === "updated") paths.add(file.path);
+    else paths.delete(file.path);
+  }
+  return paths;
+}
+
 function runFileResolver(db: Store, message: Row) {
   const root = db.allowed(message.workspace_id);
+  const checks: DeliveryCheck[] = JSON.parse(message.receipt ?? "[]");
   const artifacts = new Map<string, string | null>();
   for (const { path } of db.all("SELECT path FROM artifacts WHERE run_id=?", message.run_id)) {
     const name = basename(path);
     artifacts.set(name, artifacts.has(name) ? null : path);
   }
   return (reference: string) => {
-    const artifact = artifacts.get(reference);
+    const checked = checks.some(item => item.path === reference && item.state === "updated");
+    if (checked && (deliveryWorkspace(db, message.run_id) !== root ||
+        inspectProduct(root, reference).state !== "available"))
+      return { kind: "missing" } as const;
+    const artifact = checked ? undefined : artifacts.get(reference);
     if (artifact === null) return { kind: "ambiguous" } as const;
     const path = verifiedFile(root, artifact ?? reference);
     if (!path) return { kind: "missing" } as const;
@@ -52,7 +73,7 @@ export function availableMessageFiles(db: Store, id: string): ReplyFile[] {
   const message = fileMessage(db, id);
   const resolveFile = runFileResolver(db, message);
   const available: ReplyFile[] = [];
-  for (const reference of parseMessageFilePaths(message.body)) {
+  for (const reference of fileReferences(message)) {
     const file = resolveFile(reference);
     if (file.kind !== "found") continue;
     const canOpen = documentFile.test(reference) && file.canOpen;
@@ -64,7 +85,7 @@ export function availableMessageFiles(db: Store, id: string): ReplyFile[] {
 
 export function messageFile(db: Store, id: string, reference: string, preview = false) {
   const message = fileMessage(db, id);
-  if (!parseMessageFilePaths(message.body).has(reference))
+  if (!fileReferences(message).has(reference))
     throw new Problem(say("File not found in this reply"), 404);
   const file = runFileResolver(db, message)(reference);
   if (file.kind === "ambiguous")

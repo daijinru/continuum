@@ -1,3 +1,4 @@
+import { captureDelivery } from "./delivery-checks.ts";
 import { documentInstruction } from "./assignment-documents.ts";
 import { checkEvidence, checkProgress } from "./team-verification.ts";
 import { recoveryBudget } from "./team-recovery.ts";
@@ -449,6 +450,7 @@ export class Service {
           reuseThread && !corrected ? previous?.thread_id || null : null,
           project,
         );
+        captureDelivery(db, run, message?.content ?? request);
         if (briefVersion) db.run("INSERT INTO run_briefs VALUES(?,?)",run.id,briefVersion);
         const context = this.context(run);
         if (revokedParticipation(db,goal.id)) {
