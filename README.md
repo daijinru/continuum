@@ -150,7 +150,7 @@ By default the reviewer puts the verdict in their chat reply. Specify explicitly
 
 Continuum reads new and modified JSON, CSV, TSV, plain text, Markdown and log outputs up to 256 KiB locally. It checks for blank or unreadable UTF-8 text, invalid JSON syntax, inconsistent table widths and quoting errors. CSV uses commas and TSV uses tabs. Larger files and other formats get metadata checks only. The receipt stores labels, never the file text. Review the actual values and conclusions separately.
 
-Choose “Download” on a new receipt to save a copy. This works for supported document and media files up to 32 MiB each. A changed file, a replaced path or revoked access blocks the download. The original stays in its task directory. For older receipts, use the file link to open the current version.
+Choose “Download” on a new receipt to save a copy. This works for supported document and media files up to 32 MiB each. A changed file, a replaced path or revoked access blocks the download. The original stays in its task directory. Opening the filename, finding text and previewing an image also check the recorded file version. Older receipts without version records retain live links to the current file.
 
 Use “Download … files as ZIP” on a receipt with at least two downloadable outputs totaling up to 32 MiB. The archive includes just those files. It keeps base names, removes directories and distinguishes duplicates with a number. The browser checks all versions and permissions again before saving. If any file changes, no partial archive is saved. Individual downloads are still available for larger sets.
 
