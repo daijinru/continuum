@@ -1,6 +1,42 @@
 import { expect } from "@playwright/test";
 import { test } from "./chat-fixture.ts";
 
+test("live supplement and normal queued send are separate choices", async ({
+  chats,
+  page,
+}, info) => {
+  const { server, url, editor } = chats;
+  const calls: string[] = [];
+  server.s.adapters.codex.start = async (c) => {
+    c.reference("thread", c.id);
+    c.emit({ key: "running", type: "run.started", title: "work" });
+  };
+  server.s.adapters.codex.steer = async (_id, _thread, _turn, _key, text) => {
+    calls.push(text);
+    return calls.length === 1 ? "accepted" : "rejected";
+  };
+  await page.goto(url + "/#bots/" + editor);
+  const draft = page.getByRole("textbox", { name: "发消息给 编辑" });
+  await draft.fill("准备周报");
+  await draft.press("Enter");
+  await expect(page.getByText(/已排队 · 将按顺序/)).toBeVisible();
+  await server.worker.tick();
+  const add = page.getByRole("button", { name: "补充到本轮" });
+  await expect(add).toBeVisible();
+  await draft.fill("只写已经合并的改动");
+  await add.click();
+  await expect(page.getByText(/执行器已确认本轮收到/)).toBeVisible();
+  await draft.fill("另外生成英文版");
+  await draft.press("Enter");
+  await expect(page.getByText(/已排队 · 将按顺序/)).toHaveCount(1);
+  await draft.fill("按日期排序");
+  await page.screenshot({ path: info.outputPath("live-supplement.png") });
+  await add.click();
+  await page.getByRole("button", { name: "排入下一轮" }).click();
+  await expect(page.getByText(/已排队 · 将按顺序/)).toHaveCount(2);
+  expect(calls).toEqual(["只写已经合并的改动", "按日期排序"]);
+});
+
 test("a private reviewer asks in place, resumes and leaves only the owner delivery", async ({
   chats,
   page,

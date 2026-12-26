@@ -1,5 +1,6 @@
 import { capabilityView,saveCapabilities } from "./bot-capabilities.ts";
 import { conversation, newConversation } from "./bot-conversations.ts";
+import { liveTurn } from "./bot-steering.ts";
 import { reviewSteps } from "./private-reviews.ts";
 import { participation, saveParticipation } from "./participation.ts";
 import { botUsage, saveLimits } from "./bot-budget.ts";
@@ -250,6 +251,7 @@ export function botDetail(
     avatar: db.one("SELECT avatar FROM bot_avatars WHERE bot_id=?", id)?.avatar,
     automatic: !!db.one("SELECT 1 FROM routing_bots WHERE bot_id=?", id),
     conversation: selected,
+    activeTurn: liveTurn(db,id,selected.id)?.id ?? null,
     messages: page.map(({ version: _version, manualUnread, scope, goal_id, ...row }) => ({
       ...row, manualUnread: !!manualUnread,
       ...(scope==="review" && {review:reviewSteps(db,goal_id,row.status)}),
@@ -273,13 +275,13 @@ export function messageBot(s: Service, id: string, body: unknown, beforeInsert?:
     const bot = db.must("SELECT * FROM custom_bots WHERE id=?", id);
     const selected = conversation(db, id, conversationId);
     const prior = db.one(
-      `SELECT u.content,b.conversation_id FROM user_messages u
+      `SELECT u.scope,u.content,b.conversation_id FROM user_messages u
       LEFT JOIN bot_conversation_goals b ON b.goal_id=u.goal_id WHERE u.id=?`,
       key,
     );
     if (prior) {
       if (
-        prior.conversation_id === selected.id &&
+        prior.scope !== "steer" && prior.conversation_id === selected.id &&
         prior.content === redact(text)
       )
         return key;

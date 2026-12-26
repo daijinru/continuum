@@ -1823,6 +1823,107 @@ test("private routines publish changes and failures once, persist quiet history,
   assert.equal(f.api.db.all("SELECT * FROM main_messages").length, 0);
 });
 
+test("live supplements are bound to the private turn and never replay on ambiguous delivery", async (t) => {
+  const f = await fixture(t),
+    codex = await f.request("/bots", { ...profile, provider: "codex" });
+  const url = "/bots/" + codex,
+    send = url + "/messages";
+  const other = await f.request(url + "/conversations", {});
+  const chat = url + "?conversationId=" + codex;
+  await f.request(send, { key: uid(), text: "draft", conversationId: codex });
+  await f.api.worker.tick();
+  const current = f.runs[0],
+    run = current.id;
+  assert.equal((await f.request(chat)).activeTurn, run);
+  const input = {
+    key: uid(),
+    run,
+    conversationId: codex,
+    text: "only merged changes",
+  };
+  const live = send + "/steer";
+  const calls: string[] = [];
+  f.api.s.adapters.codex.steer = async (id, thread, turn, key, text) => {
+    assert.equal(id, run);
+    assert.equal(thread, f.api.s.run(id).thread_id);
+    assert.equal(turn, current.id);
+    calls.push(text);
+    if (text === "timeout") throw Error("Lost ack");
+    return text === "no" ? "rejected" : "accepted";
+  };
+  await f.request(live, { ...input, conversationId: other }, undefined, 409);
+  await f.request(live, { ...input, run: uid() }, undefined, 409);
+  await f.request(live, input);
+  await f.request(live, input);
+  assert.equal((await f.request(chat)).messages.at(-1).status, "steered");
+  await f.request(live, { ...input, text: "changed" }, undefined, 409);
+  await f.request(
+    send,
+    { key: input.key, text: input.text, conversationId: codex },
+    undefined,
+    409,
+  );
+  const uncertain = { key: uid(), conversationId: codex };
+  await f.request(live, { ...uncertain, run, text: "timeout" });
+  assert.equal((await f.request(chat)).messages.at(-1).status, "unconfirmed");
+  await f.request(send + "/queue", uncertain, undefined, 409);
+  const rejected = { key: uid(), conversationId: codex };
+  await f.request(live, { ...rejected, run, text: "no" });
+  assert.equal((await f.request(chat)).messages.at(-1).status, "rejected");
+  await f.request(send + "/queue", rejected);
+  await f.request(send + "/queue", rejected);
+  assert.deepEqual(calls, [input.text, "timeout", "no"]);
+  finish(current);
+  await f.request(live, { ...input, key: uid() }, undefined, 409);
+  f.api.db.run(
+    "UPDATE user_messages SET status='steering' WHERE id=?",
+    uncertain.key,
+  );
+  await f.restart();
+  await f.request(live, { ...uncertain, run, text: "timeout" });
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 2);
+  assert.match(f.runs[1].instruction, /\nno$/);
+  finish(f.runs[1]);
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 2);
+  assert.equal((await f.request(chat)).messages[2].status, "unconfirmed");
+});
+test("a supplement does not move to a replacement turn, a changed task or a routine", async (t) => {
+  const f = await fixture(t),
+    bot = await f.request("/bots", { ...profile, provider: "codex" });
+  const base = "/bots/" + bot;
+  await f.request(base + "/messages", { key: uid(), text: "run" });
+  await f.api.worker.tick();
+  const run = f.runs[0].id;
+  const record = "/bot-briefs/" + bot;
+  await f.request(record, { version: 0, requirements: "different" });
+  assert.equal((await f.request(base)).activeTurn, null);
+  await f.request(
+    base + "/messages/steer",
+    { key: uid(), conversationId: bot, run, text: "wrong" },
+    undefined,
+    409,
+  );
+  finish(f.runs[0]);
+  const path = "/bot-routines/" + bot;
+  const id = uid();
+  await f.request(path, {
+    action: "save",
+    id,
+    revision: 0,
+    zone: "UTC",
+    weekday: -1,
+    clock: "08:00",
+    instruction: "weekly",
+    destination: "topic",
+    changesOnly: false,
+  });
+  await f.request(path, { action: "test", id, key: uid(), revision: 1 });
+  await f.api.worker.tick();
+  assert.equal((await f.request(base)).activeTurn, null);
+});
+
 test("private follow-ups wait in order, withdraw before claim and resume once after restart", async (t) => {
   const f = await fixture(t);
   const bot = await f.request("/bots", profile);

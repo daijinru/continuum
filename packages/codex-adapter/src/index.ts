@@ -801,6 +801,46 @@ export class CodexAdapter implements AgentAdapter {
     s.requests.delete(request);
     await s.rpc.send({ id: entry.id, result });
   }
+  async steer(
+    id: string,
+    thread: string,
+    turn: string,
+    key: string,
+    text: string,
+  ): Promise<"accepted" | "rejected"> {
+    const s = this.sessions.get(id);
+    if (
+      !s ||
+      s.ended ||
+      s.testing ||
+      s.delivered ||
+      s.rpc.closed ||
+      s.thread !== thread ||
+      s.turn !== turn ||
+      s.requests.size ||
+      s.budgetState === "stopping" ||
+      s.budgetState === "finishing" ||
+      s.c.withdrawalRequested?.()
+    )
+      return "rejected";
+    try {
+      const receipt = await s.rpc.call(
+        "turn/steer",
+        {
+          threadId: thread,
+          expectedTurnId: turn,
+          clientUserMessageId: key,
+          input: [{ type: "text", text, text_elements: [] }],
+        },
+        10000,
+      );
+      if (receipt?.turnId !== turn) throw Error("Missing turn acknowledgement");
+      return "accepted";
+    } catch (error) {
+      if (error instanceof RpcRejection) return "rejected";
+      throw error;
+    }
+  }
   async interrupt(id: string) {
     const s = this.sessions.get(id);
     if (!s?.thread || !s.turn) throw Error("当前无法中断");

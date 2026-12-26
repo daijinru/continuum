@@ -222,7 +222,7 @@ export function Form({
     <form
       onSubmit={async (e) => {
         e.preventDefault();
-        const f = new FormData(e.currentTarget);
+        const f = new FormData(e.currentTarget, (e.nativeEvent as SubmitEvent).submitter);
         setBusy(true);
         setErr("");
         try {

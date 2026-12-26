@@ -1,5 +1,12 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "Checking whether the current turn received this…": "正在确认本轮是否收到…",
+  "Received by the running turn · no extra run": "执行器已确认本轮收到 · 不另开任务",
+  "Delivery unconfirmed. Check the reply before sending again.": "无法确认是否送达，未自动重发。请先查看本轮回复。",
+  "The turn did not accept this supplement.": "本轮未接收这条补充。",
+  "Queue for next turn": "排入下一轮",
+  "Send queues a separate turn. A supplement cannot undo completed actions.": "直接发送会另起一轮。补充要求无法撤销已执行的操作。",
+  "Add to running turn": "补充到本轮",
   "Request a review": "协作审查",
   "{0} owns the final reply in this topic.": "{0} 负责汇总并在当前话题交付。",
   "Create another Bot to review the material.": "请先新建另一位 Bot 来审查材料。",

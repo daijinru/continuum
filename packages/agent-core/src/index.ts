@@ -119,6 +119,8 @@ export interface AgentAdapter {
     request: string,
     answers: Record<string, string>,
   ): Promise<void>;
+  // A transport error is ambiguous. Only a definite refusal permits a queued retry.
+  steer?(id:string,thread:string,turn:string,key:string,text:string):Promise<"accepted"|"rejected">;
   interrupt(id: string): Promise<void>;
   reconcile(context: Context): Promise<RunStatus>;
   close(): void;
