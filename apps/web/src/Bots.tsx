@@ -10,6 +10,7 @@ import type { Group } from "../../../packages/contracts/src/groups.ts";
 import { BotConversations } from "./BotConversations.tsx";
 import { MessageBookmarks } from "./MessageBookmarks.tsx";
 import { ChatDrafts, draftKey, saveDraft } from "./ChatDrafts.tsx";
+import { LearnedMark } from "./BotLearning.tsx";
 import { BotActions, DailyLimits } from "./BotSettings.tsx";
 import {
   UsersRound, Plus, Search, Pin, MailOpen, Infinity as MainIcon,
@@ -637,6 +638,7 @@ export function BotChat({
                     <MessageActions route={messageRoute} row={m} part="question" text={m.content} />
                   </small>
                   <p className="bot-request"><RequestText text={m.content} /></p>
+                  <LearnedMark bot={bot} message={m.id}/>
                 </div>
                 <div className="bot-reply-head" tabIndex={-1}>
                   <span aria-hidden="true">{bot.avatar}</span>

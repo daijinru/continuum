@@ -1823,6 +1823,172 @@ test("private routines publish changes and failures once, persist quiet history,
   assert.equal(f.api.db.all("SELECT * FROM main_messages").length, 0);
 });
 
+test("private learning honors opt-in, source, recency, corrections, deletion and restart", async (t) => {
+  const f = await fixture(t),
+    bot = await f.request("/bots", profile);
+  const path = "/bots/" + bot,
+    settings = path + "/learning",
+    send = path + "/messages";
+  const state = async () => (await f.request(path)).learning;
+  const turn = async (text: string, conversationId = bot) => {
+    const key = uid();
+    await f.request(send, { conversationId, text, key });
+    await f.api.worker.tick();
+    const run = f.runs.at(-1)!;
+    finish(run);
+    return { run, key };
+  };
+  assert.deepEqual(await state(), { enabled: false, version: 0, facts: [] });
+  await f.request(send, { key: uid(), text: "以后请用英文回答" });
+  await f.request(settings, { version: 0, enabled: true });
+  await f.api.worker.tick();
+  finish(f.runs[0]);
+  for (const text of [
+    "这次用英文回复",
+    "“以后用英文回答”",
+    "以后用英文回答。密码 ABC123",
+    "偏好如下：\n以后用英文回答",
+    "请记住 https://example.org/secret",
+    "Always reply in English?",
+  ])
+    await turn(text);
+  const withdrawn = uid();
+  await f.request(send, { key: withdrawn, text: "以后用表格展示" });
+  await f.request(send + "/withdraw", { key: withdrawn, conversationId: bot });
+  assert.equal((await state()).facts.length, 0);
+  const { key } = await turn("以后请用中文回答。");
+  const first = await state();
+  assert.equal(first.facts.length, 1);
+  assert.equal(first.facts[0].preference, "zh");
+  assert.equal(first.facts[0].message, key);
+  assert.equal(first.facts[0].thread, bot);
+  await f.restart();
+  const topic = await f.request(path + "/conversations", {});
+  assert.match(
+    (await turn("整理材料", topic)).run.instruction,
+    /Reply in Chinese/,
+  );
+  await turn("From now on, reply in English.", topic);
+  const second = await state();
+  assert.equal(second.facts.length, 1);
+  assert.equal(second.facts[0].preference, "en");
+  const update = { current: "en", replace: "zh", version: second.version };
+  await f.request(
+    settings,
+    { ...update, version: first.version },
+    undefined,
+    409,
+  );
+  await f.request(settings, { ...update, replace: "table" }, undefined, 409);
+  await f.request(settings, update);
+  const revised = (await turn("继续", topic)).run;
+  assert.ok(!revised.thread);
+  assert.match(revised.instruction, /Reply in Chinese/);
+  assert.doesNotMatch(revised.instruction, /Reply in English/);
+  assert.ok((await state()).facts[0].edited);
+  await f.request(settings, {
+    enabled: false,
+    version: (await state()).version,
+  });
+  const paused = (await turn("我喜欢先给结论", topic)).run;
+  assert.ok(!paused.thread);
+  assert.doesNotMatch(paused.instruction, /Reply in Chinese/);
+  assert.equal((await state()).facts.length, 1);
+  await f.request(settings, {
+    enabled: true,
+    version: (await state()).version,
+  });
+  await f.request(send, {
+    key: uid(),
+    conversationId: topic,
+    text: "以后用中文回答",
+  });
+  await f.request(settings, {
+    current: "zh",
+    replace: null,
+    version: (await state()).version,
+  });
+  await f.api.worker.tick();
+  finish(f.runs.at(-1)!);
+  await f.restart();
+  assert.equal((await state()).facts.length, 0);
+  assert.doesNotMatch(
+    (await turn("继续", topic)).run.instruction,
+    /Reply in Chinese/,
+  );
+});
+
+test("learning never comes from routines or unacknowledged input and stays outside delegated, group and other Bot runs", async (t) => {
+  const f = await fixture(t),
+    bot = await f.request("/bots", { ...profile, provider: "codex" });
+  const path = "/bots/" + bot;
+  await f.request(path + "/learning", { enabled: true, version: 0 });
+  const send = path + "/messages";
+  const tasks = "/bot-routines/" + bot,
+    id = uid();
+  await f.request(tasks, {
+    id,
+    action: "save",
+    revision: 0,
+    instruction: "以后用中文回答",
+    weekday: 5,
+    zone: "Asia/Shanghai",
+    clock: "09:00",
+    changesOnly: false,
+    destination: "topic",
+  });
+  await f.request(tasks, { action: "test", revision: 1, id, key: uid() });
+  await f.api.worker.tick();
+  finish(f.runs[0]);
+  await f.request(send, { key: uid(), text: "我喜欢先给结论" });
+  await f.api.worker.tick();
+  const supplement = async (text: string) =>
+    f.request(send + "/steer", {
+      key: uid(),
+      run: f.runs[1].id,
+      conversationId: bot,
+      text,
+    });
+  f.api.s.adapters.codex.steer = async () => {
+    throw Error("lost");
+  };
+  await supplement("以后用英文回答");
+  f.api.s.adapters.codex.steer = async () => "accepted";
+  await supplement("I prefer short replies.");
+  finish(f.runs[1]);
+  const facts = (await f.request(path)).learning.facts;
+  assert.deepEqual(
+    facts.map((r: { preference: string }) => r.preference),
+    ["concise", "conclusion"],
+  );
+  const other = await f.request("/bots", { ...profile, name: "other" });
+  await f.request("/bots/" + other + "/messages", { key: uid(), text: "继续" });
+  await f.api.worker.tick();
+  finish(f.runs[2]);
+  const group = await f.request("/groups", { name: "协作", members: [bot] });
+  const thread = (await f.request("/groups/" + group)).threads[0].id;
+  await f.request("/group-threads/" + thread + "/messages", {
+    key: uid(),
+    revision: 1,
+    text: "@调研员 写报告",
+  });
+  await f.api.worker.tick();
+  finish(f.runs[3]);
+  await f.api.worker.tick();
+  await f.api.conversation.send({ key: uid(), text: "@调研员 研究" });
+  await f.api.worker.tick();
+  finish(f.runs[4]);
+  for (const c of f.runs.slice(2))
+    assert.doesNotMatch(
+      c.instruction,
+      /Lead with the conclusion|Give concise replies/,
+    );
+  assert.doesNotMatch(
+    JSON.stringify(await f.request("/bots")),
+    /conclusion|concise/,
+  );
+});
+
 test("live supplements are bound to the private turn and never replay on ambiguous delivery", async (t) => {
   const f = await fixture(t),
     codex = await f.request("/bots", { ...profile, provider: "codex" });

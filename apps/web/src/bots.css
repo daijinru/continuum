@@ -337,11 +337,14 @@ label.bot-auto { display: flex; align-items: center; justify-content: space-betw
 .routines input:not([type=checkbox]), .routines select { display: block; width: 100%; margin-top: 4px; }
 .routines .routine-tools { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 8px; }
 .routines details > div { margin-block: 10px; }
-:is(.task-record,.routines) { padding: 10px 0; }
-:is(.task-record,.routines) summary { cursor: pointer; font-weight: 600; }
-:is(.task-record,.routines) label, :is(.task-record,.routines) textarea { display: block; width: 100%; margin-block: 6px; }
-:is(.task-record,.routines) fieldset { min-width: 0; }
-:is(.task-record,.routines) small { display: block; margin-top: 6px; }
+:is(.task-record,.routines,.bot-learning) { padding: 10px 0; }
+:is(.task-record,.routines,.bot-learning) summary { cursor: pointer; font-weight: 600; }
+:is(.task-record,.routines,.bot-learning) label, :is(.task-record,.routines,.bot-learning) textarea { display: block; width: 100%; margin-block: 6px; }
+:is(.task-record,.routines,.bot-learning) fieldset { min-width: 0; }
+:is(.task-record,.routines,.bot-learning) small { display: block; margin-top: 6px; }
+.bot-learning select { width: 100%; margin-block: 8px; }
+.bot-learning form { margin-top: 12px; }
+.bot-learning .row { flex-wrap: wrap; }
 .review-progress { margin: 10px 0; padding: 6px 12px; border-left: 2px solid var(--line); }
 .review-progress > div { padding-block: 4px; }
 .review-progress small { color: var(--muted); }

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { redact } from "../../../packages/agent-core/src/index.ts";
 import { now, Problem, type Store } from "./db.ts";
 import { say } from "./language.ts";
+import { learnPreference } from "./bot-learning.ts";
 import { runFolders } from "./bot-folders.ts";
 import type { Service } from "./service.ts";
 
@@ -94,11 +95,15 @@ export async function steerBot(s: Service, bot: string, body: unknown) {
     // A lost response cannot distinguish a successful send from a disconnection.
   }
   if (!s.closed)
-    db.run(
-      "UPDATE user_messages SET status=? WHERE id=? AND status='steering'",
-      status,
-      key,
-    );
+    db.tx(() => {
+      const result = db.run(
+        "UPDATE user_messages SET status=? WHERE id=? AND status='steering'",
+        status,
+        key,
+      );
+      if (result.changes && status === "steered")
+        learnPreference(db, current.goal_id, key);
+    });
   return key;
 }
 

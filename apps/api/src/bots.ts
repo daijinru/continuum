@@ -1,5 +1,6 @@
 import { capabilityView,saveCapabilities } from "./bot-capabilities.ts";
 import { conversation, newConversation } from "./bot-conversations.ts";
+import { learning, learnedInstruction, retirePrivateThreads } from "./bot-learning.ts";
 import { liveTurn } from "./bot-steering.ts";
 import { reviewSteps } from "./private-reviews.ts";
 import { participation, saveParticipation } from "./participation.ts";
@@ -167,13 +168,7 @@ export function saveBot(db: Store, body: unknown, id?: string) {
       id,
       note,
     );
-    // Retire the old CLI threads without losing this topic's confirmed record.
-    db.run(
-      `INSERT INTO task_briefs(scope,thread,version,fields,boundary)
-      SELECT 'bot',id,1,'{}',0 FROM bot_conversations WHERE bot_id=? AND state<>'deleted'
-      ON CONFLICT(scope,thread) DO UPDATE SET version=version+1`,
-      id,
-    );
+    retirePrivateThreads(db,id);
   }
   saveParticipation(db,id,profile);
   saveCapabilities(db,id,profile);
@@ -251,6 +246,7 @@ export function botDetail(
     avatar: db.one("SELECT avatar FROM bot_avatars WHERE bot_id=?", id)?.avatar,
     automatic: !!db.one("SELECT 1 FROM routing_bots WHERE bot_id=?", id),
     conversation: selected,
+    learning: learning(db,id),
     activeTurn: liveTurn(db,id,selected.id)?.id ?? null,
     messages: page.map(({ version: _version, manualUnread, scope, goal_id, ...row }) => ({
       ...row, manualUnread: !!manualUnread,
@@ -354,7 +350,7 @@ export function withdrawMessage(db: Store, id: string, body: unknown) {
   return key;
 }
 
-export function botInstruction(db: Store, goal: string) {
+export function botInstruction(db: Store, goal: string, key?: string) {
   const bot = db.one(
     `SELECT name,role,memory FROM bot_profiles WHERE goal_id=? UNION ALL SELECT name,role,memory FROM bots JOIN bot_goals ON bot_id=bots.id WHERE goal_id=? AND chat_revision IS NOT NULL`,
     goal,
@@ -362,10 +358,10 @@ export function botInstruction(db: Store, goal: string) {
   );
   if (!bot || (!bot.role && !bot.memory)) return "";
   // Only direct execution can see private notes. Never snapshot them in bot_profiles.
-  const note = db.one(`SELECT n.note FROM bot_conversation_goals g
+  const direct = db.one(`SELECT c.bot_id,n.note FROM bot_conversation_goals g
     JOIN bot_conversations c ON c.id=g.conversation_id
-    JOIN bot_private_notes n ON n.bot_id=c.bot_id
-    WHERE g.goal_id=? AND c.state='active'`,goal)?.note;
+    LEFT JOIN bot_private_notes n ON n.bot_id=c.bot_id
+    WHERE g.goal_id=? AND c.state='active'`,goal);
   return (
     "Bot: " +
     bot.name +
@@ -373,7 +369,8 @@ export function botInstruction(db: Store, goal: string) {
     bot.role +
     "\n专属记忆：" +
     bot.memory +
-    (note ? "\n仅供本 Bot 私聊使用，禁止转交：" + note : "") +
+    (direct?.note ? "\n仅供本 Bot 私聊使用，禁止转交：" + direct.note : "") +
+    (direct && key && !db.one("SELECT 1 FROM routine_runs WHERE message=?",key) ? learnedInstruction(db,direct.bot_id) : "") +
     "\n\n"
   );
 }
