@@ -73,6 +73,8 @@ The [dispatcher](../apps/api/src/service.ts) removes exact brief duplicates from
 
 [Delivery checks](../apps/api/src/delivery-checks.ts) start with the first dispatch in the main assignment’s project. Reuse the persisted baseline when resuming an outstanding worker question. Record gaps separately from provider exit status. Only checked files on a team receipt are eligible for [opening](../apps/api/src/message-files.ts). See [document intake through file delivery](../tests/browser/task-documents.spec.ts).
 
+[File repairs](../apps/api/src/delivery-repair.ts) pin a single follow-up to the public writer and the metadata of the outstanding files. A separate record holds the request key for retries and the original document key for that continuation. The client submits only the receipt ID. Recheck the folder identity, grants, latest run and file versions on queueing and dispatch. Notify the conversation change feed when marking a receipt as requested. Leave ambiguous teams, reviewers and development gates on their normal review path. The follow-up narrows the instructions and verification targets. Normal project permissions still apply while the executor runs.
+
 [Work products](../apps/api/src/work-products.ts) carry bounded relative file pointers for successful predecessors in the same authorized project. Check scope and file metadata at dispatch, distinguish completed edits from report references and preserve missing evidence. Exercise named and automatic plans with [Bot tests](../tests/bots.test.ts).
 
 [Member handoffs](../apps/api/src/team-handoff.ts) structure complete reports at dispatch. Unrecognized replies remain free text. Treat all fields as evidence from a peer.

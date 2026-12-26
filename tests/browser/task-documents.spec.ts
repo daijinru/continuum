@@ -35,7 +35,7 @@ for (const width of [1280, 375])
           (sum: number, row: string) => sum + Number(row.split(",")[1]),
           0,
         );
-        if (width > 400)
+        if (width > 400 || inputs.length > 1)
           writeFileSync(join(c.workspace, "汇总.md"), "合计 " + total);
         c.emit({ type: "run.started", key: "start", title: "开始" });
         c.emit({
@@ -103,6 +103,25 @@ for (const width of [1280, 375])
         await page.screenshot({
           path: info.outputPath("file-delivery-" + width + ".png"),
         });
+        if (width === 375) {
+          await evidence
+            .getByRole("button", { name: "请原 Bot 补交未完成的文件" })
+            .click();
+          await expect(evidence).toContainText("已请求补交");
+          await worker.tick();
+          expect(inputs).toHaveLength(2);
+          expect(inputs[1]).toContain("只补交以下文件");
+          await page.reload();
+          await expect(evidence).toHaveCount(2);
+          await expect(evidence.last()).toContainText("已新增或修改");
+          await expect(evidence.first()).toContainText("未找到或无法访问");
+          await evidence
+            .last()
+            .getByRole("button", { name: "汇总.md", exact: true })
+            .click();
+          await expect.poll(() => opened).toEqual(["合计 73"]);
+          await page.screenshot({ path: info.outputPath("file-repair.png") });
+        }
         expect(
           await page.evaluate(() => document.documentElement.scrollWidth),
         ).toBeLessThanOrEqual(width);

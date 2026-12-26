@@ -2,6 +2,7 @@ import React from "react";
 import { CircleCheck, CircleAlert } from "lucide-react";
 import type { DeliveryCheck } from "../../../packages/contracts/src/outputs.ts";
 import { msg, locale } from "./i18n.ts";
+import { Action, api } from "./lib.tsx";
 import { Markdown } from "./Markdown.tsx";
 import "./delivery-files.css";
 const labels = {
@@ -15,9 +16,11 @@ const labels = {
 export function DeliveryFiles({
   files,
   id,
+  repair,
 }: {
   files: DeliveryCheck[];
   id: string;
+  repair?: "available" | "requested";
 }) {
   const ok = files.every((file) => file.state === "updated");
   return (
@@ -45,6 +48,27 @@ export function DeliveryFiles({
           "Checked paths and file metadata at delivery. Review the content separately.",
         )}
       </small>
+      {!ok && (
+        <div className="delivery-repair">
+          {repair === "available" ? (
+            <Action
+              run={() =>
+                api("/conversation/messages/" + id + "/repair-files", {})
+              }
+            >
+              {msg("Request missing or incomplete files")}
+            </Action>
+          ) : (
+            <small>
+              {msg(
+                repair === "requested"
+                  ? "Repair requested. See the follow-up for the latest result."
+                  : "Check the paths and access, then tell the responsible Bot what is missing.",
+              )}
+            </small>
+          )}
+        </div>
+      )}
     </section>
   );
 }

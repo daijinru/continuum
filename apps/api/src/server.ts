@@ -29,6 +29,7 @@ import { conversationRunProgress, conversationWorkStatus, monitorTasks, processS
 import { MainConversation, projectDecision, sendInput, timeline } from "./main-conversation.ts";
 import { previewMessage, searchMessages } from "./message-search.ts";
 import { registerChatImages } from "./chat-images.ts";
+import { requestRepair } from "./delivery-repair.ts";
 import { availableMessageFiles, messageFile, openDocument, readFileText, readPreview } from "./message-files.ts";
 import { MainAgenda } from "./main-agenda.ts";
 import { goalUsage, workspaceUsage, recentCalls } from "./usage.ts";
@@ -382,6 +383,10 @@ export async function createServer(
     });
   post("/conversation/file-text", ({ body }) => readFileText(db, body));
   get("/conversation/messages/:id/files", ({ id }) => availableMessageFiles(db, id));
+  post("/conversation/messages/:id/repair-files", ({ id, body }) => {
+    z.object({}).strict().parse(body);
+    return requestRepair(db, id);
+  });
   post("/conversation/messages/:id/open-file", async ({ id, body }) => {
     const { path } = z.object({ path: z.string().min(1).max(4000) }).strict().parse(body);
     await (options.openDocument ?? openDocument)(messageFile(db, id, path));

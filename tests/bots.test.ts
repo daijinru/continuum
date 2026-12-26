@@ -149,6 +149,196 @@ test("Main Bot checks new, empty, unchanged, missing and unsafe files against a 
   assert.throws(() => messageFile(f.api.db, item.id, "summary.md"));
 });
 
+function repairPath(message: string) {
+  return "/conversation/messages/" + message + "/repair-files";
+}
+async function missingDelivery(t: TestContext) {
+  const f = await fixture(t);
+  const root = realpathSync(mkdtempSync(join(f.api.db.home, "repair-")));
+  const workspaceId = f.api.db.workspace(root).id;
+  writeFileSync(join(root, "unchanged.txt"), "draft");
+  await f.request("/conversation/messages", {
+    key: uid(),
+    workspaceId,
+    text: "统计销量\n交付文件：ready.md\n交付文件：empty.md\n交付文件：missing.csv\n交付文件：unchanged.txt",
+    documents: [{ name: "sales.csv", text: "qty\n42\n31" }],
+  });
+  await f.api.worker.tick();
+  writeFileSync(join(root, "ready.md"), "73");
+  writeFileSync(join(root, "empty.md"), "");
+  finish(f.runs[0]);
+  const receipt = (await f.request("/conversation")).find(
+    (m: { origin: string }) => m.origin === "run:" + f.runs[0].id,
+  );
+  return { f, root, workspaceId, receipt, path: repairPath(receipt.id) };
+}
+
+test("repair requests resume once from the receipt, preserve the project and inputs, and check just the gaps", async (t) => {
+  const { f, root, receipt, path } = await missingDelivery(t);
+  assert.equal(receipt.fileRepair, "available");
+  await f.request(path, { paths: ["other.txt"] }, undefined, 422);
+  await Promise.all([f.request(path, {}), f.request(path, {})]);
+  await f.restart();
+  await f.request(path, {});
+  const messages = f.api.db.all(
+    "SELECT * FROM main_messages WHERE reply_to=? AND role='user'",
+    receipt.id,
+  );
+  assert.equal(messages.length, 1);
+  assert.doesNotMatch(messages[0].body, /ready.md/);
+  assert.match(messages[0].body, /empty.md.*missing.csv.*unchanged.txt/s);
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 2);
+  const c = f.runs[1];
+  assert.equal(c.thread, f.api.s.run(f.runs[0].id).thread_id);
+  assert.equal(c.workspace, root);
+  assert.match(c.instruction, /sales.csv.*42.*31/s);
+  writeFileSync(join(root, "empty.md"), "total");
+  writeFileSync(join(root, "missing.csv"), "73");
+  writeFileSync(join(root, "unchanged.txt"), "final");
+  finish(c);
+  await f.request(path, {});
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 2);
+  const timeline = await f.request("/conversation");
+  const old = timeline.find((m: { id: string }) => m.id === receipt.id);
+  assert.equal(old.fileRepair, "requested");
+  assert.deepEqual(old.fileChecks, receipt.fileChecks);
+  const replacement = timeline.find(
+    (m: { origin: string }) => m.origin === "run:" + c.id,
+  );
+  assert.equal(replacement.kind, "result");
+  assert.deepEqual(
+    replacement.fileChecks.map((v: { path: string; state: string }) => [
+      v.path,
+      v.state,
+    ]),
+    [
+      ["empty.md", "updated"],
+      ["missing.csv", "updated"],
+      ["unchanged.txt", "updated"],
+    ],
+  );
+  assert.equal(readFileSync(join(root, "ready.md"), "utf8"), "73");
+});
+test("repair requests never overwrite later edits or follow a changed project, including after queue recovery", async (t) => {
+  const { f, path, root, workspaceId } = await missingDelivery(t);
+  f.api.db.run("UPDATE workspaces SET enabled=0 WHERE id=?", workspaceId);
+  await f.request(path, {}, undefined, 409);
+  f.api.db.run("UPDATE workspaces SET enabled=1 WHERE id=?", workspaceId);
+  writeFileSync(join(root, "missing.csv"), "manually completed");
+  await f.request(path, {}, undefined, 409);
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 1);
+  const later = await missingDelivery(t);
+  await later.f.request(later.path, {});
+  await later.f.restart();
+  writeFileSync(join(later.root, "unchanged.txt"), "manual revision");
+  await later.f.api.worker.tick();
+  assert.equal(later.f.runs.length, 1);
+  assert.match(
+    JSON.stringify(await later.f.request("/conversation")),
+    /文件或委托已变更/,
+  );
+});
+test("repair requests reject superseded receipts and incomplete work never starts another run on its own", async (t) => {
+  const { f, path } = await missingDelivery(t);
+  await f.request(path, {});
+  await f.api.worker.tick();
+  finish(f.runs[1], "已补交");
+  await f.api.worker.tick();
+  const next = (await f.request("/conversation")).find(
+    (m: { origin: string }) => m.origin === "run:" + f.runs[1].id,
+  );
+  assert.equal(next.kind, "problem");
+  assert.equal(next.fileRepair, "available");
+  await f.restart();
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 2);
+  await f.request("/conversation/messages", {
+    key: uid(),
+    text: "请先核对表头",
+    replyTo: next.id,
+    documents: [{ name: "note.md", text: "先核对" }],
+  });
+  await f.request(repairPath(next.id), {}, undefined, 409);
+});
+
+test("team repair uses only the public writer, skips read-only owners and never replays prior steps", async (t) => {
+  for (const lastWrites of [true, false]) {
+    const f = await fixture(t);
+    const root = realpathSync(mkdtempSync(join(f.api.db.home, "team-repair-")));
+    const workspaceId = f.api.db.workspace(root).id;
+    for (const name of ["Table", "Review"])
+      await f.request("/bots", {
+        ...profile,
+        name,
+        provider: "codex",
+        access: { readOnly: name === "Review" },
+      });
+    const text = lastWrites
+      ? "@Review 分析数据\n→ @Table 汇总结果"
+      : "@Table 汇总结果\n→ @Review 核实统计";
+    await f.api.conversation.send({
+      key: uid(),
+      workspaceId,
+      text: text + "\n交付文件：totals.csv",
+      documents: [{ name: "data.csv", text: "n\n42\n31" }],
+    });
+    await f.api.worker.tick();
+    finish(f.runs[0]);
+    await f.api.worker.tick();
+    finish(f.runs[1]);
+    await f.api.worker.tick();
+    const receipt = (await f.request("/conversation")).find(
+      (m: { origin: string }) => m.origin.startsWith("plan:"),
+    );
+    assert.equal(receipt.fileRepair, lastWrites ? "available" : undefined);
+    await f.request(
+      repairPath(receipt.id),
+      {},
+      undefined,
+      lastWrites ? 200 : 409,
+    );
+    await f.api.worker.tick();
+    assert.equal(f.runs.length, lastWrites ? 3 : 2);
+    if (!lastWrites) continue;
+    assert.equal(f.runs[2].thread, f.api.s.run(f.runs[1].id).thread_id);
+    assert.match(f.runs[2].instruction, /data.csv/);
+    writeFileSync(join(root, "totals.csv"), "n\n73");
+    finish(f.runs[2]);
+    const result = (await f.request("/conversation")).find(
+      (m: { origin: string }) => m.origin === "run:" + f.runs[2].id,
+    );
+    assert.equal(result.fileChecks[0].state, "updated");
+  }
+});
+
+test("repair requests retain only the exact follow-up materials and reject links", async (t) => {
+  const { f, root, receipt } = await missingDelivery(t);
+  await f.request("/conversation/messages", {
+    key: uid(),
+    replyTo: receipt.id,
+    text: "按补充口径计算\n交付文件：net.csv",
+    documents: [{ name: "adjust.csv", text: "n\n-7" }],
+  });
+  await f.api.worker.tick();
+  finish(f.runs[1]);
+  const item = (await f.request("/conversation")).find(
+    (m: { origin: string }) => m.origin === "run:" + f.runs[1].id,
+  );
+  await f.request(repairPath(item.id), {});
+  await f.api.worker.tick();
+  assert.match(f.runs[2].instruction, /adjust.csv/);
+  symlinkSync(join(root, "ready.md"), join(root, "net.csv"));
+  finish(f.runs[2]);
+  const locked = (await f.request("/conversation")).find(
+    (m: { origin: string }) => m.origin === "run:" + f.runs[2].id,
+  );
+  assert.equal(locked.fileRepair, undefined);
+  await f.request(repairPath(locked.id), {}, undefined, 409);
+});
+
 test("an answered worker question retains the original output baseline without repeating the task", async (t) => {
   const f = await fixture(t);
   const route = "/conversation/messages";

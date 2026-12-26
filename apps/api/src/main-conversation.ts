@@ -165,6 +165,7 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
       END quote,
       substr(p.origin,7) nextApproval, json_extract(q.intent,'$.project') project, coalesce(q.resolved_by,h.resolved_by,mr.receipt,ia.answer_id) resolvedBy,
       (SELECT receipt FROM delivery_checks WHERE origin=m.origin) fileChecks,
+      (SELECT CASE WHEN message IS NULL THEN 'available' ELSE 'requested' END FROM file_repairs WHERE origin=m.origin) fileRepair,
       (SELECT json_group_array(json_extract(j.value,'$.name')) FROM assignment_documents d, json_each(d.payload) j WHERE d.message_id=m.id) documents,
       (SELECT json_group_array(id ORDER BY position) FROM conversation_images WHERE message_id=m.id) images,
       (SELECT json_group_array(json_object('id',u.id,'subject',u.subject,'cue',u.cue,'projectName',u.project_name,'workspaceId',u.workspace_id,'goal',g.title) ORDER BY u.id)
@@ -201,6 +202,7 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
       if (quote?.type === "message") quote.text = readableMessage(quote.role, quote.kind, quote.text);
       const { teamRoot, fileChecks, ...row } = m;
       if (fileChecks) row.fileChecks = JSON.parse(fileChecks);
+      if (!row.fileRepair) delete row.fileRepair;
       const tasks = teamRoot ? botTasks(db,teamRoot) : [];
       const team = teamRoot ? tasks.map(t => ({
         name: t.name, stage: t.stage, description: t.description, run: t.run,

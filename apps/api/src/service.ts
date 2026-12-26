@@ -1,3 +1,4 @@
+import { repairBlock } from "./delivery-repair.ts";
 import { captureDelivery } from "./delivery-checks.ts";
 import { documentInstruction } from "./assignment-documents.ts";
 import { checkEvidence, checkProgress } from "./team-verification.ts";
@@ -441,6 +442,7 @@ export class Service {
     let run: Row, context: Context, blocked: string | undefined;
     try {
       ({ run, context, blocked } = db.tx(() => {
+        const repairIssue = repairBlock(db, key, goalId, project ?? goal.workspace_id, previous?.id);
         const corrected = origin === "queue" && learnPreference(db,goalId,key);
         if (corrected) briefVersion = executionBrief(db,goalId).version;
         const run = this.reserve(
@@ -450,6 +452,10 @@ export class Service {
           reuseThread && !corrected ? previous?.thread_id || null : null,
           project,
         );
+        if (repairIssue) {
+          db.run("INSERT INTO bot_blocks VALUES(?)",run.id);
+          return {run,context:this.context(run),blocked:repairIssue};
+        }
         captureDelivery(db, run, message?.content ?? request);
         if (briefVersion) db.run("INSERT INTO run_briefs VALUES(?,?)",run.id,briefVersion);
         const context = this.context(run);

@@ -1,4 +1,7 @@
 export const chinese = {
+  "Files or the assignment changed. Check the latest result before requesting a repair.": "文件或委托已变更，请查看最新结果后再安排补交。",
+  "Complete only these outstanding files using the original requirements. Leave other outputs alone and do not repeat external actions.": "请沿用原要求，只补交以下文件。不要改动其他成果，也不要重复执行外部操作。",
+  "Deliverable: {0}": "交付文件：{0}",
   "Choose at least two available Bots with access to the same project.": "请选择至少两位有权处理该项目且可自动分派的 Bot。",
   "File delivery checked against the original request.": "已按原要求核查交付文件。",
   "File delivery is incomplete. Check the output paths before accepting the reply.": "文件尚未交齐，请核对输出路径后再验收以下答复。",
