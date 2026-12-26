@@ -21,6 +21,7 @@ import {
 import type { VirtuosoHandle } from "react-virtuoso";
 import type { Bot, BotDetail } from "../../../packages/contracts/src/bots.ts";
 import type { BotSchedule } from "../../../packages/contracts/src/outputs.ts";
+import { BotLearning } from "./BotLearning.tsx";
 import { Routines } from "./Routines.tsx";
 import { BriefEditor } from "./TaskBrief.tsx";
 import { FileSearchButton } from "./FileSearch.tsx";
@@ -331,6 +332,7 @@ function Controls({ bot, members, edit }: Props) {
         <Settings2 size={15} />
         {msg("Edit Bot")}
       </button>
+      <BotLearning bot={bot} />
       {!bot.conversation.archived && <Routines key={bot.conversation.id} bot={bot}/>}
       <BotSchedules botId={bot.id} />
     </>

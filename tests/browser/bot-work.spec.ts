@@ -1,6 +1,52 @@
 import { expect } from "@playwright/test";
 import { test } from "./chat-fixture.ts";
 
+test("private learning shows a source and allows correction, pausing and forgetting", async ({
+  chats,
+  page,
+}, info) => {
+  const { server, url, editor } = chats;
+  server.s.adapters.codex.start = async (c) => {
+    c.reference("thread", c.id);
+    c.emit({ key: "running", type: "run.started", title: "work" });
+    c.emit({ key: "answer", type: "agent.message", title: "好的。" });
+    c.emit({ key: "done", type: "run.completed", title: "done" });
+  };
+  await page.goto(url + "/#bots/" + editor);
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const open = async () => {
+    await button("会话详情").click();
+    await button("Bot 设置").click();
+    await page.locator(".bot-learning summary").click();
+  };
+  await open();
+  await button("开启自动记忆").click();
+  await expect(button("暂停学习和使用")).toBeVisible();
+  await button("关闭").click();
+  const draft = page.getByRole("textbox", { name: "发消息给 编辑" });
+  await draft.fill("以后用中文回答");
+  await draft.press("Enter");
+  await expect(page.getByText(/已排队 · 将按顺序/)).toBeVisible();
+  await server.worker.tick();
+  await expect(page.getByText("此 Bot 已记住 · 用中文回复")).toBeVisible();
+  await open();
+  const setting = page.getByLabel("纠正偏好");
+  await expect(setting).toHaveValue("zh");
+  await expect(page.locator(".bot-learning a")).toHaveAttribute(
+    "href",
+    new RegExp(editor + "/message/1/.+/question$"),
+  );
+  await page.screenshot({ path: info.outputPath("private-learning.png") });
+  await setting.selectOption("en");
+  await button("保存偏好").click();
+  await expect(page.getByText(/已手动纠正/)).toBeVisible();
+  await button("暂停学习和使用").click();
+  await expect(button("开启自动记忆")).toBeVisible();
+  await button("忘记这条").click();
+  await expect(setting).toHaveCount(0);
+});
+
 test("live supplement and normal queued send are separate choices", async ({
   chats,
   page,

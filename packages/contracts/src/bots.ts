@@ -98,7 +98,56 @@ export const botConversation = z.object({
   archived: z.boolean(),
 });
 export type BotConversation = z.infer<typeof botConversation>;
+export const preferences = [
+  "zh",
+  "en",
+  "concise",
+  "detailed",
+  "conclusion",
+  "evidence",
+  "table",
+  "bullets",
+] as const;
+export type Preference = (typeof preferences)[number];
+export const preferenceLabels = {
+  zh: "Reply in Chinese",
+  en: "Reply in English",
+  concise: "Give concise replies",
+  detailed: "Give detailed replies",
+  conclusion: "Lead with the conclusion",
+  evidence: "Lead with the evidence",
+  table: "Present results in tables",
+  bullets: "Present results as bullet points",
+} as const;
+const preferenceKinds: Record<Preference, string> = {
+  zh: "language",
+  en: "language",
+  concise: "length",
+  detailed: "length",
+  conclusion: "order",
+  evidence: "order",
+  table: "format",
+  bullets: "format",
+};
+export function preferenceKind(key: Preference) {
+  return preferenceKinds[key];
+}
+export const botLearning = z.object({
+  enabled: z.boolean(),
+  version: z.number().int(),
+  facts: z.array(
+    z.object({
+      preference: z.enum(preferences),
+      learned: z.string(),
+      edited: z.boolean(),
+      thread: z.string().uuid().nullable(),
+      seq: z.number().int(),
+      message: z.string().uuid(),
+    }),
+  ),
+});
 export const botDetail = botSummary.extend({
+  learning: botLearning.optional(),
   ...capabilities.shape,
   conversation: botConversation,
   activeTurn: z.string().uuid().nullish(),

@@ -10,6 +10,7 @@ import {blockedSource,recentEvents} from "./bot-connectors.ts";
 import { checksAllowed, goalAccess, goalBot,skillInstructions } from "./bot-capabilities.ts";
 import { settleRoutines } from "./routines.ts";
 import { revokedParticipation } from "./participation.ts";
+import { learnPreference } from "./bot-learning.ts";
 import { executionBrief } from "./task-briefs.ts";
 import { botInstruction } from "./bots.ts";
 import { checkBotLimit } from "./bot-budget.ts";
@@ -216,7 +217,7 @@ export class Service {
     const workspace = this.db.allowed(workspaceId);
     // Claude reports each invocation separately, including on resume.
     const owner=goalBot(this.db,goal.id);
-    const profile = botInstruction(this.db,goal.id)+(owner?skillInstructions(this.db,owner.bot_id):"");
+    const profile = botInstruction(this.db,goal.id,run.key)+(owner?skillInstructions(this.db,owner.bot_id):"");
     const transfer = handoff(this.db, run.key, run.thread_id ? goal.id : undefined);
     const perRun = run.provider === "claude";
     const baseline = !perRun && run.thread_id
@@ -407,7 +408,7 @@ export class Service {
     // An old CLI thread may still contain removed instructions or broader permissions.
     const sameSettings = !previous || (goalBot(db,goalId)?.revision??0) ===
       (db.one("SELECT revision FROM run_capabilities WHERE run_id=?",previous.id)?.revision??0);
-    const briefVersion = executionBrief(db,goalId).version;
+    let briefVersion = executionBrief(db,goalId).version;
     const sameBrief = !previous || briefVersion ===
       (db.one("SELECT version FROM run_briefs WHERE run_id=?",previous.id)?.version ?? 0);
     const reuseThread = sameSettings && sameBrief && (!message?.project_id || previous?.workspace_id === project);
@@ -431,11 +432,13 @@ export class Service {
     let run: Row, context: Context, blocked: string | undefined;
     try {
       ({ run, context, blocked } = db.tx(() => {
+        const corrected = origin === "queue" && learnPreference(db,goalId,key);
+        if (corrected) briefVersion = executionBrief(db,goalId).version;
         const run = this.reserve(
           goal,
           key,
           prompt,
-          reuseThread ? previous?.thread_id || null : null,
+          reuseThread && !corrected ? previous?.thread_id || null : null,
           project,
         );
         if (briefVersion) db.run("INSERT INTO run_briefs VALUES(?,?)",run.id,briefVersion);

@@ -61,6 +61,7 @@ import { readBrief, saveBrief } from "./task-briefs.ts";
 import { groups,groupDetail,saveGroup,newThread,groupPage,sendGroup } from "./bot-groups.ts";
 import { listTools, saveTool, removeTool } from "./tool-library.ts";
 import { sharedSkills, writeSkill, deleteSkill } from "./shared-skills.ts";
+import { changeLearning } from "./bot-learning.ts";
 import { listBots, saveBot, botDetail, botSchedules, messageBot, withdrawMessage } from "./bots.ts";
 import { markRepliesRead, markReplyUnread, withUnread } from "./unread-replies.ts";
 import { checkClaude } from "../../../packages/claude-adapter/src/index.ts";
@@ -206,6 +207,7 @@ export async function createServer(
   post("/bots/:id/reviews", ({id,body}) => requestReview(s,id,body));
   post("/bots/:id/reviews/stop", ({id,body}) => stopReview(db,id,body));
   post("/bots/:id/reviews/answer", ({id,body}) => answerReview(db,id,body));
+  post("/bots/:id/learning", ({id,body}) => changeLearning(db,id,body));
   post("/bots/:id/messages/steer", ({id,body}) => steerBot(s,id,body));
   post("/bots/:id/messages/queue", ({id,body}) => queueRejected(db,id,body));
   post("/bots/:id/messages/withdraw", ({id,body}) => withdrawMessage(db,id,body));
