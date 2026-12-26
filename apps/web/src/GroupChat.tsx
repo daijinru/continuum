@@ -19,7 +19,8 @@ import { msg } from "./i18n.ts";
 import { Markdown } from "./Markdown.tsx";
 import { useHistory } from "./useHistory.ts";
 import { useHistoryViewport } from "./HistoryViewport.tsx";
-import { CopyMessageLink, MissingMessage } from "./MessageLink.tsx";
+import { DraftLink } from "./QuotePreview.tsx";
+import { CopyMessageLink, MissingMessage, RequestText } from "./MessageLink.tsx";
 import { ChatReply, useReplyTarget } from "./UnreadReply.tsx";
 import type { Bot } from "../../../packages/contracts/src/bots.ts";
 import type {
@@ -279,7 +280,7 @@ function Thread({
                       {msg("You")} · {dt(m.created)}{" "}
                       <CopyMessageLink route={messageRoute} row={m} part="question" />
                     </small>
-                    <p className="bot-request">{m.content}</p>
+                    <p className="bot-request"><RequestText text={m.content} /></p>
                   </div>
                   <div className="bot-reply-head" tabIndex={-1}>
                     <strong>
@@ -337,6 +338,7 @@ function Thread({
         >
           {offline && <small role="alert">{error}</small>}
           <div className="bot-compose">
+            <DraftLink draft={draft} write={write} editor={input} />
             <textarea
               value={draft}
               ref={input}

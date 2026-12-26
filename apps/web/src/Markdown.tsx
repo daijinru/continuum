@@ -6,6 +6,7 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { FileSearchButton } from "./FileSearch.tsx";
+import { localMessageLink } from "./MessageLink.tsx";
 import { MarkdownCode } from "./MarkdownCode.tsx";
 import { MarkdownTable } from "./MarkdownTable.tsx";
 import { ImagePreview } from "./ImagePreview.tsx";
@@ -109,6 +110,10 @@ export function Markdown({
                 open
               );
             }
+            const local = href && localMessageLink(href);
+            if (local) return <a className="message-source" href={local.hash}>
+              {children === href ? msg("Open conversation message") : children}
+            </a>;
             if (baseUrl && href && URL.canParse(href, baseUrl)) href = new URL(href, baseUrl).href;
             return href && /^https?:\/\//i.test(href) ? (
               <a href={href} target="_blank" rel="noopener noreferrer">
