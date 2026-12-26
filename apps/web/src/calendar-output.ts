@@ -65,6 +65,22 @@ export function parseSchedule(
   return { events };
 }
 
+// At most 200 events. The file order is meaningful, so use the original
+// one-based preview numbers even for unsorted rows or simultaneous tracks.
+export function scheduleOverlaps(events: readonly Appointment[]) {
+  const related = events.map(() => [] as number[]);
+  for (const [i, a] of events.entries()) {
+    for (let j = i + 1; j < events.length; j++) {
+      const b = events[j];
+      if (a.from < b.until && b.from < a.until) {
+        related[i].push(j + 1);
+        related[j].push(i + 1);
+      }
+    }
+  }
+  return related;
+}
+
 // RFC 5545 folds by octets, including the continuation space. Split only
 // between Unicode code points to keep multi-byte characters intact.
 const encoder = new TextEncoder();

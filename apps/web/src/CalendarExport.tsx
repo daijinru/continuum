@@ -4,7 +4,11 @@ import { CalendarDays } from "lucide-react";
 import { msg } from "./i18n.ts";
 import { Action } from "./lib.tsx";
 import { saveCopy } from "./save-copy.ts";
-import { parseSchedule, calendarFile } from "./calendar-output.ts";
+import {
+  parseSchedule,
+  calendarFile,
+  scheduleOverlaps,
+} from "./calendar-output.ts";
 import "./office-preview.css";
 import "./office-export.css";
 
@@ -39,9 +43,11 @@ export function CalendarExport({ name, read }: Source) {
 }
 
 const displayTime = (time: string) =>
-  time.replace("T", " ").replace(/(Z|[+-]\d\d:\d\d)$/, (offset) =>
-    offset === "Z" ? " UTC" : " UTC" + offset,
-  );
+  time
+    .replace("T", " ")
+    .replace(/(Z|[+-]\d\d:\d\d)$/, (offset) =>
+      offset === "Z" ? " UTC" : " UTC" + offset,
+    );
 
 function Options({
   name,
@@ -50,6 +56,7 @@ function Options({
   close,
 }: Source & { preview: Preview; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [overlapOnly, filter] = useState(false);
   const [saving, busy] = useState(false);
   const [error, fail] = useState("");
   const target = name.replace(/\.(tsv|csv)$/i, ".ics");
@@ -59,6 +66,8 @@ function Options({
     return () => el.close();
   }, []);
   const events = "events" in preview ? preview.events : undefined;
+  const related = scheduleOverlaps(events ?? []);
+  const affected = related.filter((list) => list.length).length;
   async function save() {
     if (!events) return;
     fail("");
@@ -105,18 +114,41 @@ function Options({
               preview.events.length,
             )}
           </p>
-          <ol>
-            {preview.events.map((e, i) => (
-              <li key={i}>
-                <strong>{e.title}</strong>
-                <div>
-                  <time>{displayTime(e.start)}</time> →{" "}
-                  <time>{displayTime(e.end)}</time>
-                </div>
-                {e.location && <div>{msg("Location · {0}", e.location)}</div>}
-                {e.description && <div>{e.description}</div>}
-              </li>
-            ))}
+          {affected > 0 && (
+            <div className="overlap-notice">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={overlapOnly}
+                  onChange={(e) => filter(e.target.checked)}
+                />
+                {msg("Show only overlapping events ({0})", affected)}
+              </label>
+              <span>{msg("The download includes every event.")}</span>
+            </div>
+          )}
+          <ol key={String(overlapOnly)}>
+            {preview.events.map((e, i) =>
+              !overlapOnly || related[i].length ? (
+                <li key={i} value={i + 1}>
+                  <strong>{e.title}</strong>
+                  <div>
+                    <time>{displayTime(e.start)}</time> →{" "}
+                    <time>{displayTime(e.end)}</time>
+                  </div>
+                  {related[i].length > 0 && (
+                    <div className="overlap-ref">
+                      {msg(
+                        "Overlaps with {0}",
+                        related[i].map((n) => "#" + n).join(", "),
+                      )}
+                    </div>
+                  )}
+                  {e.location && <div>{msg("Location · {0}", e.location)}</div>}
+                  {e.description && <div>{e.description}</div>}
+                </li>
+              ) : null,
+            )}
           </ol>
         </>
       )}
