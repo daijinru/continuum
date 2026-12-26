@@ -188,7 +188,7 @@ export async function createServer(
   get("/bot-briefs/:id", ({id}) => readBrief(db,"bot",id));
   post("/bot-briefs/:id", ({id,body}) => saveBrief(db,"bot",id,body));
   get("/group-threads/:id/messages",({id,q})=>groupPage(db,id,q));
-  post("/group-threads/:id/messages",({id,body})=>sendGroup(s,conversation.route,id,body));
+  post("/group-threads/:id/messages",({id,body})=>sendGroup(s,conversation.route,id,body,conversation.assessGroup));
   get("/bots", () => withUnread(db, "bot", listBots(db)));
   get("/bots/:id/schedules", ({ id }) => {
     db.must("SELECT id FROM custom_bots WHERE id=?", id);

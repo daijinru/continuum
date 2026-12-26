@@ -86,6 +86,12 @@ if(flags.includes("--json-schema")) {
   assert.equal(arg("--tools"), "");
   assert.equal(arg("--output-format"),"json");
   const schema=JSON.parse(arg("--json-schema"));
+  if(schema.properties.decision){
+    assert.deepEqual(schema.properties.decision.enum,["help","ask","quiet"]);
+    assert.equal(schema.properties.botId.enum.length,2);
+    assert(input.includes("金额相差一倍") && !input.includes("PRIVATE_ONLY"));
+    return send({...result, structured_output:{decision:"help",botId:schema.properties.botId.enum[1],evidence:"相差一倍"}});
+  }
   const actions=[{type:"work",target:"",text:"整理摘录",at:"",cadence:"once",notify:"always"}];
   if (input.includes("invalid-json")) return send({...result,result:"not structured"});
   return send({...result,structured_output:schema.properties.actions ? {actions} : {items:[]}});
@@ -226,6 +232,49 @@ test("Claude checks keep process authentication separate from user settings", as
   assert.equal(await check(), false);
   rmSync(settings);
   assert.equal(await check(), false);
+});
+
+test("Claude group assessment is metered separately and skips private memory", async (t) => {
+  const { send, db } = await fixture(t);
+  await send({ provider: "claude" });
+  const id = (
+    await send(
+      {
+        name: "核对员",
+        role: "核对金额",
+        contextual: true,
+        privateNote: "PRIVATE_ONLY",
+        provider: "claude",
+      },
+      "/bots",
+    )
+  ).json().data;
+  const group = (await send({ name: "财报", members: [id] }, "/groups")).json()
+    .data;
+  const thread = db.must(
+    "SELECT id FROM bot_group_threads WHERE group_id=?",
+    group,
+  ).id;
+  const key = uid(),
+    url = "/group-threads/" + thread + "/messages";
+  for (let i = 0; i < 2; i++) {
+    const response = await send(
+      { key, text: "这两次的金额相差一倍", revision: 1 },
+      url,
+    );
+    assert.equal(response.statusCode, 200, response.body);
+  }
+  assert.equal(
+    db.must("SELECT reason FROM group_decisions WHERE turn=?", key).reason,
+    "context",
+  );
+  assert.equal(
+    db.all(
+      "SELECT * FROM model_calls WHERE source LIKE 'exec:%' AND outcome='succeeded' AND total>0",
+    ).length,
+    1,
+  );
+  assert.equal(db.all("SELECT * FROM bot_task_reads").length, 1);
 });
 
 test("Claude handles chat, filtering, queued execution and resume with separate usage", async (t) => {

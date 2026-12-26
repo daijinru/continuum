@@ -1,5 +1,13 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "Volunteer based on role and group context": "根据职责和群聊上下文主动参与",
+  "Main Bot can assess the current message, two recent turns and the shared task record. Uses model quota. Only one volunteer can start a read-only task.": "主 Bot 会参考本条消息、最近两轮和群聊任务记录，判断会消耗模型额度。每次最多一名成员主动执行只读任务。",
+  "Use @ to choose a member or let volunteers decide whether to help.": "可 @ 指定成员，也可让已开启主动参与的成员按需帮忙。",
+  "Role and topic matched · read-only": "职责与话题匹配 · 只读参与",
+  "Scope unclear · no run": "需要明确分工 · 未启动",
+  "No help needed · no run": "暂不需要帮忙 · 未启动",
+  "Could not verify a match · use @": "未能确认合适成员 · 可用 @ 指定",
+  "Contextual participation": "按上下文参与",
   "Reply in Chinese": "用中文回复",
   "Reply in English": "用英文回复",
   "Give concise replies": "简洁回复",

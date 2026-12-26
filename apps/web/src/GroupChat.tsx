@@ -184,7 +184,7 @@ function Thread({
   }
   const link = "#groups/" + group.id + "/";
   const messageRoute = "groups/" + group.id + "/" + thread;
-  const hint = members.some(m=>m.volunteers||m.follow) ? msg("Use @ to choose a member. Opted-in Bots can also respond to keywords or follow-ups.") : members.some((m) => m.automatic)
+  const hint = members.some(m=>m.contextual) ? msg("Use @ to choose a member or let volunteers decide whether to help.") : members.some(m=>m.volunteers||m.follow) ? msg("Use @ to choose a member. Opted-in Bots can also respond to keywords or follow-ups.") : members.some((m) => m.automatic)
     ? msg("Choose a member with @ or let Main Bot coordinate.")
     : msg("Use @ to choose who responds.");
   return (
@@ -286,6 +286,8 @@ function Thread({
                     {m.reason && <small>{msg(({
                       mention:"Mentioned directly", automatic:"Main Bot routing", topic:"Matched a group keyword",
                       follow:"Authorized follow-up", ambiguous:"Multiple matches", quiet:"No matching member · no run",
+                      context:"Role and topic matched · read-only", ask:"Scope unclear · no run",
+                      pass:"No help needed · no run", unavailable:"Could not verify a match · use @",
                       limit:"Daily limit reached · no run", busy:"Topic busy · no new run",
                     } as const)[m.reason])}</small>}
                     {(m.root || m.reply) && <strong>

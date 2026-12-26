@@ -4,8 +4,8 @@ import { groupInput } from "../../../packages/contracts/src/groups.ts";
 import { now, uid, Problem, type Store } from "./db.ts";
 import { acceptTeam, queuePlan } from "./bot-tasks.ts";
 import { mentionedBot, routingBots } from "./bots.ts";
-import type { Interpret, Intent } from "./main-model.ts";
-import { voluntary } from "./participation.ts";
+import { assessGroupHelp, type Interpret, type Intent } from "./main-model.ts";
+import { contextualChoice, volunteers, voluntary } from "./participation.ts";
 import { briefText, groupHistory } from "./task-briefs.ts";
 import { execMeter } from "./usage.ts";
 import { say } from "./language.ts";
@@ -132,14 +132,57 @@ const send = z
     revision: z.number().int(),
   })
   .strict();
+// Share a pending assessment for duplicate HTTP deliveries. The persisted turn
+// below remains the idempotency check across restarts and separate connections.
+const pending = new WeakMap<
+  Service,
+  Map<
+    string,
+    { thread: string; text: string; revision: number; result: Promise<string> }
+  >
+>();
 export async function sendGroup(
   s: Service,
   route: Interpret,
   thread: string,
   body: unknown,
+  assess = assessGroupHelp,
 ) {
-  const { db } = s,
-    { key, text: raw, revision } = send.parse(body);
+  const data = send.parse(body);
+  const active = pending.get(s) ?? new Map();
+  pending.set(s, active);
+  const other = active.get(data.key);
+  if (other) {
+    if (
+      other.text !== data.text ||
+      other.thread !== thread ||
+      other.revision !== data.revision
+    )
+      throw stale();
+    return other.result;
+  }
+  const result = dispatchGroup(s, route, thread, data, assess);
+  active.set(data.key, {
+    thread,
+    text: data.text,
+    revision: data.revision,
+    result,
+  });
+  try {
+    return await result;
+  } finally {
+    active.delete(data.key);
+  }
+}
+
+async function dispatchGroup(
+  s: Service,
+  route: Interpret,
+  thread: string,
+  { key, text: raw, revision }: z.infer<typeof send>,
+  assess: typeof assessGroupHelp,
+) {
+  const { db } = s;
   const text = redact(raw);
   function duplicate() {
     const old = db.one(
@@ -170,16 +213,57 @@ export async function sendGroup(
     };
   };
   const { bots } = roster();
-  const record = () => db.one("SELECT * FROM task_briefs WHERE scope='group' AND thread=?",thread);
+  const record = () =>
+    db.one(
+      "SELECT * FROM task_briefs WHERE scope='group' AND thread=?",
+      thread,
+    );
   const brief = record();
   const last = db.one(
     "SELECT seq FROM bot_group_turns WHERE thread_id=? ORDER BY seq DESC LIMIT 1",
     thread,
   )?.seq;
-  const history = groupHistory(db,thread,revision,brief?.boundary ?? 0);
+  const history = groupHistory(db, thread, revision, brief?.boundary ?? 0);
   let plan: Intent | undefined;
   const mention = text.startsWith("@");
-  const choice = mention ? undefined : voluntary(db,thread,text,brief?.boundary ?? 0,!!bots.length);
+  const candidates = mention ? [] : volunteers(db, thread);
+  let choice = mention
+    ? undefined
+    : voluntary(
+        db,
+        thread,
+        text,
+        brief?.boundary ?? 0,
+        !!(bots.length || candidates.length),
+      );
+  const unchanged = () => {
+    const current = roster();
+    if (brief?.version !== record()?.version) throw stale();
+    if (
+      db.one(
+        "SELECT seq FROM bot_group_turns WHERE thread_id=? ORDER BY seq DESC LIMIT 1",
+        thread,
+      )?.seq !== last
+    )
+      throw stale();
+    if (
+      !mention &&
+      JSON.stringify(candidates) !== JSON.stringify(volunteers(db, thread))
+    )
+      throw stale();
+    return current;
+  };
+  if (!choice && candidates.length) {
+    choice = await contextualChoice(db, thread, candidates, assess, {
+      text,
+      recent: history,
+      record: briefText(brief?.fields),
+      automatic: !!bots.length,
+    });
+    if (duplicate()) return key;
+    if (!choice && JSON.stringify(unchanged().bots) !== JSON.stringify(bots))
+      throw stale();
+  }
   if (!mention && !choice) {
     if (!bots.length) throw unavailable();
     const actions = await route(
@@ -202,27 +286,35 @@ export async function sendGroup(
   }
   return db.tx(() => {
     if (duplicate()) return key;
-    const current = roster();
-    if (brief?.version !== record()?.version) throw stale();
-    if (
-      db.one(
-        "SELECT seq FROM bot_group_turns WHERE thread_id=? ORDER BY seq DESC LIMIT 1",
-        thread,
-      )?.seq !== last
-    )
-      throw stale();
+    const current = unchanged();
     const available = (id: string) =>
       current.bots.some((b) => b.id === id) && bots.some((b) => b.id === id);
     let root: string | null = null,
       answer: string | null = null;
     if (choice) {
-      if (choice.bot) {
-        if (!current.ids.includes(choice.bot.id)) throw stale();
-        root = queuePlan(s,[{bot:choice.bot,request:text,stage:0,readOnly:true}]).goal;
-      } else if (choice.reason==="ambiguous") {
-        answer = say("Several members matched. Who should take this? Use @ to choose one.");
+      if (choice.botId) {
+        if (!current.ids.includes(choice.botId)) throw stale();
+        const bot = db.must(
+          "SELECT * FROM custom_bots WHERE id=?",
+          choice.botId,
+        );
+        root = queuePlan(s, [
+          { bot, request: text, stage: 0, readOnly: true },
+        ]).goal;
+      } else if (choice.reason === "ask") {
+        answer = say(
+          "Who should help and what should they check? Use @ to choose a member.",
+        );
+      } else if (choice.reason === "ambiguous") {
+        answer = say(
+          "Several members matched. Who should take this? Use @ to choose one.",
+        );
       }
-    } else if (plan && ["talk", "clarify"].includes(plan.type) && plan.text.trim())
+    } else if (
+      plan &&
+      ["talk", "clarify"].includes(plan.type) &&
+      plan.text.trim()
+    )
       answer = redact(plan.text);
     else if (
       plan &&
@@ -272,8 +364,12 @@ export async function sendGroup(
       root,
       answer,
     );
-    db.run("INSERT INTO group_decisions VALUES(?,?,?)",key,
-      choice?.reason ?? (mention ? "mention" : "automatic"),choice?.permission ?? null);
+    db.run(
+      "INSERT INTO group_decisions VALUES(?,?,?)",
+      key,
+      choice?.reason ?? (mention ? "mention" : "automatic"),
+      choice?.permission ?? null,
+    );
     db.run(
       "UPDATE bot_group_threads SET updated=?,title=CASE WHEN title='' THEN ? ELSE title END WHERE id=?",
       at,

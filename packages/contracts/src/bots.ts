@@ -65,6 +65,7 @@ export const botProfile = z
     automatic: z.boolean().default(false),
     topics: z.array(z.string().trim().min(2).max(48)).max(12).optional(),
     follow: z.boolean().optional(),
+    contextual: z.boolean().optional(),
     role: z.string().trim().min(1).max(1000),
     memory: z.string().trim().max(4000).default(""),
     privateNote: z.string().trim().max(4000).optional(),
