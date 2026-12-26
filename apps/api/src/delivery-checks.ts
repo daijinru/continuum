@@ -73,6 +73,62 @@ export function deliveryWorkspace(db: Store, run: string) {
   }
 }
 
+// An independent reader can only certify the version present at handoff.
+// Pin ordinary declared documents. Earlier research, later writers, project
+// code reviews and dedicated repair reviews have separate semantics.
+function startDocumentReview(db: Store, run: Row, input: Row) {
+  const targets: Target[] | { emptyFolder: string } = JSON.parse(
+    input.baseline,
+  );
+  if (
+    !Array.isArray(targets) ||
+    input.receipt ||
+    db.runWorkspace(input.run_id) !== db.runWorkspace(run.id)
+  )
+    return;
+  const reader = db.one(
+    `SELECT t.task_key FROM team_dispatch t JOIN bot_task_reads r USING(task_key)
+     WHERE t.dispatch_key=? AND t.stage>0
+     AND NOT EXISTS(SELECT 1 FROM team_verifications WHERE root=t.root)
+     AND NOT EXISTS(SELECT 1 FROM bot_task_reports WHERE task_key=t.task_key)
+     AND EXISTS(SELECT 1 FROM bot_tasks a LEFT JOIN bot_task_reads ro USING(task_key)
+       WHERE a.root=t.root AND a.stage<t.stage AND ro.task_key IS NULL)
+     AND NOT EXISTS(SELECT 1 FROM bot_tasks a LEFT JOIN bot_task_reports rp USING(task_key)
+       WHERE a.root=t.root AND a.stage>t.stage AND rp.task_key IS NULL)
+     AND NOT EXISTS(SELECT 1 FROM bot_tasks a LEFT JOIN bot_task_reads ro USING(task_key)
+       WHERE a.root=t.root AND a.stage=t.stage AND ro.task_key IS NULL)`,
+    run.key,
+  );
+  if (!reader) return;
+  const root = deliveryWorkspace(db, run.id);
+  if (!root || root !== deliveryWorkspace(db, input.run_id)) return;
+  const versions = targets.map(({ path, invalid }) => {
+    if (invalid || !documentFile.test(path)) return null;
+    const file = inspectProduct(root, path, true);
+    return file.state === "available" ? file.version : null;
+  });
+  db.run(
+    "INSERT INTO delivery_reviews VALUES(?,?,?)",
+    input.origin,
+    run.id,
+    JSON.stringify(versions),
+  );
+}
+
+function reviewVersions(db: Store, origin: string, root?: string) {
+  return db
+    .all(
+      `SELECT r.run_id,r.versions FROM delivery_reviews r JOIN agent_runs a ON a.id=r.run_id
+     JOIN team_dispatch t ON t.dispatch_key=a.key WHERE r.origin=? AND a.status='succeeded'`,
+      origin,
+    )
+    .map((r) =>
+      root && deliveryWorkspace(db, r.run_id) === root
+        ? (JSON.parse(r.versions) as (string | null)[])
+        : [],
+    );
+}
+
 export function captureDelivery(db: Store, run: Row, request: string) {
   const team = db.one(
     `SELECT t.root,m.body,m.project_id FROM team_dispatch t
@@ -95,8 +151,12 @@ export function captureDelivery(db: Store, run: Row, request: string) {
     return;
   if (team) captureComparison(db, run, team);
   const origin = team ? "plan:" + team.root : "run:" + run.id;
-  if (team && db.one("SELECT 1 FROM delivery_checks WHERE origin=?", origin))
+  const prior =
+    team && db.one("SELECT * FROM delivery_checks WHERE origin=?", origin);
+  if (prior) {
+    startDocumentReview(db, run, prior);
     return;
+  }
   const names: string[] = repair
     ? JSON.parse(repair.gaps).map((gap: Target) => gap.path)
     : requestedOutputs(team?.body ?? request);
@@ -212,6 +272,10 @@ export function checkDelivery(db: Store, origin: string) {
             deliveryWorkspace,
           )
         : [];
+    const reviews =
+      Array.isArray(baseline) && origin.startsWith("plan:")
+        ? reviewVersions(db, origin, root)
+        : [];
     const gaps: Gap[] = [];
     checks = targets.map(({ path, stamp, invalid }, i): DeliveryCheck => {
       if (i === 8) return { path: "", state: "limit" };
@@ -234,6 +298,8 @@ export function checkDelivery(db: Store, origin: string) {
         };
       }
       if (!version) return { path, state: "unavailable" };
+      if (documentFile.test(path) && reviews.some((v) => v[i] !== version))
+        return { path, state: "replaced" };
       const checked = deliveryFormat(root, path, bytes, version);
       if (!checked) return { path, state: "unavailable" };
       const format = checked === "schedule" ? "table" : checked;

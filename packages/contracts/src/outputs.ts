@@ -167,7 +167,7 @@ const deliveryFile = z.object({
   downloadable: z.boolean().optional(),
   discovered: z.boolean().optional(),
   calendar: z.boolean().optional(),
-  state: z.enum(["updated", "unchanged", "empty", "unavailable", "invalid", "limit", "broken"]),
+  state: z.enum(["updated", "unchanged", "empty", "unavailable", "invalid", "limit", "broken", "replaced"]),
   format: z.enum(["metadata", "text", "json", "table", "bad-json", "bad-table", "bad-text", "blank"]).optional(),
   bytes: z.number().nonnegative().optional(),
 });

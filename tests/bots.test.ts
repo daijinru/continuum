@@ -514,6 +514,43 @@ async function missingDelivery(t: TestContext) {
   return { f, root, workspaceId, receipt, path: repairPath(receipt.id) };
 }
 
+test("a replacement during shared file review gets no current receipt or download",async t=>{
+  for(const late of ["report","table","absent","control"]){
+    const f=await fixture(t);
+    for(const name of ["Writer","Reader"])await f.request("/bots",{
+      ...profile,name,provider:name==="Reader"?"codex":"claude",access:{readOnly:name==="Reader"}
+    });
+    await f.request("/conversation/messages",{
+      key:uid(),
+      text:"@Writer 汇总\n→ @Reader 只读复核\n交付文件：items.csv\n交付文件：notes.md",
+      documents:[{name:"items.txt",text:"A 1"}],sharedTaskFolder:true,
+    });
+    await f.api.worker.tick();
+    const writer=f.runs[0], csv=join(writer.workspace,"items.csv"), doc=join(writer.workspace,"notes.md");
+    if(late!=="absent")writeFileSync(csv,"item,n\nA,1\n");
+    writeFileSync(doc,"A 1");
+    finish(writer,"written");
+    await f.api.worker.tick();
+    if(late==="table"||late==="absent")writeFileSync(csv,"item,n\nA,9\n");
+    if(late==="report")writeFileSync(doc,"A 9");
+    finish(f.runs[1],"验收结论：通过");
+    if(late==="report")await f.restart();
+    await f.api.worker.tick();
+    const m=(await f.request("/conversation")).find((r:{origin:string})=>r.origin.startsWith("plan:"));
+    const index=late==="report"?1:0;
+    const valid=late==="control";
+    assert.equal(m.kind,valid?"result":"problem",late);
+    assert.equal(m.fileChecks[index].state,valid?"updated":"replaced");
+    assert.equal(m.fileChecks[1-index].downloadable,true);
+    if(!valid){
+      assert.match(m.body,/复核.*变更/);
+      assert.equal(m.fileChecks[index].downloadable,undefined);
+      await assert.rejects(downloadDelivery(f.api.db,m.id,index));
+      assert.equal(m.fileRepair,undefined);
+    }
+  }
+});
+
 async function reviewedDelivery(t: TestContext) {
   const f = await fixture(t);
   for (const name of ["Author", "Check"])

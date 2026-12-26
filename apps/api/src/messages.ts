@@ -21,6 +21,7 @@ export const chinese = {
   "Deliverable: {0}": "交付文件：{0}",
   "Choose at least two available Bots with access to the same project.": "请选择至少两位有权处理该项目且可自动分派的 Bot。",
   "File delivery checked against the original request.": "已按原要求核查交付文件。",
+  "A file changed during review. Check the current version before using it.": "复核期间文件已变更，请先重新核对当前版本。",
   "File delivery is incomplete. Check the output paths before accepting the reply.": "文件尚未交齐，请核对输出路径后再验收以下答复。",
   "Resolve the pending plan before adding documents.": "请先处理待确认的方案，再补充文件。",
   "Choose an active main chat assignment for the documents.": "请选择主对话中仍可继续的委托来补充文件。",
