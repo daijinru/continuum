@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { FileSpreadsheet, FileText } from "lucide-react";
+import type { openPdf } from "./pdf-text.ts";
 import type { OfficeLines, openOffice } from "./office-text.ts";
 import { usableText } from "../../../packages/contracts/src/assignment-documents.ts";
 import { msg, locale } from "./i18n.ts";
@@ -8,7 +9,7 @@ import "./office-preview.css";
 
 type Choice = {
   name: string;
-  book: Awaited<ReturnType<typeof openOffice>>;
+  book: Awaited<ReturnType<typeof openOffice | typeof openPdf>>;
   remaining: number;
   resolve: (result?: string) => void;
 };
@@ -24,13 +25,24 @@ export function useOfficePreview() {
     };
   }, []);
   async function choose(file: File, remaining: number) {
-    if (file.size > 5 * 1024 * 1024)
-      throw Error(msg("Choose a Word or Excel file up to 5 MB."));
-    const office = await import("./office-text.ts");
-    const book = await office.openOffice(file).catch(() => {
+    const pdf = /\.pdf$/i.test(file.name);
+    if (file.size > (pdf ? 10 : 5) * 1024 * 1024)
       throw Error(
         msg(
-          "Cannot read {0}. Use an unencrypted XLSX or DOCX file.",
+          pdf
+            ? "Choose a PDF up to 10 MB."
+            : "Choose a Word or Excel file up to 5 MB.",
+        ),
+      );
+    const open = pdf
+      ? (await import("./pdf-text.ts")).openPdf
+      : (await import("./office-text.ts")).openOffice;
+    const book = await open(file).catch(() => {
+      throw Error(
+        msg(
+          pdf
+            ? "Cannot read {0}. Choose an unencrypted PDF with selectable text."
+            : "Cannot read {0}. Use an unencrypted XLSX or DOCX file.",
           file.name,
         ),
       );
@@ -43,7 +55,10 @@ export function useOfficePreview() {
       });
     } finally {
       cancel.current = undefined;
-      await book.close();
+      // Persist the selection as soon as the dialog closes. PDF worker
+      // shutdown can outlive a quick reload or the next file selection.
+      if (pdf) void book.close().catch(() => {});
+      else await book.close();
     }
   }
   return {
@@ -86,60 +101,89 @@ function OfficePreview({
       node.close();
     };
   }, []);
-  useEffect(() => {
-    let disposed = false;
-    setFailed(false);
-    setData(undefined);
-    void book.read(sheet).then(
-      (lines) => {
-        if (disposed) return;
-        setData(lines);
-        from(lines.lines.at(0)?.index ?? 1);
-        to(lines.lines.at(-1)?.index ?? 1);
-      },
-      () => {
-        if (!disposed) setFailed(true);
-      },
-    );
-    return () => {
-      disposed = true;
-    };
-  }, [book, sheet]);
-  const max = data?.lines.at(-1)?.index ?? 1;
+  const pdf = "pages" in book ? book : undefined;
+  const max = pdf?.pages ?? data?.lines.at(-1)?.index ?? 1;
   const valid =
     Number.isInteger(start) &&
     Number.isInteger(end) &&
     start > 0 &&
     end <= max &&
     start <= end;
+  const pageError = pdf && (!valid || end - start >= 16);
+  const firstPage = pdf ? start : 0,
+    lastPage = pdf ? end : 0;
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    setFailed(false);
+    setData(undefined);
+    if (pageError) return;
+    const load = async () => {
+      try {
+        const result = pdf
+          ? await pdf.read(firstPage, lastPage, signal)
+          : await book.read(sheet);
+        if (signal.aborted) return;
+        setData(result);
+        if (!pdf) {
+          from(result.lines.at(0)?.index ?? 1);
+          to(result.lines.at(-1)?.index ?? 1);
+        }
+      } catch {
+        if (!signal.aborted) setFailed(true);
+      }
+    };
+    void load();
+    return () => controller.abort();
+  }, [book, sheet, pdf, firstPage, lastPage, pageError]);
   const lines =
     data?.lines.filter(
       (line) => valid && line.index >= start && line.index <= end,
     ) ?? [];
-  const text = lines.length
+  const text = lines.some((l) => l.text)
     ? [
-        excel
-          ? msg(
-              "Worksheet {0} · rows {1}–{2}",
-              JSON.stringify(data?.sheet),
-              start,
-              end,
-            )
-          : msg("Word · paragraphs {0}–{1}", start, end),
-        ...lines.map((l) => (excel ? l.text : "¶" + l.index + " " + l.text)),
+        pdf
+          ? msg("PDF · pages {0}–{1}", start, end)
+          : excel
+            ? msg(
+                "Worksheet {0} · rows {1}–{2}",
+                JSON.stringify(data?.sheet),
+                start,
+                end,
+              )
+            : msg("Word · paragraphs {0}–{1}", start, end),
+        ...lines.map((l) =>
+          pdf
+            ? msg("Page {0}", l.index) +
+              "\n" +
+              (l.text || msg("[No extractable text]"))
+            : excel
+              ? l.text
+              : "¶" + l.index + " " + l.text,
+        ),
       ].join("\n")
     : "";
   const bytes = new TextEncoder().encode(text).length;
   const size = (n: number) => n.toLocaleString(locale()) + " B";
-  const issue = failed
-    ? msg("This selection could not be read.")
-    : !data
-      ? msg("Reading attachments…")
-      : !text || !usableText(text)
-        ? msg("Choose a range with readable text.")
-        : bytes > remaining
-          ? msg("The selection is too large. Choose a smaller range.")
-          : undefined;
+  const issue = pageError
+    ? msg("Choose a valid range of up to 16 pages.")
+    : failed
+      ? msg(
+          pdf
+            ? "These PDF pages are too large or could not be read. Try a smaller selection."
+            : "This selection could not be read.",
+        )
+      : !data
+        ? msg("Reading attachments…")
+        : !text || !usableText(text)
+          ? msg(
+              pdf
+                ? "No text could be extracted. Scanned pages require OCR first."
+                : "Choose a range with readable text.",
+            )
+          : bytes > remaining
+            ? msg("The selection is too large. Choose a smaller range.")
+            : undefined;
   return (
     <dialog
       className="office-preview"
@@ -155,13 +199,18 @@ function OfficePreview({
         <strong>{name}</strong>
       </header>
       <p>
-        {excel
+        {pdf
           ? msg(
-              "Select a visible sheet. Values use the saved data, without formatting or recalculation.",
+              "{0} pages. Choose up to 16 consecutive pages. Check reading order and tables in the preview. Images are omitted.",
+              pdf.pages,
             )
-          : msg(
-              "Select paragraphs from the document body. Images, headers and footers are omitted.",
-            )}
+          : excel
+            ? msg(
+                "Select a visible sheet. Values use the saved data, without formatting or recalculation.",
+              )
+            : msg(
+                "Select paragraphs from the document body. Images, headers and footers are omitted.",
+              )}
       </p>
       <div className="office-selection">
         {excel && (
@@ -183,23 +232,29 @@ function OfficePreview({
           </label>
         )}
         <label>
-          {msg(excel ? "First row" : "First paragraph")}
+          {msg(pdf ? "First page" : excel ? "First row" : "First paragraph")}
           <input
             type="number"
             min={1}
             max={max}
             value={start || ""}
-            onChange={(e) => from(Number(e.target.value))}
+            onChange={(e) => {
+              if (pdf) setData(undefined);
+              from(Number(e.target.value));
+            }}
           />
         </label>
         <label>
-          {msg(excel ? "Last row" : "Last paragraph")}
+          {msg(pdf ? "Last page" : excel ? "Last row" : "Last paragraph")}
           <input
             type="number"
             min={1}
             max={max}
             value={end || ""}
-            onChange={(e) => to(Number(e.target.value))}
+            onChange={(e) => {
+              if (pdf) setData(undefined);
+              to(Number(e.target.value));
+            }}
           />
         </label>
       </div>
