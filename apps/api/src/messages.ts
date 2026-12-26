@@ -1,4 +1,8 @@
 export const chinese = {
+  "Review this routine and its permissions before running it.": "请检查例行任务及其权限后再运行。",
+  "Use a valid time zone such as Asia/Shanghai.": "请输入有效时区，例如 Asia/Shanghai。",
+  "This routine is already running.": "这个例行任务正在执行。",
+  "Routine failed or returned no final result.": "例行任务执行失败或未返回最终结果。",
   "Several members matched. Who should take this? Use @ to choose one.": "多位成员匹配，请用 @ 指定一位来处理。",
   "Group participation changed. Send the request again.": "群聊参与权限已变化，请重新发起请求。",
   "Tool changed. Review the current definition before granting access.": "工具已变更，请重新查看定义后授权。",

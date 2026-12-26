@@ -1,6 +1,38 @@
 import { expect } from "@playwright/test";
 import { test } from "./chat-fixture.ts";
 
+test("a routine can be scheduled, edited, tested and paused in its own private topic", async ({
+  chats,
+  page,
+}) => {
+  const { url, editor } = chats;
+  await page.goto(url + "/#bots/" + editor);
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await button("会话详情").click();
+  await button("Bot 设置").click();
+  await page.getByText("例行任务与订阅", { exact: true }).click();
+  await button("新建例行任务").click();
+  await page.getByLabel("例行任务要求").fill("整理本周已合并的改动");
+  await page.getByLabel("重复周期").selectOption("5");
+  await page.getByLabel("时区").fill("Asia/Shanghai");
+  await page.getByLabel("仅有相关变化时通知").check();
+  await button("保存计划").click();
+  const card = page.locator(".routines article").first();
+  await expect(card).toContainText("每周五 · 09:00 · Asia/Shanghai");
+  await button("修改计划").click();
+  await page.getByLabel("执行时刻").fill("12:30");
+  await button("保存计划").click();
+  await expect(card).toContainText("12:30");
+  await button("试跑").click();
+  await expect(button("试跑")).toBeDisabled();
+  await button("暂停计划").click();
+  await card.locator("summary").click();
+  await expect(card).toContainText("已取消");
+  await button("恢复计划").click();
+  await expect(button("试跑")).toBeEnabled();
+});
+
 test("group participation explains a quiet turn and a matched turn", async ({
   chats,
   page,

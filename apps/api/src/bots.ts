@@ -209,7 +209,7 @@ export function botDetail(
   const selected = conversation(db, id, conversationId);
   const delta = since !== undefined;
   const page = db.all(
-    `SELECT h.seq,h.version,u.id,u.content,u.created,g.provider,r.id run,coalesce(r.status,u.status) status,
+    `SELECT h.seq,h.version,u.id,u.content,u.created,(SELECT source FROM routine_runs WHERE message=u.id) routine,g.provider,r.id run,coalesce(r.status,u.status) status,
     pending.id unreadId,pending.manual manualUnread,
     ${directReply} reply
     FROM bot_chat_rows h JOIN user_messages u ON u.id=h.message_id JOIN goals g ON g.id=u.goal_id
@@ -261,7 +261,7 @@ const message = z
     text: z.string().trim().min(1).max(4000),
   })
   .strict();
-export function messageBot(s: Service, id: string, body: unknown) {
+export function messageBot(s: Service, id: string, body: unknown, beforeInsert?: () => void) {
   const { key, text, conversationId } = message.parse(body);
   const { db } = s;
   return db.tx(() => {
@@ -317,6 +317,7 @@ export function messageBot(s: Service, id: string, body: unknown) {
         bot.revision,
       );
     }
+    beforeInsert?.();
     db.run(
       `INSERT INTO user_messages(id,goal_id,scope,ref,content,created,status)
       VALUES(?,?,'goal',?,?,?,'queued')`,

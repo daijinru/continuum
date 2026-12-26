@@ -18,7 +18,7 @@ test("数据库迁移可重复打开，同时只允许一个服务持有数据�
   assert.deepEqual(upgraded.all("SELECT * FROM team_reserves"), []);
   upgraded.close();
   const reopened = new Store(path);
-  assert.equal(reopened.all("SELECT * FROM schema_migrations").length, 79);
+  assert.equal(reopened.all("SELECT * FROM schema_migrations").length, 80);
   reopened.close();
 });
 test("upgrading a version 75 database keeps automatic unread receipts", t => {

@@ -114,6 +114,7 @@ export const botDetail = botSummary.extend({
     z.object({
       id: z.string(),
       seq: z.number().int(),
+      routine: z.string().nullish(),
       content: z.string(),
       created: z.string(),
       provider: z.string(),

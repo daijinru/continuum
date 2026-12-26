@@ -152,6 +152,7 @@ export class Store {
       "077_task_briefs.sql",
       "078_private_notes.sql",
       "079_participation.sql",
+      "080_routines.sql",
     ].entries()) {
       const version = index + 1;
       const migrated =
