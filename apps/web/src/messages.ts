@@ -126,6 +126,8 @@ export const chinese = {
   "Group conversation not found.": "未找到该群会话。",
   "Group delivery": "群聊交付",
   "Recent chats": "最近会话",
+  "Pin {0}": "置顶 {0}",
+  "Unpin {0}": "取消置顶 {0}",
   "Search chats": "搜索会话",
   "No matching chats": "没有匹配的会话",
   "Help with the current request and ask when something is unclear.": "协助完成当前请求，有不明确的地方先询问。",

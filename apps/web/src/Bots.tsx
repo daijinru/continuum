@@ -343,6 +343,32 @@ function Editor({ bot, close, initial }: { bot?: BotDetail; close: () => void; i
   );
 }
 
+const pinsKey = "continuum.pinned-chats";
+function readPins() {
+  const ids = localStorage.getItem(pinsKey);
+  return new Set(ids ? ids.split(",") : []);
+}
+
+function useChatPins() {
+  const [pins, setPins] = useState(readPins);
+  useEffect(() => {
+    function sync(event: StorageEvent) {
+      if (event.key === pinsKey || event.key === null) setPins(readPins());
+    }
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, []);
+  function togglePin(id: string) {
+    const next = readPins();
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    if (next.size) localStorage.setItem(pinsKey, [...next].join(","));
+    else localStorage.removeItem(pinsKey);
+    setPins(next);
+  }
+  return { pins, togglePin };
+}
+
 export function BotNavigation({ current, main }: { current?: string; main:boolean }) {
   const { data, error } = useData<Bot[]>("/bots");
   const [editing, set] = useState(false);
@@ -350,8 +376,11 @@ export function BotNavigation({ current, main }: { current?: string; main:boolea
   const [creatingGroup,createGroup]=useState(false);
   const [search, find] = useState<string>();
   const query=search?.trim().toLowerCase() || "";
-  const entries=[...(data??[]),...(groups.data??[])].filter(b=>[b.name,b.recentTitle].some(s=>s?.toLowerCase().includes(query)))
-    .sort((a,b)=>(b.recentAt||"").localeCompare(a.recentAt||""));
+  const { pins, togglePin } = useChatPins();
+  const entries = [...(data ?? []), ...(groups.data ?? [])]
+    .filter(b => [b.name, b.recentTitle].some(s => s?.toLowerCase().includes(query)))
+    .sort((a, b) => Number(pins.has(b.id)) - Number(pins.has(a.id))
+      || (b.recentAt || "").localeCompare(a.recentAt || ""));
   return (
     <>
       <nav className="main-link">
@@ -368,13 +397,27 @@ export function BotNavigation({ current, main }: { current?: string; main:boolea
         placeholder={msg("Search chats")} value={search} onChange={e=>find(e.target.value)}
         onKeyDown={e=>{if(e.key==="Escape"){e.preventDefault();e.stopPropagation();find(undefined)}}}/>}
       <nav className="bot-links" aria-label="Bots">
-        {entries.map(bot=>(
-          <a key={bot.id} href={("members" in bot ? "#groups/" : "#bots/") + bot.id} aria-label={bot.name}
-            onClick={()=>find(undefined)} aria-current={current===bot.id?"page":undefined}>
-            <span aria-hidden="true">{"members" in bot ? <UsersRound size={18}/> : bot.avatar}</span>
-            <span><strong>{bot.name}</strong><small>{bot.recentTitle||("members" in bot ? msg("{0} members",bot.members.length) : provider(bot.provider))}</small></span>
-          </a>
-        ))}
+        {entries.map(bot => {
+          const group = "members" in bot;
+          const pinned = pins.has(bot.id);
+          const action = msg(pinned ? "Unpin {0}" : "Pin {0}", bot.name);
+          return (
+            <div key={bot.id} className="recent-chat">
+              <a href={(group ? "#groups/" : "#bots/") + bot.id} aria-label={bot.name}
+                onClick={() => find(undefined)} aria-current={current === bot.id ? "page" : undefined}>
+                <span aria-hidden="true">{group ? <UsersRound size={18}/> : bot.avatar}</span>
+                <span>
+                  <strong>{bot.name}</strong>
+                  <small>{bot.recentTitle || (group ? msg("{0} members", bot.members.length) : provider(bot.provider))}</small>
+                </span>
+              </a>
+              <button type="button" className="chat-pin" data-pinned={pinned}
+                aria-label={action} title={action} onClick={() => togglePin(bot.id)}>
+                <Pin size={14} fill={pinned ? "currentColor" : "none"} aria-hidden="true"/>
+              </button>
+            </div>
+          );
+        })}
         {error && <small role="status">{error}</small>}
         {query && !entries.length && !error && <small>{msg("No matching chats")}</small>}
       </nav>
