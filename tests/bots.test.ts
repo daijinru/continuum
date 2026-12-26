@@ -966,6 +966,76 @@ test("shared task folders serialize writers and reject existing grants or an imp
   assert.equal(f.runs[0].workspace, f.runs[1].workspace);
 });
 
+async function overclassifiedFileTeam(f: Awaited<ReturnType<typeof fixture>>, bound?: string) {
+  const ids: string[] = [];
+  for (const name of ["Triage", "Audit"])
+    ids.push(await f.request("/bots", {
+      ...profile, name, automatic: true, provider: "codex",
+      access: { readOnly: name === "Audit" },
+      folders: bound ? [{ path: bound, writable: name === "Triage" }] : [],
+    }));
+  f.api.conversation.route = async () => {
+    const plan = teamWork(ids);
+    return [{
+      ...plan,
+      team: plan.team.map((step, i) => ({
+        ...step,
+        task: i ? "打开表格逐条复核" : "用 apply_patch 写入 dispatch.csv",
+        readOnly: i === 1,
+        development: i === 0,
+      })),
+    }];
+  };
+  return {
+    key: uid(), text: "按附件规则制作工单分派表，再只读复核\n交付文件：dispatch.csv",
+    documents: [{ name: "tickets.csv", text: "id,issue\nK01,重复扣费" }],
+    documentTeam: ids,
+  };
+}
+
+test("an office team checks a new file without demanding a software test receipt", async (t) => {
+  const f = await fixture(t);
+  const job = await overclassifiedFileTeam(f);
+  await f.request("/conversation/messages", { ...job, sharedTaskFolder: true });
+  await f.api.worker.tick();
+  const [writer] = f.runs;
+  assert.ok(!writer.projectDevelopment);
+  writeFileSync(join(writer.workspace, "dispatch.csv"), "id,level\nK01,P0\n");
+  finish(writer, "已提交 dispatch.csv");
+  await f.restart();
+  await f.api.worker.tick();
+  const reviewer = f.runs[1];
+  assert.deepEqual(reviewer.folders, [{ path: writer.workspace, writable: false }]);
+  assert.match(reviewer.instruction, /dispatch\.csv/);
+  finish(reviewer, "已核实 K01 为 P0");
+  await f.api.worker.tick();
+  const receipt = (await f.request("/conversation")).find(
+    (m: { origin: string }) => m.origin.startsWith("plan:"),
+  );
+  assert.equal(receipt.kind, "result");
+  assert.match(receipt.body, /已核实 K01/);
+  assert.equal(receipt.fileChecks[0].format, "table");
+  assert.equal(receipt.fileChecks[0].downloadable, true);
+  assert.equal(f.api.db.all("SELECT * FROM team_verifications").length, 0);
+});
+
+test("document routing preserves software checks for projects and mixed code outputs", async (t) => {
+  for (const mode of ["selected", "bound", "mixed"]) {
+    const f = await fixture(t);
+    const path = realpathSync(mkdtempSync(join(f.api.db.home, "project-")));
+    const job = await overclassifiedFileTeam(f, mode === "bound" ? path : undefined);
+    await f.request("/conversation/messages", {
+      ...job,
+      ...(mode === "selected" && { workspaceId: f.api.db.workspace(path).id }),
+      ...(mode === "mixed" && {
+        sharedTaskFolder: true,
+        text: job.text + "\n交付文件：triage.ts",
+      }),
+    });
+    assert.ok(f.api.db.one("SELECT 1 FROM team_verifications"), mode);
+  }
+});
+
 test("a document team routes the caption alone and shares files only after its plan is accepted", async (t) => {
   const f = await fixture(t);
   const root = realpathSync(mkdtempSync(join(f.api.db.home, "team-docs-")));

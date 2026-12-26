@@ -1,6 +1,7 @@
 import { Problem, type Store } from "./db.ts";
 import { botFolders, canUseProject } from "./bot-folders.ts";
 import { say } from "./language.ts";
+import { requestedOutputs } from "./delivery-checks.ts";
 import { execMeter } from "./usage.ts";
 import type { Interpret } from "./main-model.ts";
 
@@ -63,6 +64,19 @@ export async function planDocuments(
     if (JSON.stringify(roster()) !== JSON.stringify(candidates))
       throw unavailable();
     if (project) db.allowed(project);
+    // A planner may mistake a file-writing tool for a coding assignment.
+    // Only override that hint for explicit office outputs in fresh folders.
+    // Preserve all access flags and all project and mixed-source checks.
+    const outputs = requestedOutputs(caption);
+    if (
+      !project &&
+      outputs.length > 0 &&
+      outputs.every((path) =>
+        /\.(?:csv|tsv|txt|md|markdown|docx|xlsx|pdf)$/i.test(path),
+      ) &&
+      team.every((step) => !botFolders(db, step.botId).length)
+    )
+      return team.map((step) => ({ ...step, development: false }));
     return team;
   };
 }
