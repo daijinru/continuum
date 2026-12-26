@@ -223,6 +223,8 @@ Direct chats, assignments, schedules and subscriptions use the configured folder
 
 After mentioning a Bot, choose **Schedule daily** and edit the local time, for example `@Editor /daily 09:00 Summarize yesterday’s notes`. Each daily schedule targets one Bot. For GitHub or GitLab events, choose a Bot when setting up a subscription. Each matching event uses the selected Bot’s profile at intake.
 
+In Main chat or a private Bot chat, open **Conversation details → Bot settings → Scheduled assignments**. The list covers all conversations with that Bot. It shows the next local time for each enabled assignment and lists paused or blocked schedules without a next run. A run already in progress can continue after a pause. Select an assignment to review it or pause and resume future runs under **Manage assignment**.
+
 Set a daily run limit or token threshold in the Bot editor. Zero leaves that limit off. Direct chat, assignments, collaboration steps and automated work share the same allowance. **Bot usage** groups runs by local start date. Missing token reports appear as a dash. At the limit, new attempts fail before launching the CLI. A running job can exceed the threshold and some CLIs may omit usage. Main chat interpretation counts toward Main Bot.
 
 ### Coordinate several Bots

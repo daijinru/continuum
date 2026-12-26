@@ -131,6 +131,67 @@ test("an unread link reaches an older page without marking offscreen replies as 
   await expect(link).not.toHaveAttribute("aria-description", "有未读回复");
 });
 
+test("Bot settings list scheduled assignments across threads and link to management", async ({
+  page,
+  chats,
+}, info) => {
+  const { server, editor, url } = chats;
+  const send = (text: string) =>
+    server.conversation.send({ text, key: crypto.randomUUID() });
+  await send("@编辑 /daily 09:00 整理昨日进展");
+  await send("@编辑 /daily 14:30 汇总评审意见");
+  await send("@审查 /daily 17:20 复核本周发布记录");
+  const { id } = server.db.must(
+    "SELECT id FROM goals WHERE title=?",
+    "汇总评审意见",
+  );
+  server.db.run("UPDATE goals SET state='paused' WHERE id=?", id);
+  const thread = newConversation(server.db, editor);
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const open = async () => {
+    await button("会话详情").click();
+    await page
+      .locator(".details-tabs")
+      .getByRole("button", { name: "Bot 设置" })
+      .click();
+  };
+  const schedules = page.getByRole("region", { name: "定时委托" });
+  const items = schedules.getByRole("link");
+  const path = url + "/#bots/" + editor + "/" + thread;
+  await page.goto(path);
+  await open();
+  await expect(items).toHaveCount(2);
+  await expect(items.first()).toContainText("整理昨日进展");
+  await expect(items.first()).toContainText("09:00");
+  await expect(items.last()).toContainText("已暂停");
+  await expect(items.last().locator("time")).toHaveCount(0);
+  await expect(schedules).not.toContainText("复核本周发布记录");
+  await page.screenshot({ path: info.outputPath("bot-schedules.png") });
+  await page.setViewportSize({ width: 375, height: 740 });
+  await expect(page.getByRole("dialog", { name: "会话详情" })).toBeVisible();
+  await expect(items.last()).toHaveAttribute("href", "#goal/" + id);
+  await items.last().scrollIntoViewIfNeeded();
+  expect(
+    await schedules.evaluate((el) => el.scrollWidth <= el.clientWidth),
+  ).toBe(true);
+  await page.screenshot({ path: info.outputPath("bot-schedules-mobile.png") });
+  await items.last().click();
+  await expect(page.locator(".goal-header h1")).toHaveText("汇总评审意见");
+  await expect(page.locator(".goal-facts")).not.toContainText("下次");
+  await button("管理委托").click();
+  await button("恢复目标").click();
+  await expect(page.locator(".goal-facts")).toContainText("14:30");
+  await page.goto(path);
+  await open();
+  await expect(schedules.locator("time")).toHaveCount(2);
+  await page.keyboard.press("Escape");
+  await page.goto(url + "/#chat");
+  await open();
+  await expect(schedules).toContainText("这个 Bot 暂时没有定时委托");
+  expect(server.db.all("SELECT id FROM agent_runs")).toHaveLength(0);
+});
+
 test("pinning Bots and groups preserves navigation, drafts and recent order", async ({
   page,
   chats,

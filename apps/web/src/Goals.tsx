@@ -304,7 +304,7 @@ export function Goal({ id }: { id: string }) {
             <Folder size={14} />
             {g.workspace.name}
           </span>
-          {g.arrangement?.next_at && (
+          {isActive && g.arrangement?.next_at && (
             <span>
               <Clock3 size={14} />{msg("Next: ")}{dt(g.arrangement.next_at)}
             </span>
