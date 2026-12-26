@@ -1,5 +1,13 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "Calendar": "日历",
+  "Save {0} as a calendar": "将 {0} 另存为日历",
+  "Calendar preview": "预览日程",
+  "Check row {0}. Use a title and two times with Z or an offset such as +08:00. The end must be later than the start.": "请检查第 {0} 行，填写标题和起止时间。时间须带 Z 或 +08:00 等时区偏移，结束时间须晚于开始时间。",
+  "Use a table with 1 to 200 events.": "请提供含 1 至 200 项活动的日程表。",
+  "{0} events. Times use the offsets in your table. Downloading will not add events or send invitations.": "共 {0} 项，按表格中的时区显示。下载不会添加日程或发送邀请。",
+  "Location · {0}": "地点 · {0}",
+  "Download .ics": "下载 .ics",
   "Revision requested. The original file is still available here.": "已请原作者修订，仍可在这里下载原稿。",
   "Ask the author to revise": "请原作者修订",
   "Revise a copy of {0}": "修订 {0} 的副本",
