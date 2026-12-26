@@ -149,6 +149,7 @@ export class Service {
     clarification?: string,
     bot?: Row,
     useMainFolders = true,
+    isolatedReview = false,
   ) {
     const prior = this.db.one(
       "SELECT goal_id,content FROM user_messages WHERE id=?",
@@ -160,7 +161,7 @@ export class Service {
       return this.goal(prior.goal_id);
     }
     const owner = bot ?? mainBot(this.db);
-    const configured = bot || useMainFolders ? botFolders(this.db,owner.id) : [];
+    const configured = !isolatedReview && (bot || useMainFolders) ? botFolders(this.db,owner.id) : [];
     // An explicitly authorized outside project is a single-project job.
     // Never attach Main Bot's other roots to that project or a delegated Bot.
     const folders = !bot && workspaceId && !configured.some(f=>f.id===workspaceId) ? [] : configured;
@@ -474,12 +475,13 @@ export class Service {
           context.teamStep=followup.teamStep;
           context.instruction+="\n"+followup.guidance;
         }
+        const review = db.one("SELECT 1 FROM bot_tasks JOIN private_reviews USING(root) WHERE goal_id=?",goal.id);
         const access=goalAccess(db,goal.id);
         context.tools={batchRead:access.batchRead,checks:access.checks,claudeFiles:access.claudeFiles,claudeSearch:access.claudeSearch};
         try {
           context.folders = runFolders(db,goal.id,db.runWorkspace(run.id));
           // Only narrow permissions after validating the full folder snapshot.
-          if (access.readOnly || (run.provider==="claude"&&!access.claudeFiles) || followup?.readOnly || db.one("SELECT 1 FROM bot_task_reads WHERE task_key=?", key)) {
+          if (review || access.readOnly || (run.provider==="claude"&&!access.claudeFiles) || followup?.readOnly || db.one("SELECT 1 FROM bot_task_reads WHERE task_key=?", key)) {
             context.folders = (context.folders ?? [{ path: context.workspace }])
               .map(({ path }) => ({ path, writable: false }));
           }
@@ -488,7 +490,10 @@ export class Service {
           db.run("INSERT INTO bot_blocks VALUES(?)",run.id);
           return {run,context,blocked:error.message};
         }
-        if(run.provider==="codex"){
+        if (review) {
+          context.teamStep = "report";
+          context.tools = {batchRead:false,checks:false,claudeFiles:false,claudeSearch:false};
+        } else if(run.provider==="codex"){
           context.extensions=grantedTools(db,goal.id,()=>!this.closed);
           const test=requiredTest(db,key,db.runWorkspace(run.id));
           if(test && !checksAllowed(db,goal.id,test.desktop)){

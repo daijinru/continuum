@@ -78,11 +78,12 @@ export function updateConversation(db: Store, bot: string, body: unknown) {
   if (
     action !== "restore" &&
     db.one(
-      `SELECT 1 FROM bot_conversation_goals c WHERE c.conversation_id=? AND (
+      `SELECT 1 FROM private_reviews v JOIN user_messages m ON m.id=v.message WHERE v.thread=? AND m.status IN ('reviewing','needs_input')
+    UNION ALL SELECT 1 FROM bot_conversation_goals c WHERE c.conversation_id=? AND (
     EXISTS(SELECT 1 FROM agent_runs r WHERE r.goal_id=c.goal_id AND r.finished IS NULL) OR
     EXISTS(SELECT 1 FROM user_messages u WHERE u.goal_id=c.goal_id AND u.status IN ('queued','dispatching'))
   )`,
-      id,
+      id,id,
     )
   )
     throw new Problem(

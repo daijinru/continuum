@@ -339,6 +339,12 @@ label.bot-auto { display: flex; align-items: center; justify-content: space-betw
 :is(.task-record,.routines) label, :is(.task-record,.routines) textarea { display: block; width: 100%; margin-block: 6px; }
 :is(.task-record,.routines) fieldset { min-width: 0; }
 :is(.task-record,.routines) small { display: block; margin-top: 6px; }
+.review-progress { margin: 10px 0; padding: 6px 12px; border-left: 2px solid var(--line); }
+.review-progress > div { padding-block: 4px; }
+.review-progress small { color: var(--muted); }
+.review-answer label, .review-answer textarea, .review-answer small { display:block; width:100%; margin-block:8px; }
+.review-answer fieldset { min-width: 0; }
+.review-answer form { margin-bottom: 6px; }
 .bot-history .bot-turn { padding-inline: var(--gutter); }
 
 .bot-archived { padding: 16px var(--gutter); display: flex; align-items: center; justify-content: center; gap: 12px; }

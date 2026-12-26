@@ -1,3 +1,4 @@
+import { ReviewDialog, ReviewProgress } from "./PrivateReview.tsx";
 import { ChatDetails } from "./ChatDetails.tsx";
 import { defaultAccess } from "../../../packages/contracts/src/bots.ts";
 import { BotConnectors } from "./BotConnectors.tsx";
@@ -496,6 +497,7 @@ export function BotChat({
   }, [revision, refresh]);
   const [editing, set] = useState(false);
   const [draft, setDraft] = useState("");
+  const [reviewing, setReviewing] = useState(false);
   const current = bot?.conversation;
   const chatId = current?.id;
   useEffect(() => {
@@ -511,7 +513,7 @@ export function BotChat({
   const pending = useRef({ key: crypto.randomUUID(), text: "" });
   const composer = useRef<HTMLTextAreaElement>(null);
   const last = rows.at(-1);
-  const queued = rows.some((row) => ["queued", "dispatching"].includes(row.status));
+  const queued = rows.some((row) => ["queued", "dispatching", "reviewing"].includes(row.status));
   // A queued turn may fail before it creates a run or a live event.
   useEffect(() => {
     if (!queued) return;
@@ -643,8 +645,9 @@ export function BotChat({
                   {m.reply && <MessageActions route={messageRoute} row={m} part="reply" text={m.reply} />}
                   {m.run && <a href={"#run/" + m.run}>{msg("Run details")}</a>}
                 </div>
+                {m.review && <ReviewProgress bot={bot} turn={m}/>}
                 {m.reply && <ChatReply scope="bot" turn={m}><Markdown text={m.reply} /></ChatReply>}
-                {m.status === "queued" && !m.run ? (
+                {m.review ? null : m.status === "queued" && !m.run ? (
                   <div className="row">
                     <small>{msg("Queued · will run in order as a separate turn")}</small>
                     <Action run={() => api("/bots/" + id + "/messages/withdraw", {
@@ -716,6 +719,9 @@ export function BotChat({
                   ? msg("{0} working folders", bot.folders.length)
                   : msg("Separate folder")}
               </span>
+              <button type="button" onClick={()=>setReviewing(true)} aria-label={msg("Request a review")} title={msg("Request a review")}>
+                <UsersRound size={16}/>
+              </button>
               <small>{shortcut.hint}</small>
               <button
                 className="primary"
@@ -729,6 +735,7 @@ export function BotChat({
           </div>
         </Form>
       )}
+      {reviewing && <ReviewDialog key={chatId} bot={bot} close={()=>setReviewing(false)}/>}
       {editing && <Editor bot={bot} close={() => set(false)} />}
     </section>
     <ChatDetails scope="bot" rows={rows} list={list} bot={bot} id={bot.conversation.id} edit={()=>set(true)} reveal={target.reveal}/></>

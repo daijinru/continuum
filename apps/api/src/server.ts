@@ -54,6 +54,7 @@ import { modelCatalog, selectModel } from "../../../packages/codex-adapter/src/m
 import { teamDetails, pendingPlan, continueTeam } from "./bot-tasks.ts";
 import { mainBot, mainBotView, saveMainBot, updateSettings } from "./main-bot.ts";
 import { conversations,newConversation,updateConversation } from "./bot-conversations.ts";
+import { requestReview, answerReview, stopReview } from "./private-reviews.ts";
 import { listRoutines, changeRoutine } from "./routines.ts";
 import { readBrief, saveBrief } from "./task-briefs.ts";
 import { groups,groupDetail,saveGroup,newThread,groupPage,sendGroup } from "./bot-groups.ts";
@@ -201,6 +202,9 @@ export async function createServer(
     since: q.since === undefined ? undefined : offset({offset:q.since}),
   }));
   route("PATCH","/bots/:id", ({id,body}) => db.tx(()=>saveBot(db,body,id)));
+  post("/bots/:id/reviews", ({id,body}) => requestReview(s,id,body));
+  post("/bots/:id/reviews/stop", ({id,body}) => stopReview(db,id,body));
+  post("/bots/:id/reviews/answer", ({id,body}) => answerReview(db,id,body));
   post("/bots/:id/messages/withdraw", ({id,body}) => withdrawMessage(db,id,body));
   post("/bots/:id/messages", ({id,body}) => messageBot(s,id,body));
   get("/session", () => ({ token }));

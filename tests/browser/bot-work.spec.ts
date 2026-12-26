@@ -1,6 +1,56 @@
 import { expect } from "@playwright/test";
 import { test } from "./chat-fixture.ts";
 
+test("a private reviewer asks in place, resumes and leaves only the owner delivery", async ({
+  chats,
+  page,
+}, info) => {
+  const { server, url, editor } = chats;
+  const calls: string[] = [];
+  server.s.adapters.codex.start = async (c) => {
+    calls.push(c.instruction);
+    c.reference(c.thread || c.id, c.id);
+    c.emit({ key: "start", type: "run.started", title: "start" });
+    c.emit({
+      key: "reply",
+      type: "agent.message",
+      title: ["初步检查", "审查已完成", "最终报告已核对"][calls.length - 1],
+      data: calls.length === 1 ? { followup: "统计截止到哪一天？" } : {},
+    });
+    c.emit({ key: "done", type: "run.completed", title: "done" });
+  };
+  await page.goto(url + "/#bots/" + editor);
+  const draft = page.getByRole("textbox", { name: "发消息给 编辑" });
+  await draft.fill("保留我的私聊草稿");
+  await page.getByRole("button", { name: "协作审查" }).click();
+  await page.getByRole("checkbox", { name: /审查/ }).check();
+  const shared = page.getByLabel("要共享的材料与审查要求");
+  await expect(shared).toHaveValue("");
+  await shared.fill("周报草稿共 3 项，请检查数字。");
+  await page.getByRole("button", { name: "分享并开始审查" }).click();
+  const progress = page.getByRole("region", { name: "审查进度" });
+  await expect(progress).toContainText("编辑 · 负责人");
+  await server.worker.tick();
+  await server.worker.tick();
+  await expect(page.getByText("等待你补充")).toBeVisible();
+  const answer = page.getByLabel("统计截止到哪一天？");
+  await answer.fill("到周五");
+  await page.screenshot({ path: info.outputPath("private-review.png") });
+  await page.getByRole("button", { name: "补充并继续" }).click();
+  await expect(answer).toHaveCount(0);
+  await server.worker.tick();
+  await server.worker.tick();
+  await server.worker.tick();
+  await expect(page.getByText("最终报告已核对")).toHaveCount(1);
+  await expect(draft).toHaveValue("保留我的私聊草稿");
+  expect(calls).toHaveLength(3);
+  expect(calls[1]).toContain("到周五");
+  expect(calls[2]).toContain("审查已完成");
+  expect(calls.join("")).not.toContain("保留我的私聊草稿");
+  await page.reload();
+  await expect(page.getByText("最终报告已核对")).toHaveCount(1);
+});
+
 test("a routine can be scheduled, edited, tested and paused in its own private topic", async ({
   chats,
   page,

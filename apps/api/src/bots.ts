@@ -1,5 +1,6 @@
 import { capabilityView,saveCapabilities } from "./bot-capabilities.ts";
 import { conversation, newConversation } from "./bot-conversations.ts";
+import { reviewSteps } from "./private-reviews.ts";
 import { participation, saveParticipation } from "./participation.ts";
 import { botUsage, saveLimits } from "./bot-budget.ts";
 import { botFolders, saveFolders } from "./bot-folders.ts";
@@ -188,6 +189,7 @@ export function saveBot(db: Store, body: unknown, id?: string) {
 
 // Keep search and history on the same visible reply for each direct turn.
 export const directReply = `coalesce(
+  (SELECT b.body FROM private_reviews v JOIN bot_group_receipts b ON b.origin='plan:'||v.root WHERE v.message=u.id),
   (SELECT reason FROM bot_folder_errors WHERE message_id=u.id),
   (SELECT title FROM raw_events e WHERE e.run_id=r.id AND
     (e.type IN ('run.failed','run.interrupted','system.disconnected') OR
@@ -209,7 +211,7 @@ export function botDetail(
   const selected = conversation(db, id, conversationId);
   const delta = since !== undefined;
   const page = db.all(
-    `SELECT h.seq,h.version,u.id,u.content,u.created,(SELECT source FROM routine_runs WHERE message=u.id) routine,g.provider,r.id run,coalesce(r.status,u.status) status,
+    `SELECT h.seq,h.version,u.id,u.content,u.created,u.scope,u.goal_id,(SELECT source FROM routine_runs WHERE message=u.id) routine,g.provider,r.id run,coalesce(r.status,u.status) status,
     pending.id unreadId,pending.manual manualUnread,
     ${directReply} reply
     FROM bot_chat_rows h JOIN user_messages u ON u.id=h.message_id JOIN goals g ON g.id=u.goal_id
@@ -248,7 +250,10 @@ export function botDetail(
     avatar: db.one("SELECT avatar FROM bot_avatars WHERE bot_id=?", id)?.avatar,
     automatic: !!db.one("SELECT 1 FROM routing_bots WHERE bot_id=?", id),
     conversation: selected,
-    messages: page.map(({ version: _version, manualUnread, ...row }) => ({ ...row, manualUnread: !!manualUnread })),
+    messages: page.map(({ version: _version, manualUnread, scope, goal_id, ...row }) => ({
+      ...row, manualUnread: !!manualUnread,
+      ...(scope==="review" && {review:reviewSteps(db,goal_id,row.status)}),
+    })),
     more,
     version,
   };
