@@ -365,6 +365,7 @@ export class ClaudeAdapter implements AgentAdapter {
     let overBudget = false;
     let warned = false;
     const seen = new Set<string>();
+    const reportedTools = new Set<string>();
     let preview: TokenCounts = { input: 0, output: 0, total: 0, cachedInput: 0 };
     child.on("error", (e: NodeJS.ErrnoException) => {
       missing = e.code === "ENOENT";
@@ -405,7 +406,7 @@ export class ClaudeAdapter implements AgentAdapter {
       }
       // Accept only a deliberately published, single-line checkpoint. Ignore drafts and private blocks.
       if (working && event.type === "assistant" && Array.isArray(event.message?.content)) {
-        const tool = event.message.content.find((part: { type?: string } | null) => part?.type === "tool_use");
+        const tools = event.message.content.filter((part: { type?: string } | null) => part?.type === "tool_use");
         const messageId = event.message.id;
         if (c.teamStep && typeof messageId === "string" && messageId) {
           for (const part of event.message.content) {
@@ -434,18 +435,29 @@ export class ClaudeAdapter implements AgentAdapter {
             };
           }
         }
-        if (!duplicate && (tool || (messageId && usage))) c.emit({
-          key: "activity:" + ++activity, type: "team.activity",
-          title: !tool ? "正在整理结果"
-            : ["Read", "Glob", "Grep"].includes(tool.name) ? "正在查阅项目文件" : "正在使用工具",
+        // A text block can carry usage before any tool blocks arrive. Dedup
+        // tools independently. Keep identifiers and arguments out of events.
+        const progress = (title: string) => c.emit({
+          key: "activity:" + ++activity, type: "team.activity", title,
           ...(seen.size && { data: { ...preview } }),
         });
+        if (!tools.length && !duplicate && messageId && usage) progress("正在整理结果");
+        for (const [index, tool] of tools.entries()) {
+          const key = typeof tool.id === "string" && tool.id
+            ? "call:" + tool.id
+            : messageId ? JSON.stringify([messageId, tool.name, index]) : undefined;
+          if (key && reportedTools.has(key)) continue;
+          if (key) reportedTools.add(key);
+          progress(tool.name === "Write" ? "正在写入项目文件"
+            : tool.name === "Edit" ? "正在修改项目文件"
+            : ["Read", "Glob", "Grep"].includes(tool.name) ? "正在查阅项目文件" : "正在使用工具");
+        }
         // Allow a final answer to land. Stop only when another tool cycle starts.
         if (c.runBudget && preview.total >= c.runBudget * 0.75 && !warned) {
           warned = true;
           c.emit({key:"budget-warning",type:"team.activity",title:"本轮已使用至少 75% 的预算",data:{...preview}});
         }
-        if (tool && budget && preview.total >= budget) {
+        if (tools.length && budget && preview.total >= budget) {
           overBudget = true;
           void this.interrupt(c.id);
         }

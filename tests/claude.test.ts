@@ -180,7 +180,12 @@ if(input.includes("writer")) {
     {type:"text",text:"internal draft"},{type:"tool_use",name:"Read",input:{path:"private path"}}]}};
   send(event);
   send(event);
-  send({...event,message:{...event.message,id:"second"}});
+  send({...event,message:{...event.message,id:"second",content:[{type:"text",text:"internal draft"}]}});
+  const read={type:"tool_use",id:"call-r",name:"Read",input:{file_path:"private path"}};
+  const write={type:"tool_use",id:"call-w",name:"Write",input:{file_path:"private path",content:"private body"}};
+  const edit={type:"tool_use",id:"call-e",name:"Edit",input:{file_path:"private path"}};
+  for (const content of [[read], [read], [write,edit], [edit,write]])
+    send({...event,message:{...event.message,id:"second",content}});
 }
 if(input.includes("denied-by-service")) {
   send({type:"system",subtype:"api_retry",session_id,error_status:401,error:"authentication_failed"});
@@ -605,10 +610,12 @@ test("Claude gets no file tools on a dedicated team synthesis step", async t => 
     assert.deepEqual([call.input_tokens, call.output_tokens, call.cached_input, call.total], [10, 4, 3, 14]);
   }
   const activities = db.all("SELECT title,payload FROM raw_events WHERE type='team.activity'");
-  assert.deepEqual(activities.map(row => row.title), ["正在查阅项目文件", "正在查阅项目文件"]);
-  assert.deepEqual(activities.map(row => JSON.parse(row.payload).total), [14,28]);
+  assert.deepEqual(activities.map(row => row.title), [
+    "正在查阅项目文件", "正在整理结果", "正在查阅项目文件", "正在写入项目文件", "正在修改项目文件",
+  ]);
+  assert.deepEqual(activities.map(row => JSON.parse(row.payload).total), [14,28,28,28,28]);
   assert.equal(db.must("SELECT sum(total) n FROM token_usage").n, 28);
-  assert.doesNotMatch(JSON.stringify(activities), /private path|internal draft/);
+  assert.doesNotMatch(JSON.stringify(activities), /private path|internal draft|private body|call-w/);
 });
 
 test("a live Claude threshold stops further work, preserves provisional usage and blocks dependent delivery",async t=>{
