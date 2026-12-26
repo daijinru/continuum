@@ -638,23 +638,25 @@ export function BotChat({
           itemContent={(_, m) => (
             <div data-message-id={m.id} tabIndex={-1} ref={el => target.focus(el, m.seq)}>
               <article className="bot-turn">
-                <div className="bot-user" tabIndex={-1}>
+                {!m.notice && <div className="bot-user" tabIndex={-1}>
                   <small>
                     {m.routine === "schedule" ? msg("Scheduled run") : m.routine === "test" ? msg("Test run") : msg("You")} · {dt(m.created)}{" "}
                     <MessageActions route={messageRoute} row={m} part="question" text={m.content} />
                   </small>
                   <p className="bot-request"><RequestText text={m.content} /></p>
                   <LearnedMark bot={bot} message={m.id}/>
-                </div>
+                </div>}
                 <div className="bot-reply-head" tabIndex={-1}>
                   <span aria-hidden="true">{bot.avatar}</span>
                   <strong>{bot.name}</strong>
-                  <small>{provider(m.provider)}</small>
+                  <small>{m.notice ? msg("Proactive update") + " · " + dt(m.created) : provider(m.provider)}</small>
                   {m.reply && <MessageActions route={messageRoute} row={m} part="reply" text={m.reply} />}
                   {m.run && <a href={"#run/" + m.run}>{msg("Run details")}</a>}
                 </div>
                 {m.review && <ReviewProgress bot={bot} turn={m}/>}
-                {m.reply && <ChatReply scope="bot" turn={m}><Markdown text={m.reply} /></ChatReply>}
+                {m.reply && <ChatReply scope="bot" turn={m}>{m.notice?<p className="update-text">{m.reply}</p>:<Markdown text={m.reply} />}</ChatReply>}
+                {m.notice && !current?.archived && last?.id===m.id && bot.updates?.current?.thread===chatId &&
+                  <button disabled={!!draft} onClick={()=>{write(msg("Please check the impact of this change."));composer.current?.focus();}}>{msg("Draft follow-up")}</button>}
                 {m.review ? null : m.status === "steering" ? (
                   <small>{msg("Checking whether the current turn received this…")}</small>
                 ) : m.status === "steered" ? (

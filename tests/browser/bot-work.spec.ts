@@ -1,5 +1,54 @@
 import { expect } from "@playwright/test";
+import {writeFileSync} from "node:fs";
+import {join} from "node:path";
+import {saveBot} from "../../apps/api/src/bots.ts";
+import {checkUpdates} from "../../apps/api/src/bot-updates.ts";
 import { test } from "./chat-fixture.ts";
+
+test("proactive update starts a private conversation without sending on behalf of the user", async ({
+  chats,
+  page,
+}, info) => {
+  const { server, url } = chats;
+  const root = server.db.home;
+  const bot = saveBot(server.db, {
+    name: "项目助手",
+    role: "跟进项目",
+    provider: "codex",
+    folders: [{ path: root, writable: false }],
+  });
+  const file = join(root, "progress.txt");
+  writeFileSync(file, "first");
+  await page.goto(url + "/#bots/" + bot);
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const open = async () => {
+    await button("会话详情").click();
+    await button("Bot 设置").click();
+    await page.locator(".project-updates summary").click();
+  };
+  await open();
+  await page.getByLabel("关注的项目").selectOption({ index: 1 });
+  await page.getByLabel("项目内的文件相对路径").fill("progress.txt");
+  await page.getByLabel("开始小时").fill("0");
+  await page.getByLabel("结束小时").fill("0");
+  await button("开启主动提醒").click();
+  await expect(button("停止主动提醒")).toBeVisible();
+  await button("关闭").click();
+  writeFileSync(file, "updated without exposing content");
+  await checkUpdates(server.s);
+  await expect(page.getByText(/需要我帮你核对影响范围/)).toBeVisible();
+  await expect(page.locator(".bot-user")).toHaveCount(0);
+  await button("起草跟进要求").click();
+  await expect(
+    page.getByRole("textbox", { name: "发消息给 项目助手" }),
+  ).toHaveValue("请帮我核对这次变化的影响范围。");
+  await page.screenshot({ path: info.outputPath("proactive-update.png") });
+  expect(server.db.all("SELECT * FROM agent_runs")).toHaveLength(0);
+  await open();
+  await button("停止主动提醒").click();
+  await expect(button("开启主动提醒")).toBeVisible();
+});
 
 test("project knowledge shows its source and can be corrected and forgotten", async ({
   chats,

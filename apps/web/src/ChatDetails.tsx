@@ -21,6 +21,7 @@ import {
 import type { VirtuosoHandle } from "react-virtuoso";
 import type { Bot, BotDetail } from "../../../packages/contracts/src/bots.ts";
 import type { BotSchedule } from "../../../packages/contracts/src/outputs.ts";
+import { ProjectUpdates } from "./ProjectUpdates.tsx";
 import { BotStudy } from "./BotStudy.tsx";
 import { BotLearning } from "./BotLearning.tsx";
 import { Routines } from "./Routines.tsx";
@@ -336,6 +337,7 @@ function Controls({ bot, members, edit }: Props) {
       </button>
       <BotLearning bot={bot} />
       <BotStudy bot={bot} />
+      <ProjectUpdates bot={bot} />
       {!bot.conversation.archived && <Routines key={bot.conversation.id} bot={bot}/>}
       <BotSchedules botId={bot.id} />
     </>

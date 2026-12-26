@@ -1,4 +1,13 @@
 export const chinese = {
+  "Update settings changed. Reopen this conversation.": "提醒设置已改变，请重新打开会话。",
+  "Check the connected source, Git project or relative file path.": "请检查连接器授权、Git 项目或文件相对路径。",
+  "New issue {0}": "新建了 Issue {0}",
+  "Label added to {0}": "{0} 新增了标签",
+  "{0} events, latest change is {1}": "有 {0} 条动态，最近一条是「{1}」",
+  "File changed in {0} · {1}": "{0} 的文件有变化 · {1}",
+  "{0} moved from {1} to {2}": "{0} 的当前提交从 {1} 变成了 {2}",
+  "Would you like me to check what this affects?": "需要我帮你核对影响范围吗？",
+  "Project updates": "项目动态",
   "Remove sensitive or unsupported text before saving.": "请移除敏感信息、链接或多行内容后再保存。",
   "Who should help and what should they check? Use @ to choose a member.": "想让谁帮忙，具体看哪部分？请用 @ 选择成员。",
   "Preferences changed. Reopen Bot settings.": "偏好已更新，请重新打开 Bot 设置。",

@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import {execFileSync} from "node:child_process";
+import {writeFileSync} from "node:fs";
+import {checkUpdates} from "../apps/api/src/bot-updates.ts";
+import {acceptEvents} from "../apps/api/src/connectors/intake.ts";
 import test, { type TestContext } from "node:test";
 import {nextRoutine} from "../apps/api/src/routines.ts";
 import { execMeter } from "../apps/api/src/usage.ts";
@@ -1821,6 +1825,184 @@ test("private routines publish changes and failures once, persist quiet history,
   await tick();
   assert.equal(f.runs.length, 4);
   assert.equal(f.api.db.all("SELECT * FROM main_messages").length, 0);
+});
+
+test("proactive updates group new connector events into private, unread, non-executing messages with durable limits", async (t) => {
+  const f = await fixture(t),
+    connection = uid();
+  f.api.db.run(
+    "INSERT INTO connector_connections(id,provider,source,identity,state,cursor,next_check) VALUES(?,'github','org/code','fixture','ready','','later')",
+    connection,
+  );
+  const bot = await f.request("/bots", {
+    ...profile,
+    connectors: [{ id: connection, recent: true }],
+  });
+  const path = "/bots/" + bot,
+    other = await f.request(path + "/conversations", {}),
+    url = path + "/updates";
+  const settings = {
+    connection,
+    workspace: null,
+    file: "",
+    quietStart: 22,
+    quietEnd: 8,
+    daily: 2,
+  };
+  const save = { thread: bot, version: null, settings };
+  const base = new Date();
+  base.setDate(base.getDate() + 1);
+  base.setHours(5, 0, 0, 0);
+  const check = async (hour: number, minute = 0) => {
+    const date = new Date(base);
+    date.setHours(hour, minute);
+    await checkUpdates(f.api.s, date);
+  };
+  const event = (n: number, occurred = base.toISOString()) =>
+    acceptEvents(f.api.s, connection, [
+      {
+        id: "opened-" + n,
+        type: n % 2 ? "issue.created" : "issue.labeled",
+        filter: "x",
+        resource: "org/code#" + n,
+        url: "https://example.invalid/" + n,
+        occurred,
+        material: "PRIVATE_BODY_DO_NOT_SEND",
+      },
+    ]);
+  const read = async (thread = bot) =>
+    f.request(path + "?conversationId=" + thread);
+  event(1);
+  await f.request(url, save);
+  await f.request(url, save, undefined, 409);
+  await check(8);
+  assert.equal((await read()).messages.length, 0);
+  event(2, "2020-01-01T00:00:00Z");
+  event(3);
+  event(3);
+  event(4);
+  await check(6);
+  assert.equal((await read()).messages.length, 0);
+  await Promise.all([check(9), check(9)]);
+  const first = await read();
+  assert.equal(first.messages.length, 1);
+  const notice = first.messages[0];
+  assert.equal(notice.notice, true);
+  assert.equal(notice.content, "");
+  assert.ok(notice.unreadId);
+  assert.match(notice.reply, /2 条动态/);
+  assert.match(notice.reply, /org\/code#4/);
+  assert.doesNotMatch(notice.reply, /PRIVATE_BODY|org\/code#1/);
+  assert.equal((await read(other)).messages.length, 0);
+  assert.equal(f.runs.length, 0);
+  assert.equal(f.api.db.all("SELECT * FROM agent_runs").length, 0);
+  await f.restart();
+  await check(10);
+  assert.equal((await read()).messages.length, 1);
+  event(5);
+  await check(9, 15);
+  assert.equal((await read()).messages.length, 1);
+  await check(10);
+  assert.equal((await read()).messages.length, 2);
+  event(6);
+  await check(11);
+  assert.equal((await read()).messages.length, 2);
+  await f.request(path + "/messages", {
+    conversationId: bot,
+    key: uid(),
+    text: "帮忙核对一下",
+  });
+  await f.api.worker.tick();
+  assert.match(f.runs[0].instruction, /org\/code#5/);
+  finish(f.runs[0]);
+  f.api.db.run(
+    "UPDATE connector_connections SET state='disconnected' WHERE id=?",
+    connection,
+  );
+  assert.equal((await read()).updates.current, null);
+  f.api.db.run(
+    "UPDATE connector_connections SET state='ready' WHERE id=?",
+    connection,
+  );
+  await f.request(url, save, undefined, 422);
+});
+
+test("proactive project watches use a Git baseline or safe file metadata and stop on archive", async (t) => {
+  const f = await fixture(t),
+    root = realpathSync(mkdtempSync(join(f.api.db.home, "repo-")));
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-C", root, ...args], { stdio: "pipe" });
+  const commit = () =>
+    git(
+      "-c",
+      "user.name=Fixture",
+      "-c",
+      "user.email=local@example.invalid",
+      "commit",
+      "--allow-empty",
+      "-qm",
+      uid(),
+    );
+  git("init", "-q");
+  commit();
+  const bot = await f.request("/bots", {
+    ...profile,
+    folders: [{ path: root, writable: false }],
+  });
+  const path = "/bots/" + bot,
+    url = path + "/updates",
+    view = () => f.request(path);
+  const workspace = (await view()).updates.projects[0].id;
+  const save = async (file: string, expected = 200) =>
+    f.request(
+      url,
+      {
+        thread: bot,
+        version: (await view()).updates.current?.version ?? null,
+        settings: {
+          connection: null,
+          workspace,
+          file,
+          daily: 5,
+          quietStart: 0,
+          quietEnd: 0,
+        },
+      },
+      undefined,
+      expected,
+    );
+  const when = new Date();
+  await save("");
+  await checkUpdates(f.api.s, when);
+  assert.equal((await view()).messages.length, 0);
+  commit();
+  await checkUpdates(f.api.s, when);
+  const first = await view();
+  assert.equal(first.messages.length, 1);
+  assert.match(first.messages[0].reply, /当前提交/);
+  await f.restart();
+  await checkUpdates(f.api.s, new Date(+when + 3600000));
+  assert.equal((await view()).messages.length, 1);
+  writeFileSync(join(root, "status.md"), "file-private");
+  symlinkSync(join(root, "status.md"), join(root, "alias"));
+  await save("../escape", 422);
+  await save("alias", 422);
+  await save(".git/config", 422);
+  await save("status.md");
+  writeFileSync(join(root, "status.md"), "do not copy these contents");
+  await checkUpdates(f.api.s, new Date(+when + 7200000));
+  const latest = (await view()).messages.at(-1);
+  assert.match(latest.reply, /status\.md/);
+  assert.doesNotMatch(latest.reply, /do not copy/);
+  await f.request(
+    path + "/conversations",
+    { id: bot, action: "archive" },
+    "PATCH",
+  );
+  assert.equal(
+    f.api.db.one("SELECT 1 FROM bot_watches WHERE bot_id=?", bot),
+    undefined,
+  );
 });
 
 test("project insights synthesize grounded facts and repeated habits across one project, with durable controls", async (t) => {

@@ -2,6 +2,57 @@ import { z } from "zod";
 import { redact } from "../../../packages/agent-core/src/index.ts";
 import { type Store, now, uid, Problem } from "./db.ts";
 import { say } from "./language.ts";
+import type { Service } from "./service.ts";
+import { botFolders } from "./bot-folders.ts";
+
+// Called inside the enclosing send or notification transaction.
+export function privateGoal(
+  s: Service,
+  id: string,
+  thread: string,
+  key: string,
+) {
+  const { db } = s;
+  const bot = db.must("SELECT * FROM custom_bots WHERE id=?", id);
+  db.must(
+    "SELECT id FROM bot_conversations WHERE id=? AND bot_id=? AND state='active'",
+    thread,
+    id,
+  );
+  for (const folder of botFolders(db, id)) db.allowed(folder.id);
+  const chat = db.one(
+    "SELECT goal_id FROM bot_conversation_goals WHERE conversation_id=? AND revision=?",
+    thread,
+    bot.revision,
+  );
+  const goal =
+    chat?.goal_id ??
+    s.createCommission(
+      "Bot · " + bot.name,
+      key,
+      undefined,
+      false,
+      undefined,
+      undefined,
+      bot,
+    ).id;
+  if (!chat) {
+    // Legacy bot_goals requires a unique non-null number per private goal.
+    // The actual environment revision is scoped to the conversation.
+    db.run(
+      "UPDATE bot_goals SET chat_revision=(SELECT coalesce(max(chat_revision),0)+1 FROM bot_goals WHERE bot_id=?) WHERE goal_id=?",
+      id,
+      goal,
+    );
+    db.run(
+      "INSERT INTO bot_conversation_goals(goal_id,conversation_id,revision) VALUES(?,?,?)",
+      goal,
+      thread,
+      bot.revision,
+    );
+  }
+  return goal;
+}
 
 const fields = "id,title,updated,tokens,state='archived' archived";
 const order = "ORDER BY state,updated DESC,rowid DESC";

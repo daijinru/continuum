@@ -1,4 +1,5 @@
 import { checkPrivateFolders, teamFolderBusy } from "../../api/src/bot-folders.ts";
+import { checkUpdates } from "../../api/src/bot-updates.ts";
 import { processStudy } from "../../api/src/bot-study.ts";
 import { deriveInsights } from "../../api/src/main-model.ts";
 import { processRoutines } from "../../api/src/routines.ts";
@@ -19,6 +20,8 @@ export class Worker {
   lastTick: string | null = null;
   error: string | null = null;
   nextReconcile = 0;
+  nextUpdate = 0;
+  checking?: Promise<void>;
   constructor(service: Service) {
     this.service = service;
   }
@@ -34,6 +37,7 @@ export class Worker {
     clearInterval(this.timer);
     await this.active;
     await this.studying;
+    await this.checking;
   }
   async tick() {
     if (this.busy) return;
@@ -82,6 +86,12 @@ export class Worker {
       await s.applyApprovalGrants();
       checkPrivateFolders(db);
       processRoutines(s,stamp);
+      if (Date.now() >= this.nextUpdate && !this.checking) {
+        this.nextUpdate = Date.now()+60000;
+        this.checking = checkUpdates(s)
+          .catch(()=>{this.error="检查项目动态失败";})
+          .finally(()=>{this.checking=undefined;});
+      }
       advancePlans(db);
       // Slow model calls must not hold up normal dispatch or approval expiry.
       if (!this.studying && db.one("SELECT 1 FROM study_inputs WHERE pending=1 LIMIT 1"))

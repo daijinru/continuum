@@ -157,6 +157,7 @@ export class Store {
       "082_bot_learning.sql",
       "083_context_volunteers.sql",
       "084_bot_study.sql",
+      "085_bot_watches.sql",
     ].entries()) {
       const version = index + 1;
       const migrated =

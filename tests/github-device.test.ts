@@ -124,6 +124,14 @@ test("an authorized repository can be watched after reopening an early version-3
     subscription = crypto.randomUUID();
   const project = previous.workspace(home, "Fixture").id;
   previous.db.exec(`
+    -- v37 predates watches. Rebuild their foreign key against the upgraded connections table.
+    DROP TRIGGER stop_archived_watch;
+    DROP TRIGGER stop_changed_watch;
+    DROP TRIGGER stop_workspace_watch;
+    DROP TRIGGER stop_connection_watch;
+    DROP TRIGGER stop_permission_watch;
+    DROP TRIGGER stop_first_watch;
+    DROP TABLE bot_watches;
     DROP TABLE connector_decisions;
     DROP TABLE connector_events;
     DROP TABLE connector_subscriptions;
@@ -189,6 +197,7 @@ test("an authorized repository can be watched after reopening an early version-3
     assert.equal(server.connectors.connection(connection).has_secret, 1);
     assert.equal(server.connectors.connection(connection).state, "ready");
     assert.equal(server.db.must("SELECT id FROM connector_subscriptions").id, subscription);
+    assert.ok(server.db.all("PRAGMA foreign_key_list(bot_watches)").some(row => row.table === "connector_connections"));
     assert.deepEqual(
       server.db
         .all("SELECT expected_filter FROM connector_decisions ORDER BY revision")
