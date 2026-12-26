@@ -60,7 +60,7 @@ SQLite 由本机 API 单实例持有写连接。改执行链路时，核对同�
 
 [任务附件](../apps/api/src/assignment-documents.ts)的正文直接放入执行指令。附件名只标明来源，不能据此查找本机同名文件。组队时，规划模型只接收任务说明与候选成员。实际交付的文件仍需打开核验。见[执行指令与恢复测试](../tests/bots.test.ts)。
 
-[表格图表](../apps/web/src/TableChart.tsx)接收筛选后的全部记录，与 Excel 共用十进制数值检查。窄屏预览将数值移到条形上方，PNG 始终使用完整宽度，下载前再次核对回执。[浏览器测试](../tests/browser/office-export.spec.ts)读取下载后的图像，验证正负方向、零值及窄屏筛选。
+[表格图表](../apps/web/src/TableChart.tsx)接收筛选后的全部记录，与 Excel 共用十进制数值检查。窄屏预览将数值移到条形上方，PNG 始终使用完整宽度。下载和加入草稿前均再次核对回执。[输入框](../apps/web/src/Conversation.tsx)沿用粘贴图片的限制并清除旧的收图确认，不会自动发送。[浏览器测试](../tests/browser/office-export.spec.ts)读取下载后的图像，验证正负方向、零值及窄屏筛选。
 
 [查看表格](../apps/web/src/TableReview.tsx)在本地分页，最多 128 列、32,000 个单元格。再次核验回执后，将[按原分隔符编码的行](../packages/contracts/src/table-data.ts)交给现有草稿逻辑检查大小及脱敏。[浏览器测试](../tests/browser/office-export.spec.ts)覆盖跨页筛选、窄屏及原件变更。
 

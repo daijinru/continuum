@@ -53,6 +53,7 @@ export const chinese = {
   "Label column": "标签列",
   "Value column": "数值列",
   "Unit (optional)": "单位（选填）",
+  "Add chart to draft": "把图表加入草稿",
   "Save chart as PNG": "保存图表为 PNG",
   "Select a column": "选择一列",
   "Choose two different named columns.": "请选择两个不同且有列名的列。",

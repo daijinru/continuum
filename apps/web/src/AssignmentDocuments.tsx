@@ -11,6 +11,9 @@ import {
 import { msg } from "./i18n.ts";
 
 export type DeliveredDocument = { name: string; read: () => Promise<Blob> };
+export const AddImagesToDraft = React.createContext<
+  ((files: File[]) => Promise<void>) | undefined
+>(undefined);
 export const AddToDraft = React.createContext<
   ((file: DeliveredDocument) => Promise<void>) | undefined
 >(undefined);

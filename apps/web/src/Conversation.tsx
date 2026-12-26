@@ -1,6 +1,6 @@
 import { imageRecipients } from "../../../packages/contracts/src/image-recipients.ts";
 import {useOfficePreview} from "./OfficePreview.tsx";
-import {AddToDraft,DocumentList,readDocuments,type DeliveredDocument} from "./AssignmentDocuments.tsx";
+import {AddImagesToDraft,AddToDraft,DocumentList,readDocuments,type DeliveredDocument} from "./AssignmentDocuments.tsx";
 import {documentTypes,validDocuments,type AssignmentDocument} from "../../../packages/contracts/src/assignment-documents.ts";
 import {Paperclip} from "lucide-react";
 import { useSendShortcut } from "./SendShortcut.tsx";
@@ -162,11 +162,16 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
     if (!files.length) return;
     e.preventDefault();
     if (pasteInFlight.current) return;
+    try { await addImages(files); }
+    catch (err) { setError((err as Error).message); }
+  }
+  async function addImages(files: File[]) {
+    if (pasteInFlight.current) throw Error(msg("Reading attachments…"));
     setError("");
-    if (files.some(file => !imageTypes.includes(file.type))) return setError(msg("Paste a PNG, JPEG, or WebP image."));
-    if (images.length + files.length > maxImages) return setError(msg("You can send up to four images per message."));
+    if (files.some(file => !imageTypes.includes(file.type))) throw Error(msg("Paste a PNG, JPEG, or WebP image."));
+    if (images.length + files.length > maxImages) throw Error(msg("You can send up to four images per message."));
     if ([...files, ...images].reduce((total, file) => total + file.size, 0) > maxImageBytes)
-      return setError(msg("Images in a message can total up to 8 MB."));
+      throw Error(msg("Images in a message can total up to 8 MB."));
     pasteInFlight.current = true;
     setUploading(true);
     try {
@@ -174,9 +179,8 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
         const { id } = await api("/conversation/images", file);
         return { id, size: file.size };
       }));
-      changeImages([...images, ...added]);
-    } catch (err) { setError((err as Error).message); }
-    finally { pasteInFlight.current = false; setUploading(false); }
+      if (editor.current) changeImages([...images, ...added]);
+    } finally { pasteInFlight.current = false; setUploading(false); }
   }
   const draftKey = useRef(crypto.randomUUID()),
     list = useRef<VirtuosoHandle>(null),
@@ -284,6 +288,7 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
     <>{office.dialog}<div className="conversation">
       <React.Suspense fallback={<div className="chat-stream" />}>
         <AddToDraft.Provider value={addDocuments}>
+        <AddImagesToDraft.Provider value={answering ? undefined : addImages}>
         <ChatHistory
           list={list}
           searchHit={searchHit}
@@ -297,6 +302,7 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
           replyTo={replyTo}
           resolved={resolved}
         />
+        </AddImagesToDraft.Provider>
         </AddToDraft.Provider>
       </React.Suspense>
       {live && <RunProgressList />}
