@@ -7,6 +7,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { GroupEditor } from "./GroupChat.tsx";
 import type { Group } from "../../../packages/contracts/src/groups.ts";
 import { BotConversations } from "./BotConversations.tsx";
+import { MessageBookmarks } from "./MessageBookmarks.tsx";
 import { ChatDrafts, draftKey, saveDraft } from "./ChatDrafts.tsx";
 import { BotActions, DailyLimits } from "./BotSettings.tsx";
 import {
@@ -392,6 +393,7 @@ export function BotNavigation({ current, main, close }: { current?: string; main
       <nav className="main-link">
         <a href="#chat" aria-current={main?"page":undefined}><MainIcon size={21}/>{msg("Main chat")}<Pin size={13}/></a>
       </nav>
+      <MessageBookmarks onSelect={() => { find(undefined); close(); }} />
       <ChatDrafts onSelect={() => { find(undefined); close(); }} />
       <div className="workspace-tag bot-label">
         <span>{msg("Recent chats")}</span>

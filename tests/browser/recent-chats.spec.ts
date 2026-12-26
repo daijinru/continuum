@@ -399,6 +399,159 @@ test("copy message as Markdown keeps a folded answer intact and separates questi
   await expect.poll(() => copies.at(-1)).toBe("**周三**备份");
 });
 
+test("bookmarks follow individual messages across chats, reloads and tabs without reading the saved replies", async ({
+  chats,
+  page,
+  context,
+}, info) => {
+  const { server, url, group, editor } = chats;
+  const main = crypto.randomUUID();
+  const insert = (id: string, text: string) =>
+    server.db.run(
+      "INSERT INTO main_messages(id,role,kind,body,created) VALUES(?,'assistant','answer',?,?)",
+      id,
+      text,
+      new Date().toISOString(),
+    );
+  insert(main, "验收模板在项目文档里。");
+  await page.goto(url + "/#chat");
+  const save = page.getByRole("button", { name: "收藏消息", exact: true });
+  const menu = page.getByRole("button", { name: /消息收藏/ });
+  await expect(menu).toHaveCount(0);
+  await save.press("Enter");
+  await expect(menu).toContainText("1");
+  const other = await context.newPage();
+  await other.goto(url + "/#chat");
+  await expect(other.getByRole("button", { name: "取消收藏" })).toBeVisible();
+  await page.bringToFront();
+  server.s.adapters.codex.start = async (c) => {
+    c.reference(c.id, c.id);
+    c.emit({ key: "start", type: "run.started", title: "start" });
+    c.emit({
+      key: "reply",
+      type: "agent.message",
+      title: "周五上午发给编辑。",
+    });
+    c.emit({ key: "done", type: "run.completed", title: "done" });
+  };
+  messageBot(server.s, editor, {
+    key: crypto.randomUUID(),
+    text: "什么时候交付？",
+  });
+  await server.worker.tick();
+  await page.goto(url + "/#bots/" + editor);
+  await expect(save).toHaveCount(2);
+  await save.first().click();
+  await save.click();
+  const thread = groupDetail(server.db, group).threads[0].id;
+  server.db.run(
+    "INSERT INTO bot_group_turns(id,thread_id,revision,content,created,answer) VALUES(?,?,1,?,?,?)",
+    crypto.randomUUID(),
+    thread,
+    "谁做复核？",
+    new Date().toISOString(),
+    "请审查和编辑共同复核。",
+  );
+  await page.goto(url + "/#groups/" + group + "/" + thread);
+  await page
+    .locator(".bot-reply-head")
+    .getByRole("button", { name: "收藏消息" })
+    .click();
+  await page.getByRole("button", { name: "标为未读" }).click();
+  await expect(page.getByRole("button", { name: "标为已读" })).toBeVisible();
+  await expect(other.getByRole("button", { name: /消息收藏/ })).toContainText(
+    "4",
+  );
+  const stored = await page.evaluate(() =>
+    localStorage.getItem("continuum.message-bookmarks"),
+  );
+  expect(stored?.split(",")).toHaveLength(4);
+  expect(stored).toMatch(/^[#a-z0-9/,\-]+$/);
+  for (let i = 0; i < 170; i++) insert(crypto.randomUUID(), "后续 " + i);
+  await page.setViewportSize({ width: 375, height: 760 });
+  await page.goto(url + "/#today");
+  await page.reload();
+  await page.getByRole("button", { name: "切换导航" }).click();
+  await menu.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "消息收藏" });
+  const saved = dialog.getByRole("link");
+  await expect(saved).toHaveCount(4);
+  await expect(saved).toHaveText([
+    /请审查和编辑共同复核/,
+    /周五上午发给编辑/,
+    /什么时候交付/,
+    /验收模板/,
+  ]);
+  await dialog.screenshot({ path: info.outputPath("message-bookmarks.png") });
+  expect(
+    server.db.all("SELECT * FROM unread_replies WHERE manual=1"),
+  ).toHaveLength(1);
+  await dialog
+    .locator(".saved-message")
+    .filter({ hasText: "什么时候交付" })
+    .getByRole("button", { name: "取消收藏" })
+    .click();
+  await expect(saved).toHaveCount(3);
+  await expect(other.getByRole("button", { name: /消息收藏/ })).toContainText(
+    "3",
+  );
+  await saved.last().press("Enter");
+  const original = page.locator('[data-message-id="' + main + '"]');
+  await expect(original).toBeFocused();
+  await expect(original).toBeInViewport();
+  await original.getByRole("button", { name: "取消收藏" }).click();
+  await expect(other.getByRole("button", { name: /消息收藏/ })).toContainText(
+    "2",
+  );
+  await other.close();
+});
+
+test("bookmarks load on demand, reject malformed destinations and allow removing a missing source", async ({
+  chats,
+  page,
+}) => {
+  const { url, server } = chats;
+  const links = Array.from(
+    { length: 9 },
+    (_, i) => "#chat/message/" + (i + 1) + "/" + crypto.randomUUID(),
+  );
+  const requests: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().endsWith("/conversation/preview"))
+      requests.push(r.postDataJSON().id);
+  });
+  await page.addInitScript(
+    (value) => localStorage.setItem("continuum.message-bookmarks", value),
+    [...links, "https://example.org", links[0]].join(","),
+  );
+  await page.goto(url + "/#chat");
+  const menu = page.getByRole("button", { name: /消息收藏/ });
+  await expect(menu).toContainText("9");
+  expect(requests).toHaveLength(0);
+  await menu.click();
+  const modal = page.getByRole("dialog", { name: "消息收藏" });
+  await expect(modal.getByText("这条消息已不可用。")).toHaveCount(8);
+  expect(requests).toHaveLength(8);
+  await modal.getByRole("button", { name: "显示更多收藏" }).click();
+  await expect(modal.getByText("这条消息已不可用。")).toHaveCount(9);
+  const remove = modal.getByRole("button", { name: "取消收藏" });
+  await remove.last().press("Enter");
+  await expect(remove.last()).toBeFocused();
+  await page.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === "continuum.message-bookmarks") throw new Error("Storage full");
+      write.call(this, key, value);
+    };
+  });
+  await remove.last().press("Enter");
+  await expect(modal.getByRole("alert")).toHaveText("无法更新本机收藏。");
+  await expect(remove).toHaveCount(8);
+  await page.keyboard.press("Escape");
+  await expect(menu).toContainText("8");
+  expect(server.db.all("SELECT * FROM main_messages")).toHaveLength(0);
+});
+
 test("find in main chat pages through results before loading an old message and keeps the draft", async ({
   page,
   chats,

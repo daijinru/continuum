@@ -3,7 +3,7 @@ import { CornerUpLeft, X } from "lucide-react";
 import type { MessagePreview } from "../../../packages/contracts/src/outputs.ts";
 import { msg } from "./i18n.ts";
 import { api, dt } from "./lib.tsx";
-import { messageLinks, parseMessageLink } from "./MessageLink.tsx";
+import { messageLinks, parseMessageLink } from "./message-location.ts";
 
 export function QuotePreview({
   title,
@@ -85,7 +85,7 @@ export function DraftLink({ draft, write, editor }: Draft) {
 
 // Key by destination. Editing surrounding draft text must neither reload the
 // quote nor let a slower result replace the next link's preview.
-function Reference({ hash, remove }: { hash: string; remove: () => void }) {
+export function useMessagePreview(hash: string) {
   const [preview, set] = useState<MessagePreview>();
   useEffect(() => {
     let active = true;
@@ -129,6 +129,11 @@ function Reference({ hash, remove }: { hash: string; remove: () => void }) {
         .filter(Boolean)
         .join(" · ")
     : msg("Quoted message");
+  return {preview, title};
+}
+
+function Reference({ hash, remove }: { hash: string; remove: () => void }) {
+  const { preview, title } = useMessagePreview(hash);
   return (
     <QuotePreview
       title={title}

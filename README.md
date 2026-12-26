@@ -351,6 +351,8 @@ Use the chain icon beside a message to **Copy message link**. Open it at the sam
 
 Choose **Reply** in Main chat or paste a local message link into any chat to preview the source. Select the preview to return to the original. Removing the preview removes only the reply target or the first linked address, keeping your other text. Pasted links send the address as typed, without adding the excerpt. The preview only looks up the first local message link and leaves read receipts unchanged.
 
+Choose **Bookmark message** beside a question or reply to keep its place. Open **Bookmarked messages** in the sidebar to review saved sources across chats, newest bookmark first. Select one to return to the original, or use the filled bookmark to remove it. Browsing this list leaves unread reminders alone. Like pinned chats, these references stay in the local browser profile for this workspace address. No message text is stored in bookmarks.
+
 Use **Mark as unread** below a Bot or group reply to set it aside. The blue dot stays even after a reload or when another window shows the reply. Open the marked conversation from the sidebar to jump to that reply and clear its reminder once visible, or choose **Mark reply as read** underneath it.
 
 Enter just a name to create a general assistant with the Main Bot executor and a separate folder. Templates can select a different executor. Configure working folders and automatic routing explicitly.

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Mail, MailOpen } from "lucide-react";
 import { Action, api } from "./lib.tsx";
 import { msg } from "./i18n.ts";
-import { parseMessageLink } from "./MessageLink.tsx";
+import { parseMessageLink } from "./message-location.ts";
 import { focusMessage } from "./HistoryViewport.tsx";
 import type { MessageHit } from "./MessageSearch.tsx";
 
