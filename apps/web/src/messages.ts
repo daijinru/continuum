@@ -1,5 +1,16 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "Task record": "任务记录",
+  "Task objective": "任务目标",
+  "Confirmed requirements": "已确认要求",
+  "Progress so far": "当前进度",
+  "Unresolved questions": "待确认问题",
+  "Deliverable references": "交付物引用",
+  "Save task record": "保存任务记录",
+  "Task record saved": "任务记录已保存",
+  "In use": "使用中",
+  "Only this conversation uses this record. Saving starts a fresh execution thread.": "仅用于这个私聊话题。保存后，下一轮会重新建立执行会话。",
+  "Shared with Bots working in this group topic. Changing members clears the record.": "本话题内参与工作的 Bot 共享这份记录。更换成员后会清空。",
   "Fixed sandbox check": "沙箱检查",
   "Tool extensions": "工具扩展",
   "{0} extensions": "{0} 项扩展授权",

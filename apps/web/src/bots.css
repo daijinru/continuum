@@ -330,6 +330,11 @@ label.bot-auto { display: flex; align-items: center; justify-content: space-betw
 }
 
 .bot-history { display: block; padding: 0; min-height: 0; }
+.task-record { padding: 10px 0; }
+.task-record summary { cursor: pointer; font-weight: 600; }
+.task-record label, .task-record textarea { display: block; width: 100%; margin-block: 6px; }
+.task-record fieldset { min-width: 0; }
+.task-record small { display: block; margin-top: 6px; }
 .bot-history .bot-turn { padding-inline: var(--gutter); }
 
 .bot-archived { padding: 16px var(--gutter); display: flex; align-items: center; justify-content: center; gap: 12px; }

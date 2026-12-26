@@ -205,6 +205,8 @@ Main chat and direct Bot chats open on the latest 80 entries. Use **Earlier mess
 
 In Main chat, an active Bot conversation or a group thread, press **⌘F** or **Ctrl+F** to find text in saved questions and replies. You can also open **Conversation details → Recent activity**. The search includes older pages in the current conversation. Press Enter for the first match or select a result to jump back to the original turn. Use **Earlier matches** for the next 25 results. Press Escape in the search box to clear the query. Searching keeps your draft and leaves unread replies pending until you view them.
 
+In **Conversation details → Bot settings** (or **Members** in a group), open **Task record** to keep confirmed requirements, objectives, progress, questions, deliverable references and next steps across turns. Only explicitly saved text is kept here. Edit or clear the fields and save to replace the record and start fresh execution context. Changes to the roster, execution environment or access reset affected records. Chat history remains visible.
+
 Send follow-ups while a private Bot is working. Each queued message runs in order as a separate turn in that conversation. **Withdraw message** keeps the text in the history and stops it before dispatch. It cannot change an active turn or undo its actions.
 
 Click + beside Bots. Enter a name and responsibilities or pick a role template in the upper right. Click the avatar to change it and choose Codex or Claude Code under **Executor**. Expand Advanced settings for notes, automatic routing and limits. Give the Bot a name, responsibilities, a CLI and optional notes. Select its name to chat directly without calling the main interpreter. Unbound direct chats use their own folder and CLI session.

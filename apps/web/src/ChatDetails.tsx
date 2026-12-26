@@ -21,6 +21,7 @@ import {
 import type { VirtuosoHandle } from "react-virtuoso";
 import type { Bot, BotDetail } from "../../../packages/contracts/src/bots.ts";
 import type { BotSchedule } from "../../../packages/contracts/src/outputs.ts";
+import { BriefEditor } from "./TaskBrief.tsx";
 import { FileSearchButton } from "./FileSearch.tsx";
 import { sourceSummary } from "./BotConnectors.tsx";
 import { accessSummary } from "./BotAccess.tsx";
@@ -161,6 +162,9 @@ function Panel({
         }}
       >
         {tab === "controls" ? (
+          <>
+          {props.scope !== "main" && props.id && !props.bot?.conversation.archived &&
+            <BriefEditor key={props.id} scope={props.scope} id={props.id} />}
           <Controls
             {...props}
             edit={() => {
@@ -168,6 +172,7 @@ function Panel({
               props.edit?.();
             }}
           />
+          </>
         ) : tab === "library" ? (
           <>
             <DetailsSearch

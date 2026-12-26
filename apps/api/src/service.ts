@@ -8,6 +8,7 @@ import { handoff, pendingPlan } from "./bot-tasks.ts";
 import { grantedTools } from "./tool-library.ts";
 import {blockedSource,recentEvents} from "./bot-connectors.ts";
 import { checksAllowed, goalAccess, goalBot,skillInstructions } from "./bot-capabilities.ts";
+import { executionBrief } from "./task-briefs.ts";
 import { botInstruction } from "./bots.ts";
 import { checkBotLimit } from "./bot-budget.ts";
 import { memoryInstruction } from "./chat-memory.ts";
@@ -246,7 +247,7 @@ export class Service {
       teamBudget: transfer.teamBudget,
       threadBaseline: baseline,
       validationBudget: transfer.validationBudget,
-      instruction: profile + run.instruction + transfer.text + followupInstruction(this.db, run.goal_id, run.key, run.thread_id) +
+      instruction: profile + executionBrief(this.db,goal.id).instruction + run.instruction + transfer.text + followupInstruction(this.db, run.goal_id, run.key, run.thread_id) +
         (!run.thread_id && this.config().memoryMode === "automatic" && (!profile || this.db.one("SELECT 1 FROM bot_goals JOIN main_bot USING(bot_id) WHERE goal_id=?",goal.id)) ? memoryInstruction(this.db,goal.id) : ""),
       thread: run.thread_id,
       turn: run.turn_id,
@@ -403,7 +404,10 @@ export class Service {
     // An old CLI thread may still contain removed instructions or broader permissions.
     const sameSettings = !previous || (goalBot(db,goalId)?.revision??0) ===
       (db.one("SELECT revision FROM run_capabilities WHERE run_id=?",previous.id)?.revision??0);
-    const reuseThread = sameSettings && (!message?.project_id || previous?.workspace_id === project);
+    const briefVersion = executionBrief(db,goalId).version;
+    const sameBrief = !previous || briefVersion ===
+      (db.one("SELECT version FROM run_briefs WHERE run_id=?",previous.id)?.version ?? 0);
+    const reuseThread = sameSettings && sameBrief && (!message?.project_id || previous?.workspace_id === project);
     // The handoff already supplies the complete original brief. On a
     // continuation use the saved thread for the old assignment, never for
     // current permissions, acceptance criteria or new user instructions.
@@ -431,6 +435,7 @@ export class Service {
           reuseThread ? previous?.thread_id || null : null,
           project,
         );
+        if (briefVersion) db.run("INSERT INTO run_briefs VALUES(?,?)",run.id,briefVersion);
         const context = this.context(run);
         if(blockedSource(db,goal.id)){
           db.run("INSERT INTO bot_blocks VALUES(?)",run.id);

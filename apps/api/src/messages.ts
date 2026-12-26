@@ -69,6 +69,7 @@ export const chinese = {
   "Choose a different Bot name.": "这个 Bot 名称已被使用。",
   "Wait for the current Bot reply before editing.": "请等 Bot 回复后再编辑。",
   "Restore this conversation to send messages.": "恢复会话后即可发送消息。",
+  "The task record changed. Reopen the conversation details.": "任务记录已变化，请重新打开会话详情。",
   "Only queued messages can be withdrawn.": "只能撤回还在排队的消息。",
   "Could not interpret the message. Check your Claude Code connection and try again.": "暂时无法理解这条消息，请检查 Claude Code 连接后重试。",
   "Use a registered HTTPS or local HTTP callback without credentials, a fragment or OAuth response parameters.": "请填写已在 GitLab 登记的 HTTPS 地址或本机 HTTP 地址。地址中不能包含账号密码、# 片段或 code、state 等授权结果参数。",
