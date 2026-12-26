@@ -264,6 +264,33 @@ type Session = {
 };
 export class ClaudeAdapter implements AgentAdapter {
   private sessions = new Map<string, Session>();
+  private checking = new Map<string, AbortController>();
+
+  // A preset runs outside the Claude process. Keep it interruptible even
+  // before spawning the child and after its stdout has closed.
+  private async projectTest(c: Context, phase: "baseline" | "final") {
+    const controller = new AbortController();
+    this.checking.set(c.id, controller);
+    let failed = false;
+    try {
+      await c.runSandboxTest!(phase, controller.signal);
+      if (!controller.signal.aborted && !c.withdrawalRequested?.()) {
+        // A long baseline can outlive the grant. Revalidate before edits.
+        if (phase === "final" || c.requiredTest?.authorize(c.workspace, false))
+          return true;
+        failed = true;
+      }
+    } catch {
+      failed = !controller.signal.aborted;
+    } finally {
+      this.checking.delete(c.id);
+    }
+    c.emit(failed
+      ? { key: "check-error", type: "run.failed", title: "项目预设测试无法运行，请检查 Codex CLI 和项目测试授权" }
+      : { key: "check-stop", type: "run.interrupted", title: "项目预设测试已停止，验收尚未完成" });
+    return false;
+  }
+
   private replay?: Promise<boolean>;
 
   private supportsReplay() {
@@ -330,6 +357,8 @@ export class ClaudeAdapter implements AgentAdapter {
       });
       return;
     }
+    if (c.runSandboxTest && c.requiredTest?.captureBaseline &&
+        !await this.projectTest(c, "baseline")) return;
     c.selection?.({ model: c.model ?? "Claude Code" });
     const child = spawn(
       "claude",
@@ -528,7 +557,7 @@ export class ClaudeAdapter implements AgentAdapter {
         }
       }
     });
-    child.once("close", (code) => {
+    child.once("close", async (code) => {
       this.sessions.delete(c.id);
       live?.close();
       if (session.stopped) {
@@ -580,6 +609,7 @@ export class ClaudeAdapter implements AgentAdapter {
         title: result.result,
         data: { phase: "final_answer", followup },
       });
+      if (!followup && c.runSandboxTest && !await this.projectTest(c, "final")) return;
       c.emit({
         key: "done",
         type: "run.completed",
@@ -592,6 +622,7 @@ export class ClaudeAdapter implements AgentAdapter {
   }
 
   async interrupt(run: string) {
+    this.checking.get(run)?.abort();
     const session = this.sessions.get(run);
     if (!session || session.stopped) return;
     session.stopped = true;
@@ -609,6 +640,7 @@ export class ClaudeAdapter implements AgentAdapter {
     return "unknown" as const;
   }
   close() {
+    for (const controller of this.checking.values()) controller.abort();
     for (const run of this.sessions.keys()) void this.interrupt(run);
   }
 }

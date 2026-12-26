@@ -72,6 +72,7 @@ export type Context = {
   liveInput?: (key:string,status:LiveDelivery,reply?:string)=>void;
   extensions?: ToolExtension[];
   tools?: {batchRead:boolean;checks:boolean;claudeFiles:boolean;claudeSearch:boolean};
+  runSandboxTest?: (phase: "baseline" | "final", signal: AbortSignal) => Promise<void>;
   requiredTest?: {
     id: string;
     command?: string;

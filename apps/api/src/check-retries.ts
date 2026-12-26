@@ -4,8 +4,7 @@ import type {
   Context,
   Observation,
 } from "../../../packages/agent-core/src/index.ts";
-import { ProjectChecks } from "../../../packages/codex-adapter/src/check.ts";
-import { Rpc } from "../../../packages/codex-adapter/src/rpc.ts";
+import { runProjectCheck } from "./standalone-check.ts";
 import { checksAllowed } from "./bot-capabilities.ts";
 import { botTasks } from "./bot-tasks.ts";
 import { runFolders } from "./bot-folders.ts";
@@ -119,43 +118,13 @@ function refresh(db: Store, root: string) {
   );
 }
 
-// A new connection runs only command/exec. It never opens a model turn.
-export async function executeRetry(ctx: Context, signal: AbortSignal) {
-  const rpc = new Rpc(
-    (p) => {
-      if (p.method === "command/exec/outputDelta") checks.output(p.params);
-    },
-    () => {},
-    ctx.workspace,
-  );
-  const checks = new ProjectChecks(rpc, ctx, {
-    type: "workspaceWrite",
-    writableRoots: [ctx.workspace],
-    networkAccess: false,
-    excludeTmpdirEnvVar: true,
-    excludeSlashTmp: true,
-  });
-  const stop = () => {
-    void checks.cancel()?.catch(() => {});
-    rpc.close();
-  };
-  signal.addEventListener("abort", stop, { once: true });
-  try {
-    await rpc.init(true);
-    if (!signal.aborted) await checks.finishTest();
-  } finally {
-    signal.removeEventListener("abort", stop);
-    rpc.close();
-  }
-}
-
 export class CheckRetries {
   private db: Store;
   private active = new Map<
     string,
     { controller: AbortController; done: Promise<void> }
   >();
-  execute = executeRetry;
+  execute = runProjectCheck;
   constructor(db: Store) {
     this.db = db;
     // Earlier versions could interrupt a reviewer without persisting the

@@ -1084,7 +1084,13 @@ test("tool limits persist and settings only show controls for the current CLI",a
  await checkbox("批量读取").uncheck();
  await page.getByRole("radio",{name:"Claude Code"}).check();
  await expect(checkbox("托管检查")).toHaveCount(0);
+ await expect(checkbox("预设沙箱测试")).toBeDisabled();
+ await checkbox("强制只读").uncheck();
+ await expect(checkbox("预设沙箱测试")).toBeChecked();
+ await checkbox("预设沙箱测试").uncheck();
  await checkbox("Claude 文件工具").uncheck();
+ await expect(checkbox("预设沙箱测试")).toBeDisabled();
+ await checkbox("强制只读").check();
  await expect(checkbox("文件搜索")).toBeDisabled();
  await button("创建 Bot").click();
  await expect(page.getByPlaceholder("发消息给 只读助手")).toBeVisible();
@@ -1096,6 +1102,8 @@ test("tool limits persist and settings only show controls for the current CLI",a
  await page.getByRole("radio",{name:"Codex"}).check();
  await expect(checkbox("批量读取")).not.toBeChecked();
  await checkbox("强制只读").uncheck();
+ await expect(checkbox("托管检查")).not.toBeChecked();
+ await checkbox("托管检查").check();
  await checkbox("已授权的桌面测试").uncheck();
  await page.screenshot({path:info.outputPath("tools.png")});
  await button("保存设置").click();
