@@ -62,6 +62,16 @@ export function deliveryFormat(
     bytes > 256 * 1024
   )
     return "metadata";
+  const data = readVersion(root, path, bytes, version);
+  if (data) return inspectText(ext, data);
+}
+
+export function readVersion(
+  root: string,
+  path: string,
+  bytes: number,
+  version: string,
+) {
   let fd: number | undefined;
   try {
     fd = openSync(
@@ -90,7 +100,7 @@ export function deliveryFormat(
       fileVersion(fstatSync(fd, { bigint: true })) !== version
     )
       return;
-    return inspectText(ext, data);
+    return data;
   } catch {
     return;
   } finally {

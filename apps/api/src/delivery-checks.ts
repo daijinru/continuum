@@ -1,3 +1,4 @@
+import { captureComparison } from "./project-comparison.ts";
 import { emptyTaskFolder, producedDocuments } from "./produced-documents.ts";
 import { deliveryFormat, defective } from "./delivery-format.ts";
 import { offerRepair, type Gap } from "./delivery-repair.ts";
@@ -74,7 +75,7 @@ export function deliveryWorkspace(db: Store, run: string) {
 
 export function captureDelivery(db: Store, run: Row, request: string) {
   const team = db.one(
-    `SELECT t.root,m.body FROM team_dispatch t
+    `SELECT t.root,m.body,m.project_id FROM team_dispatch t
  JOIN main_refs r ON t.root=r.goal_id JOIN main_messages m ON m.id=r.message_id
  WHERE t.dispatch_key=? AND m.role='user' ORDER BY m.seq LIMIT 1`,
     run.key,
@@ -92,6 +93,7 @@ export function captureDelivery(db: Store, run: Row, request: string) {
     )
   )
     return;
+  if (team) captureComparison(db, run, team);
   const origin = team ? "plan:" + team.root : "run:" + run.id;
   if (team && db.one("SELECT 1 FROM delivery_checks WHERE origin=?", origin))
     return;
