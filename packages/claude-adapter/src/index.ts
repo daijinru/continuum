@@ -346,7 +346,7 @@ export class ClaudeAdapter implements AgentAdapter {
       "\n只读最多 " + rounds + " 轮（含交卷）。合并独立读取，证据充分或重复查阅无进展就立即交卷。仅为核实具体缺口追加查阅，最后一轮只输出结论与缺口，禁止再调用工具。" }) : userMessage(c);
     const id = c.thread || randomUUID();
     const liveInput =
-      c.liveInput && !c.teamStep && (await this.supportsReplay())
+      c.liveInput && (!c.teamStep || (c.liveDocument && c.teamStep==="work" && !readOnly)) && (await this.supportsReplay())
         ? c.liveInput
         : undefined;
     if (c.beforeTurnStart ? !c.beforeTurnStart() : c.withdrawalRequested?.()) {
@@ -386,7 +386,12 @@ export class ClaudeAdapter implements AgentAdapter {
         stdio: ["pipe", "pipe", "ignore"],
       },
     );
-    const live = liveInput && new LiveInput(id, child.stdin, liveInput);
+    // A team hands off one final answer. Private chats retain each turn.
+    let revisedReply: string | undefined;
+    const live = liveInput && new LiveInput(id, child.stdin, (key,status,reply)=>{
+      if (c.liveDocument && status==="continued" && reply) revisedReply=reply;
+      liveInput(key,status,reply);
+    });
     const session: Session = {
       child,
       stopped: false,
@@ -602,11 +607,12 @@ export class ClaudeAdapter implements AgentAdapter {
         return;
       }
       c.reference(id, c.id);
-      const followup = requestedInput(result.result);
+      const answer = revisedReply ?? result.result;
+      const followup = requestedInput(answer);
       c.emit({
         key: "reply",
         type: "agent.message",
-        title: result.result,
+        title: answer,
         data: { phase: "final_answer", followup },
       });
       if (!followup && c.runSandboxTest && !await this.projectTest(c, "final")) return;

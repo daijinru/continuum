@@ -179,6 +179,15 @@ const fileRevision = z.object({
   requested: z.boolean(),
 });
 export type FileRevision = z.infer<typeof fileRevision>;
+const supplements = z.object({
+  run: id.optional(),
+  remaining: z.number().int().positive().optional(),
+  notes: z.array(z.object({
+    content: str,
+    state: z.enum(["sending","queued","received","accepted","included","continued","rejected","unconfirmed","unlinked"]),
+  })),
+});
+export type TeamSupplements = z.infer<typeof supplements>;
 const conversationRows = z.array(
   row({
     id,
@@ -193,6 +202,7 @@ const conversationRows = z.array(
     fileChecks: z.array(deliveryFile).optional(),
     fileRepair: z.enum(["available", "requested"]).optional(),
     fileRevision: fileRevision.optional(),
+    supplements: supplements.optional(),
     projectMemories: z.array(projectMemoryUse),
     quote: replyQuote.nullable(),
     approvalGoal: id.nullable(),
@@ -316,6 +326,7 @@ export const outputs: Record<string, ZodTypeAny> = {
   "POST /conversation/file-text": z.string(),
   "GET /conversation/messages/:id/files": z.array(replyFile),
   "POST /conversation/messages/:id/verify-downloads": z.literal(true),
+  "POST /conversation/teams/:id/supplement": z.literal(true),
   "POST /conversation/messages/:id/revise-document": z.literal(true),
   "POST /conversation/messages/:id/repair-files": z.literal(true),
   "POST /conversation/messages/:id/open-file": z.literal(true),

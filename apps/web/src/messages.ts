@@ -1,5 +1,10 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "Correction for @{0}": "给 @{0} 的补充要求",
+  "This turn has ended or cannot take more input. Your draft was kept here.": "本轮已结束或暂时无法接收补充，草稿保留在这里。",
+  "Confirmed input also goes to @{0} for review. Keep the original file name. Completed actions cannot be undone.": "确认送达后，@{0} 也会按补充要求复核。请保留原文件名。已完成的操作无法撤销。",
+  "Send to the running author": "发送给正在工作的作者",
+  "Add a requirement for @{0}": "给 @{0} 补充要求",
   "Calendar": "日历",
   "Save {0} as a calendar": "将 {0} 另存为日历",
   "Calendar preview": "预览日程",

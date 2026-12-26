@@ -1,3 +1,5 @@
+import { TeamCorrection } from "./TeamCorrection.tsx";
+import type { TeamSupplements } from "../../../packages/contracts/src/outputs.ts";
 import React from "react";
 import { ArrowUpRight, Check, ChevronDown, CircleAlert, CircleDot, Clock3, Users } from "lucide-react";
 import { useRowState } from "./chat-row-state.ts";
@@ -53,7 +55,7 @@ export function RecoveryActions({root,recovery,configure}:{root:string;recovery:
   </div>;
 }
 
-export function TeamActivity({ steps, root, verification }: { steps: Step[]; root: string; verification?: {state:string;reason:string;retried?:string;recovery?:Recovery} }) {
+export function TeamActivity({ steps, root, verification, supplements }: { supplements?:TeamSupplements; steps: Step[]; root: string; verification?: {state:string;reason:string;retried?:string;recovery?:Recovery} }) {
   const [open, setOpen] = useRowState("team-activity", true);
   const [expanded, expand] = useRowState("team-step", -1);
   const [details, showDetails] = useRowState("team-usage", false);
@@ -71,6 +73,7 @@ export function TeamActivity({ steps, root, verification }: { steps: Step[]; roo
       </button>
       <a href={"#goal/" + root}>{msg("Team details")} <ArrowUpRight size={14}/></a>
     </header>
+    <TeamCorrection root={root} writer={steps[0]?.name} reviewer={steps[1]?.name} data={supplements} />
     {steps.map((step,i)=>active(step) && step.liveCheck && <CheckProgress key={i} check={step.liveCheck}/>)}
     {verification && <div role="status" className="team-verification" data-state={verification.state}>
       {verification.state === "passed" ? <Check size={15} aria-hidden="true"/> : <CircleAlert size={15} aria-hidden="true"/>}

@@ -1,3 +1,13 @@
+.team-correction {
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--rule);
+  overflow-wrap: anywhere;
+}
+.team-correction button:not(:disabled) { color: var(--live); }
+.team-correction-note { margin: 4px 0; white-space: pre-wrap; }
+.team-correction small { color: var(--muted); }
+.team-correction textarea { width: 100%; display: block; resize: vertical; margin: 6px 0; }
+.team-correction-actions { display: flex; flex-wrap: wrap; gap: 12px; justify-content: flex-end; }
 .team-activity {
   --live: light-dark(#205db1, #95c0ff);
   --done: light-dark(#147458, #78d9ba);
