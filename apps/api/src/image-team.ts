@@ -96,8 +96,19 @@ export function sameRecipients(
   );
   return (
     rows.length === (approved?.length ?? 0) &&
-    rows.every((row, i) => row.recipient === JSON.stringify(describe(approved![i])))
+    rows.every(
+      (row, i) => row.recipient === JSON.stringify(describe(approved![i])),
+    )
   );
+}
+
+export function grantedImages(db: Store, source: string): string[] {
+  return db
+    .all(
+      "SELECT image_id FROM main_input_images WHERE message_id=? ORDER BY input_order,position",
+      source,
+    )
+    .map((i) => i.image_id);
 }
 
 // Check again when a waiting member reaches the front of the queue. A
@@ -112,8 +123,17 @@ export function imageGrant(db: Store, run: Row) {
     run.goal_id,
   );
   if (!row) return;
-  return row.provider === run.provider &&
-    JSON.stringify(describe(row)) === row.recipient
-    ? row.message
+  if (
+    row.provider !== run.provider ||
+    JSON.stringify(describe(row)) !== row.recipient
+  )
+    return null;
+  const again = db.one(
+    "SELECT source,images FROM image_revisions WHERE revision=?",
+    row.message,
+  );
+  if (!again) return row.message;
+  return JSON.stringify(grantedImages(db, again.source)) === again.images
+    ? again.source
     : null;
 }

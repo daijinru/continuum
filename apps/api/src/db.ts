@@ -173,6 +173,7 @@ export class Store {
       "098_project_comparisons.sql",
       "099_comparison_reviews.sql",
       "100_delivery_reviews.sql",
+      "101_image_revisions.sql",
     ].entries()) {
       const version = index + 1;
       const migrated =

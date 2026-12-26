@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -114,6 +114,93 @@ test("named screenshot review shows the exact recipients and requires fresh conf
   } finally {
     await app.close();
     rmSync(home, { force: true, recursive: true });
+  }
+});
+
+test("revising an image report requires new approval for both original recipients", async ({
+  page,
+}) => {
+  const home = mkdtempSync(join(tmpdir(), "ct-img-revision-"));
+  const { app, db, worker, token, s } = await createServer({
+    home,
+    worker: false,
+    seed: false,
+    webDist: fileURLToPath(new URL("../../apps/web/dist/", import.meta.url)),
+  });
+  try {
+    const received: string[][] = [];
+    for (const provider of ["codex", "claude"]) {
+      const name = provider === "codex" ? "制表" : "复核";
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/v1/bots",
+        headers: { "x-continuum-token": token },
+        payload: { name, role: name, provider },
+      });
+      expect(response.statusCode).toBe(200);
+      s.adapters[provider].start = async (c) => {
+        received.push(c.imageUrls ?? []);
+        c.emit({ key: "start", type: "run.started", title: "started" });
+        if (provider === "codex")
+          writeFileSync(
+            join(c.workspace, "answer.md"),
+            received.length === 1 ? "first" : "second",
+          );
+        c.emit({
+          key: "reply",
+          type: "agent.message",
+          title:
+            provider === "codex"
+              ? "answer.md"
+              : received.length === 2
+                ? "读图错误\n验收结论：不通过"
+                : "验收结论：通过",
+        });
+        c.emit({ key: "finish", type: "run.completed", title: "done" });
+      };
+    }
+    await page.setViewportSize({ width: 375, height: 844 });
+    const url = await app.listen({ host: "127.0.0.1", port: 0 });
+    await page.goto(url + "/#chat");
+    await page
+      .getByRole("textbox", { name: "发到主对话" })
+      .fill("@制表 回答\n→ @复核 核实\n交付文件：answer.md");
+    const data = await paste(page);
+    await page.getByLabel("把这些图片发给每位点名的 Bot").check();
+    await page.getByLabel("为交付文件新建共用目录").check();
+    await page.getByRole("button", { name: "发送", exact: true }).click();
+    await expect
+      .poll(() => db.all("SELECT * FROM image_team_steps").length)
+      .toBe(2);
+    for (let i = 0; i < 3; i++) await worker.tick();
+    await page.reload();
+    const open = page.getByRole("button", { name: "请原作者修订" });
+    const dialog = page.getByRole("dialog", { name: "请原作者修订" });
+    const approve = dialog.getByRole("checkbox", { name: /再次把这 1 张原图/ });
+    const submit = dialog.getByRole("button", { name: "提交修订并复核" });
+    for (const cancel of [true, false]) {
+      await open.click();
+      await expect(dialog.getByAltText("原图 1")).toBeVisible();
+      await expect(dialog).toContainText("@制表 (Codex)");
+      await expect(dialog).toContainText("@复核 (Claude Code)");
+      await dialog.getByLabel("修改要求").fill("请更正数字");
+      await expect(approve).not.toBeChecked();
+      await expect(submit).toBeDisabled();
+      expect(
+        await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      ).toBe(true);
+      await approve.check();
+      if (cancel) await dialog.getByRole("button", { name: "取消" }).click();
+      else await submit.click();
+    }
+    await expect
+      .poll(() => db.all("SELECT * FROM image_revisions").length)
+      .toBe(1);
+    for (let i = 0; i < 3; i++) await worker.tick();
+    expect(received).toEqual([[data], [data], [data], [data]]);
+  } finally {
+    await app.close();
+    rmSync(home, { recursive: true, force: true });
   }
 });
 

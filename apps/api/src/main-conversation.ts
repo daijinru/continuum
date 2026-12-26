@@ -1,3 +1,4 @@
+import { imageRevisionView } from "./document-revision.ts";
 import { imageReviewSteps, checkRecipients, imageTeamInput, sameRecipients, storeRecipients, imageTeamChanged } from "./image-team.ts";
 import { supplementView } from "./document-supplements.ts";
 import {planDocuments} from "./document-team.ts";
@@ -226,7 +227,13 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
       if (row.fileRevision) {
         row.fileRevision = JSON.parse(row.fileRevision);
         row.fileRevision.requested = !!row.fileRevision.requested;
-      } else delete row.fileRevision;
+      } else {
+        delete row.fileRevision;
+        if(row.kind==="problem" && row.fileChecks?.length===1 && row.origin.startsWith("plan:")){
+          const offer=imageRevisionView(db,row.id);
+          if(offer)row.fileRevision=offer;
+        }
+      }
       if (row.repairTeam) row.repairTeam = JSON.parse(row.repairTeam);
       else delete row.repairTeam;
       const asking = teamQuestion(db, m);

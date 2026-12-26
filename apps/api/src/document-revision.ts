@@ -10,7 +10,15 @@ import {
 import type { DeliveryCheck } from "../../../packages/contracts/src/outputs.ts";
 import { acceptedSupplements } from "./document-supplements.ts";
 import { storeDocuments } from "./assignment-documents.ts";
-import { queuePlan } from "./bot-tasks.ts";
+import { maxImages } from "../../../packages/contracts/src/chat-images.ts";
+import {
+  checkRecipients,
+  imageTeamInput,
+  storeRecipients,
+  grantedImages,
+} from "./image-team.ts";
+import { documentReview } from "./team-verification.ts";
+import { botTasks, queuePlan } from "./bot-tasks.ts";
 import { Problem, type Store } from "./db.ts";
 import { requestedOutputs } from "./delivery-checks.ts";
 import { downloadDelivery, verifyDownloads } from "./delivery-download.ts";
@@ -26,8 +34,8 @@ function materials(
   reviewer: string,
 ): AssignmentDocument[] {
   const input = db.must(
-    `SELECT a.payload,a.goal_id,m.body FROM assignment_documents a
-    JOIN main_messages m ON m.id=a.message_id WHERE a.message_id=?`,
+    `SELECT coalesce(a.payload,'[]') payload,w.root goal_id,m.body FROM shared_output_folders w
+    JOIN main_messages m ON m.id=w.message LEFT JOIN assignment_documents a ON a.message_id=w.message WHERE w.message=?`,
     source,
   );
   const review = db.must(
@@ -50,12 +58,7 @@ function materials(
   ];
 }
 
-export function offerRevision(
-  db: Store,
-  receipt: string,
-  root: string,
-  files: DeliveryCheck[],
-) {
+function revisionFile(files: DeliveryCheck[]) {
   const file = files[0];
   if (
     files.length !== 1 ||
@@ -68,6 +71,80 @@ export function offerRevision(
     !["json", "text", "table"].includes(file.format ?? "")
   )
     return;
+  return { ...file, bytes: file.bytes };
+}
+
+// Historic image receipts can be revised too, but only after a new grant.
+// No dispatch, file read or image copy is performed while listing offers.
+function imageOffer(db: Store, receipt: string) {
+  const prior = db.one(
+    `SELECT w.message source,w.workspace,w.root,d.receipt files,x.revision,x.instruction
+ FROM main_messages m JOIN delivery_checks d ON m.origin=d.origin
+ JOIN image_workspaces w ON m.origin='plan:'||w.root
+ LEFT JOIN image_revisions x ON x.receipt=m.id
+ WHERE m.id=? AND m.kind='problem' AND d.receipt IS NOT NULL
+ AND NOT EXISTS(SELECT 1 FROM image_revisions WHERE revision=w.message)
+ AND NOT EXISTS(SELECT 1 FROM bot_tasks t JOIN review_answers a USING(task_key) WHERE t.root=w.root)`,
+    receipt,
+  );
+  if (!prior) return;
+  const file = revisionFile(JSON.parse(prior.files));
+  if (!file) return;
+  const pair = reviewPair(db, "plan:" + prior.root, prior.workspace, true);
+  if (!pair || !documentReview(botTasks(db, prior.root))?.rejected) return;
+  const recipients = imageTeamInput.safeParse(
+    db
+      .all(
+        "SELECT recipient FROM image_team_steps WHERE message=? ORDER BY position",
+        prior.source,
+      )
+      .map((r) => JSON.parse(r.recipient)),
+  ).data;
+  const images = grantedImages(db, prior.source);
+  if (recipients?.length !== 2 || !images.length || images.length > maxImages)
+    return;
+  const sources = materials(db, prior.source, pair.reviewer);
+  if (
+    !validDocuments([
+      ...sources,
+      { name: file.path, text: "x".repeat(file.bytes) },
+    ])
+  )
+    return;
+  return {
+    source: prior.source,
+    workspace: prior.workspace,
+    revision: prior.revision,
+    instruction: prior.instruction,
+    author: pair.owner,
+    reviewer: pair.reviewer,
+    imageConsent: { images, recipients },
+    sources: sources.slice(0, -1).map((d) => d.name),
+  };
+}
+
+export function imageRevisionView(db: Store, receipt: string) {
+  const input = imageOffer(db, receipt);
+  if (!input) return;
+  const { imageConsent, sources, revision } = input;
+  const [writer, reviewer] = imageConsent.recipients;
+  return {
+    writer: writer.name,
+    reviewer: reviewer.name,
+    imageConsent,
+    sources,
+    requested: !!revision,
+  };
+}
+
+export function offerRevision(
+  db: Store,
+  receipt: string,
+  root: string,
+  files: DeliveryCheck[],
+) {
+  const file = revisionFile(files);
+  if (!file) return;
   const input = db.one(
     `SELECT d.message,d.workspace FROM document_workspaces d
  JOIN assignment_documents a ON a.message_id=d.message
@@ -130,7 +207,16 @@ export async function requestRevision(
 ) {
   const { db } = service;
   const input = z
-    .object({ instruction: z.string().trim().min(1).max(1000) })
+    .object({
+      instruction: z.string().trim().min(1).max(1000),
+      imageConsent: z
+        .object({
+          images: z.array(z.string().uuid()).min(1).max(maxImages),
+          recipients: imageTeamInput,
+        })
+        .strict()
+        .optional(),
+    })
     .strict()
     .parse(body);
   const instruction = maskSecrets(input.instruction);
@@ -139,10 +225,17 @@ export async function requestRevision(
       say("Describe the change without specifying a new file name."),
     );
   const read = () => {
-    const prior = db.one(
-      `SELECT r.*,d.workspace FROM document_revisions r JOIN document_workspaces d ON d.message=r.source WHERE r.receipt=?`,
-      receipt,
-    );
+    const prior = input.imageConsent
+      ? imageOffer(db, receipt)
+      : db.one(
+          `SELECT r.*,d.workspace FROM document_revisions r JOIN document_workspaces d ON d.message=r.source WHERE r.receipt=?`,
+          receipt,
+        );
+    if (
+      input.imageConsent &&
+      JSON.stringify(input.imageConsent) !== JSON.stringify(prior?.imageConsent)
+    )
+      throw unavailable();
     if (!prior || (prior.revision && prior.instruction !== instruction))
       throw unavailable();
     return prior;
@@ -154,6 +247,12 @@ export async function requestRevision(
     if (prior.revision) return true;
     const author = member(db, prior.author, prior.workspace, "author");
     const reviewer = member(db, prior.reviewer, prior.workspace, "reader");
+    if (input.imageConsent)
+      checkRecipients(
+        db,
+        [{ bot: author }, { bot: reviewer }],
+        input.imageConsent.recipients,
+      );
     verifyDownloads(db, receipt, [0]);
     const docs = [
       ...materials(db, prior.source, prior.reviewer),
@@ -210,17 +309,34 @@ export async function requestRevision(
       receipt,
     );
     storeDocuments(db, message, created.goal, docs, true);
-    db.run(
-      "INSERT INTO document_workspaces SELECT ?,workspace_id FROM goals WHERE id=?",
-      message,
-      created.goal,
-    );
-    db.run(
-      "UPDATE document_revisions SET revision=?,instruction=? WHERE receipt=?",
-      message,
-      instruction,
-      receipt,
-    );
+    if (input.imageConsent) {
+      storeRecipients(db, created.goal, message, input.imageConsent.recipients);
+      db.run(
+        "INSERT INTO image_workspaces SELECT ?,workspace_id,id FROM goals WHERE id=?",
+        message,
+        created.goal,
+      );
+      db.run(
+        "INSERT INTO image_revisions VALUES(?,?,?,?,?)",
+        receipt,
+        prior.source,
+        message,
+        instruction,
+        JSON.stringify(input.imageConsent.images),
+      );
+    } else {
+      db.run(
+        "INSERT INTO document_workspaces SELECT ?,workspace_id FROM goals WHERE id=?",
+        message,
+        created.goal,
+      );
+      db.run(
+        "UPDATE document_revisions SET revision=?,instruction=? WHERE receipt=?",
+        message,
+        instruction,
+        receipt,
+      );
+    }
     db.run(
       "INSERT OR REPLACE INTO conversation_changes(message_id) VALUES(?)",
       receipt,

@@ -5,7 +5,7 @@ import { say } from "./language.ts";
 
 // Hidden team goals are never a general fallback. Only a one-off shared
 // document directory with exactly one author and a later reader qualifies.
-export function reviewPair(db: Store, origin: string, workspace: string) {
+export function reviewPair(db: Store, origin: string, workspace: string, images = false) {
   if (!origin.startsWith("plan:")) return;
   return db.one(
     `SELECT a.root,writer.id owner,reader.id reviewer
@@ -17,14 +17,15 @@ export function reviewPair(db: Store, origin: string, workspace: string) {
    JOIN agent_runs reader ON reader.goal_id=b.goal_id AND reader.key=b.dispatch_key
    JOIN bot_task_reads ro ON ro.task_key=b.task_key
    WHERE a.root=? AND (SELECT count(*) FROM bot_tasks WHERE root=a.root)=2
-   AND EXISTS(SELECT 1 FROM document_workspaces d JOIN assignment_documents s ON s.message_id=d.message
-     WHERE s.goal_id=a.root AND d.workspace=?)
+   AND EXISTS(SELECT 1 FROM shared_output_folders s WHERE s.root=a.root AND s.workspace=?
+     AND EXISTS(SELECT 1 FROM image_workspaces i WHERE i.message=s.message)=?)
    AND NOT EXISTS(SELECT 1 FROM team_verifications WHERE root=a.root)
    AND NOT EXISTS(SELECT 1 FROM team_recoveries WHERE root=a.root)
    AND NOT EXISTS(SELECT 1 FROM reviewed_repairs WHERE root=a.root)
    AND NOT EXISTS(SELECT 1 FROM bot_task_reads WHERE task_key=a.task_key)`,
     origin.slice(5),
     workspace,
+    Number(images),
   );
 }
 export function retainedOutputs(db: Store, origin: string, root: string) {

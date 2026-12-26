@@ -2341,6 +2341,66 @@ async function namedImages(t: TestContext) {
   };
   return { f, route, body, urls };
 }
+for (const mode of ["correct","changed member","missing image","swapped file","waiting reader"]){
+ test("revising a rejected screenshot report needs a fresh exact image grant: "+mode,async t=>{
+ const {f,route,body,urls}=await namedImages(t);
+ await f.request(route,{...body,imageReviewFolder:true,text:body.text+"\n交付文件：analysis.md"});
+ await f.api.worker.tick();
+ const old=join(f.runs[0].workspace,"analysis.md");
+ writeFileSync(old,"assumption");
+ finish(f.runs[0],"prepared");
+ await f.api.worker.tick();
+ finish(f.runs[1],"unsupported\n验收结论：不通过");
+ await f.api.worker.tick();
+ const find=async()=> (await f.request("/conversation")).find((r:{kind:string})=>r.kind==="problem");
+ const row=await find();
+ const url=route+"/"+row.id+"/revise-document";
+ const instruction="请修正没有依据的推断";
+ const imageConsent={images:body.images,recipients:body.imageTeam};
+ const request={instruction,imageConsent};
+ assert.deepEqual(row.fileRevision?.imageConsent,imageConsent);
+ await f.request(url,{instruction},undefined,409);
+ await f.request(url,{instruction,imageConsent:{...imageConsent,images:[...body.images].reverse()}},undefined,409);
+ await f.request(url,{instruction,imageConsent:{...imageConsent,recipients:[...body.imageTeam].reverse()}},undefined,409);
+ if(mode==="changed member")await f.request("/bots/"+body.imageTeam[1].id,{...profile,name:"Check",provider:"codex"},"PATCH");
+ if(mode==="missing image")f.api.db.run("DELETE FROM conversation_images WHERE id=?",body.images[1]);
+ if(mode==="swapped file")writeFileSync(old,"later");
+ if(mode!=="correct" && mode!=="waiting reader"){
+   await f.request(url,request,undefined,409);
+   assert.equal(f.api.db.all("SELECT * FROM image_revisions").length,0);
+   return;
+ }
+ await Promise.all([f.request(url,request),f.request(url,request)]);
+ await f.restart();
+ await f.request(url,request);
+ assert.equal((await find()).fileRevision.requested,true);
+ assert.equal(f.api.db.all("SELECT * FROM image_revisions").length,1);
+ assert.equal(f.api.db.all("SELECT * FROM conversation_images").length,2);
+ await f.api.worker.tick();
+ const revised=f.runs[2];
+ assert.deepEqual(revised.imageUrls,urls);
+ assert.notEqual(revised.workspace,f.runs[0].workspace);
+ assert.ok(revised.folders?.[0].writable);
+ assert.match(revised.instruction,/assumption/);
+ assert.match(revised.instruction,/unsupported/);
+ if(mode==="waiting reader")f.api.db.run("DELETE FROM conversation_images WHERE id=?",body.images[0]);
+ writeFileSync(join(revised.workspace,"analysis.md"),"corrected");
+ finish(revised,"corrected");
+ await f.api.worker.tick();
+ if(mode==="waiting reader"){assert.equal(f.runs.length,3);return;}
+ const review=f.runs[3];
+ assert.deepEqual(review.imageUrls,urls);
+ assert.equal(review.workspace,revised.workspace);
+ assert.equal(review.folders?.[0].writable,false);
+ finish(review,"验收结论：通过");
+ await f.api.worker.tick();
+ assert.equal(readFileSync(old,"utf8"),"assumption");
+ const copy=(await f.request("/conversation")).find((r:{kind:string})=>r.kind==="result" && "fileChecks" in r);
+ assert.equal((await downloadDelivery(f.api.db,copy.id,0)).data.toString(),"corrected");
+ assert.equal(copy.fileRevision,undefined);
+ });
+}
+
 test("a shared screenshot folder holds only output files and restricts normally writable reviewers", async (t) => {
   const { f, route, body, urls } = await namedImages(t);
   const task = {
