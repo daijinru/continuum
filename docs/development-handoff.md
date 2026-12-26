@@ -127,6 +127,8 @@ Claude Code can request input on the final line with `待补充：`. A short exp
 
 ## Verify with isolated data
 
+The [live development check](../tests/code-team-live.mjs) uses two new local projects and both CLI accounts. Run `node tests/code-team-live.mjs --user-settings` to use Claude’s configured connection. Omit the flag to retain terminal settings. Append `codex` or `claude` to choose one developer. This uses real model quota. Each team fixes a threshold bug and inspects unchanged tests. The probe verifies exact fixture bytes, replays known code in a separate folder and distinguishes a working fix from an accepted team receipt. With Codex as developer the managed preset must pass. With Claude Code as developer the current service has no managed preset receipt, so the probe requires the team to report missing or blocked evidence.
+
 The [live handoff test](../tests/dual-provider-live.mjs) is opt-in. Run `node tests/dual-provider-live.mjs --user-settings` with signed-in Codex and Claude Code CLIs. This uses both accounts’ model quota and sends synthetic inputs. Omit the flag to keep the terminal's Claude connection. Append `inventory` or `expenses` for just one direction. The inventory case uses explicit assignments and the expenses case uses Main Bot planning. Each checks the shared workspace, read-only reviewer, model identifiers, reported usage, downloaded JSON, independent totals and a mark only the file should contain. These checks use the configured gateways and cannot attest a remote provider’s identity.
 
 Run a linked Node regression from the repository root, for example `node --test tests/recovery.test.ts`.
