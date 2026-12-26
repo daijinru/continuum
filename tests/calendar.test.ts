@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   calendarFile,
   parseSchedule,
+  scheduleOverlaps,
 } from "../apps/web/src/calendar-output.ts";
 import { scheduleColumns } from "../packages/contracts/src/schedule-table.ts";
 test("calendar export preserves explicit offsets, escaped text and Unicode byte boundaries", async () => {
@@ -40,6 +41,33 @@ test("calendar export preserves explicit offsets, escaped text and Unicode byte 
   ).text();
   assert.equal(raw.match(/^UID:.+/m)?.[0], later.match(/^UID:.+/m)?.[0]);
 });
+test("calendar overlap uses instants, preserves input positions and excludes adjacent events", () => {
+  const parsed = parseSchedule(
+    [
+      "title,start,end",
+      "night,2027-03-18T00:05+08:00,2027-03-18T00:45+08:00",
+      "short,2027-03-17T23:10+08:00,2027-03-17T23:20+08:00",
+      "parallel,2027-03-17T15:40Z,2027-03-17T16:05Z",
+      "long,2027-03-17T08:00-07:00,2027-03-17T08:55-07:00",
+      "duplicate,2027-03-17T15:10Z,2027-03-17T15:20Z",
+    ].join("\n"),
+    false,
+  );
+  assert.ok("events" in parsed);
+  assert.deepEqual(scheduleOverlaps(parsed.events), [
+    [],
+    [4, 5],
+    [4],
+    [2, 3, 5],
+    [2, 4],
+  ]);
+  assert.equal(parsed.events[0].title, "night");
+  assert.equal(
+    scheduleOverlaps(Array(200).fill(parsed.events[0]))[199].length,
+    199,
+  );
+});
+
 test("schedule validation stops at the first ambiguous event or unsupported column", () => {
   const header = "title,start,end";
   assert.equal(

@@ -408,6 +408,43 @@ test("calendar preview and local import file keep the submitted offsets", async 
     await expect(dialog.getByRole("alert")).toBeVisible();
   });
 });
+test("calendar highlights overlapping events without filtering the saved file", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 760 });
+  const source = [
+    "title,start,end",
+    "主会场,2027-03-17T08:00-07:00,2027-03-17T08:55-07:00",
+    "交接,2027-03-18T00:05+08:00,2027-03-18T00:45+08:00",
+    "短会,2027-03-17T23:10+08:00,2027-03-17T23:20+08:00",
+    "问答,2027-03-17T15:40Z,2027-03-17T16:05Z",
+  ].join("\n");
+  await deliver(page, "expo.csv", source, async () => {
+    await page.getByRole("button", { name: "将 expo.csv 另存为日历" }).click();
+    const preview = page.getByRole("dialog", { name: "预览日程" });
+    const items = preview.getByRole("listitem");
+    await expect(items).toHaveCount(4);
+    await expect(items.first()).toContainText("与 #3, #4 时间重叠");
+    await expect(items.nth(1)).not.toContainText("时间重叠");
+    await preview
+      .getByRole("checkbox", { name: "只看时间重叠的 3 项" })
+      .check();
+    await expect(items).toHaveCount(3);
+    await expect(items.nth(1)).toHaveAttribute("value", "3");
+    await expect(items.nth(2)).toContainText("与 #1 时间重叠");
+    expect(await preview.evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(
+      true,
+    );
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      preview.getByRole("button", { name: "下载 .ics" }).click(),
+    ]);
+    const file = readFileSync(await download.path(), "utf8");
+    expect(file.match(/BEGIN:VEVENT/g)).toHaveLength(4);
+    expect(file).toContain("SUMMARY:交接");
+  });
+});
+
 test("calendar preview points to the first row without an offset", async ({
   page,
 }) => {
