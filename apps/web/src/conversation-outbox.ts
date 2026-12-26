@@ -9,6 +9,7 @@ type Submission = {
   key: string;
   text: string;
   images?: string[];
+  documents?: import("../../../packages/contracts/src/assignment-documents.ts").AssignmentDocument[];
   replyTo?: string;
   focus?: string;
   workspaceId?: string;
@@ -165,6 +166,7 @@ export function outgoingRow(entry: Entry): Data {
     seq: entry.seq ?? Infinity,
     refs: [],
     images: entry.submission.images,
+    documents: entry.submission.documents?.map(d=>d.name),
     quote: entry.quote,
     projectName: entry.projectName,
     delivery: entry.status,

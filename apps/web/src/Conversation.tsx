@@ -1,3 +1,6 @@
+import {DocumentList,readDocuments} from "./AssignmentDocuments.tsx";
+import {documentTypes,validDocuments,type AssignmentDocument} from "../../../packages/contracts/src/assignment-documents.ts";
+import {Paperclip} from "lucide-react";
 import { useSendShortcut } from "./SendShortcut.tsx";
 import { msg } from "./i18n.ts";
 import { chatImageUrl, imageTypes, maxImageBytes, maxImages } from "../../../packages/contracts/src/chat-images.ts";
@@ -48,8 +51,34 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
     try { return JSON.parse(conversationStorage().getItem("main-draft-project") || "null"); }
     catch { return null; }
   });
+  const picker = useRef<HTMLInputElement>(null);
+  const [documents, setDocuments] = useState<AssignmentDocument[]>(() => {
+    try {
+      const saved = JSON.parse(conversationStorage().getItem("main-draft-documents") || "[]");
+      if (Array.isArray(saved) && validDocuments(saved)) return saved;
+    } catch { /* Ignore invalid drafts. */ }
+    return [];
+  });
+  function changeDocuments(next: AssignmentDocument[]) {
+    draftKey.current = crypto.randomUUID();
+    setDocuments(next);
+    setTeamProjectOnly(false);
+    if (next.length) conversationStorage().setItem("main-draft-documents", JSON.stringify(next));
+    else conversationStorage().removeItem("main-draft-documents");
+  }
+  async function addDocuments(files: File[]) {
+    if (!files.length || pasteInFlight.current) return;
+    setError("");
+    setUploading(true);
+    pasteInFlight.current = true;
+    try {
+      changeDocuments(await readDocuments(documents,files));
+      editor.current?.focus();
+    } catch (err) { setError((err as Error).message); }
+    finally { pasteInFlight.current = false; setUploading(false); }
+  }
   const [teamProjectOnly, setTeamProjectOnly] = useState(false);
-  const canScopeTeam = project && !reply && !focus && !images.length && !text.trim().startsWith("@") &&
+  const canScopeTeam = project && !reply && !focus && !images.length && !documents.length && !text.trim().startsWith("@") &&
     (settings?.bots?.filter((bot: Data) => bot.automatic).length ?? 0) >= 2;
   function changeProject(value: ChatProject | null) {
     setTeamProjectOnly(false);
@@ -151,7 +180,7 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
   }, [visible.at(-1)?.id]);
   const projectReply = !!(focus || reply?.kind === "project" || reply?.origin?.startsWith("run:") ||
     (reply?.kind === "question" && reply.origin?.startsWith("event:")));
-  const canSend = !!(text.trim() || images.length || (project && projectReply));
+  const canSend = documents.length ? !!text.trim() && !(project && (focus || reply)) : !!(text.trim() || images.length || (project && projectReply));
   const send = (quick = false) => {
     if (!quick && (pasteInFlight.current || !canSend)) return;
     jumpToSent.current = true;
@@ -165,12 +194,14 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
       key: quick ? crypto.randomUUID() : draftKey.current, text: quick ? msg("How is everything going?") : text.trim(),
       ...(!quick && project ? {workspaceId:project.id} : {}),
       ...(!quick && canScopeTeam && teamProjectOnly ? {teamProjectOnly:true} : {}),
+      ...(!quick && documents.length ? { documents } : {}),
       ...(!quick && images.length ? { images: images.map(i => i.id) } : {}),
       ...(quote?.type === "message" ? { replyTo: quote.id } : quote ? { focus: quote.id } : {}),
     }, quote, quick ? undefined : project?.name);
     if (!quick) {
       changeProject(null);
       changeImages([]);
+      changeDocuments([]);
       setText("");
       conversationStorage().removeItem("main-draft");
       setReply(null);
@@ -237,12 +268,18 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
               </button>
             </div>
           )}
+          {!!documents.length && <>
+            <DocumentList names={documents.map(d=>d.name)} remove={uploading ? undefined : index=>changeDocuments(documents.filter((_,i)=>i!==index))}/>
+            <small className="meta">{project && (reply || focus)
+              ? msg("Keep the original project or remove the reply to send files.")
+              : msg("Describe the task. Send shares the file text with the assigned Bots and starts work immediately.")}</small>
+          </>}
           {!!images.length && <div className="chat-image-list">{images.map((image, index) =>
             <div key={image.id} className="draft-image">
               <img src={chatImageUrl(image.id)} alt={msg("Image {0} to send", index + 1)} />
               <button type="button" disabled={uploading} aria-label={msg("Remove image {0}", index + 1)} onClick={() => changeImages(images.filter(i => i.id !== image.id))}><X size={14}/></button>
             </div>)}</div>}
-          {uploading && <small role="status">{msg("Reading images…")}</small>}
+          {uploading && <small role="status">{msg("Reading attachments…")}</small>}
           {canScopeTeam && <label className="meta team-project-only">
             <input type="checkbox" checked={teamProjectOnly} onChange={e => {
               draftKey.current = crypto.randomUUID();
@@ -256,6 +293,10 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
             disabled={uploading || !canSend} onChange={write} />
           {error && <p role="alert">{error}</p>}
           <div className="compose-tools">
+            <input hidden ref={picker} type="file" multiple accept={documentTypes.join(",")} aria-label={msg("Choose task files")}
+              onChange={e=>{void addDocuments(Array.from(e.target.files ?? []));e.target.value="";}}/>
+            <button type="button" className="attach-documents" aria-label={msg("Attach files")} disabled={uploading}
+              title={msg("CSV, TSV, Markdown, JSON, TXT or logs · 48 KB total")} onClick={()=>picker.current?.click()}><Paperclip size={15}/>{msg("Attach files")}</button>
             <button
               type="button"
               disabled={outbox.some(entry => entry.submission.text === msg("How is everything going?") && ["queued","sending"].includes(entry.status))}

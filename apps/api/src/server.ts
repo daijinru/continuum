@@ -147,6 +147,8 @@ export async function createServer(
     app.route({
       method,
       url: prefix + path,
+      // Allow the 48 KiB document payload plus JSON escaping and caption.
+      ...(method === "POST" && path === "/conversation/messages" ? { bodyLimit: 128 * 1024 } : {}),
       handler: async (req, reply) => {
         const data = await handler({
           id: (req.params as any).id,

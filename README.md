@@ -111,6 +111,12 @@ Ask the repository agent to release, or run `pnpm harness release`. GitHub Actio
 
 The built-in watch source is GitHub Trending’s daily list. Reports and reminders can run once, daily, twice daily, or on weekdays in local time. For example, “Report the latest news from this website twice a day” uses 09:00 and 18:00. You can also specify both times. A direct request such as “Report the latest news from https://example.org/ twice a day” can be scheduled locally while Codex is unavailable. Continuum keeps the schedule and sends it to Codex with each run. Codex prepares that edition of the report. Reminders arrive in main chat and as system notifications in the Mac app. Click a reminder notification to open its assignment. If the machine is asleep or the service is stopped, the catch-up message in chat includes its originally scheduled time.
 
+### Work from a table or document
+
+In main chat choose **Attach files**. Add up to four UTF-8 CSV, TSV, Markdown, TXT, JSON or log files with different names (48 KiB total). Describe the task, for example “Total sales by region and check the figures against the notes”. Select the project first if you need to save a report there. Sending starts an immediate assignment for Main Bot. Use an explicit @Bot or a sequence of @Bot steps to delegate it. Each named step receives the documents. Reply on the original assignment to add material for a continuation.
+
+The draft and outgoing queue keep the text locally. Submitted text is masked for recognized secrets, saved with the task and passed to the chosen executor, which may use a remote model. Only attach material you can share. The chat shows file names. The original files are left in place. Convert binary spreadsheets to UTF-8 CSV first.
+
 ### How assignments start
 
 [![Task flow from main chat. Immediate work goes into the Codex work queue. When a schedule is due, ordinary work joins the same queue, reminders go straight to chat, and watches check GitHub Trending.](docs/diagrams/task-triggers.svg)](docs/diagrams/task-triggers.svg)

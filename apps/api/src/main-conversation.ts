@@ -1,6 +1,7 @@
+import { documentsInput, packet, storeDocuments } from "./assignment-documents.ts";
 import { recoveryView } from "./check-retries.ts";
 import { basename } from "node:path";
-import { acceptTeam, botPlan, commissionPlan, pendingPlan, botTasks } from "./bot-tasks.ts";
+import { acceptTeam, queuePlan, botPlan, commissionPlan, pendingPlan, botTasks } from "./bot-tasks.ts";
 import {recentEvents} from "./bot-connectors.ts";
 import { skillInstructions } from "./bot-capabilities.ts";
 import { mainBot } from "./main-bot.ts";
@@ -77,13 +78,15 @@ export const sendInput = z
   .object({
     key: z.string().uuid(),
     text: z.string().trim().max(4000),
+    documents: documentsInput.optional(),
     images: z.array(z.string().uuid()).min(1).max(maxImages).optional(),
     replyTo: z.string().uuid().optional(),
     focus: z.string().uuid().optional(),
     workspaceId: z.string().uuid().optional(),
     teamProjectOnly: z.literal(true).optional(),
   })
-  .strict().refine(input => !input.teamProjectOnly ||
+  .strict().refine(input => !input.documents || (input.text && !input.teamProjectOnly))
+  .refine(input => !input.teamProjectOnly ||
     (input.workspaceId && !input.replyTo && !input.focus && !input.images?.length && !input.text.startsWith("@")))
   .refine(input => !!input.text || !!input.images?.length || !!(input.workspaceId && (input.replyTo || input.focus)), "请填写消息或粘贴图片");
 export const projectDecision = z.discriminatedUnion("kind", [
@@ -157,6 +160,7 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
         WHEN selected.id IS NOT NULL THEN json_object('type','goal','id',selected.id,'text',selected.title)
       END quote,
       substr(p.origin,7) nextApproval, json_extract(q.intent,'$.project') project, coalesce(q.resolved_by,h.resolved_by,mr.receipt,ia.answer_id) resolvedBy,
+      (SELECT json_group_array(json_extract(j.value,'$.name')) FROM assignment_documents d, json_each(d.payload) j WHERE d.message_id=m.id) documents,
       (SELECT json_group_array(id ORDER BY position) FROM conversation_images WHERE message_id=m.id) images,
       (SELECT json_group_array(json_object('id',u.id,'subject',u.subject,'cue',u.cue,'projectName',u.project_name,'workspaceId',u.workspace_id,'goal',g.title) ORDER BY u.id)
        FROM project_memory_uses u LEFT JOIN goals g ON g.id=u.goal_id WHERE u.message_id=m.id) projectMemories,
@@ -215,7 +219,7 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
       const verification = teamRoot && db.one("SELECT state,reason FROM team_verifications WHERE root=? AND state IS NOT NULL",teamRoot);
       if(verification?.state==="blocked")verification.recovery=recoveryView(db,teamRoot,tasks);
       if(verification) verification.retried = db.one("SELECT title FROM check_retries WHERE root=? AND state IN ('passed','failed') ORDER BY rowid DESC LIMIT 1",teamRoot)?.title;
-      return {...row, ...(team && {team,teamRoot}), ...(verification && {verification}), body:readableMessage(m.role,m.kind,m.body), images:JSON.parse(m.images), quote,
+      return {...row, ...(team && {team,teamRoot}), ...(verification && {verification}), body:readableMessage(m.role,m.kind,m.body), images:JSON.parse(m.images), documents:JSON.parse(m.documents), quote,
         projectMemories:JSON.parse(m.projectMemories), refs:JSON.parse(m.refs), quotedRecords:m.quotedRecords && JSON.parse(m.quotedRecords)};
     });
 }
@@ -761,37 +765,61 @@ export class MainConversation {
       return {id:user};
     });
   }
-  private receiveImages(b: Send, text: string, reply?: Row) {
+  private assignDocuments(b: Send, text: string, project?: Row) {
     const { db } = this.s;
-    const images = b.images!;
+    // The caption alone selects the executor. Never parse attachment contents
+    // as routing instructions, schedule changes or approvals.
+    const steps = botPlan(db, text);
+    const named = !steps && mentionedBot(db, text);
+    if (named && named.daily) throw new Problem(say("Attach documents to an immediate task."));
+    if (steps && b.images) throw new Problem(say("Send images to one Bot at a time."));
+    return db.tx(() => {
+      const user = post(db, "user", "message", text, [], "in:" + b.key, null, b.key);
+      if (project) db.run("UPDATE main_messages SET project_id=? WHERE id=?", project.id, user);
+      if (b.images) attachImages(db, user, b.images);
+      const created = steps ? queuePlan(this.s, steps, project?.id) : this.accept({
+        type:"work", target:"", text:named ? named.request : text, at:"", cadence:"once", notify:"always",
+      }, new Date(), project, b.images ? user : undefined, undefined, named ? named.bot : undefined);
+      db.run("INSERT INTO main_refs VALUES(?,?)", user, created.goal);
+      storeDocuments(db, user, created.goal, b.documents!, true);
+      post(db, "assistant", "ack", created.answer, [created.goal], "ack:" + user, user);
+      return { id: user };
+    });
+  }
+  private receiveMedia(b: Send, text: string, reply?: Row) {
+    const { db } = this.s;
+    const images = b.images;
     const instruction = text || say("Analyze the attached images.");
     return db.tx(() => {
       const related = reply ? db.all("SELECT goal_id FROM main_refs WHERE message_id=?", reply.id) : [];
-      if (!b.focus && related.length > 1) throw new Problem(say("Select the assignment that should receive the images."));
+      if (!b.focus && related.length > 1) throw new Problem(say(b.documents ? "Send documents to a single assignment or an explicit Bot team." : "Select the assignment that should receive the images."));
       const selected = b.focus ?? related[0]?.goal_id;
       const open = selected && (!reply || reply.kind === "status") ? currentWorkerQuestion(db, selected) : undefined;
       const question = open ?? reply ?? (!b.workspaceId && db.one("SELECT * FROM main_messages ORDER BY seq DESC LIMIT 1"));
       const followup = question && (reply || question.kind === "question") ? followupFor(db, question) : undefined;
       const target = selected ?? followup?.goal;
+      if (b.documents && target && (pendingPlan(db,target) || followup?.clarification?.plan))
+        throw new Problem(say("Resolve the pending plan before adding documents."));
       if (followup?.goal === target && followup?.clarification?.plan)
         throw new Problem(say("The approach is waiting for your approval. Add a caption to confirm it or explain what to do with these images."));
       const goal = target ? this.s.goal(target) : this.s.createCommission(instruction, b.key, b.workspaceId);
       const user = post(db, "user", "message", text, [goal.id], "in:" + b.key, b.replyTo ?? null, b.key, b.focus ?? null);
       if (b.workspaceId) db.run("UPDATE main_messages SET project_id=? WHERE id=?",b.workspaceId,user);
-      attachImages(db, user, images);
+      if (images) attachImages(db, user, images);
+      if (b.documents) storeDocuments(db, user, goal.id, b.documents, false);
       if (target) {
         const mode = db.one("SELECT mode FROM main_tasks WHERE goal_id=?", target)?.mode;
         if (goal.state !== "active" || goal.provider === "demo" || (mode && mode !== "work"))
-          throw new Problem(say("Choose a resumable assignment or remove the link to send images."));
+          throw new Problem(say(b.documents ? "Choose an active main chat assignment for the documents." : "Choose a resumable assignment or remove the link to send images."));
         if (followup && followup.goal === target) {
           if (!answerFollowup(db, followup, user, instruction))
-            throw new Problem(say("This question can no longer receive information. Remove the link to send images."));
+            throw new Problem(say(b.documents ? "Choose an active main chat assignment for the documents." : "This question can no longer receive information. Remove the link to send images."));
         } else {
           const prior = db.one("SELECT id FROM agent_runs WHERE goal_id=? AND thread_id IS NOT NULL ORDER BY created DESC,rowid DESC LIMIT 1", target);
           db.run("INSERT INTO user_messages(id,goal_id,scope,ref,content,created,status,source_run) VALUES(?,?,'goal',?,?,?,'queued',?)", user,target,target,instruction,now(),prior?.id ?? null);
         }
       }
-      post(db, "assistant", "ack", say("Images received and queued for analysis."), [goal.id], "ack:" + user, user);
+      post(db, "assistant", "ack", b.documents ? say("Documents received and queued with this assignment.") : say("Images received and queued for analysis."), [goal.id], "ack:" + user, user);
       return { id: user };
     });
   }
@@ -803,6 +831,7 @@ export class MainConversation {
       if (
         previous.role !== "user" ||
         previous.body !== text ||
+        db.one("SELECT payload FROM assignment_documents WHERE message_id=?",b.key)?.payload !== (b.documents && packet(b.documents)) ||
         previous.project_id !== (b.workspaceId ?? null) ||
         JSON.stringify(db.all("SELECT id FROM conversation_images WHERE message_id=? ORDER BY position", b.key).map(i => i.id)) !== JSON.stringify(b.images ?? []) ||
         previous.reply_to !== (b.replyTo || null) ||
@@ -816,6 +845,18 @@ export class MainConversation {
       : undefined;
     const selectedProject = b.workspaceId ? db.projects().find(p => p.id === b.workspaceId && p.enabled) : undefined;
     if (b.workspaceId && !selectedProject) throw new Problem(say("Choose an authorized project."));
+    if (b.documents) {
+      if (b.focus && (reply || !db.one("SELECT 1 FROM main_refs WHERE goal_id=?",b.focus)))
+        throw new Problem(say("Choose an active main chat assignment for the documents."));
+      if (!text || ((reply || b.focus) && b.workspaceId))
+        throw new Problem(say("Attachments need a task description. Use a new message for a different project."));
+      if (reply || b.focus) {
+        if (reply && !db.one("SELECT 1 FROM main_refs WHERE message_id=?",reply.id))
+          throw new Problem(say("Send documents to a single assignment or an explicit Bot team."));
+        return this.receiveMedia(b, text, reply);
+      }
+      return this.assignDocuments(b, text, selectedProject);
+    }
     const plan=!reply && !b.focus && botPlan(db,text);
     if(plan) {
       if(b.images?.length) throw new Problem(say("Send images to one Bot at a time."));
@@ -980,7 +1021,7 @@ export class MainConversation {
     }
     if (material?.kind !== "complete" && b.images?.length && simpleImage && !reply?.origin.startsWith("followup-clarify:") &&
       (b.focus || !reply || db.one("SELECT 1 FROM main_refs WHERE message_id=?", reply.id)))
-      return this.receiveImages(b, text, reply);
+      return this.receiveMedia(b, text, reply);
     const bound = b.replyTo ? refs(b.replyTo) : b.focus ? [b.focus] : [];
     const adjacentResult = !reply && !b.focus && latest?.kind === "result";
     // A separate action can still be waiting for its target after the worker
@@ -1378,7 +1419,7 @@ export class MainConversation {
       if (actions.length !== 1 || !b.images?.length || bound.length !== 1 || selected.target !== bound[0] ||
         (b.focus && b.focus !== selected.target))
         throw new Problem(say("Select the assignment that should receive the images."));
-      return this.receiveImages(b, text, reply);
+      return this.receiveMedia(b, text, reply);
     }
     const readings = new Map<Intent, string[]>();
     for (const a of actions) {

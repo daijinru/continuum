@@ -1,0 +1,71 @@
+import React from "react";
+import { FileText, X } from "lucide-react";
+import { maskSecrets } from "../../../packages/agent-core/src/index.ts";
+import {
+  documentBytes,
+  maxDocuments,
+  supportedDocument,
+  validDocuments,
+  type AssignmentDocument,
+} from "../../../packages/contracts/src/assignment-documents.ts";
+import { msg } from "./i18n.ts";
+
+export async function readDocuments(
+  current: AssignmentDocument[],
+  files: File[],
+) {
+  const limit = msg("Choose up to four different files totaling 48 KB.");
+  if (
+    current.length + files.length > maxDocuments ||
+    files.reduce((sum, file) => sum + file.size, 0) > documentBytes
+  )
+    throw Error(limit);
+  const next = [...current];
+  for (const file of files) {
+    if (!supportedDocument(file.name))
+      throw Error(msg("Choose a CSV, TSV, Markdown, JSON, TXT or log file."));
+    let text = "";
+    try {
+      text = new TextDecoder("utf-8", { fatal: true }).decode(
+        await file.arrayBuffer(),
+      );
+    } catch {
+      /* handled below */
+    }
+    if (!text.trim() || !validDocuments([{ name: file.name, text }]))
+      throw Error(
+        msg("Cannot read {0}. Choose a nonempty UTF-8 file.", file.name),
+      );
+    next.push({ name: maskSecrets(file.name), text: maskSecrets(text) });
+  }
+  if (!validDocuments(next)) throw Error(limit);
+  return next;
+}
+export function DocumentList({
+  names,
+  remove,
+}: {
+  names: string[];
+  remove?: (index: number) => void;
+}) {
+  if (!names.length) return null;
+  return (
+    <div className="assignment-documents">
+      {names.map((name, index) => (
+        <span key={index} title={name}>
+          <FileText size={14} />
+          <span>{name}</span>
+          {remove && (
+            <button
+              type="button"
+              aria-label={msg("Remove {0} from selection", name)}
+              onClick={() => remove(index)}
+            >
+              <X size={14} />
+            </button>
+          )}
+        </span>
+      ))}
+    </div>
+  );
+}

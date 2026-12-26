@@ -172,6 +172,7 @@ const conversationRows = z.array(
     created: str,
     refs: z.array(row({ id, title: str })),
     images: z.array(id),
+    documents: z.array(str).optional(),
     projectMemories: z.array(projectMemoryUse),
     quote: replyQuote.nullable(),
     approvalGoal: id.nullable(),
