@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { api } from "./lib.tsx";
+import { focusMessage } from "./HistoryViewport.tsx";
+import type { MessageHit } from "./MessageSearch.tsx";
 
 // A virtual list mounts rows outside the viewport. Wait until the reply
 // itself stays on screen, including when returning to a background tab.
@@ -57,14 +59,37 @@ export function useReplyTarget(
   more: boolean,
   loadEarlier: () => void,
 ) {
-  const [target] = useState(() =>
-    Number(location.hash.match(/\/reply-(\d+)$/)?.[1]),
-  );
-  const paging = more && rows[0]?.seq > target;
+  const [target, select] = useState(() => ({
+    seq: Number(location.hash.match(/\/reply-(\d+)$/)?.[1]),
+    revision: 0,
+    align: "end" as "start" | "end",
+  }));
+  const pending = useRef<number | null>(null);
+  const paging = more && rows[0]?.seq > target.seq;
   useEffect(() => {
     if (paging) loadEarlier();
   }, [paging, rows, loadEarlier]);
-  if (paging) return;
-  const index = target ? rows.findIndex((row) => row.seq === target) : -1;
-  return index < 0 ? "LAST" : index;
+  const index = target.seq
+    ? rows.findIndex((row) => row.seq === target.seq)
+    : -1;
+  return {
+    position: paging
+      ? undefined
+      : { index: index < 0 ? ("LAST" as const) : index, align: target.align },
+    revision: target.revision,
+    reveal(hit: MessageHit) {
+      pending.current = hit.seq;
+      select((old) => ({
+        seq: hit.seq,
+        revision: old.revision + 1,
+        align: hit.question ? "start" : "end",
+      }));
+    },
+    focus(el: HTMLDivElement | null, seq: number) {
+      if (el && pending.current === seq)
+        return focusMessage(el, () => {
+          pending.current = null;
+        });
+    },
+  };
 }

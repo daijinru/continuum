@@ -2739,6 +2739,97 @@ test("optional probes remain visible without certifying tests or masking verific
   }
 });
 
+test("message search pages through literal main chat hits without returning whole replies", async (t) => {
+  const f = await fixture(t);
+  const search = (query: string, before?: number) =>
+    f.request("/conversation/search", { scope: "main", query, before });
+  const ids = Array.from({ length: 26 }, () => uid());
+  f.api.db.tx(() => {
+    for (let i = 0; i < 260; i++)
+      f.api.db.run(
+        "INSERT INTO main_messages(id,role,kind,body,created) VALUES(?,?,'message',?,?)",
+        ids[i] ?? uid(),
+        i % 2 ? "user" : "assistant",
+        i < ids.length ? "内容".repeat(250) + "Coût[2] 50%_" + i : "普通消息",
+        new Date().toISOString(),
+      );
+  });
+  const first = await search("  coût[2] 50%_  ");
+  assert.equal(first.more, true);
+  assert.equal(first.matches.length, 25);
+  assert.equal(first.matches[0].id, ids[25]);
+  assert.match(first.matches[0].question, /Coût\[2\] 50%_25/);
+  assert.ok(first.matches[1].reply.length < 180);
+  const last = await search("50%_", first.matches.at(-1).seq);
+  assert.equal(last.more, false);
+  assert.deepEqual(
+    last.matches.map((m: { id: string }) => m.id),
+    [ids[0]],
+  );
+  assert.deepEqual(await search(".+"), { matches: [], more: false });
+  for (const data of [
+    { scope: "main", query: " " },
+    { scope: "main", query: "a".repeat(161) },
+    { scope: "bot", query: "x" },
+    { scope: "main", query: "x", id: uid() },
+    { scope: "group", id: uid(), query: "x", before: -1 },
+  ])
+    await f.request("/conversation/search", data, undefined, 422);
+  assert.equal(f.runs.length, 0);
+});
+
+test("message search stays within a single Bot or group thread and ignores private progress", async (t) => {
+  const f = await fixture(t);
+  const bot = await f.request("/bots", profile);
+  const path = "/bots/" + bot;
+  const search = (scope: string, id: string, query = "周报") =>
+    f
+      .request("/conversation/search", { scope, id, query })
+      .then((x) => x.matches);
+  await f.request(path + "/messages", { text: "整理周报", key: uid() });
+  await f.api.worker.tick();
+  f.runs[0].emit({
+    key: "internal",
+    type: "agent.message",
+    title: "中间进度",
+    data: { phase: "commentary" },
+  });
+  assert.deepEqual(await search("bot", bot, "中间进度"), []);
+  finish(f.runs[0], "周报已完成");
+  const other = await f.request(path + "/conversations", {});
+  const group = await f.request("/groups", { name: "小组", members: [bot] });
+  const thread = (await f.request("/groups/" + group)).threads[0].id;
+  f.api.db.run(
+    "INSERT INTO bot_group_turns(id,thread_id,revision,content,created,answer) VALUES(?,?,1,?,?,?)",
+    uid(),
+    thread,
+    "下一份周报",
+    new Date().toISOString(),
+    "群内回复",
+  );
+  const pending = () =>
+    f.api.db.all("SELECT * FROM unread_replies ORDER BY id");
+  const before = pending();
+  assert.equal(before.length, 2);
+  const matches = await search("bot", bot);
+  assert.equal(matches.length, 1);
+  assert.equal(matches[0].question, "整理周报");
+  assert.equal(matches[0].reply, "周报已完成");
+  assert.deepEqual(await search("bot", other), []);
+  assert.deepEqual(await search("bot", thread), []);
+  assert.deepEqual(await search("group", bot), []);
+  assert.equal((await search("group", thread))[0].question, "下一份周报");
+  assert.equal((await search("group", thread, "群内"))[0].reply, "群内回复");
+  assert.deepEqual(before, pending());
+  await f.request(
+    path + "/conversations",
+    { action: "archive", id: bot },
+    "PATCH",
+  );
+  assert.deepEqual(await search("bot", bot), []);
+  assert.equal(f.runs.length, 1);
+});
+
 test("draft targets only resolve requested live Bot and group conversations", async t => {
   const f = await fixture(t);
   const bot = await f.request("/bots", profile);

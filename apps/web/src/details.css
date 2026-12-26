@@ -74,6 +74,7 @@
 }
 .details-scroll {
   overflow: auto;
+  scroll-padding-top: 48px;
   min-height: 0;
   padding: 0 18px 22px;
   overflow-wrap: anywhere;
@@ -122,6 +123,19 @@
 .details-scroll mark {
   background: #ffd04f66;
   color: inherit;
+}
+.message-match button strong {
+  font-size: .8rem;
+  color: var(--muted);
+}
+.message-match button span + span {
+  margin-top: 6px;
+}
+.bot-history [data-message-id]:focus,
+.chat-stream .chat-row:focus {
+  outline: none;
+  box-shadow: inset 3px 0 var(--muted);
+  background: var(--side);
 }
 .details-scroll small,
 .details-scroll p {

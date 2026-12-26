@@ -153,7 +153,7 @@ function Thread({
     error,
   } = useHistory<GroupTurn>(path);
   const list = useRef<VirtuosoHandle>(null);
-  const position = useReplyTarget(rows, more, loadEarlier);
+  const target = useReplyTarget(rows, more, loadEarlier);
   const { viewport } = useHistoryViewport(list, firstIndex, {
     more,
     offline,
@@ -234,7 +234,7 @@ function Thread({
           </div>
           {failure && <small role="alert">{failure}</small>}
         </div>
-        {!loaded || position === undefined ? (
+        {!loaded || !target.position ? (
           <Status error={error} />
         ) : !rows.length ? (
           <div className="bot-log">
@@ -261,15 +261,16 @@ function Thread({
           </div>
         ) : (
           <Virtuoso
+            key={target.revision}
             ref={list}
             {...viewport}
             role="log"
             className="bot-log bot-history"
             data={rows}
-            initialTopMostItemIndex={{ index: position, align: "end" }}
+            initialTopMostItemIndex={target.position}
             computeItemKey={(_, m) => m.id}
             itemContent={(_, m) => (
-              <div data-message-id={m.id}>
+              <div data-message-id={m.id} tabIndex={-1} ref={el => target.focus(el, m.seq)}>
                 <article className="bot-turn">
                   <div className="bot-user">
                     <small>
@@ -383,6 +384,7 @@ function Thread({
       <ChatDetails
         scope="group"
         rows={rows}
+        reveal={target.reveal}
         list={list}
         members={members}
         id={thread}
