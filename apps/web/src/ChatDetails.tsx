@@ -21,6 +21,7 @@ import {
 import type { VirtuosoHandle } from "react-virtuoso";
 import type { Bot, BotDetail } from "../../../packages/contracts/src/bots.ts";
 import type { BotSchedule } from "../../../packages/contracts/src/outputs.ts";
+import { FileSearchButton } from "./FileSearch.tsx";
 import { sourceSummary } from "./BotConnectors.tsx";
 import { accessSummary } from "./BotAccess.tsx";
 import { messagePreview } from "./team-summary.ts";
@@ -380,19 +381,25 @@ function Files({ scope, id, query }: Props & { query: string }) {
             {msg("Latest 100 file records. Open a run to see its source.")}
           </small>
           {files.map((file) => (
-            <a
-              key={file.id}
-              title={file.path}
-              className="details-file"
-              href={"#run/" + file.run_id}
-            >
-              <File size={16} />
-              <div>
-                <strong>{file.path.split("/").pop()}</strong>
-                <small>{query ? matchPreview(file.path, query) : file.path}</small>
-              </div>
-              <ArrowUpRight size={14} />
-            </a>
+            <div className="library-record" key={file.id}>
+              <a
+                title={file.path}
+                className="details-file"
+                href={"#run/" + file.run_id}
+              >
+                <File size={16} />
+                <div>
+                  <strong>{file.path.split("/").pop()}</strong>
+                  <small>
+                    {query ? matchPreview(file.path, query) : file.path}
+                  </small>
+                </div>
+                <ArrowUpRight size={14} />
+              </a>
+              {file.verified && (
+                <FileSearchButton path={file.path} artifact={file.id} />
+              )}
+            </div>
           ))}
         </>
       )}
