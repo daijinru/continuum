@@ -1,3 +1,4 @@
+import { routine } from "./routines.ts";
 import { toolRecord } from "./tool-library.ts";
 import { groupSummary,groupDetail,groupPage } from "./groups.ts";
 import { taskBrief, librarySkill,botConversation,botDetail,botSummary,mainBotView } from "./bots.ts";
@@ -219,6 +220,8 @@ export const outputs: Record<string, ZodTypeAny> = {
   "POST /groups/:id/threads": id,
   "GET /group-briefs/:id": taskBrief,
   "POST /group-briefs/:id": taskBrief,
+  "GET /bot-routines/:id": z.array(routine),
+  "POST /bot-routines/:id": id,
   "GET /bot-briefs/:id": taskBrief,
   "POST /bot-briefs/:id": taskBrief,
   "GET /group-threads/:id/messages": groupPage,

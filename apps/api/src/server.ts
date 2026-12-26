@@ -54,6 +54,7 @@ import { modelCatalog, selectModel } from "../../../packages/codex-adapter/src/m
 import { teamDetails, pendingPlan, continueTeam } from "./bot-tasks.ts";
 import { mainBot, mainBotView, saveMainBot, updateSettings } from "./main-bot.ts";
 import { conversations,newConversation,updateConversation } from "./bot-conversations.ts";
+import { listRoutines, changeRoutine } from "./routines.ts";
 import { readBrief, saveBrief } from "./task-briefs.ts";
 import { groups,groupDetail,saveGroup,newThread,groupPage,sendGroup } from "./bot-groups.ts";
 import { listTools, saveTool, removeTool } from "./tool-library.ts";
@@ -179,6 +180,8 @@ export async function createServer(
   post("/groups/:id/threads",({id})=>db.tx(()=>newThread(db,id)));
   get("/group-briefs/:id", ({id}) => readBrief(db,"group",id));
   post("/group-briefs/:id", ({id,body}) => saveBrief(db,"group",id,body));
+  get("/bot-routines/:id", ({id}) => listRoutines(db,id));
+  post("/bot-routines/:id", ({id,body}) => changeRoutine(s,id,body));
   get("/bot-briefs/:id", ({id}) => readBrief(db,"bot",id));
   post("/bot-briefs/:id", ({id,body}) => saveBrief(db,"bot",id,body));
   get("/group-threads/:id/messages",({id,q})=>groupPage(db,id,q));

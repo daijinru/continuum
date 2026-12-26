@@ -1,4 +1,5 @@
 import { checkPrivateFolders, teamFolderBusy } from "../../api/src/bot-folders.ts";
+import { processRoutines } from "../../api/src/routines.ts";
 import { advancePlans } from "../../api/src/bot-tasks.ts";
 import { post } from "../../api/src/main-messages.ts";
 import { say } from "../../api/src/language.ts";
@@ -75,6 +76,7 @@ export class Worker {
       checkRestoredDirectories(db);
       await s.applyApprovalGrants();
       checkPrivateFolders(db);
+      processRoutines(s,stamp);
       advancePlans(db);
       for (const msg of db.all(
         `SELECT m.* FROM user_messages m JOIN dispatchable_goals g ON g.id=m.goal_id WHERE m.status IN('queued','dispatching') AND NOT EXISTS (
@@ -126,9 +128,12 @@ export class Worker {
         // A follow-up may have been queued before its predecessor even started.
         const claimed = db.run(
           `UPDATE user_messages SET status='dispatching',
-           source_run=CASE WHEN goal_id IN (SELECT goal_id FROM bot_conversation_goals)
+           source_run=CASE WHEN id IN (SELECT message FROM routine_runs) THEN NULL
+             WHEN goal_id IN (SELECT goal_id FROM bot_conversation_goals)
              THEN (SELECT CASE WHEN thread_id IS NOT NULL THEN id END FROM agent_runs
-                   WHERE goal_id=user_messages.goal_id ORDER BY rowid DESC LIMIT 1)
+                   WHERE goal_id=user_messages.goal_id AND NOT EXISTS
+                     (SELECT 1 FROM routine_runs WHERE message=agent_runs.key)
+                   ORDER BY rowid DESC LIMIT 1)
              ELSE source_run END
            WHERE id=? AND status IN('queued','dispatching')
            AND goal_id IN (SELECT id FROM dispatchable_goals)`,

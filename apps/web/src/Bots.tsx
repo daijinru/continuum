@@ -631,7 +631,7 @@ export function BotChat({
               <article className="bot-turn">
                 <div className="bot-user" tabIndex={-1}>
                   <small>
-                    {msg("You")} · {dt(m.created)}{" "}
+                    {m.routine === "schedule" ? msg("Scheduled run") : m.routine === "test" ? msg("Test run") : msg("You")} · {dt(m.created)}{" "}
                     <MessageActions route={messageRoute} row={m} part="question" text={m.content} />
                   </small>
                   <p className="bot-request"><RequestText text={m.content} /></p>

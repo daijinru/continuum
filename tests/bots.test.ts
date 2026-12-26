@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
+import {nextRoutine} from "../apps/api/src/routines.ts";
 import { execMeter } from "../apps/api/src/usage.ts";
 import { chooseRepos } from "../apps/api/src/main-model.ts";
 import { workspacePolicy } from "../packages/codex-adapter/src/index.ts";
@@ -1551,6 +1552,105 @@ test("10,000 private turns page by stable position and sync only changed replies
   const burst = await delta(0);
   assert.equal(burst.more, true);
   assert.equal((await delta(burst.version)).messages[0].content, "81");
+});
+
+test("routine local slots skip missing minutes and never repeat a fall-back slot", () => {
+  assert.equal(
+    nextRoutine("Asia/Shanghai", 5, "09:00", new Date("2026-01-01T14:00Z")),
+    "2026-01-02T01:00:00.000Z",
+  );
+  assert.equal(
+    nextRoutine("America/New_York", -1, "02:30", new Date("2026-03-08T05:00Z")),
+    "2026-03-09T06:30:00.000Z",
+  );
+  assert.equal(
+    nextRoutine("America/New_York", -1, "01:30", new Date("2026-11-01T05:31Z")),
+    "2026-11-02T06:30:00.000Z",
+  );
+});
+test("private routines publish changes and failures once, persist quiet history, respect pause and revocation", async (t) => {
+  const f = await fixture(t),
+    bot = await f.request("/bots", profile);
+  const path = "/bot-routines/" + bot,
+    chat = "/bots/" + bot;
+  const id = uid(),
+    input = {
+      id,
+      action: "save",
+      revision: 0,
+      instruction: "检查合并",
+      weekday: 5,
+      zone: "Asia/Shanghai",
+      clock: "09:00",
+      changesOnly: true,
+      destination: "topic",
+    };
+  const details = async () => (await f.request(path))[0];
+  const due = () =>
+    f.api.db.run(
+      "UPDATE bot_routines SET next_at=? WHERE id=?",
+      new Date(Date.now() - 60000).toISOString(),
+      id,
+    );
+  const tick = () => f.api.worker.tick();
+  const testRun = { action: "test", key: uid(), revision: 1, id };
+  await f.request(path, { ...input, zone: "Not/AZone" }, undefined, 422);
+  await f.request(path, input);
+  await f.request(path, testRun);
+  await f.request(path, testRun);
+  await f.restart();
+  await tick();
+  assert.equal(f.runs.length, 1);
+  assert.match(f.runs[0].instruction, /NO_CHANGE/);
+  finish(f.runs[0], "NO_CHANGE");
+  await tick();
+  assert.equal((await details()).history[0].outcome, "quiet");
+  assert.equal((await f.request(chat)).messages.length, 0);
+  assert.equal(f.api.db.all("SELECT * FROM unread_replies").length, 0);
+  due();
+  await tick();
+  assert.equal(f.runs.length, 2);
+  assert.ok(!f.runs[1].thread);
+  finish(f.runs[1], "新合并三项");
+  await f.restart();
+  await tick();
+  await tick();
+  assert.equal(f.runs.length, 2);
+  assert.equal((await details()).history[0].source, "schedule");
+  assert.equal((await f.request(chat)).messages[0].reply, "新合并三项");
+  assert.equal(f.api.db.all("SELECT * FROM unread_replies").length, 1);
+  await f.request(path, { ...testRun, key: uid() });
+  await tick();
+  assert.match(f.runs[2].instruction, /上次成功定时检查/);
+  f.runs[2].emit({ key: "failed", type: "run.failed", title: "读取失败" });
+  await tick();
+  assert.equal((await details()).history[0].outcome, "failed");
+  assert.equal((await f.request(chat)).messages[1].reply, "读取失败");
+  await f.request(path, { ...testRun, key: uid() });
+  await f.request(path, { action: "pause", id, revision: 1 });
+  due();
+  await tick();
+  assert.equal((await details()).history[0].outcome, "cancelled");
+  assert.equal(f.runs.length, 3);
+  await f.request(path, { action: "resume", id, revision: 2 });
+  await f.request(path, {
+    ...input,
+    revision: 3,
+    destination: "history",
+    changesOnly: false,
+  });
+  await f.request(path, { ...testRun, key: uid(), revision: 4 });
+  await tick();
+  finish(f.runs[3], "历史记录");
+  await tick();
+  assert.equal((await details()).history[0].outcome, "recorded");
+  assert.equal((await f.request(chat)).messages.length, 2);
+  await f.request(chat, { ...profile, access: { readOnly: true } }, "PATCH");
+  assert.equal((await details()).paused, true);
+  due();
+  await tick();
+  assert.equal(f.runs.length, 4);
+  assert.equal(f.api.db.all("SELECT * FROM main_messages").length, 0);
 });
 
 test("private follow-ups wait in order, withdraw before claim and resume once after restart", async (t) => {
