@@ -256,6 +256,57 @@ test("an unlisted file from the first team step is downloadable after restarting
   );
 });
 
+for (const change of ["none", "replace", "remove"] as const) {
+  test("unnamed shell report is handed off and pinned at review: " + change, async (t) => {
+    const f = await fixture(t);
+    for (const name of ["Writer", "Reader"])
+      await f.request("/bots", {
+        ...profile, name, provider: name === "Reader" ? "claude" : "codex",
+        access: { readOnly: name === "Reader" },
+      });
+    await f.request("/conversation/messages", {
+      key: uid(), sharedTaskFolder: true,
+      text: "@Writer 写一份停机复盘\n→ @Reader 核对实际文件",
+      documents: [{ name: "source.csv", text: "start,end\n2,8" }],
+    });
+    await f.api.worker.tick();
+    const c = f.runs[0];
+    const report = join(c.workspace, "outage.md");
+    writeFileSync(report, "PRIVATE_CONTENT");
+    writeFileSync(join(c.workspace, "failed.md"), "failed");
+    writeFileSync(join(c.workspace, "draft.txt"), "intermediate");
+    symlinkSync(report, join(c.workspace, "mirror.md"));
+    for (const [command, exitCode] of [
+      ["/bin/zsh -lc \"cat > outage.md <<'EOF'\\nPRIVATE_COMMAND\\nEOF\"", 0],
+      ["cat mirror.md ../draft.txt .secret.md", 0],
+      ["echo open > failed.md", 1],
+    ] as const)
+      c.emit({ key: uid(), type: "tool.completed", title: "done",
+        data: { command, exitCode, status: exitCode ? "failed" : "completed" } });
+    finish(c);
+    await f.restart();
+    await f.api.worker.tick();
+    const review = f.runs[1];
+    assert.match(review.instruction, /outage\.md/);
+    assert.doesNotMatch(review.instruction, /PRIVATE_|failed\.md|draft\.txt|mirror\.md|secret\.md/);
+    writeFileSync(join(c.workspace, "later.md"), "unreviewed");
+    if (change === "replace") writeFileSync(report, "changed");
+    if (change === "remove") renameSync(report, join(c.workspace, "removed.md"));
+    finish(review, "Reviewed. Also see `later.md`.\n验收结论：通过");
+    await f.api.worker.tick();
+    await f.restart();
+    const row = (await f.request("/conversation")).find((m: { origin: string }) =>
+      m.origin.startsWith("plan:"),
+    );
+    assert.equal(row.kind, change === "none" ? "result" : "problem");
+    assert.deepEqual(row.fileChecks.map((v: any) => [v.path, v.state, !!v.downloadable]),
+      [["outage.md", change === "none" ? "updated" : change === "replace" ? "replaced" : "unavailable", change === "none"]]);
+    assert.ok(row.fileChecks[0].discovered);
+    assert.equal(row.fileRepair, undefined);
+    if (change !== "none") await assert.rejects(downloadDelivery(f.api.db, row.id, 0));
+  });
+}
+
 test("receipt links, text lookup and image preview reject newer versions and aliases",async t=>{
  const f=await fixture(t);
  await f.request("/conversation/messages",{key:uid(),text:"交付文件：note.md\n交付文件：map.svg\n交付文件：keep.txt",documents:[{name:"brief.txt",text:"Overview"}]});
