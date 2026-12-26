@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { FileSpreadsheet, FileText } from "lucide-react";
 import type { openPdf } from "./pdf-text.ts";
 import type { OfficeLines, openOffice } from "./office-text.ts";
+import { maxSourceBytes } from "./AssignmentDocuments.tsx";
 import { usableText } from "../../../packages/contracts/src/assignment-documents.ts";
 import { msg, locale } from "./i18n.ts";
 import "./office-preview.css";
@@ -26,7 +27,7 @@ export function useOfficePreview() {
   }, []);
   async function choose(file: File, remaining: number) {
     const pdf = /\.pdf$/i.test(file.name);
-    if (file.size > (pdf ? 10 : 5) * 1024 * 1024)
+    if (file.size > maxSourceBytes(file.name))
       throw Error(
         msg(
           pdf

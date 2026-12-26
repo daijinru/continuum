@@ -1,5 +1,5 @@
 import {useOfficePreview} from "./OfficePreview.tsx";
-import {DocumentList,readDocuments} from "./AssignmentDocuments.tsx";
+import {AddToDraft,DocumentList,readDocuments,type DeliveredDocument} from "./AssignmentDocuments.tsx";
 import {documentTypes,validDocuments,type AssignmentDocument} from "../../../packages/contracts/src/assignment-documents.ts";
 import {Paperclip} from "lucide-react";
 import { useSendShortcut } from "./SendShortcut.tsx";
@@ -100,14 +100,21 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
     if (next.length) conversationStorage().setItem("main-draft-documents", JSON.stringify(next));
     else conversationStorage().removeItem("main-draft-documents");
   }
-  async function addDocuments(files: File[]) {
-    if (!files.length || pasteInFlight.current) return;
+  async function addDocuments(source: File[] | DeliveredDocument) {
+    if (pasteInFlight.current) return;
+    if (Array.isArray(source) && !source.length) return;
     setError("");
     setUploading(true);
     pasteInFlight.current = true;
     try {
-      changeDocuments(await readDocuments(documents,files,office.choose));
-      editor.current?.focus();
+      const files = Array.isArray(source) ? source : [new File([await source.read()],source.name)];
+      // A delivery selected on a previous screen must not replace a newer draft.
+      if (!editor.current) return;
+      const next = await readDocuments(documents,files,office.choose);
+      if (editor.current && next !== documents) {
+        changeDocuments(next);
+        editor.current.focus();
+      }
     } catch (err) { setError((err as Error).message); }
     finally { pasteInFlight.current = false; setUploading(false); }
   }
@@ -256,6 +263,7 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
   return (
     <>{office.dialog}<div className="conversation">
       <React.Suspense fallback={<div className="chat-stream" />}>
+        <AddToDraft.Provider value={addDocuments}>
         <ChatHistory
           list={list}
           searchHit={searchHit}
@@ -269,6 +277,7 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
           replyTo={replyTo}
           resolved={resolved}
         />
+        </AddToDraft.Provider>
       </React.Suspense>
       {live && <RunProgressList />}
       <form
