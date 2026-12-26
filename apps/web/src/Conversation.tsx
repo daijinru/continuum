@@ -1,3 +1,4 @@
+import { imageRecipients } from "../../../packages/contracts/src/image-recipients.ts";
 import {useOfficePreview} from "./OfficePreview.tsx";
 import {AddToDraft,DocumentList,readDocuments,type DeliveredDocument} from "./AssignmentDocuments.tsx";
 import {documentTypes,validDocuments,type AssignmentDocument} from "../../../packages/contracts/src/assignment-documents.ts";
@@ -73,6 +74,11 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
   const [sharedTaskFolder, setSharedTaskFolder] = useState(() =>
     !!documents.length && conversationStorage().getItem("main-draft-shared-folder") === "1");
   const manualTeam = text.trimStart().startsWith("@") && /\n(?:\+|->|→)[ \t]+@/u.test(text);
+  const [approvedImages, approveImages] = useState("");
+  const namedImages = !!images.length && !focus && !reply && manualTeam;
+  const recipients = namedImages ? imageRecipients(text, settings?.bots ?? []) : undefined;
+  const imageSelection = recipients && JSON.stringify([recipients,images.map(i=>i.id)]);
+  const confirmedImages = !!imageSelection && approvedImages === imageSelection;
   const unbound = candidates.filter(bot=>!bot.hasFolders && documentTeam.includes(bot.id));
   const canShareFolder = documents.length > 0 && !reply && !focus && !images.length && !project &&
     (activeTeam ? unbound.length >= 2 : manualTeam);
@@ -139,6 +145,7 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
   const pasteInFlight = useRef(false);
   function changeImages(next: typeof images) {
     draftKey.current = crypto.randomUUID();
+    approveImages("");
     setImages(next);
     if (next.length) conversationStorage().setItem("main-draft-images", JSON.stringify(next));
     else conversationStorage().removeItem("main-draft-images");
@@ -223,7 +230,7 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
   const projectReply = !!(focus || reply?.kind === "project" || reply?.origin?.startsWith("run:") ||
     (reply?.kind === "question" && reply.origin?.startsWith("event:")));
   const answering = reply?.teamQuestion;
-  const canSend = answering ? !!text.trim() && !documents.length && !images.length && !project : documents.length ? !teamConflict && (!sharedTaskFolder || canShareFolder) && !!text.trim() && !(project && (focus || reply)) : !!(text.trim() || images.length || (project && projectReply));
+  const canSend = namedImages && !confirmedImages ? false : answering ? !!text.trim() && !documents.length && !images.length && !project : documents.length ? !teamConflict && (!sharedTaskFolder || canShareFolder) && !!text.trim() && !(project && (focus || reply)) : !!(text.trim() || images.length || (project && projectReply));
   const send = (quick = false) => {
     if (!quick && (pasteInFlight.current || !canSend)) return;
     jumpToSent.current = true;
@@ -241,6 +248,7 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
       ...(!quick && activeTeam ? {documentTeam} : {}),
       ...(!quick && sharedTaskFolder ? {sharedTaskFolder:true} : {}),
       ...(!quick && images.length ? { images: images.map(i => i.id) } : {}),
+      ...(!quick && confirmedImages ? { imageTeam:recipients } : {}),
       ...(!quick && answering ? { answerRun: answering.run } : {}),
       ...(quote?.type === "message" ? { replyTo: quote.id } : quote ? { focus: quote.id } : {}),
     }, quote, quick ? undefined : project?.name);
@@ -257,6 +265,7 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
   };
   const replyTo = useCallback((m: Data) => { setReply(m); editor.current?.focus(); }, []);
   function write(value: string) {
+    approveImages("");
     draftKey.current = crypto.randomUUID();
     setText(value);
     conversationStorage().setItem("main-draft", value);
@@ -328,6 +337,15 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
               <img src={chatImageUrl(image.id)} alt={msg("Image {0} to send", index + 1)} />
               <button type="button" disabled={uploading} aria-label={msg("Remove image {0}", index + 1)} onClick={() => changeImages(images.filter(i => i.id !== image.id))}><X size={14}/></button>
             </div>)}</div>}
+          {namedImages && <div className="file-team">
+            {recipients && imageSelection ? <>
+              <label><input type="checkbox" checked={confirmedImages}
+                onChange={e=>{draftKey.current=crypto.randomUUID();approveImages(e.target.checked?imageSelection:"");}}/>
+                {msg("Share these images with each named Bot")}</label>
+              <small>{msg("Each receives the original images for this assignment.")}
+                {" "}{recipients.map(b=>"@"+b.name+" ("+(b.provider==="claude"?"Claude Code":"Codex")+")").join(" · ")}</small>
+              </> : <small role="status">{msg("Choose 2–6 distinct Bots for an image review.")}</small>}
+          </div>}
           {uploading && <small role="status">{msg("Reading attachments…")}</small>}
           {(activeTeam || (canPlanFiles && candidates.length>=2)) &&
             <div className="file-team">

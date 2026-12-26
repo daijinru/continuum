@@ -1,3 +1,4 @@
+import { checkRecipients, imageTeamInput, sameRecipients, storeRecipients, imageTeamChanged } from "./image-team.ts";
 import { supplementView } from "./document-supplements.ts";
 import {planDocuments} from "./document-team.ts";
 import { checkDelivery } from "./delivery-checks.ts";
@@ -85,6 +86,7 @@ export const sendInput = z
     sharedTaskFolder: z.literal(true).optional(),
     documentTeam: z.array(z.string().uuid()).min(2).max(128).refine(ids=>new Set(ids).size===ids.length).optional(),
     images: z.array(z.string().uuid()).min(1).max(maxImages).optional(),
+    imageTeam: imageTeamInput.optional(),
     replyTo: z.string().uuid().optional(),
     answerRun: z.string().uuid().optional(),
     focus: z.string().uuid().optional(),
@@ -92,6 +94,7 @@ export const sendInput = z
     teamProjectOnly: z.literal(true).optional(),
   })
   .strict().refine(input => !input.documents || (input.text && !input.teamProjectOnly))
+  .refine(input=>!input.imageTeam || (input.images && !input.replyTo && !input.focus && input.text.startsWith("@")))
   .refine(input=>!input.answerRun || (input.text && input.replyTo && !input.focus && !input.workspaceId && !input.images && !input.documents))
   .refine(input=>!input.sharedTaskFolder || (input.documents && !input.images && !input.focus && !input.replyTo &&
     !input.workspaceId && (input.documentTeam || (input.text.startsWith("@") && /\n(?:\+|->|→)[ \t]+@/u.test(input.text)))))
@@ -810,7 +813,7 @@ export class MainConversation {
       throw new Problem(say("A shared task folder requires a team without configured folders."), 409);
     const named = !steps && mentionedBot(db, text);
     if (named && named.daily) throw new Problem(say("Attach documents to an immediate task."));
-    if (steps && b.images) throw new Problem(say("Send images to one Bot at a time."));
+    if (b.imageTeam || (steps && b.images)) checkRecipients(db,steps,b.imageTeam);
     return db.tx(() => {
       const user = post(db, "user", "message", text, [], "in:" + b.key, null, b.key);
       if (project) db.run("UPDATE main_messages SET project_id=? WHERE id=?", project.id, user);
@@ -820,7 +823,8 @@ export class MainConversation {
         type:"work", target:"", text:named ? named.request : text, at:"", cadence:"once", notify:"always",
       }, new Date(), project, b.images ? user : undefined, undefined, named ? named.bot : undefined);
       db.run("INSERT INTO main_refs VALUES(?,?)", user, created.goal);
-      storeDocuments(db, user, created.goal, b.documents!, true);
+      if (b.documents) storeDocuments(db, user, created.goal, b.documents, true);
+      if (b.imageTeam) storeRecipients(db,created.goal,user,b.imageTeam);
       if (b.sharedTaskFolder) db.run("INSERT INTO document_workspaces SELECT ?,workspace_id FROM goals WHERE id=?",user,created.goal);
       if(b.documentTeam)db.run("INSERT INTO document_teams VALUES(?,?)",user,JSON.stringify(b.documentTeam));
       post(db, "assistant", "ack", created.answer, [created.goal], "ack:" + user, user);
@@ -872,6 +876,7 @@ export class MainConversation {
       if (
         previous.role !== "user" ||
         previous.body !== text ||
+        !sameRecipients(db,b.key,b.imageTeam) ||
         db.one("SELECT payload FROM assignment_documents WHERE message_id=?",b.key)?.payload !== (b.documents && packet(b.documents)) ||
         (b.documents && !!db.one("SELECT 1 FROM document_workspaces WHERE message=?",b.key) !== !!b.sharedTaskFolder) ||
         (b.documents && db.one("SELECT candidates FROM document_teams WHERE message=?",b.key)?.candidates !==
@@ -903,9 +908,10 @@ export class MainConversation {
       }
       return this.assignDocuments(b, text, selectedProject);
     }
+    if (b.imageTeam) return this.assignDocuments(b, text, selectedProject);
     const plan=!reply && !b.focus && botPlan(db,text);
     if(plan) {
-      if(b.images?.length) throw new Problem(say("Send images to one Bot at a time."));
+      if(b.images?.length) throw new Problem(imageTeamChanged());
       return commissionPlan(this.s,plan,b.key,text,selectedProject?.id);
     }
     const directBot = !reply && !b.focus && mentionedBot(db,text);

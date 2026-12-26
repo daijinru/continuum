@@ -168,6 +168,7 @@ export class Store {
       "093_reviewed_repairs.sql",
       "094_document_revisions.sql",
       "095_document_supplements.sql",
+      "096_image_team_steps.sql",
     ].entries()) {
       const version = index + 1;
       const migrated =

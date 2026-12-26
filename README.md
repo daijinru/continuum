@@ -115,6 +115,13 @@ The built-in watch source is GitHub Trending’s daily list. Reports and reminde
 
 In main chat choose **Attach files**. Attach up to four differently named files (48 KiB of selected text total). Use UTF-8 CSV, TSV, Markdown, TXT, JSON or log files. For PDF, PPTX, XLSX and DOCX, preview the text before attaching. Describe the task, for example “Total sales by region and check the figures against the notes”. Select the project first if you need to save a report there. Sending starts an immediate assignment for Main Bot. Use an explicit @Bot or a sequence of @Bot steps to delegate it. Each named step receives the submitted text. The Bot is instructed to use that text directly. Attaching a file does not copy the original into the working folder or grant access to other files with the same name. Reply on the original assignment to add material for a continuation.
 
+To review screenshots as a team, paste your screenshots into a **new** message. Name 2–6 distinct Bots using a separate step per Bot. Confirm each name and provider under **Share these images with each named Bot** before sending. Each listed Bot receives the same original images, in order, for its own step. Changing the message or images clears confirmation. Image reviews do not use automatic team selection.
+
+```text
+@Compare Compare the order lines and total between these two screenshots.
+→ @Check Read both originals, verify the arithmetic and write a bug report.
+```
+
 With at least two Bots opted into automatic assignments, you can select **Let Main Bot assemble a team for these files** on a new document task. Check the candidate names and choose a shared project if members need to exchange files. Main Bot plans from your caption and eligible roles. If you choose a new shared folder and name an output file, it also sees who can write files, open them or only read the attached excerpts. It needs a writer and a separate member who can review the actual file. If the candidate list cannot support that pair, planning stops before using model quota. Only assigned members receive the attachment text. Planning uses model quota. An invalid plan stops before dispatch. You can retry from the unsent message. For images, follow-ups and named assignments, use the existing single Bot or explicit steps as applicable.
 
 When no project is selected and none of the assigned Bots has a configured folder, a team producing only explicitly requested office documents or spreadsheets uses the file delivery checks. For software work, include the requested source files or select the development project.

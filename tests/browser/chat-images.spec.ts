@@ -32,6 +32,80 @@ async function paste(page: Page) {
     });
 }
 
+test("named screenshot review shows the exact recipients and requires fresh confirmation", async ({
+  page,
+}) => {
+  const home = mkdtempSync(join(tmpdir(), "ct-image-team-"));
+  const { app, token, worker, s, db } = await createServer({
+    home,
+    worker: false,
+    seed: false,
+    webDist: fileURLToPath(new URL("../../apps/web/dist/", import.meta.url)),
+  });
+  try {
+    const actual: string[][] = [];
+    for (const provider of ["codex", "claude"]) {
+      const name = provider === "codex" ? "设计" : "质量";
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/v1/bots",
+        headers: { "x-continuum-token": token },
+        payload: { name, role: name, provider, access: { readOnly: true } },
+      });
+      expect(response.statusCode).toBe(200);
+      s.adapters[provider].start = async (ctx) => {
+        actual.push(ctx.imageUrls ?? []);
+        ctx.emit({ key: "start", type: "run.started", title: provider });
+        ctx.emit({ key: "end", type: "agent.message", title: "对比完成" });
+        ctx.emit({ key: "done", type: "run.completed", title: "完成" });
+      };
+    }
+    const url = await app.listen({ host: "127.0.0.1", port: 0 });
+    await page.setViewportSize({ width: 375, height: 834 });
+    await page.goto(url + "/#chat");
+    const input = page.getByRole("textbox", { name: "发到主对话" });
+    await input.fill("@设计 看图\n→ @质量 复查");
+    const a = await paste(page);
+    const accept = page.getByRole("checkbox", {
+      name: "把这些图片发给每位点名的 Bot",
+    });
+    const send = page.getByRole("button", { name: "发送", exact: true });
+    await expect(accept).not.toBeChecked();
+    await expect(send).toBeDisabled();
+    const label = page.locator(".file-team");
+    await expect(label).toContainText("@设计 (Codex)");
+    await expect(label).toContainText("@质量 (Claude Code)");
+    await accept.check();
+    await expect(send).toBeEnabled();
+    await input.fill("@设计 核对两张图\n→ @质量 复查");
+    await expect(accept).not.toBeChecked();
+    await accept.check();
+    const b = await paste(page);
+    await expect(page.getByAltText("待发送图片 2")).toBeVisible();
+    await expect(accept).not.toBeChecked();
+    await accept.check();
+    await page.reload();
+    await expect(accept).not.toBeChecked();
+    await accept.check();
+    expect(await label.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+    await send.click();
+    await expect
+      .poll(() => db.all("SELECT * FROM image_team_steps").length)
+      .toBe(2);
+    for (let i = 0; i < 3; i++) await worker.tick();
+    expect(actual).toEqual([
+      [a, b],
+      [a, b],
+    ]);
+    await expect(accept).toHaveCount(0);
+  } finally {
+    await app.close();
+    rmSync(home, { force: true, recursive: true });
+  }
+});
+
 test("粘贴、移除、发送截图；历史与执行器收到相同的原图", async ({ page }) => {
   const home = mkdtempSync(join(tmpdir(), "continuum-image-paste-"));
   const { app, db, s, worker } = await createServer({

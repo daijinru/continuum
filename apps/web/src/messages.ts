@@ -1,5 +1,8 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "Share these images with each named Bot": "把这些图片发给每位点名的 Bot",
+  "Each receives the original images for this assignment.": "以下成员都会收到本次委托的原图。",
+  "Choose 2–6 distinct Bots for an image review.": "请点名 2 至 6 位不同的 Bot 一起查看图片。",
   "Correction for @{0}": "给 @{0} 的补充要求",
   "This turn has ended or cannot take more input. Your draft was kept here.": "本轮已结束或暂时无法接收补充，草稿保留在这里。",
   "Confirmed input also goes to @{0} for review. Keep the original file name. Completed actions cannot be undone.": "确认送达后，@{0} 也会按补充要求复核。请保留原文件名。已完成的操作无法撤销。",
