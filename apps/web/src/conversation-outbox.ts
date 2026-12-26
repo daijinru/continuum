@@ -11,6 +11,7 @@ type Submission = {
   images?: string[];
   documents?: import("../../../packages/contracts/src/assignment-documents.ts").AssignmentDocument[];
   replyTo?: string;
+  answerRun?: string;
   focus?: string;
   workspaceId?: string;
   teamProjectOnly?: true;

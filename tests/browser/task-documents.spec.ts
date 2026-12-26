@@ -215,3 +215,85 @@ test("a malformed JSON output has a repair action and no download until it parse
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("answer the asking member from Main chat and keep the exact question after reloading", async ({
+  page,
+}, info) => {
+  const home = mkdtempSync(join(tmpdir(), "ct-ask-"));
+  const { app, db, s, worker, conversation, token } = await createServer({
+    home,
+    worker: false,
+    seed: false,
+    webDist: fileURLToPath(new URL("../../apps/web/dist/", import.meta.url)),
+  });
+  const thread = crypto.randomUUID();
+  const threads: (string | undefined)[] = [];
+  s.adapters.claude.start = async (c) => {
+    threads.push(c.thread);
+    c.reference(
+      c.thread || (threads.length === 1 ? thread : crypto.randomUUID()),
+      c.id,
+    );
+    c.emit({ key: "start", type: "run.started", title: "start" });
+    if (threads.length === 1)
+      c.emit({
+        key: "question",
+        type: "agent.message",
+        title: "待补充：哪个时区？",
+        data: { followup: "哪个时区？" },
+      });
+    else
+      c.emit({
+        key: "reply",
+        type: "agent.message",
+        title: c.instruction.includes("上海时间")
+          ? "上海时间已核对"
+          : "未收到时区",
+      });
+    c.emit({ key: "done", type: "run.completed", title: "done" });
+  };
+  try {
+    for (const name of ["会务", "文案"]) {
+      const r = await app.inject({
+        method: "POST",
+        url: "/api/v1/bots",
+        headers: { "x-continuum-token": token },
+        payload: { name, role: name, provider: "claude" },
+      });
+      expect(r.statusCode).toBe(200);
+    }
+    await conversation.send({
+      key: crypto.randomUUID(),
+      text: "@会务 核对时间\n→ @文案 起草邀请函",
+    });
+    await worker.tick();
+    await worker.tick();
+    const url = await app.listen({ host: "127.0.0.1", port: 0 });
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto(url + "/#chat");
+    const action = page.getByRole("button", { name: "答复 @会务 并继续" });
+    await action.click();
+    const input = page.getByRole("textbox", { name: "发到主对话" });
+    await expect(input).toBeFocused();
+    await page.reload();
+    await expect(
+      page.getByText("这里只能补充文字，团队会在原目录继续工作。"),
+    ).toBeVisible();
+    await input.fill("上海时间");
+    await page.screenshot({ path: info.outputPath("team-question.png") });
+    await page.getByRole("button", { name: "发送", exact: true }).click();
+    await expect
+      .poll(() => db.all("SELECT * FROM review_answers").length)
+      .toBe(1);
+    await expect(action).toHaveCount(0);
+    for (let i = 0; i < 3; i++) await worker.tick();
+    await expect(page.locator('article[data-kind="result"]')).toContainText(
+      "上海时间已核对",
+    );
+    expect(threads).toHaveLength(3);
+    expect(threads[1]).toBe(thread);
+  } finally {
+    await app.close();
+    rmSync(home, { recursive: true, force: true });
+  }
+});

@@ -101,6 +101,8 @@ export const chinese = {
   "Select a shared project before assigning this team.": "这些 Bot 的主目录不同，请先选择共同的项目。",
   "Only new, immediate assignments can use automatic teams.": "只有新建的即时单项委托可以自动组队。",
   "Independent read-only steps can run together. Writes run separately.": "独立的只读步骤可并行，写入步骤单独执行。",
+  "This question is no longer waiting for an answer. Check the latest team update.": "该问题已失效，请查看最新协作进展。",
+  "Answer queued for @{0}. Remaining steps will wait for the report.": "补充已排队发给 @{0}。收到报告后继续后续步骤。",
   "Stopped at @{0}. Dependent steps were not started.": "协作在 @{0} 处停止，依赖这一步的任务未启动。",
   "Wait for the Bot assignment to finish.": "请等待 Bot 协作完成。",
   "This team step cannot be continued.": "这一步当前无法继续，请检查最新分工。",

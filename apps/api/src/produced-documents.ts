@@ -1,6 +1,6 @@
 import { opendirSync } from "node:fs";
 import type { Row, Store } from "./db.ts";
-import { folderStamp, inspectProduct, productPath } from "./work-products.ts";
+import { completedChanges, folderStamp, inspectProduct, productPath } from "./work-products.ts";
 import { parseMessageFilePaths } from "../../../packages/contracts/src/parse-message-files.ts";
 
 // No traversal or directory snapshot. A nonempty folder cannot prove a file
@@ -80,12 +80,7 @@ export function producedDocuments(
         /* A malformed reply cannot block a completed run. */
       }
     }
-    for (const row of db.all(
-      `SELECT json_extract(payload,'$.path') path FROM raw_events
-   WHERE run_id=? AND type='file.changed' AND json_extract(payload,'$.status')='completed'
-   ORDER BY seq DESC LIMIT 32`,
-      source.id,
-    ))
+    for (const row of completedChanges(db, source.id).slice(0, 32))
       add(row.path);
   }
   const results = [];

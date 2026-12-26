@@ -6,7 +6,7 @@ import { reviewGuide } from "./team-verification.ts";
 // member text or a provisional activity estimate. Only the same reader may
 // finish from its own saved thread. The assignment gets one attempt in total.
 export function reserveRecovery(db: Store, task: Row) {
-  if (task.status !== "interrupted" || !task.readOnly || task.reportOnly ||
+  if (task.dispatch_key !== task.task_key || task.status !== "interrupted" || !task.readOnly || task.reportOnly ||
       task.correction || task.retryReview || task.evidence || task.interrupted_run ||
       task.reply || task.question || !Number.isSafeInteger(task.tokens) || task.tokens <= 0 ||
       !task.budget || task.budget - (task.followup ?? 0) - task.tokens < 48_000 ||

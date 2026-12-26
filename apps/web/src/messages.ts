@@ -818,6 +818,8 @@ export const chinese = {
   "this assignment": "这项委托",
   "View assignment": "查看委托",
   "Reply": "回复这条",
+  "Answer @{0} and resume": "答复 @{0} 并继续",
+  "Send text only. The team will continue in the same folder.": "这里只能补充文字，团队会在原目录继续工作。",
   "Review": "去处理",
   "Earlier messages": "查看更早的消息",
   "Conversation outline": "对话目录",
