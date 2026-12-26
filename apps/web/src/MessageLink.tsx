@@ -1,5 +1,5 @@
 import React from "react";
-import { Check, Link2 } from "lucide-react";
+import { Check, Copy, Link2 } from "lucide-react";
 import { msg } from "./i18n.ts";
 import { useCopyFeedback } from "./useCopyFeedback.ts";
 
@@ -58,17 +58,20 @@ export function RequestText({ text }: { text: string }) {
   );
 }
 
-export function CopyMessageLink({
+export function MessageActions({
   route = "chat",
   row,
+  text,
   part,
 }: {
   route?: string;
   row: { id: string; seq: number };
+  text: string;
   part?: "question" | "reply";
 }) {
   const { copy, feedback, status } = useCopyFeedback();
   const label = msg("Copy message link");
+  const markdown = msg("Copy message as Markdown");
   const hash =
     "#" +
     route +
@@ -87,6 +90,16 @@ export function CopyMessageLink({
       >
         {feedback === "link" ? <Check size={15} /> : <Link2 size={15} />}
       </button>
+      {text && (
+        <button
+          type="button"
+          aria-label={markdown}
+          title={markdown}
+          onClick={() => copy("markdown", text)}
+        >
+          {feedback === "markdown" ? <Check size={15} /> : <Copy size={15} />}
+        </button>
+      )}
       {status && <small role="status">{status}</small>}
     </span>
   );
