@@ -513,6 +513,157 @@ async function missingDelivery(t: TestContext) {
   return { f, root, workspaceId, receipt, path: repairPath(receipt.id) };
 }
 
+async function reviewedDelivery(t: TestContext) {
+  const f = await fixture(t);
+  for (const name of ["Author", "Check"])
+    await f.request("/bots", {
+      ...profile,
+      name,
+      provider: name === "Check" ? "codex" : "claude",
+      access: { readOnly: name === "Check" },
+    });
+  await f.request("/conversation/messages", {
+    key: uid(),
+    text: "@Author 制作双语菜单和价格索引\n→ @Check 独立复核\n交付文件：menu.md\n交付文件：index.json",
+    documents: [{ name: "prices.txt", text: "cocoa 20" }],
+    sharedTaskFolder: true,
+  });
+  await f.api.worker.tick();
+  const root = f.runs[0].workspace;
+  writeFileSync(join(root, "menu.md"), "cocoa 20");
+  finish(f.runs[0], "完成菜单");
+  await f.api.worker.tick();
+  finish(f.runs[1], "索引缺失\n验收结论：不通过");
+  await f.api.worker.tick();
+  const receipt = (await f.request("/conversation")).find(
+    (m: { kind: string }) => m.kind === "problem",
+  );
+  return { f, root, receipt, path: repairPath(receipt.id) };
+}
+
+test("reviewed file repair goes to the sole shared writer and rejoins the same read-only reviewer once", async (t) => {
+  const { f, root, receipt, path } = await reviewedDelivery(t);
+  const db = f.api.db;
+  const [author, check] = f.runs;
+  const original = [author, check].map((c) => f.api.s.run(c.id).thread_id);
+  assert.equal(receipt.fileRepair, "available");
+  assert.deepEqual(receipt.repairTeam, { writer: "Author", reviewer: "Check" });
+  await Promise.all([f.request(path, {}), f.request(path, {})]);
+  assert.equal(
+    db.all(
+      "SELECT 1 FROM main_messages WHERE role='user' AND reply_to=?",
+      receipt.id,
+    ).length,
+    1,
+  );
+  await f.restart();
+  await f.request(path, {});
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 3);
+  const repair = f.runs[2];
+  assert.equal(repair.thread, original[0]);
+  assert.equal(repair.workspace, root);
+  assert.equal(repair.folders?.[0].writable, true);
+  assert.match(repair.instruction, /index.json/);
+  assert.match(repair.instruction, /cocoa 20/);
+  const prompt = f.api.db.must(
+    "SELECT content FROM user_messages WHERE id=(SELECT message FROM file_repairs)",
+  ).content;
+  assert.doesNotMatch(prompt, /menu.md/);
+  writeFileSync(join(root, "index.json"), '{"total":20}');
+  finish(repair, "已补交");
+  await f.restart();
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 4);
+  const recheck = f.runs[3];
+  assert.equal(recheck.thread, original[1]);
+  assert.equal(recheck.workspace, root);
+  assert.equal(recheck.folders?.[0].writable, false);
+  assert.match(recheck.instruction, /index.json/);
+  assert.match(recheck.instruction, /menu.md/);
+  finish(recheck, "复查无误\n验收结论：通过");
+  await f.api.worker.tick();
+  await f.request(path, {});
+  await f.restart();
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 4);
+  const timeline = await f.request("/conversation");
+  const prior = timeline.find((m: { id: string }) => m.id === receipt.id);
+  assert.equal(prior.fileRepair, "requested");
+  assert.deepEqual(prior.fileChecks, receipt.fileChecks);
+  const result = timeline.find((m: { kind: string }) => m.kind === "result");
+  assert.equal(result.fileChecks.length, 2);
+  assert.ok(
+    result.fileChecks.every((c: { downloadable: boolean }) => c.downloadable),
+  );
+  assert.match(result.body, /复查无误/);
+  assert.equal(
+    messageFile(f.api.db, receipt.id, "menu.md"),
+    join(root, "menu.md"),
+  );
+  assert.throws(() => messageFile(f.api.db, receipt.id, "index.json"));
+  assert.equal(
+    messageFile(f.api.db, result.id, "index.json"),
+    join(root, "index.json"),
+  );
+  assert.equal(f.api.db.all("select 1 from public_goals").length, 1);
+});
+for (const mode of [
+  "manual",
+  "changed",
+  "writer failure",
+  "review refused",
+  "still missing",
+  "unverified",
+]) {
+  test(
+    "reviewed file repair handles " + mode + " without replaying the team",
+    async (t) => {
+      const { f, root, receipt, path } = await reviewedDelivery(t);
+      assert.equal(receipt.fileRepair, "available");
+      if (mode === "manual") {
+        writeFileSync(join(root, "index.json"), "{}");
+        await f.request(path, {}, undefined, 409);
+        return;
+      }
+      await f.request(path, {});
+      if (mode === "changed") writeFileSync(join(root, "menu.md"), "edited");
+      await f.api.worker.tick();
+      if (mode !== "changed") {
+        const author = f.runs[2];
+        if (mode === "writer failure")
+          author.emit({ type: "run.failed", title: "stopped", key: "failed" });
+        else {
+          if (mode !== "still missing")
+            writeFileSync(join(root, "index.json"), '{"total":19}');
+          finish(author, "已补交");
+        }
+      }
+      await f.api.worker.tick();
+      const blocked = mode === "changed" || mode === "writer failure";
+      assert.equal(f.runs.length, mode === "changed" ? 2 : blocked ? 3 : 4);
+      if (!blocked)
+        finish(
+          f.runs[3],
+          mode === "review refused"
+            ? "验收结论：不通过"
+            : mode === "unverified"
+              ? "已查看"
+              : "验收结论：通过",
+        );
+      await f.api.worker.tick();
+      const problems = (await f.request("/conversation")).filter(
+        (m: { kind: string }) => m.kind === "problem",
+      );
+      assert.equal(problems.length, 2);
+      assert.equal(problems[1].fileRepair, undefined);
+      await f.request(path, {});
+      await f.api.worker.tick();
+      assert.equal(f.runs.length, mode === "changed" ? 2 : blocked ? 3 : 4);
+    },
+  );
+}
+
 test("repair requests resume once from the receipt, preserve the project and inputs, and check just the gaps", async (t) => {
   const { f, root, receipt, path } = await missingDelivery(t);
   assert.equal(receipt.fileRepair, "available");
@@ -1181,6 +1332,107 @@ async function overclassifiedFileTeam(f: Awaited<ReturnType<typeof fixture>>, bo
     documentTeam: ids,
   };
 }
+
+for (const mode of [
+  "enough",
+  "writer limit",
+  "review limit",
+  "unknown usage",
+]) {
+  test(
+    "automatic reviewed file repair respects the remaining allocation - " +
+      mode,
+    async (t) => {
+      const f = await fixture(t);
+      const job = await overclassifiedFileTeam(f);
+      await f.request("/conversation/messages", {
+        ...job,
+        sharedTaskFolder: true,
+      });
+      for (const i of [0, 1]) {
+        await f.api.worker.tick();
+        const c = f.runs[i];
+        const total =
+          mode === (i ? "review limit" : "writer limit")
+            ? c.teamBudget! - 1
+            : 8000;
+        if (mode !== "unknown usage") {
+          c.selection?.({});
+          c.threadUsage?.(f.api.s.run(c.id).thread_id, {
+            input: total - 25,
+            output: 25,
+            total,
+          });
+        }
+        finish(c, i ? "验收结论：不通过" : "缺文件");
+      }
+      await f.api.worker.tick();
+      const problem = (await f.request("/conversation")).find(
+        (m: { kind: string }) => m.kind === "problem",
+      );
+      assert.equal(
+        problem.fileRepair,
+        mode === "enough" ? "available" : undefined,
+      );
+      await f.request(
+        repairPath(problem.id),
+        {},
+        undefined,
+        mode === "enough" ? 200 : 409,
+      );
+      if (mode !== "enough") return;
+      await f.api.worker.tick();
+      const repair = f.runs[2];
+      assert.equal(repair.teamBudget, f.runs[0].teamBudget! - 8000);
+      writeFileSync(join(repair.workspace, "dispatch.csv"), "id,level\nK01,P1");
+      finish(repair, "已写入 `dispatch.csv`");
+      await f.api.worker.tick();
+      const reviewer = f.runs[3];
+      assert.equal(reviewer.teamBudget, f.runs[1].teamBudget! - 8000);
+      assert.equal(reviewer.folders?.[0].writable, false);
+      finish(reviewer, "验收结论：通过");
+      await f.api.worker.tick();
+      assert.equal(
+        f.api.db.all("SELECT id FROM main_messages WHERE kind='result'").length,
+        1,
+      );
+    },
+  );
+}
+
+test("reviewed file repairs stop when the original files change during the writer turn", async (t) => {
+  const { f, root, path } = await reviewedDelivery(t);
+  await f.request(path, {});
+  await f.api.worker.tick();
+  writeFileSync(join(root, "menu.md"), "other version");
+  writeFileSync(join(root, "index.json"), "{}");
+  finish(f.runs[2], "已补交");
+  await f.api.worker.tick();
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 3);
+  assert.equal(f.api.db.all("SELECT 1 FROM bot_blocks").length, 1);
+  assert.equal(
+    f.api.db.all("select 1 from main_messages where kind='result'").length,
+    0,
+  );
+});
+
+test("a live reviewer cannot certify a later edit to the replacement", async (t) => {
+  const { f, root, path } = await reviewedDelivery(t);
+  await f.request(path, {});
+  await f.api.worker.tick();
+  writeFileSync(join(root, "index.json"), '{"price":20}');
+  finish(f.runs[2], "已补交");
+  await f.api.worker.tick();
+  writeFileSync(join(root, "index.json"), '{"price":99}');
+  finish(f.runs[3], "验收结论：通过");
+  await f.api.worker.tick();
+  const report = f.api.db.must(
+    "select kind,body from main_messages where origin LIKE 'plan:%' order by seq desc limit 1",
+  );
+  assert.equal(report.kind, "problem");
+  assert.match(report.body, /复核员尚未确认/);
+});
 
 test("an office team checks a new file without demanding a software test receipt", async (t) => {
   const f = await fixture(t);

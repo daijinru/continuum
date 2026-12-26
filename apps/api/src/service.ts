@@ -442,8 +442,11 @@ export class Service {
       `SELECT t.task_key,b.request FROM bot_tasks t JOIN bot_team_briefs b USING(root)
        WHERE t.goal_id=?`,goalId);
     const answer = message?.source_run && db.one(
-      `SELECT a.task_key FROM review_answers a JOIN main_messages m ON m.id=a.message
-       WHERE a.message=? AND a.source_run=?`, key, message.source_run);
+      `SELECT a.task_key, f.message repair, x.recheck FROM review_answers a
+       LEFT JOIN main_messages m ON m.id=a.message
+       LEFT JOIN file_repairs f ON f.message=a.message
+       LEFT JOIN reviewed_repairs x ON x.recheck=a.message
+       WHERE a.message=? AND a.source_run=? AND (m.id IS NOT NULL OR x.recheck IS NOT NULL)`, key, message.source_run);
     const stepKey = answer?.task_key ?? key;
     const continuedTeam = (team || answer) && previous?.thread_id && reuseThread && key !== team?.task_key;
     const brief = team?.task_key === key ? team.request : undefined;
@@ -454,7 +457,7 @@ export class Service {
       redact(JSON.parse(goal.criteria).join("\n")),
       "约束",
       redact(JSON.parse(goal.constraints_json).filter((value: string) => value !== request).join("\n")),
-      ...(answer ? [
+      ...(answer?.repair || answer?.recheck ? ["仅执行本次文件补交或复核，不重复初次交付。"] : answer ? [
         "用户已回答你上一轮的问题。延续原进度，只完成自己的分工，不重复已完成的操作。后续分工由系统另行调度，答复中提及的其他成员任务不要代做。",
         "你原来的分工 " + JSON.stringify(goal.description),
         "以下是这次答复。",

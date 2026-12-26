@@ -360,3 +360,88 @@ test("a rejected review stays visible above lengthy reports and still offers the
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("request just the missing file from the writer and recheck both documents", async ({
+  page,
+}) => {
+  const home = mkdtempSync(join(tmpdir(), "ct-team-repair-"));
+  const { app, token, conversation, s, worker, db } = await createServer({
+    home,
+    worker: false,
+    seed: false,
+    webDist: fileURLToPath(new URL("../../apps/web/dist/", import.meta.url)),
+  });
+  try {
+    for (const name of ["排版", "核价"]) {
+      const bot = await app.inject({
+        method: "POST",
+        url: "/api/v1/bots",
+        headers: { "x-continuum-token": token },
+        payload: {
+          name,
+          role: name,
+          provider: "codex",
+          access: { readOnly: name === "核价" },
+        },
+      });
+      expect(bot.statusCode).toBe(200);
+    }
+    const writers: boolean[] = [];
+    s.adapters.codex.start = async (c) => {
+      const writer = !!c.folders?.[0].writable;
+      writers.push(writer);
+      if (writer)
+        writeFileSync(
+          join(c.workspace, c.thread ? "index.json" : "menu.md"),
+          c.thread ? '{"price":20}' : "cocoa 20",
+        );
+      c.reference(c.thread || crypto.randomUUID(), c.id);
+      c.emit({ type: "run.started", key: "start", title: "start" });
+      c.emit({
+        type: "agent.message",
+        key: "message",
+        title: writer
+          ? "已提交"
+          : c.thread
+            ? "验收结论：通过"
+            : "验收结论：不通过",
+      });
+      c.emit({ type: "run.completed", key: "done", title: "done" });
+    };
+    await conversation.send({
+      key: crypto.randomUUID(),
+      text: "@排版 制作菜单\n→ @核价 复核全部\n交付文件：menu.md\n交付文件：index.json",
+      documents: [{ name: "prices.txt", text: "cocoa 20" }],
+      sharedTaskFolder: true,
+    });
+    for (let i = 0; i < 3; i++) await worker.tick();
+    const url = await app.listen({ host: "127.0.0.1", port: 0 });
+    await page.setViewportSize({ width: 375, height: 830 });
+    await page.goto(url + "/#chat");
+    const receipts = page.getByRole("region", { name: "交付文件核查" });
+    await receipts
+      .getByRole("button", { name: "请 @排版 补交，再由 @核价 复核" })
+      .click();
+    await expect
+      .poll(
+        () =>
+          db.all("SELECT * FROM reviewed_repairs WHERE recheck IS NOT NULL")
+            .length,
+      )
+      .toBe(1);
+    await expect(receipts.first()).toContainText("已请求补交");
+    for (let i = 0; i < 3; i++) await worker.tick();
+    await expect(receipts).toHaveCount(2);
+    await expect(receipts.last()).toContainText("JSON 语法正确");
+    await expect(
+      receipts.first().getByRole("button", { name: /下载 index/ }),
+    ).toHaveCount(0);
+    await expect(
+      receipts.last().getByRole("button", { name: /下载 index/ }),
+    ).toBeVisible();
+    expect(writers).toEqual([true, false, true, false]);
+  } finally {
+    await app.close();
+    rmSync(home, { recursive: true, force: true });
+  }
+});

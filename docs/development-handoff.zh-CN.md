@@ -64,6 +64,8 @@ SQLite 由本机 API 单实例持有写连接。改执行链路时，核对同�
 
 [交接限额](../apps/api/src/team-handoff.ts)适用于报告文字。用户要求、待答问题和受管检查记录单独保留。[补证额度](../apps/api/src/team-evidence.ts)参考先前消耗且不超可用余额，执行器可能分批上报实际用量。
 
+[补交并复核](../apps/api/src/reviewed-repairs.ts)只适用于新建共用目录中的一位作者和一位只读复核员。[迁移 093](../migrations/093_reviewed_repairs.sql)记录原运行和已交文件的版本。首次回执与下载记录一起保留。复核等作者补交完毕才会启动，按原委托检查全部文件。调度时重查权限、用量和文件，交付时再比对版本。未通过时不再自动运行。[服务测试](../tests/bots.test.ts)与[浏览器测试](../tests/browser/task-documents.spec.ts)覆盖正常流程与失效情况。
+
 [成员答复](../apps/api/src/bot-tasks.ts)把问题、对应运行和用户文字绑定，并在一次事务内归档暂停消息和排队。[调度视图](../migrations/081_private_reviews.sql)只更新提问者的步骤。系统核对原线程、目录、权限版本、只读限制和剩余额度。提问前在同一目录成功写入的文件仍可交接。[服务测试](../tests/bots.test.ts)验证重启、重复答复和复验预留额度。[浏览器测试](../tests/browser/task-documents.spec.ts)覆盖小屏答复。
 
 [协作调度](../apps/api/src/bot-tasks.ts)只取同一次运行最近的公开进展，最多 480 字符。禁止把 Claude 草稿、推理、工具参数或返回值保存为阶段成果。

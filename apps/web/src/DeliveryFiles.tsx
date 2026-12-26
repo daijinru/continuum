@@ -43,11 +43,13 @@ export function DeliveryFiles({
   id,
   repair,
   needsReview,
+  repairTeam,
 }: {
   files: DeliveryCheck[];
   id: string;
   repair?: "available" | "requested";
   needsReview?: boolean;
+  repairTeam?: { writer: string; reviewer: string };
 }) {
   const add = React.useContext(AddToDraft);
   const discovered = !!files[0]?.discovered;
@@ -181,7 +183,13 @@ export function DeliveryFiles({
                 api("/conversation/messages/" + id + "/repair-files", {})
               }
             >
-              {msg("Request missing or incomplete files")}
+              {repairTeam
+                ? msg(
+                    "Ask @{0} to complete the files and @{1} to recheck them",
+                    repairTeam.writer,
+                    repairTeam.reviewer,
+                  )
+                : msg("Request missing or incomplete files")}
             </Action>
           ) : (
             <small>
