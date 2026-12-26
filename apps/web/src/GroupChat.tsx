@@ -19,6 +19,7 @@ import { msg } from "./i18n.ts";
 import { Markdown } from "./Markdown.tsx";
 import { useHistory } from "./useHistory.ts";
 import { useHistoryViewport } from "./HistoryViewport.tsx";
+import { useSendShortcut } from "./SendShortcut.tsx";
 import { DraftLink } from "./QuotePreview.tsx";
 import { MessageActions, MissingMessage, RequestText } from "./MessageLink.tsx";
 import { ChatReply, useReplyTarget } from "./UnreadReply.tsx";
@@ -155,6 +156,7 @@ function Thread({
     error,
   } = useHistory<GroupTurn>(path);
   const list = useRef<VirtuosoHandle>(null);
+  const shortcut = useSendShortcut("group");
   const target = useReplyTarget(rows, more, loadEarlier);
   const { viewport, latest } = useHistoryViewport(list, firstIndex, {
     more,
@@ -347,16 +349,7 @@ function Thread({
               rows={2}
               maxLength={4000}
               onChange={(e) => write(e.target.value)}
-              onKeyDown={(e) => {
-                if (
-                  e.key === "Enter" &&
-                  !e.nativeEvent.isComposing &&
-                  !e.shiftKey
-                ) {
-                  e.preventDefault();
-                  e.currentTarget.form?.requestSubmit();
-                }
-              }}
+              onKeyDown={(e) => shortcut.onKeyDown(e, !draft.trim() || !loaded)}
             />
             <div className="bot-compose-tools group-tools">
               <AtSign size={15} />
@@ -374,10 +367,11 @@ function Thread({
                   </option>
                 ))}
               </select>
-              <small>{hint}</small>
+              <small>{shortcut.isDefault ? hint : shortcut.hint}</small>
               <button
                 className="primary"
                 type="submit"
+                title={shortcut.title}
                 disabled={!draft.trim() || !loaded}
                 aria-label={msg("Send")}
               >

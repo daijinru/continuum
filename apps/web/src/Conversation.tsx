@@ -1,3 +1,4 @@
+import { useSendShortcut } from "./SendShortcut.tsx";
 import { msg } from "./i18n.ts";
 import { chatImageUrl, imageTypes, maxImageBytes, maxImages } from "../../../packages/contracts/src/chat-images.ts";
 import { RunProgressList } from "./RunProgressList.tsx";
@@ -20,6 +21,7 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
   const focus = route.startsWith("chat/message/") ? undefined : route.split("/")[1];
   const { notice } = useApp();
   const { data: settings } = useData<Data>("/settings");
+  const shortcut = useSendShortcut("main");
   const outbox = useOutbox();
   const {rows:messages,firstIndex,more,loaded,offline,loadEarlier,refresh,setHistory} = useHistory();
   const [searchHit, reveal] = useState<{ id: string; seq?: number }>();
@@ -249,7 +251,7 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
             {msg("Use only this project for this team assignment. Bots with write access may edit here.")}
           </label>}
           <DraftLink draft={text} write={write} editor={editor} />
-          <ProjectEntry bots={reply||focus?[]:settings?.bots??[]} editor={editor} text={text} onPaste={pasteImages} selection={project}
+          <ProjectEntry shortcut={shortcut} bots={reply||focus?[]:settings?.bots??[]} editor={editor} text={text} onPaste={pasteImages} selection={project}
             onSelect={changeProject} projects={settings?.workspaces ?? []} continuing={projectReply}
             disabled={uploading || !canSend} onChange={write} />
           {error && <p role="alert">{error}</p>}
@@ -264,7 +266,7 @@ export function Conversation({ route, live, linkVisit }: { route: string; live: 
                 href="#settings" aria-label={msg("View main chat token usage")}>{msg("Chat usage: ")}{tokenTotal(chatUsage)}
               </a>
             )}
-            <small role="status">{msg("⌘ K to write　⌘ ↵ to send")}</small>
+            <small role="status">{shortcut.hint}</small>
           </div>
         </div>
       </form>

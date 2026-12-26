@@ -31,6 +31,7 @@ import { ModelRouting, Selection } from "./ModelRouting.tsx";
 import { TokenUsage } from "./TokenUsage.tsx";
 import { RestartService } from "./RestartService.tsx";
 import { ConversationLogViewer } from "./ConversationLogViewer.tsx";
+import { SendShortcutSettings } from "./SendShortcut.tsx";
 import { SettingsLayout, type SettingsGroup, type SettingsSection } from "./SettingsLayout.tsx";
 import { SettingsStatus } from "./SettingsStatus.tsx";
 import { decisionCopy } from "./decision-copy.ts";
@@ -652,6 +653,7 @@ function settingsGroups(d: Data, notice: (message: string) => void, appearance: 
       panel("Runs and briefings", <Limits url="/settings" data={d} settings />),
       ["Main chat memory", <ChatMemory projects={d.workspaces} mode={d.memoryMode} />],
       ["Appearance", appearance],
+      panel("Send shortcut", <SendShortcutSettings />),
     ]],
     ["Usage and diagnostics", [
       panel("Token usage", <>

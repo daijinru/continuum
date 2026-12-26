@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ArrowUp, Bot, Folder, X } from "lucide-react";
 import { mayRequestProjectDefault } from "../../../packages/contracts/src/chat-project.ts";
+import type { useSendShortcut } from "./SendShortcut.tsx";
 import { msg } from "./i18n.ts";
 
 export type ChatProject = { id: string; name: string; path: string; enabled: number };
@@ -15,11 +16,12 @@ type Props = {
   onSelect: (project: ChatProject | null) => void;
   continuing: boolean;
   disabled: boolean;
+  shortcut: ReturnType<typeof useSendShortcut>;
 };
 
 const searchable = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[\s_-]+/gu, "");
 
-export function ProjectEntry({editor,text,onChange,onPaste,projects,bots=[],selection,onSelect,continuing,disabled}: Props) {
+export function ProjectEntry({editor,text,onChange,onPaste,projects,bots=[],selection,onSelect,continuing,disabled,shortcut}: Props) {
   const [mention, setMention] = useState<{start:number; end:number; query:string} | null>(null);
   const [active,setActive] = useState(0);
   const list = useRef<HTMLDivElement>(null);
@@ -101,7 +103,7 @@ export function ProjectEntry({editor,text,onChange,onPaste,projects,bots=[],sele
         onBlur={e => { if (!list.current?.contains(e.relatedTarget)) setMention(null); }}
         onClick={e => findMention(e.currentTarget)}
         onKeyDown={e => {
-          if (e.nativeEvent.isComposing) return;
+          if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
           if (mention && ["ArrowDown","ArrowUp","Escape","Enter"].includes(e.key)) {
             e.preventDefault();
             if (e.key === "Escape") setMention(null);
@@ -109,16 +111,13 @@ export function ProjectEntry({editor,text,onChange,onPaste,projects,bots=[],sele
             else if (choices.length) setActive((index + choices.length + (e.key === "ArrowDown" ? 1 : -1)) % choices.length);
             return;
           }
-          if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-            e.preventDefault();
-            if (!disabled) e.currentTarget.form?.requestSubmit();
-          }
+          shortcut.onKeyDown(e, disabled);
         }}
         onKeyUp={e => { if (["ArrowLeft","ArrowRight","Home","End"].includes(e.key)) findMention(e.currentTarget); }}
         onChange={e => { onChange(e.target.value); findMention(e.currentTarget); }}
         maxLength={4000} rows={1} placeholder={msg("Give an assignment, @ a project, or paste an image…")}/>
       <button className={"send-btn" + (selection ? " with-project" : "")} aria-label={label}
-        title={selection ? label : msg("Send (⌘↵)")} disabled={disabled}>
+        title={selection ? label : shortcut.title} disabled={disabled}>
         {selection ? <>
           <span className="project-send-label">{label}</span>
           <span className="project-send-short">{sendsToProject ? msg(continuing ? "Continue" : "Start") : msg("Send")}</span>

@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
 import { useHistoryViewport } from "./HistoryViewport.tsx";
+import { useSendShortcut } from "./SendShortcut.tsx";
 import { DraftLink } from "./QuotePreview.tsx";
 import { MessageActions, MissingMessage, RequestText } from "./MessageLink.tsx";
 import { ChatReply, useReplyTarget } from "./UnreadReply.tsx";
@@ -462,6 +463,7 @@ export function BotChat({
           : ""),
     );
   const list = useRef<VirtuosoHandle>(null);
+  const shortcut = useSendShortcut("bot");
   const target = useReplyTarget(rows, more, loadEarlier);
   const { viewport, latest } = useHistoryViewport(list, firstIndex, {
     more,
@@ -674,16 +676,7 @@ export function BotChat({
               aria-label={msg("Message {0}", bot.name)}
               placeholder={msg("Message {0}", bot.name)}
               onChange={(e) => write(e.target.value)}
-              onKeyDown={(e) => {
-                if (
-                  e.key === "Enter" &&
-                  !e.nativeEvent.isComposing &&
-                  !e.shiftKey
-                ) {
-                  e.preventDefault();
-                  e.currentTarget.form?.requestSubmit();
-                }
-              }}
+              onKeyDown={(e) => shortcut.onKeyDown(e, busy || !draft.trim())}
             />
             <div className="bot-compose-tools">
               <span>
@@ -696,10 +689,11 @@ export function BotChat({
                   ? msg("{0} working folders", bot.folders.length)
                   : msg("Separate folder")}
               </span>
-              <small>{msg("Shift + Enter for a new line")}</small>
+              <small>{shortcut.hint}</small>
               <button
                 className="primary"
                 aria-label={msg("Send")}
+                title={shortcut.title}
                 disabled={busy || !draft.trim()}
               >
                 <ArrowUp size={17} />

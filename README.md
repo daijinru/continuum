@@ -97,7 +97,7 @@ Ask the repository agent to release, or run `pnpm harness release`. GitHub Actio
 - Open **Inbox** at the bottom of the sidebar to review pending requests. Select **…** (More tools) beside **Settings** for Daily briefing, Activity, Run monitor, Permissions, and Memory manager.
 - **My assignments** shows schedules and history. **Daily briefing** collects deliveries and pending decisions. Expand **Related records** to trace a result.
 - **Run monitor** shows active, scheduled, paused, and decision-blocked assignments, plus CPU and resident memory for the service and its children. Open a linked run from the process details. Sampling runs while the monitor is visible.
-- Press ⌘K to focus the composer and ⌘↵ to send.
+- Press ⌘K to focus the composer. Main chat uses ⌘↵ to send by default.
 - Scroll up in Main chat, a Bot conversation or a group thread to see **Jump to latest** above the composer. The down arrow expands to **New messages below** when a new message or a reply to the last turn arrives. Click it or press Enter while focused to catch up without clearing your draft.
 - Use **Copy code** above a code block to copy its contents, including indentation and blank lines. The language tag, Markdown fences and surrounding text stay out of the clipboard. Long lines scroll inside the block.
 - Below each table, choose **Markdown** to copy just that table’s source, including links and alignment, or **Spreadsheet** for tab-separated cells. The latter keeps the header, blank cells and link labels, and prefixes formula-like text with an apostrophe. Signed numbers and percentages stay numeric. Only the selected table is copied.
@@ -344,6 +344,8 @@ Within one Codex run, simultaneous managed check requests with identical purpose
 Main chat stays at the top. Use the pin beside a Bot or group to keep it below Main and above other recent chats. Select the pin again to return it to recent activity order. This preference is local to the browser or desktop app. Search by name or active conversation title.
 
 A blue dot marks a new reply in a Bot or group. Select **Unread only** to narrow the list. Open a marked chat to jump to its earliest unread reply, even in an older thread. Only replies shown on screen in a visible tab are marked read. Existing messages start as read on upgrade.
+
+In **Settings → Workspace preferences → Send shortcut**, choose Enter or Command/Control + Enter to send in every chat. By default, Main chat uses Command/Control + Enter and private Bot and group chats use Enter. Shift + Enter starts a new line. Enter still selects a highlighted project or Bot before sending. The setting applies to this browser profile at this workspace address.
 
 Use **Copy message as Markdown** beside a message to copy its complete source text, including folded sections, code and tables. This copies only the selected question or reply. It does not include timestamps, controls or attached files.
 

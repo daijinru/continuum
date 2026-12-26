@@ -698,6 +698,22 @@ main > h2 {
 .panel.pad, .goalcard, .delivery {
   padding: var(--panel-pad);
 }
+.send-shortcuts { display: grid; gap: 6px; }
+.send-shortcuts label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  margin: 0;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.send-shortcuts label:has(:checked) { border-color: var(--line); background: var(--side); }
+.send-shortcuts label:hover { background: var(--soft); }
+.send-shortcuts label input { width: 16px; height: 16px; margin: 0; flex: none; accent-color: var(--ink); }
+.send-shortcuts strong { font-size: .91rem; color: var(--ink); }
+.send-shortcuts small { display: block; margin-top: 3px; color: var(--muted); font-size: .83rem; }
 .appearance { container-type: inline-size; }
 .appearance-layout {
   display: grid;
