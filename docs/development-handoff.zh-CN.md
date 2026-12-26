@@ -41,6 +41,7 @@ Continuum 是一个面向单用户、优先支持 macOS 的本地委托工作台
 | 防止重复执行 | 查看[调度器](../apps/worker/src/index.ts)如何认领租约、生成执行键。[委托测试](../tests/commission.test.ts)重复提交同一请求，[重启测试](../tests/recovery.test.ts)复现已派发的时段在租约过期后再次被检查。 |
 | 消息、记忆与持久化 | [`migrations/007_main_conversation.sql`](../migrations/007_main_conversation.sql)：`main_messages` / `main_refs` 是单一消息流及委托关联；`main_tasks` 保存排期、最近尝试与最近成功；`main_observations` 是观察快照；`main_notified` 是已推荐记录。**已观察、已通知、用户已读是三件不同的事。** |
 | 消息发送、同步和翻历史 | [发送队列](../apps/web/src/conversation-outbox.ts)保留发送键和回复对象。主对话和自定义 Bot 共用[分页与增量合并逻辑](../apps/web/src/useHistory.ts)和[滚动逻辑](../apps/web/src/HistoryViewport.tsx)。恢复阅读位置时，Virtuoso 可能误报已到底部。自动跟随新消息前，要确认页面实际离底部有多远。[同步接口](api.zh-CN.md#主对话同步)说明旧审批的状态变化如何回到已打开的页面。 |
+| 翻页后保持阅读位置 | [滚动逻辑](../apps/web/src/HistoryViewport.tsx)让 Virtuoso 在浏览器绘制前测量行高，避免已恢复位置的段落再次移动。展开长回复后跳到末页，列表会短暂变矮。只有已经滚到底又被挤回去时，才重新对齐底部，用户主动操作会取消校正。[万条消息测试](../tests/browser/conversation-history.spec.ts)会在收到新消息时和随后的几帧检查段落位置，再滚到底部并返回原处。 |
 | 委托详情、简报与历史依据 | [委托详情](../apps/web/src/Goals.tsx)展示授权和交付记录。[今日简报](../apps/web/src/Feed.tsx)和[简报生成](../packages/briefing/src/index.ts)负责简报与历史快照。 |
 
 SQLite 由本机 API 单实例持有写连接。改执行链路时，核对同一条指令重试、并发到达、暂停或重启后的结果。各进程的职责和恢复时序见[架构与数据流](architecture.zh-CN.md)。
