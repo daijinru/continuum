@@ -74,7 +74,7 @@ SQLite 由本机 API 单实例持有写连接。改执行链路时，核对同�
 
 [批量查阅](../packages/codex-adapter/src/read-batch.ts)通过 Codex 的只读、禁网沙箱运行固定程序，参数单独传递。仅支持主目录下不超过 4 MiB 的普通 UTF-8 文本。查阅不能充当测试凭证。[测试](../tests/read-batch.test.ts)覆盖路径和重复读取。成员交接时列明章节或测试位置，避免重复查阅长文档。优先返回命中行，再补上下文，截断时提示未展示的位置。统计时分别记录 readBatch、batchIndex 为 1 的检查和普通命令。
 
-[Claude Code 执行器](../packages/claude-adapter/src/index.ts)按消息编号统计用量，按工具调用记录读写进度。同一条回复可以先到文字、再到多个工具调用。进度只说明正在尝试的操作，不保留工具参数、路径或草稿。最终用量取自结果事件。[回归测试](../tests/claude.test.ts)覆盖分批到达和重放。
+[Claude Code 执行器](../packages/claude-adapter/src/index.ts)按消息编号统计用量，按工具调用记录读写进度。同一条回复可以先到文字、再到多个工具调用。进度只说明正在尝试的操作，不保留工具参数、路径或草稿。最终用量取自结果事件。可写任务中，只匹配同一会话的顶层 Write 或 Edit 及对应的成功回执。[服务](../apps/api/src/service.ts)核验文件后，只用相对路径记录变更，交接和下载时分别重新检查。[回归测试](../tests/claude.test.ts)覆盖分批到达和重放。
 
 [Claude Code 执行器](../packages/claude-adapter/src/index.ts)在末行看到“待补充：无。”等明确表示没有问题的短语时，保留回复原文并正常交付。只对整行的标记值做判断。“无发票时如何处理？”等具体问题仍会等待用户答复。
 

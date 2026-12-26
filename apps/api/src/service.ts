@@ -7,6 +7,7 @@ import { followupBudget } from "./team-budget.ts";
 import { requiredTest } from "./project-checks.ts";
 import { mainBot } from "./main-bot.ts";
 import { botFolders, checkDestination, runFolders } from "./bot-folders.ts";
+import { inspectProduct, productPath } from "./work-products.ts";
 import { handoff, pendingPlan } from "./bot-tasks.ts";
 import { grantedTools } from "./tool-library.ts";
 import {blockedSource,recentEvents} from "./bot-connectors.ts";
@@ -290,6 +291,17 @@ export class Service {
             run.id,
           );
         if (turn) queueMicrotask(() => void this.interruptWithdrawn(run.id));
+      },
+      verifiedWrite: (candidate) => {
+        if (this.closed) return;
+        const path = productPath(workspace, candidate);
+        if (!path) return;
+        try {
+          if (this.db.allowed(workspaceId) !== workspace) return;
+        } catch {
+          return;
+        }
+        if (inspectProduct(workspace, path).state !== "unavailable") return path;
       },
       emit: (e) => {
         if (!this.closed) this.event(run.id, e);
