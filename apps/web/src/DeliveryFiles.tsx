@@ -47,12 +47,19 @@ export function DeliveryFiles({
   repair?: "available" | "requested";
 }) {
   const add = React.useContext(AddToDraft);
+  const discovered = !!files[0]?.discovered;
   const ok = files.every((file) => file.state === "updated");
   return (
     <section className="delivery-files" aria-label={msg("File delivery check")}>
       <strong>
         {ok ? <CircleCheck size={16} /> : <CircleAlert size={16} />}
-        {msg(ok ? "Output files found" : "Check the output files")}
+        {msg(
+          discovered
+            ? "New documents in this task"
+            : ok
+              ? "Output files found"
+              : "Check the output files",
+        )}
       </strong>
       {files.map((f, index) => {
         const name = f.path.split("/").at(-1)!;
@@ -120,10 +127,12 @@ export function DeliveryFiles({
       })}
       <small>
         {msg(
-          "Checks reflect the files at delivery. Review the results for accuracy.",
+          discovered
+            ? "Up to eight new documents from the task folder. Review before use."
+            : "Checks reflect the files at delivery. Review the results for accuracy.",
         )}
       </small>
-      {!ok && (
+      {!ok && !discovered && (
         <div className="delivery-repair">
           {repair === "available" ? (
             <Action

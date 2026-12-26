@@ -1,10 +1,9 @@
-import { statSync } from "node:fs";
 import { Problem, now, uid, type Row, type Store } from "./db.ts";
 import { goalAccess, goalBot } from "./bot-capabilities.ts";
 import { runFolders } from "./bot-folders.ts";
 import { executionBrief } from "./task-briefs.ts";
 import { post } from "./main-messages.ts";
-import { inspectProduct } from "./work-products.ts";
+import { folderStamp, inspectProduct } from "./work-products.ts";
 import { say } from "./language.ts";
 
 import type { Defect } from "./delivery-format.ts";
@@ -34,14 +33,6 @@ function ownerRun(db: Store, origin: string, run: string) {
   )?.id;
 }
 
-function folderStamp(root: string) {
-  try {
-    const s = statSync(root, { bigint: true });
-    return s.isDirectory() ? s.dev + "-" + s.ino : undefined;
-  } catch {
-    return;
-  }
-}
 function writable(db: Store, run: string, workspace: string) {
   const owner = db.one(
     `SELECT r.goal_id,r.provider,r.key,w.workspace_id,w.project_id,

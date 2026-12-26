@@ -1,4 +1,5 @@
 export const chinese = {
+  "Documents found in the task folder.": "已在本次任务目录中找到文档。",
   "Write non-blank text.": "请写入非空白的正文。",
   "Fix the JSON syntax.": "请修复 JSON 语法。",
   "Check quoting and make the column counts consistent.": "请检查引号，并确保各行列数一致。",

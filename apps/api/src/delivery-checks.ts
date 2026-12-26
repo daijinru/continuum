@@ -1,3 +1,4 @@
+import { emptyTaskFolder, producedDocuments } from "./produced-documents.ts";
 import { deliveryFormat, defective } from "./delivery-format.ts";
 import { offerRepair, type Gap } from "./delivery-repair.ts";
 import { documentFile } from "../../../packages/contracts/src/message-files.ts";
@@ -115,6 +116,16 @@ export function captureDelivery(db: Store, run: Row, request: string) {
         run.goal_id,
         db.runWorkspace(run.id),
       );
+    if (db.one("SELECT 1 FROM delivery_checks WHERE origin=?", origin)) return;
+    const root = deliveryWorkspace(db, run.id);
+    const emptyFolder = root && emptyTaskFolder(db, run, !!team, root);
+    if (emptyFolder)
+      db.run(
+        "INSERT INTO delivery_checks(origin,run_id,baseline) VALUES(?,?,?)",
+        origin,
+        run.id,
+        JSON.stringify({ emptyFolder }),
+      );
     return;
   }
   const root = deliveryWorkspace(db, run.id);
@@ -148,7 +159,21 @@ export function checkDelivery(db: Store, origin: string) {
   if (input.receipt) checks = JSON.parse(input.receipt);
   else {
     const root = deliveryWorkspace(db, input.run_id);
-    const targets: Target[] = JSON.parse(input.baseline);
+    const baseline: Target[] | { emptyFolder: string } = JSON.parse(
+      input.baseline,
+    );
+    const targets: Target[] = Array.isArray(baseline)
+      ? baseline
+      : root
+        ? producedDocuments(
+            db,
+            origin,
+            input.run_id,
+            root,
+            baseline.emptyFolder,
+            deliveryWorkspace,
+          )
+        : [];
     const gaps: Gap[] = [];
     checks = targets.map(({ path, stamp, invalid }, i): DeliveryCheck => {
       if (i === 8) return { path: "", state: "limit" };
@@ -194,6 +219,9 @@ export function checkDelivery(db: Store, origin: string) {
         ...(downloadable && { downloadable: true }),
       };
     });
+    if (!Array.isArray(baseline)) {
+      for (const check of checks) check.discovered = true;
+    }
     db.run(
       "UPDATE delivery_checks SET receipt=? WHERE origin=?",
       JSON.stringify(checks),
@@ -201,10 +229,16 @@ export function checkDelivery(db: Store, origin: string) {
     );
     if (
       root &&
+      Array.isArray(baseline) &&
       gaps.length &&
       gaps.length === checks.filter((c) => c.state !== "updated").length
     )
       offerRepair(db, origin, input.run_id, root, gaps);
   }
-  return { checks, missing: checks.some((c) => c.state !== "updated") };
+  if (!checks.length) return;
+  return {
+    checks,
+    discovered: !!checks[0].discovered,
+    missing: checks.some((c) => !c.discovered && c.state !== "updated"),
+  };
 }
