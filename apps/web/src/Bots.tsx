@@ -205,6 +205,7 @@ function Editor({ bot, close, initial }: { bot?: BotDetail; close: () => void; i
             automatic: f.has("automatic"),
             noteVersion: bot?.noteVersion,
             follow: f.has("follow"),
+            contextual: f.has("contextual"),
             topics: field(f,"topics").split(/[,，\n]/).map(t=>t.trim()).filter(Boolean),
             dailyRuns: Number(f.get("dailyRuns")),
             dailyTokens: Number(f.get("dailyTokens")),
@@ -333,6 +334,11 @@ function Editor({ bot, close, initial }: { bot?: BotDetail; close: () => void; i
                 {msg("Follow up when asked to continue in the same group topic")}
               </label>
               <small>{msg("Read-only work. Up to 12 comma-separated keywords, 2–48 characters each. Mentions take priority.")}</small>
+              <label className="check">
+                <input type="checkbox" name="contextual" defaultChecked={bot?.contextual} />
+                {msg("Volunteer based on role and group context")}
+              </label>
+              <small>{msg("Main Bot can assess the current message, two recent turns and the shared task record. Uses model quota. Only one volunteer can start a read-only task.")}</small>
               <label>
                 {msg("Bot memory")}
                 <textarea

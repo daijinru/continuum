@@ -21,6 +21,7 @@ export function listBots(db: Store) {
     (SELECT updated FROM bot_conversations WHERE bot_id=bots.id AND state='active' ORDER BY updated DESC,rowid DESC LIMIT 1) recentAt,
     (SELECT avatar FROM bot_avatars WHERE bot_id=bots.id) avatar,
     (SELECT follow FROM group_participation WHERE bot_id=bots.id) follow,
+    EXISTS(SELECT 1 FROM context_volunteers WHERE bot_id=bots.id) contextual,
     (SELECT topics<>'[]' FROM group_participation WHERE bot_id=bots.id) volunteers,
     coalesce(l.daily_runs,0) dailyRuns,coalesce(l.daily_tokens,0) dailyTokens,EXISTS(SELECT 1 FROM routing_bots WHERE bot_id=bots.id) automatic FROM bots LEFT JOIN bot_limits l ON l.bot_id=id WHERE id NOT IN (SELECT bot_id FROM main_bot) ORDER BY bots.rowid`,
     )
@@ -31,6 +32,7 @@ export function listBots(db: Store) {
       avatar: b.avatar ?? undefined,
       automatic: !!b.automatic,
       follow: !!b.follow,
+      contextual: !!b.contextual,
       volunteers: !!b.volunteers,
     }));
 }

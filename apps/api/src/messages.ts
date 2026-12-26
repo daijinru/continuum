@@ -1,4 +1,5 @@
 export const chinese = {
+  "Who should help and what should they check? Use @ to choose a member.": "想让谁帮忙，具体看哪部分？请用 @ 选择成员。",
   "Preferences changed. Reopen Bot settings.": "偏好已更新，请重新打开 Bot 设置。",
   "This turn cannot take more input. Check the conversation and send a new turn if needed.": "这一轮已无法接收补充。请查看当前会话，必要时再单独发送。",
   "Review stopped at @{0}. No final report was produced.": "审查在 @{0} 处停止，未生成最终报告。",

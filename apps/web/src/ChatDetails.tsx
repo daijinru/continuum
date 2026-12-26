@@ -250,6 +250,7 @@ export function participationLabel(bot:Bot) {
     bot.automatic && msg("Available for automatic assignment"),
     bot.volunteers && msg("Group keywords"),
     bot.follow && msg("Group follow-up"),
+    bot.contextual && msg("Contextual participation"),
   ].filter(Boolean);
   return labels.join(" · ") || msg("Mention only");
 }

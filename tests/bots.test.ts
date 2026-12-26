@@ -3693,6 +3693,177 @@ test("group chats survive restart, isolate direct messages, and never double-dis
  assert.equal((await f.request(path)).threads.length,2);
  assert.equal((await f.request(url)).messages.length,1);
 });
+test("contextual volunteers use bounded shared context, stay quiet, ask or help once", async (t) => {
+  const f = await fixture(t);
+  const opted = {
+    ...profile,
+    privateNote: "PRIVATE_ONLY",
+    role: "核对数据来源",
+    contextual: true,
+  };
+  const a = await f.request("/bots", opted);
+  const b = await f.request("/bots", { ...profile, name: "编辑" });
+  await f.request("/bots", { ...opted, name: "群外成员" });
+  const path =
+    "/groups/" +
+    (await f.request("/groups", { name: "协作", members: [a, b] }));
+  const thread = (await f.request(path)).threads[0].id;
+  const url = "/group-threads/" + thread + "/messages";
+  const send = async (text: string, key = uid()) => {
+    await f.request(url, { text, key, revision: 1 });
+    return (await f.request(url)).messages.at(-1);
+  };
+  const calls: Parameters<typeof f.api.conversation.assessGroup>[0][] = [];
+  f.api.conversation.assessGroup = async (input) => {
+    calls.push(input);
+    if (input.text === "模型离线") throw Error("internal diagnostic");
+    if (input.text === "这部分有人看吗")
+      return { decision: "ask", botId: "", evidence: "有人看吗" };
+    if (input.text === "已有人在处理")
+      return { decision: "quiet", botId: "", evidence: "" };
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return {
+      decision: "help",
+      botId: input.text === "错误成员" ? b : a,
+      evidence:
+        input.text === "无证据"
+          ? "并非原文"
+          : input.text === "示例：“核实数据”"
+            ? "核实数据"
+            : input.text,
+    };
+  };
+  assert.equal((await send("收到！")).reason, "pass");
+  assert.equal((await send("@编辑 列出数字")).reason, "mention");
+  assert.equal(calls.length, 0);
+  await f.api.worker.tick();
+  finish(f.runs[0], "已列出数字");
+  await f.api.worker.tick();
+  for (const text of ["错误成员", "无证据", "模型离线", "示例：“核实数据”"]) {
+    const row = await send(text);
+    assert.equal(row.reason, "unavailable", text);
+    assert.equal(row.root, null);
+  }
+  assert.match((await send("这部分有人看吗")).reply, /@/);
+  assert.equal((await send("已有人在处理")).reason, "pass");
+  assert.equal(f.runs.length, 1);
+  await f.request("/group-briefs/" + thread, {
+    version: 0,
+    requirements: "仅看已发布版本",
+  });
+  await send("本月统计缺一列");
+  await f.api.worker.tick();
+  finish(f.runs[1], "三月缺一列");
+  await f.api.worker.tick();
+  const key = uid(),
+    text = "这个数和财报还是差了一倍";
+  const before = calls.length;
+  const [one, two] = await Promise.all([send(text, key), send(text, key)]);
+  assert.equal(calls.length, before + 1);
+  assert.equal(one.reason, "context");
+  assert.equal(one.root, two.root);
+  assert.equal(one.steps[0].name, profile.name);
+  assert.deepEqual(calls.at(-1)!.members, [
+    { id: a, name: profile.name, role: opted.role },
+  ]);
+  assert.match(calls.at(-1)!.record, /仅看已发布版本/);
+  assert.match(JSON.stringify(calls.at(-1)!.recent), /三月缺一列/);
+  assert.doesNotMatch(JSON.stringify(calls), /PRIVATE_ONLY|用表格|群外成员/);
+  assert.doesNotMatch(JSON.stringify(calls.at(-1)!.recent), /已列出数字/);
+  assert.equal((await send("又有差异")).reason, "busy");
+  assert.equal(calls.length, before + 1);
+  await f.restart();
+  await send(text, key);
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 3);
+  const helped = f.runs[2];
+  assert.ok(helped.folders?.every((folder) => !folder.writable));
+  assert.match(helped.instruction, /这个数和财报/);
+  assert.doesNotMatch(helped.instruction, /PRIVATE_ONLY/);
+  finish(helped);
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 3);
+  await f.request("/bots/" + a, { ...opted, dailyRuns: 2 }, "PATCH");
+  assert.equal((await send("缺少金额")).reason, "limit");
+  assert.equal(f.api.db.all("SELECT * FROM main_messages").length, 0);
+});
+
+test("contextual participation rechecks consent, roles, group state and access before execution", async (t) => {
+  const f = await fixture(t);
+  const opted = { ...profile, contextual: true };
+  const a = await f.request("/bots", opted);
+  const b = await f.request("/bots", {
+    ...profile,
+    name: "主编",
+    automatic: true,
+  });
+  const group = { name: "交付组", members: [a, b] };
+  const path = "/groups/" + (await f.request("/groups", group));
+  const thread = (await f.request(path)).threads[0].id;
+  const url = "/group-threads/" + thread + "/messages";
+  const send = (text: string, status = 200) =>
+    f.request(url, { key: uid(), text, revision: 1 }, undefined, status);
+  const edit = (patch: object) =>
+    f.request("/bots/" + a, { ...opted, ...patch }, "PATCH");
+  const select = { decision: "help" as const, botId: a, evidence: "资料" };
+  for (const change of [
+    () => edit({ role: "调整职责" }),
+    () => edit({ contextual: false }),
+    () =>
+      f.request("/group-briefs/" + thread, { version: 0, requirements: "NEW" }),
+  ]) {
+    f.api.conversation.assessGroup = async () => {
+      await change();
+      return select;
+    };
+    await send("找资料", 409);
+    await edit({});
+  }
+  assert.equal((await f.request(url)).messages.length, 0);
+  f.api.conversation.assessGroup = async () => select;
+  await send("查一下资料");
+  await edit({ contextual: false });
+  await f.api.worker.tick();
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 0);
+  await edit({});
+  await send("还缺资料");
+  await edit({ access: { readOnly: true } });
+  await f.api.worker.tick();
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 0);
+  await send("这批资料缺失");
+  const record = "/group-briefs/" + thread;
+  await f.request(record, {
+    version: (await f.request(record)).version,
+    requirements: "Replace the original scope",
+  });
+  await f.api.worker.tick();
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 0);
+  f.api.conversation.assessGroup = async () => ({
+    decision: "automatic",
+    botId: "",
+    evidence: "",
+  });
+  let assigned: string[] = [];
+  f.api.conversation.route = async (input) => {
+    assigned = input.bots!.map((x) => x.id);
+    return [{ ...teamWork([]), botId: b }];
+  };
+  await send("请主编进行正式编排");
+  assert.deepEqual(assigned, [b]);
+  assert.equal((await f.request(url)).messages.at(-1).reason, "automatic");
+  await f.api.worker.tick();
+  finish(f.runs[0]);
+  await f.api.worker.tick();
+  f.api.conversation.assessGroup = async () => {
+    await f.request(path, { ...group, members: [b], revision: 1 }, "PATCH");
+    return select;
+  };
+  await send("重新核对资料", 409);
+});
+
 test("voluntary participation is opt-in, read-only, bounded and subordinate to mentions", async (t) => {
   const f = await fixture(t);
   const opted = { ...profile, topics: ["日报", "Release"], follow: true };

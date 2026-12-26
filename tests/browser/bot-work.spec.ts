@@ -165,6 +165,48 @@ test("a routine can be scheduled, edited, tested and paused in its own private t
   await expect(button("试跑")).toBeEnabled();
 });
 
+test("contextual participation explains silence, clarification and read-only help", async ({
+  chats,
+  page,
+}, info) => {
+  const { server, url, editor, group } = chats;
+  let calls = 0;
+  server.conversation.assessGroup = async ({ text }) => {
+    calls++;
+    return text.includes("分工")
+      ? { decision: "ask", botId: "", evidence: "分工" }
+      : { decision: "help", botId: editor, evidence: "缺少摘要" };
+  };
+  await page.goto(url + "/#bots/" + editor);
+  await page.getByRole("button", { name: "编辑 Bot" }).click();
+  await page.getByText("高级设置", { exact: true }).click();
+  const opt = page.getByRole("checkbox", {
+    name: "根据职责和群聊上下文主动参与",
+  });
+  await expect(opt).not.toBeChecked();
+  await opt.check();
+  await page.getByRole("dialog").getByRole("button", { name: /保存/ }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.goto(url + "/#groups/" + group);
+  const draft = page.getByRole("textbox", { name: "发消息到群聊" });
+  const send = async (text: string, label: string) => {
+    await draft.fill(text);
+    await draft.press("Enter");
+    await expect(page.getByText(label, { exact: true })).toBeVisible();
+  };
+  await send("收到", "暂不需要帮忙 · 未启动");
+  await send("这份稿子的分工呢", "需要明确分工 · 未启动");
+  await send("这份周报还缺少摘要", "职责与话题匹配 · 只读参与");
+  await page.reload();
+  await expect(page.getByText("职责与话题匹配 · 只读参与")).toHaveCount(1);
+  expect(calls).toBe(2);
+  const matched = page.getByText("职责与话题匹配 · 只读参与");
+  await expect(matched).toBeVisible();
+  await expect(matched).toBeInViewport();
+  await expect(page.getByText("暂不需要帮忙 · 未启动")).toBeVisible();
+  await page.screenshot({ path: info.outputPath("context-volunteer.png") });
+});
+
 test("group participation explains a quiet turn and a matched turn", async ({
   chats,
   page,

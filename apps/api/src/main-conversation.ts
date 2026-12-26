@@ -39,6 +39,7 @@ import type { Service } from "./service.ts";
 import {
   action,
   equivalentInvestigationCue,
+  assessGroupHelp,
   interpret,
   interpretBatchRepeat,
   namedControl,
@@ -431,6 +432,7 @@ function currentWorkerQuestion(db: Store, goal: string) {
 export class MainConversation {
   s: Service;
   route: Interpret;
+  assessGroup = assessGroupHelp;
   parseMemory = interpretMemory;
   parseMemoryReply = interpretProjectMemoryReply;
   parseProjectIntake = interpretProjectIntake;
