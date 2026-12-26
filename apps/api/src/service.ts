@@ -221,14 +221,14 @@ export class Service {
       );
     return g;
   }
-  context(run: Row): Context {
+  context(run: Row, starting = false): Context {
     const goal = this.goal(run.goal_id);
     const workspaceId = this.db.runWorkspace(run.id);
     const workspace = this.db.allowed(workspaceId);
     // Claude reports each invocation separately, including on resume.
     const owner=goalBot(this.db,goal.id);
     const profile = botInstruction(this.db,goal.id,run.key)+(owner?skillInstructions(this.db,owner.bot_id):"");
-    const transfer = handoff(this.db, run.key, workspaceId, run.thread_id ? goal.id : undefined);
+    const transfer = handoff(this.db, run.key, workspaceId, run.thread_id ? goal.id : undefined, starting ? run.id : undefined);
     const perRun = run.provider === "claude";
     const grant = imageGrant(this.db,run);
     const liveDocument = perRun && !!documentAuthor(this.db,run.id);
@@ -496,7 +496,7 @@ export class Service {
         }
         captureDelivery(db, run, message?.content ?? request);
         if (briefVersion) db.run("INSERT INTO run_briefs VALUES(?,?)",run.id,briefVersion);
-        const context = this.context(run);
+        const context = this.context(run, true);
         if (!context.imageUrls?.length && db.one("SELECT 1 FROM image_team_steps WHERE task_key=?",run.key)) {
           db.run("INSERT INTO bot_blocks VALUES(?)",run.id);
           return {run,context,blocked:imageTeamChanged()};

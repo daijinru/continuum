@@ -89,6 +89,7 @@ export const chinese = {
   "Independent review is on hold until the blocked checks pass.": "独立审查已暂缓，补测通过后继续，保留审查额度。",
   "Team usage is incomplete. No follow-up started.": "团队用量尚未核清，未启动追问。",
   "Too little team budget remains for this follow-up. No CLI started.": "团队剩余额度不足，未启动本次追问。",
+  "A comparison file changed or could not be verified. Repeat the checks and independent review.": "对照文件已变更或无法核实。请重新测试并安排独立成员重新验收。",
   "Verification failed. A check or independent review reported a problem.": "验收未通过，检查或独立审查发现问题。",
   "Verification incomplete. A current test and independent sign-off are required.": "验收证据不足，需要最新的测试结果和独立审查确认。",
   "An auxiliary test still has the same pre-existing failure.": "另有与开工基线一致的既有测试失败。",

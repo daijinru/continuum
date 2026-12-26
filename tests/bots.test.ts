@@ -5089,6 +5089,42 @@ test("only the independent reviewer gets a comparison of the selected sources, i
   }
 });
 
+test("a green test and review cannot certify a later version of a compared file",async t=>{
+ for(const mode of ["implementation","test","restart","same","unrelated","revoked","moved"]){
+  const f=await developmentTeam(t,false,undefined,undefined,{
+   names:["run.ts","run.test.ts"],
+   prepare(dir) {
+    writeFileSync(join(dir,"run.ts"),"return 1;");
+    writeFileSync(join(dir,"run.test.ts"),"check(2);");
+   }
+  });
+  const dev=f.runs[0];
+  writeFileSync(join(dev.workspace,"run.ts"),"return 2;");
+  accountTeam(dev,10000);
+  checkReceipt(dev,"green",0);
+  finish(dev,"checked");
+  await f.api.worker.tick();
+  const qa=f.runs[1];
+  assert.match(qa.instruction,/"state":"unchanged"/);
+  if(mode==="revoked")f.api.db.run("DELETE FROM bot_folders");
+  if(mode==="moved")renameSync(join(dev.workspace,"run.test.ts"),join(dev.workspace,"old.ts"));
+  if(mode==="test")writeFileSync(join(dev.workspace,"run.test.ts"),"check(3);");
+  if(mode==="implementation"||mode==="restart")writeFileSync(join(dev.workspace,"run.ts"),"return 3;");
+  if(mode==="same")writeFileSync(join(dev.workspace,"run.ts"),"return 2;");
+  if(mode==="unrelated")writeFileSync(join(dev.workspace,"other.ts"),"return 3;");
+  accountTeam(qa,10000);
+  finish(qa,"验收结论：通过");
+  if(mode==="restart")await f.restart();
+  await f.api.worker.tick();
+  const valid=mode==="same" || mode==="unrelated";
+  const gate=f.api.db.must("SELECT state,reason FROM team_verifications");
+  assert.equal(gate.state,valid?"passed":"missing",mode);
+  const message=f.api.db.must("SELECT kind,body FROM main_messages WHERE origin LIKE 'plan:%'");
+  assert.equal(message.kind,valid?"result":"problem");
+  if(!valid)assert.match(message.body,/对照文件.*重新验收/);
+ }
+});
+
 test("source comparison excludes secrets, links, oversized files and paths outside the project",async t=>{
  const f=await developmentTeam(t,false,undefined,undefined,{
   names:["../elsewhere.ts","link.ts","big.ts","secrets.py","extra.ts"],
