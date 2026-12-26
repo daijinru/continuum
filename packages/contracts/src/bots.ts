@@ -147,7 +147,34 @@ export const botLearning = z.object({
     }),
   ),
 });
+export const watchSettings = z
+  .object({
+    connection: z.string().uuid().nullable(),
+    workspace: z.string().uuid().nullable(),
+    file: z
+      .string()
+      .trim()
+      .max(180)
+      .regex(/^[^\\\r\n\0]*$/u),
+    daily: z.number().int().min(1).max(10),
+    quietStart: z.number().int().min(0).max(23),
+    quietEnd: z.number().int().min(0).max(23),
+  })
+  .strict();
+export const watchInfo = z.object({
+  projects: z.array(z.object({ id: z.string().uuid(), path: z.string() })),
+  connections: z.array(z.object({ id: z.string().uuid(), source: z.string() })),
+  current: z
+    .object({
+      thread: z.string().uuid(),
+      version: z.string().uuid(),
+      unavailable: z.boolean(),
+      settings: watchSettings,
+    })
+    .nullable(),
+});
 export const botDetail = botSummary.extend({
+  updates: watchInfo.optional(),
   learning: botLearning.optional(),
   study: z.object({
     enabled:z.boolean(),version:z.string().uuid().nullable(),failed:z.boolean(),shared:z.boolean(),
@@ -174,6 +201,7 @@ export const botDetail = botSummary.extend({
       id: z.string(),
       seq: z.number().int(),
       routine: z.string().nullish(),
+      notice: z.boolean().optional(),
       review: z.array(z.object({
         name:z.string(),status:z.string(),owner:z.boolean(),run:z.string().nullable(),
         question:z.string().nullable(),

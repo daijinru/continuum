@@ -345,6 +345,10 @@ label.bot-auto { display: flex; align-items: center; justify-content: space-betw
 .bot-learning select { width: 100%; margin-block: 8px; }
 .bot-learning form { margin-top: 12px; }
 .bot-learning .row { flex-wrap: wrap; }
+.project-updates .row label { flex: 1; min-width: 72px; }
+.project-updates input { display: block; width: 100%; margin-block: 6px; }
+.project-updates select { min-width: 0; max-width: 100%; }
+.update-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .review-progress { margin: 10px 0; padding: 6px 12px; border-left: 2px solid var(--line); }
 .review-progress > div { padding-block: 4px; }
 .review-progress small { color: var(--muted); }
