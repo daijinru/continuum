@@ -459,11 +459,11 @@ export function BotChat({
     );
   const list = useRef<VirtuosoHandle>(null);
   const target = useReplyTarget(rows, more, loadEarlier);
-  const { viewport } = useHistoryViewport(list, firstIndex, {
+  const { viewport, latest } = useHistoryViewport(list, firstIndex, {
     more,
     offline,
     earlier: loadEarlier,
-  });
+  }, rows.at(-1));
   const seen = useRef(revision);
   useEffect(() => {
     if (seen.current !== revision) refresh.current();
@@ -625,6 +625,7 @@ export function BotChat({
           )}
         />
       )}
+      {latest}
       {current?.archived ? (
         <div className="bot-archived">
           {msg("Archived")}

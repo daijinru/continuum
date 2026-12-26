@@ -557,6 +557,8 @@ export const chinese = {
   "Conversation outline": "对话目录",
   "Earlier questions": "更早的提问",
   "No questions yet": "还没有提问",
+  "Jump to latest": "回到最新",
+  "New messages below": "下方有新消息",
   "Jump to: {0}": "跳到提问：{0}",
   "Image message": "图片消息",
   "Could not load earlier questions. Retry": "未能加载更早的提问，点击重试",

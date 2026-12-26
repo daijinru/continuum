@@ -409,12 +409,13 @@ test("Bot keeps the reading position across history pages and live updates in a 
 }) => {
   await page.setViewportSize({ width: 760, height: 680 });
   let latest = 10000;
+  let revision = 0;
   const turn = (seq: number) => ({
     id: String(seq),
     seq,
     created: "2026-12-15T02:45:00Z",
     content: "问题 " + seq,
-    reply: seq % 4 ? "回答 " + seq : "回答 ".repeat(300),
+    reply: revision && seq === latest ? "本轮终稿" : seq % 4 ? "回答 " + seq : "回答 ".repeat(300),
     provider: "claude",
     status: "succeeded",
   });
@@ -423,7 +424,7 @@ test("Bot keeps the reading position across history pages and live updates in a 
     const end = Number(q.get("before") ?? latest + 1) - 1;
     const changed = q.has("since");
     const messages = changed
-      ? Number(q.get("since")) < latest
+      ? Number(q.get("since")) < latest + revision
         ? [turn(latest)]
         : []
       : Array.from({ length: 80 }, (_, i) => turn(end - 79 + i));
@@ -440,7 +441,7 @@ test("Bot keeps the reading position across history pages and live updates in a 
           folders: [],
           provider: "claude",
           messages,
-          version: latest,
+          version: latest + revision,
           more: !changed,
         },
       },
@@ -468,6 +469,7 @@ test("Bot keeps the reading position across history pages and live updates in a 
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect.poll(async () => Math.abs((await top()) - y)).toBeLessThan(5);
+  await expect(page.getByRole("button", { name: "回到最新" })).toBeInViewport();
   latest++;
   const watchScroll = await log.evaluateHandle((el) => {
     let nearEnd = false;
@@ -490,6 +492,7 @@ test("Bot keeps the reading position across history pages and live updates in a 
     return finish();
   });
   expect(jumped).toBe(false);
+  await expect(page.getByRole("button", { name: "下方有新消息" })).toBeInViewport();
   await expect(anchor).toBeInViewport();
   expect(Math.abs((await top()) - y)).toBeLessThan(5);
   expect(await log.locator("article").count()).toBeLessThan(40);
@@ -509,6 +512,18 @@ test("Bot keeps the reading position across history pages and live updates in a 
     document.dispatchEvent(new Event("visibilitychange")),
   );
   await expect(log.locator('[data-message-id="10002"]')).toBeInViewport();
+  await expect(page.locator(".jump-latest")).toHaveCount(0);
+  // A final reply can replace the text of the last turn in place.
+  await log.hover();
+  await page.mouse.wheel(0, -3000);
+  await expect(page.getByRole("button", { name: "回到最新" })).toBeInViewport();
+  revision++;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  const jump = page.getByRole("button", { name: "下方有新消息" });
+  await expect(jump).toBeInViewport();
+  await jump.click();
+  await expect(log.getByText("本轮终稿")).toBeInViewport();
+  await expect(page.locator(".jump-latest")).toHaveCount(0);
 });
 
 test("one Bot switches conversations, drafts and read-only archives at phone width", async ({

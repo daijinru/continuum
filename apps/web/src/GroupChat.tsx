@@ -154,11 +154,11 @@ function Thread({
   } = useHistory<GroupTurn>(path);
   const list = useRef<VirtuosoHandle>(null);
   const target = useReplyTarget(rows, more, loadEarlier);
-  const { viewport } = useHistoryViewport(list, firstIndex, {
+  const { viewport, latest } = useHistoryViewport(list, firstIndex, {
     more,
     offline,
     earlier: loadEarlier,
-  });
+  }, rows.at(-1));
   const seen = useRef(revision);
   useEffect(() => {
     if (seen.current !== revision) refresh.current();
@@ -318,6 +318,7 @@ function Thread({
             )}
           />
         )}
+        {latest}
         <Form
           onSubmit={async () => {
             if (!draft.trim()) return;

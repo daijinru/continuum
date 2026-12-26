@@ -82,6 +82,10 @@ test("find in main chat pages through results before loading an old message and 
   await expect(row).toBeInViewport();
   expect(history).toHaveLength(2);
   await expect(draft).toHaveValue("接着昨天的讨论");
+  await page.getByRole("button", { name: "回到最新" }).click();
+  await expect(page.getByText("之后的消息 220", { exact: true })).toBeInViewport();
+  await expect(page.locator(".jump-latest")).toHaveCount(0);
+  await expect(draft).toHaveValue("接着昨天的讨论");
   await input.fill("没有这段文字");
   await expect(page.getByText("没有匹配的消息")).toBeVisible();
   await input.press("Escape");
@@ -130,6 +134,21 @@ test("a narrow group search keeps an earlier match unread until the user jumps t
   ).toBeInViewport();
   await expect.poll(unread).toHaveLength(0);
   await expect(draft).toHaveValue("补充资料");
+  await expect(page.getByRole("button", { name: "回到最新" })).toBeInViewport();
+  server.db.run(
+    "INSERT INTO bot_group_turns(id,thread_id,revision,content,created,answer) VALUES(?,?,1,?,?,?)",
+    crypto.randomUUID(), thread, "周报定稿", new Date().toISOString(), "周报审核完成",
+  );
+  await expect(page.getByRole("button", { name: "下方有新消息" })).toBeInViewport();
+  await expect(page.getByText("周报由编辑复核，周五上午交付。")).toBeInViewport();
+  expect(unread()).toHaveLength(1);
+  await page.screenshot({ path: info.outputPath("jump-to-latest.png") });
+  await page.getByRole("button", { name: "切换到英文" }).click();
+  await page.getByRole("button", { name: "New messages below" }).click();
+  await expect(page.getByText("周报审核完成")).toBeInViewport();
+  await expect(page.locator(".jump-latest")).toHaveCount(0);
+  await expect.poll(unread).toHaveLength(0);
+  await expect(page.getByPlaceholder("Message the group")).toHaveValue("补充资料");
   expect(server.db.all("SELECT * FROM agent_runs")).toHaveLength(0);
 });
 
