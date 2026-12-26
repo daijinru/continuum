@@ -218,6 +218,113 @@ for (const width of [1280, 375])
       });
     },
   );
+for (const width of [1280, 375])
+  test(
+    "export checked briefing slides and reopen the saved PowerPoint at " +
+      width +
+      "px",
+    async ({ page }, info) => {
+      await page.setViewportSize({ width, height: 800 });
+      const filename = width === 375 ? "月度简报.markdown" : "月度简报.md";
+      const contents = [
+        "# 运营 &amp; 交付",
+        "三月报告",
+        "",
+        "## 本期成果",
+        "- 按时 **97** 单",
+        "- [状态清单](https://example.invalid/private)",
+        "- 已复核 `<A>`",
+        "- 剩余 3 单",
+        "- 周三跟进",
+        "",
+        "## 下月计划",
+        "2. Zürich 办公室复核",
+        "3. 拆分任务",
+      ].join("\n");
+      let remote = 0;
+      await page.route("https://example.invalid/**", (r) => {
+        remote++;
+        return r.abort();
+      });
+      await deliver(page, filename, contents, async (original) => {
+        const open = page.getByRole("button", {
+          name: "将 " + filename + " 另存为 PowerPoint",
+        });
+        await open.click();
+        const dialog = page.getByRole("dialog", { name: "另存为 PowerPoint" });
+        const next = dialog.getByRole("button", { name: "下一页" });
+        await expect(dialog).toContainText("第 1 页，共 4 页");
+        await expect(dialog.getByRole("img")).toHaveAccessibleName(
+          /运营 & 交付.*三月报告/,
+        );
+        await expect(
+          dialog.getByRole("button", { name: "上一页" }),
+        ).toBeDisabled();
+        await next.click();
+        await expect(dialog).toContainText("按时 97 单");
+        await next.click();
+        await expect(dialog).toContainText("周三跟进");
+        await next.click();
+        await expect(next).toBeDisabled();
+        expect(
+          await dialog.evaluate((el) => el.scrollWidth - el.clientWidth),
+        ).toBe(0);
+        const save = dialog.getByRole("button", { name: "下载 PowerPoint" });
+        const pending = page.waitForEvent("download", { timeout: 10000 });
+        await save.click();
+        const file = await pending;
+        expect(file.suggestedFilename()).toBe("月度简报.pptx");
+        const path = info.outputPath("report-" + width + ".pptx");
+        await file.saveAs(path);
+        const slide = await exportedXml(path, "ppt/slides/slide2.xml");
+        expect(slide).toContain("<a:t>状态清单</a:t>");
+        expect(slide).toContain("&lt;A&gt;");
+        expect(slide).not.toMatch(/<p:pic|example\.invalid|hlinkClick/);
+        expect(
+          await exportedXml(path, "ppt/slides/_rels/slide2.xml.rels"),
+        ).not.toContain("External");
+        expect(remote).toBe(0);
+        expect(readFileSync(original, "utf8")).toBe(contents);
+        await page.getByLabel("选择任务文件").setInputFiles(path);
+        const check = page.getByRole("dialog", { name: "预览任务资料" });
+        await check.getByLabel("结束页").fill("4");
+        await check.getByLabel("起始页").fill("3");
+        await expect(check.locator("pre")).toContainText(
+          "2. Zürich 办公室复核",
+        );
+        await expect(check.locator("pre")).toContainText("周三跟进");
+        await expect(check.locator("pre")).not.toContainText("状态清单");
+        await page.keyboard.press("Escape");
+        await open.click();
+        await expect(dialog).toBeVisible();
+        writeFileSync(original, "replacement");
+        await save.click();
+        await expect(dialog.getByRole("alert")).toContainText("文件已变更");
+      });
+    },
+  );
+test("PowerPoint keeps unsupported material out of partial exports", async ({
+  page,
+}) => {
+  await deliver(
+    page,
+    "报告.md",
+    "# Report\n## Details\n- ok\n- ![chart](https://example.invalid/plot)",
+    async () => {
+      await page
+        .getByRole("button", { name: "将 报告.md 另存为 PowerPoint" })
+        .click();
+      await expect(page.getByText(/请用精简的 Markdown 提纲/)).toBeVisible();
+      await expect(
+        page.getByRole("dialog", { name: "另存为 PowerPoint" }),
+      ).toHaveCount(0);
+      await expect(
+        page.getByRole("button", { name: "下载 报告.md 的副本" }),
+      ).toBeEnabled();
+    },
+  );
+});
+
 test("limits wide Markdown tables without taking away the original", async ({
   page,
 }) => {
