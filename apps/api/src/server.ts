@@ -54,6 +54,7 @@ import { modelCatalog, selectModel } from "../../../packages/codex-adapter/src/m
 import { teamDetails, pendingPlan, continueTeam } from "./bot-tasks.ts";
 import { mainBot, mainBotView, saveMainBot, updateSettings } from "./main-bot.ts";
 import { conversations,newConversation,updateConversation } from "./bot-conversations.ts";
+import { readBrief, saveBrief } from "./task-briefs.ts";
 import { groups,groupDetail,saveGroup,newThread,groupPage,sendGroup } from "./bot-groups.ts";
 import { listTools, saveTool, removeTool } from "./tool-library.ts";
 import { sharedSkills, writeSkill, deleteSkill } from "./shared-skills.ts";
@@ -176,6 +177,10 @@ export async function createServer(
   post("/groups",({body})=>db.tx(()=>saveGroup(db,body)));
   route("PATCH","/groups/:id",({id,body})=>db.tx(()=>saveGroup(db,body,id)));
   post("/groups/:id/threads",({id})=>db.tx(()=>newThread(db,id)));
+  get("/group-briefs/:id", ({id}) => readBrief(db,"group",id));
+  post("/group-briefs/:id", ({id,body}) => saveBrief(db,"group",id,body));
+  get("/bot-briefs/:id", ({id}) => readBrief(db,"bot",id));
+  post("/bot-briefs/:id", ({id,body}) => saveBrief(db,"bot",id,body));
   get("/group-threads/:id/messages",({id,q})=>groupPage(db,id,q));
   post("/group-threads/:id/messages",({id,body})=>sendGroup(s,conversation.route,id,body));
   get("/bots", () => withUnread(db, "bot", listBots(db)));

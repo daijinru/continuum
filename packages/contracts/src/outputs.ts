@@ -1,6 +1,6 @@
 import { toolRecord } from "./tool-library.ts";
 import { groupSummary,groupDetail,groupPage } from "./groups.ts";
-import { librarySkill,botConversation,botDetail,botSummary,mainBotView } from "./bots.ts";
+import { taskBrief, librarySkill,botConversation,botDetail,botSummary,mainBotView } from "./bots.ts";
 import { replyQuote } from "./reply-quote.ts";
 import { connectorDraft, connectorHistory, connectorView } from "./connectors.ts";
 import { conversationLogEntry } from "./conversation-log.ts";
@@ -217,6 +217,10 @@ export const outputs: Record<string, ZodTypeAny> = {
   "GET /groups/:id": groupDetail,
   "PATCH /groups/:id": id,
   "POST /groups/:id/threads": id,
+  "GET /group-briefs/:id": taskBrief,
+  "POST /group-briefs/:id": taskBrief,
+  "GET /bot-briefs/:id": taskBrief,
+  "POST /bot-briefs/:id": taskBrief,
   "GET /group-threads/:id/messages": groupPage,
   "POST /group-threads/:id/messages": id,
   "GET /bots": z.array(botSummary),

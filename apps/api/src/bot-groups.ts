@@ -5,6 +5,7 @@ import { now, uid, Problem, type Store } from "./db.ts";
 import { acceptTeam, queuePlan } from "./bot-tasks.ts";
 import { mentionedBot, routingBots } from "./bots.ts";
 import type { Interpret, Intent } from "./main-model.ts";
+import { briefText, groupHistory } from "./task-briefs.ts";
 import { execMeter } from "./usage.ts";
 import { say } from "./language.ts";
 import type { Service } from "./service.ts";
@@ -168,38 +169,13 @@ export async function sendGroup(
     };
   };
   const { bots } = roster();
-  const recent = db.all(
-    `SELECT t.seq,t.content,t.created,coalesce(t.answer,r.body) reply FROM bot_group_turns t
- LEFT JOIN bot_group_receipts r ON r.origin='plan:'||t.root WHERE thread_id=? AND revision=? ORDER BY seq DESC LIMIT 2`,
-    thread,
-    revision,
-  );
+  const record = () => db.one("SELECT * FROM task_briefs WHERE scope='group' AND thread=?",thread);
+  const brief = record();
   const last = db.one(
     "SELECT seq FROM bot_group_turns WHERE thread_id=? ORDER BY seq DESC LIMIT 1",
     thread,
   )?.seq;
-  const history = recent
-    .reverse()
-    .flatMap((row) => [
-      {
-        role: "user",
-        kind: "message",
-        text: row.content.slice(0, 450),
-        goals: [],
-        time: row.created,
-      },
-      ...(row.reply
-        ? [
-            {
-              role: "assistant",
-              kind: "result",
-              text: row.reply.slice(0, 900),
-              goals: [],
-              time: row.created,
-            },
-          ]
-        : []),
-    ]);
+  const history = groupHistory(db,thread,revision,brief?.boundary ?? 0);
   let plan: Intent | undefined;
   if (!text.startsWith("@")) {
     if (!bots.length) throw unavailable();
@@ -211,7 +187,7 @@ export async function sendGroup(
         goals: [],
         projects: [],
         replyTargets: [],
-        recentFocus: "",
+        recentFocus: briefText(brief?.fields),
         replyText: null,
         recent: history,
         localTime: new Date().toString(),
@@ -224,6 +200,7 @@ export async function sendGroup(
   return db.tx(() => {
     if (duplicate()) return key;
     const current = roster();
+    if (brief?.version !== record()?.version) throw stale();
     if (
       db.one(
         "SELECT seq FROM bot_group_turns WHERE thread_id=? ORDER BY seq DESC LIMIT 1",
@@ -235,12 +212,6 @@ export async function sendGroup(
       current.bots.some((b) => b.id === id) && bots.some((b) => b.id === id);
     let root: string | null = null,
       answer: string | null = null;
-    const context = history.length
-      ? "\n\n" +
-        say("Earlier group messages for reference only:") +
-        "\n" +
-        JSON.stringify(history.map((h) => [h.role, h.text]))
-      : "";
     if (plan && ["talk", "clarify"].includes(plan.type) && plan.text.trim())
       answer = redact(plan.text);
     else if (
@@ -254,7 +225,7 @@ export async function sendGroup(
     else if (plan?.team?.length) {
       if (plan.botId || !plan.team.every((step) => available(step.botId)))
         throw unavailable();
-      root = acceptTeam(s, plan.team, text + context, text.slice(0, 80)).goal;
+      root = acceptTeam(s, plan.team, text, text.slice(0, 80)).goal;
     } else {
       const direct = plan ? undefined : mentionedBot(db, text);
       const selected =
@@ -275,9 +246,7 @@ export async function sendGroup(
       root = queuePlan(s, [
         {
           bot,
-          request:
-            (direct?.request ?? text) +
-            (text.length + context.length <= 4000 ? context : ""),
+          request: direct?.request ?? text,
           stage: 0,
         },
       ]).goal;

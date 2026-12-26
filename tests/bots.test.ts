@@ -3108,6 +3108,94 @@ test("group planning revalidates membership, rejects outside Bots and delivers o
  assert.equal(f.runs.length,2);
 });
 
+test("task records persist beyond six turns, isolate threads and reset on roster or grant changes", async (t) => {
+  const f = await fixture(t);
+  const bot = await f.request("/bots", profile);
+  const path =
+    "/groups/" + (await f.request("/groups", { name: "周报", members: [bot] }));
+  const thread = (await f.request(path)).threads[0].id;
+  const record = "/group-briefs/" + thread;
+  const ask = async (revision = 1) => {
+    await f.request("/group-threads/" + thread + "/messages", {
+      text: "@调研员 继续整理",
+      key: uid(),
+      revision,
+    });
+    await f.api.worker.tick();
+    const run = f.runs.at(-1)!;
+    finish(run, "完成第" + f.runs.length + "轮");
+    await f.api.worker.tick();
+    return run.instruction;
+  };
+  await ask();
+  const req = {
+    version: 0,
+    requirements: "ONLY_MERGED",
+    questions: "CHECK_DATE",
+    artifacts: "report.md",
+  };
+  const result = await f.request(record, req);
+  await f.request(record, req, undefined, 409);
+  for (let i = 0; i < 4; i++) await ask();
+  await f.restart();
+  const sixth = await ask();
+  assert.match(sixth, /ONLY_MERGED/);
+  assert.match(sixth, /report.md/);
+  const second = await f.request(path + "/threads", {});
+  assert.equal((await f.request("/group-briefs/" + second)).requirements, "");
+  await f.request(record, { ...result, requirements: "NEW_SCOPE" });
+  const updated = await ask();
+  assert.match(updated, /NEW_SCOPE/);
+  assert.doesNotMatch(updated, /ONLY_MERGED/);
+  const other = await f.request("/bots", { ...profile, name: "复核" });
+  await f.request(
+    path,
+    { name: "周报", members: [bot, other], revision: 1 },
+    "PATCH",
+  );
+  assert.doesNotMatch(await ask(2), /NEW_SCOPE|CHECK_DATE/);
+  const privatePath = "/bot-briefs/" + bot;
+  await f.request(privatePath, { version: 0, progress: "PRIVATE_STAGE" });
+  const direct = async () => {
+    await f.request("/bots/" + bot + "/messages", { key: uid(), text: "继续" });
+    await f.api.worker.tick();
+    const c = f.runs.at(-1)!;
+    finish(c);
+    return c;
+  };
+  assert.match((await direct()).instruction, /PRIVATE_STAGE/);
+  assert.ok((await direct()).thread);
+  await f.request(privatePath, { version: 1 });
+  const cleared = await direct();
+  assert.ok(!cleared.thread);
+  assert.doesNotMatch(cleared.instruction, /PRIVATE_STAGE/);
+  await f.request(privatePath, { version: 2, goal: "SECRET_TASK" });
+  await f.request(record, {
+    version: (await f.request(record)).version,
+    goal: "SECRET_GROUP",
+  });
+  await f.request(
+    "/bots/" + bot,
+    { ...profile, access: { readOnly: true } },
+    "PATCH",
+  );
+  assert.equal((await f.request(privatePath)).goal, "");
+  assert.doesNotMatch((await direct()).instruction, /SECRET_TASK/);
+  assert.doesNotMatch(await ask(2), /SECRET_GROUP/);
+  await f.request("/group-threads/" + thread + "/messages", {
+    text: "@调研员 PREVIOUS_DETAIL", key: uid(), revision: 2,
+  });
+  await f.api.worker.tick();
+  finish(f.runs.at(-1)!);
+  await f.api.worker.tick();
+  await f.request("/group-threads/" + thread + "/messages", {
+    text: "@调研员 next", key: uid(), revision: 2,
+  });
+  await f.request("/bots/" + bot, { ...profile, access: { readOnly: false } }, "PATCH");
+  await f.api.worker.tick();
+  assert.doesNotMatch(f.runs.at(-1)!.instruction, /PREVIOUS_DETAIL/);
+});
+
 test("group history pages never cross threads and a new roster starts with clean context",async t=>{
  const f=await fixture(t);
  const member=await f.request("/bots",{...profile,automatic:true});

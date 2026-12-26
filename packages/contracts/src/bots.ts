@@ -2,6 +2,13 @@ import { z } from "zod";
 
 import { avatars } from "./bot-avatars.ts";
 
+const note = z.string().trim().max(600).default("");
+export const taskBrief = z.object({
+  version: z.number().int().nonnegative(),
+  goal: note, requirements: note, progress: note, questions: note, artifacts: note, next: note,
+}).strict();
+export type TaskBrief = z.infer<typeof taskBrief>;
+
 export const libraryRef = z.object({id:z.string().uuid(),revision:z.number().int().positive()}).strict();
 export const skillContent = z.object({
   name: z.string().trim().min(1).max(48),
