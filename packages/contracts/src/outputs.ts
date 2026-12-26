@@ -173,6 +173,7 @@ const deliveryFile = z.object({
 });
 export type DeliveryCheck = z.infer<typeof deliveryFile>;
 const fileRevision = z.object({
+  imageConsent: z.object({images:z.array(id).min(1).max(4),recipients:z.array(z.object({id,name:str,provider:z.enum(["claude","codex"]),revision:z.number().int()})).length(2)}).optional(),
   writer: str,
   reviewer: str,
   sources: z.array(str),

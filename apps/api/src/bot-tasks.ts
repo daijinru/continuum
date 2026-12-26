@@ -799,7 +799,7 @@ function advance(db: Store, root: string): void {
     (reviewDecision(tasks.at(-1)?.reply ?? "").decision !== "通过" || !recheckFilesIntact(db,fileReview));
   const review = !failed && !gate && !round ? documentReview(tasks) : undefined;
   const revised = !failed && !gate && !round && db.one(
-    "SELECT 1 FROM document_revisions x JOIN assignment_documents a ON a.message_id=x.revision WHERE a.goal_id=?",root);
+    "SELECT 1 FROM (SELECT revision FROM document_revisions UNION ALL SELECT revision FROM image_revisions) x JOIN assignment_documents a ON a.message_id=x.revision WHERE a.goal_id=?",root);
   const uncertain = db.one("SELECT 1 FROM document_supplements WHERE root=? AND state IN ('queued','received','unconfirmed','unlinked','rejected')",root);
   const reviewIssue = review?.message ||
     (uncertain && say("A correction has no confirmed delivery. Check the file against your latest request.")) ||

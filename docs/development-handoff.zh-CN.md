@@ -90,6 +90,8 @@ SQLite 由本机 API 单实例持有写连接。改执行链路时，核对同�
 
 [团队补充要求](../apps/api/src/document-supplements.ts)只绑定到新建共用目录中正在执行的第一位作者，后续是另一名只读复核员。[迁移 095](../migrations/095_document_supplements.sql)独立存放回执，队列不会重复派单。仅将 Codex 明确接收或 Claude Code 已关联回复的要求交给复核员。重启时未确认的消息标记为不确定，复核员未确认修正则保留问题提示。见[服务测试](../tests/bots.test.ts)、[Claude Code 测试](../tests/claude.test.ts)和[浏览器测试](../tests/browser/task-documents.spec.ts)。
 
+两位成员看图交付且明确否决后，[修订入口](../apps/api/src/document-revision.ts)核对原共用目录和原复核意见。[迁移 101](../migrations/101_image_revisions.sql)将本次确认的有序图片编号绑定到新修订。[逐步授权](../apps/api/src/image-team.ts)在派发时再次核对执行器、成员版本及原图顺序。两次委托均不把图片复制到任务目录，重发同一申请也不会新增修订。
+
 [修订副本](../apps/api/src/document-revision.ts)通过[迁移 094](../migrations/094_document_revisions.sql)记录明确不通过的回执和原两次运行。仅限一个已核查的指定文本文件。在[对话框](../apps/web/src/DocumentRevision.tsx)提交修改要求后，服务重新核对两人的权限和原稿版本，再将原要求与意见作为普通资料放入新委托。新目录的根目录就是交付位置。重复提交相同内容只排队一次，复核不通过不会自动启动下一轮。见[服务回归](../tests/bots.test.ts)和[页面回归](../tests/browser/task-documents.spec.ts)。
 
 [补交并复核](../apps/api/src/reviewed-repairs.ts)只适用于新建共用目录中的一位作者和一位只读复核员。[迁移 093](../migrations/093_reviewed_repairs.sql)记录原运行和已交文件的版本。首次回执与下载记录一起保留。复核等作者补交完毕才会启动，按原委托检查全部文件。调度时重查权限、用量和文件，交付时再比对版本。未通过时不再自动运行。[服务测试](../tests/bots.test.ts)与[浏览器测试](../tests/browser/task-documents.spec.ts)覆盖正常流程与失效情况。
