@@ -306,6 +306,7 @@ export const outputs: Record<string, ZodTypeAny> = {
   "GET /conversation/approvals/:id": z.array(row({ id, seq: z.number().int(), status: str, title: str, created: str })),
   "POST /conversation/file-text": z.string(),
   "GET /conversation/messages/:id/files": z.array(replyFile),
+  "POST /conversation/messages/:id/verify-downloads": z.literal(true),
   "POST /conversation/messages/:id/repair-files": z.literal(true),
   "POST /conversation/messages/:id/open-file": z.literal(true),
   "POST /conversation/messages": row({ id, seq: z.number().int(), created: str, body: str }),

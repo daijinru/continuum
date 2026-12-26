@@ -17,7 +17,7 @@ const changed = () =>
 
 // The client can only choose a position on this receipt. Validate the path
 // and the open descriptor against the recorded file before releasing bytes.
-export async function downloadDelivery(db: Store, id: string, index: number) {
+function pinnedDownload(db: Store, id: string, index: number) {
   const row = db.one(
     `SELECT v.workspace,v.version,d.receipt,d.run_id FROM main_messages m
  JOIN delivery_checks d USING(origin) JOIN delivery_downloads v USING(origin)
@@ -47,6 +47,16 @@ export async function downloadDelivery(db: Store, id: string, index: number) {
       throw changed();
     return join(root, path);
   };
+  return { locate, path, bytes, version: row.version };
+}
+
+export function verifyDownloads(db: Store, id: string, indices: number[]) {
+  for (const index of indices) pinnedDownload(db, id, index).locate();
+  return true;
+}
+
+export async function downloadDelivery(db: Store, id: string, index: number) {
+  const { locate, path, bytes, version } = pinnedDownload(db, id, index);
   const location = locate();
   const handle = await open(
     location,
@@ -61,7 +71,7 @@ export async function downloadDelivery(db: Store, id: string, index: number) {
         !stat.isFile() ||
         stat.nlink !== 1n ||
         stat.mode & 0o111n ||
-        fileVersion(stat) !== row.version
+        fileVersion(stat) !== version
       )
         throw changed();
     };

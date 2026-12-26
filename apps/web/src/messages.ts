@@ -1,5 +1,9 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "Download {0} files as ZIP": "打包下载 {0} 份文件",
+  "Could not collect all the files. Check the latest delivery.": "未能取得全部文件，请检查最新的交付结果。",
+  "Deliverables": "交付文件",
+  "Over 32 MiB in total. Download files separately.": "可下载的文件合计超过 32 MiB，请分别下载。",
   "New documents in this task": "本次任务生成的文档",
   "Up to eight new documents from the task folder. Review before use.": "最多展示任务目录里的 8 份新文档，使用前请核对内容。",
   "Save {0} as Word": "将 {0} 另存为 Word",

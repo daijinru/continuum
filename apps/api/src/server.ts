@@ -29,7 +29,7 @@ import { conversationRunProgress, conversationWorkStatus, monitorTasks, processS
 import { MainConversation, projectDecision, sendInput, timeline } from "./main-conversation.ts";
 import { previewMessage, searchMessages } from "./message-search.ts";
 import { registerChatImages } from "./chat-images.ts";
-import { downloadDelivery } from "./delivery-download.ts";
+import { downloadDelivery, verifyDownloads } from "./delivery-download.ts";
 import { requestRepair } from "./delivery-repair.ts";
 import { availableMessageFiles, messageFile, openDocument, readFileText, readPreview } from "./message-files.ts";
 import { MainAgenda } from "./main-agenda.ts";
@@ -391,6 +391,12 @@ export async function createServer(
     return reply.header("Cross-Origin-Resource-Policy","same-origin")
       .header("Content-Disposition","attachment; filename*=UTF-8''"+filename)
       .type("application/octet-stream").send(data);
+  });
+  post("/conversation/messages/:id/verify-downloads", ({ id, body }) => {
+    const { indices } = z.object({
+      indices: z.array(z.number().int().min(0).max(7)).min(2).max(8).refine(items => new Set(items).size === items.length),
+    }).strict().parse(body);
+    return verifyDownloads(db, id, indices);
   });
   post("/conversation/messages/:id/repair-files", ({ id, body }) => {
     z.object({}).strict().parse(body);

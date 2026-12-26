@@ -1,8 +1,10 @@
+import { createRequire } from "node:module";
 import { expect, test, type Page } from "@playwright/test";
 import {
   mkdtempSync,
   mkdirSync,
   rmSync,
+  truncateSync,
   writeFileSync,
   readFileSync,
 } from "node:fs";
@@ -13,7 +15,7 @@ import { createServer } from "../../apps/api/src/server.ts";
 
 async function collect(
   page: Page,
-  files: Record<string, string | Buffer>,
+  files: Record<string, string | Buffer | number>,
   run: (root: string) => Promise<void>,
 ) {
   const home = mkdtempSync(join(tmpdir(), "ct-output-"));
@@ -30,7 +32,10 @@ async function collect(
     for (const [file, data] of Object.entries(files)) {
       const path = join(root, file);
       mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(path, data);
+      if (typeof data === "number") {
+        writeFileSync(path, "");
+        truncateSync(path, data);
+      } else writeFileSync(path, data);
       c.emit({
         type: "file.changed",
         key: file,
@@ -52,13 +57,11 @@ async function collect(
     await page
       .getByRole("textbox", { name: "发到主对话" })
       .fill("整理会议纪要，给我一份行动清单和决议摘要，文件名自定。");
-    await page
-      .getByLabel("选择任务文件")
-      .setInputFiles({
-        name: "速记.txt",
-        mimeType: "text/plain",
-        buffer: Buffer.from("决定先发电子版。小乔负责提交电子稿。"),
-      });
+    await page.getByLabel("选择任务文件").setInputFiles({
+      name: "速记.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("决定先发电子版。小乔负责提交电子稿。"),
+    });
     await page.getByRole("button", { name: "发送", exact: true }).click();
     await expect
       .poll(() => db.all("SELECT * FROM assignment_documents").length)
@@ -112,3 +115,100 @@ for (const width of [1280, 375])
       );
     },
   );
+
+const { ZipReader, Uint8ArrayReader, Uint8ArrayWriter } = createRequire(
+  new URL("../../apps/web/package.json", import.meta.url),
+)("@zip.js/zip.js");
+
+for (const width of [1280, 375])
+  test(
+    "save a complete ZIP with distinct safe names at " + width + "px",
+    async ({ page }, info) => {
+      await page.setViewportSize({ width, height: 895 });
+      const binary = Buffer.from([37, 80, 68, 70, 45, 0, 1, 2, 255]);
+      await collect(
+        page,
+        {
+          "甲/周报.md": "第一份",
+          "中间/未完成.json": "{",
+          "乙/周报.md": "第二份",
+          "nested/CON.pdf": binary,
+        },
+        async (root) => {
+          const save = page.getByRole("button", { name: "打包下载 3 份文件" });
+          await expect(save).toBeVisible();
+          expect(
+            await page.evaluate(() => document.documentElement.scrollWidth),
+          ).toBeLessThanOrEqual(width);
+          await page.screenshot({
+            path: info.outputPath("bundle-" + width + ".png"),
+          });
+          const pending = page.waitForEvent("download");
+          await save.click();
+          const download = await pending;
+          expect(download.suggestedFilename()).toBe("Continuum-交付文件.zip");
+          const path = info.outputPath("files-" + width + ".zip");
+          await download.saveAs(path);
+          const zip = new ZipReader(new Uint8ArrayReader(readFileSync(path)), {
+            useWebWorkers: false,
+          });
+          try {
+            const files = new Map<string, Buffer>();
+            for (const entry of await zip.getEntries())
+              files.set(
+                entry.filename,
+                Buffer.from(await entry.getData(new Uint8ArrayWriter())),
+              );
+            expect([...files.keys()].sort()).toEqual(
+              ["_CON.pdf", "周报 (2).md", "周报.md"].sort(),
+            );
+            expect(files.get("_CON.pdf")).toEqual(binary);
+            expect(
+              [
+                files.get("周报.md")!.toString(),
+                files.get("周报 (2).md")!.toString(),
+              ].sort(),
+            ).toEqual(["第一份", "第二份"].sort());
+          } finally {
+            await zip.close();
+          }
+          let downloaded = 0;
+          page.on("download", () => downloaded++);
+          const target = join(root, "nested/CON.pdf");
+          let changed = false;
+          if (width === 375) {
+            writeFileSync(target, "replaced");
+            changed = true;
+          } else {
+            await page.route("**/verify-downloads", async (route) => {
+              writeFileSync(target, "late change");
+              changed = true;
+              await route.continue();
+            });
+          }
+          await save.click();
+          await expect(page.getByText(/文件已变更或无法访问/)).toBeVisible();
+          await expect(save).toBeEnabled();
+          expect(changed).toBe(true);
+          expect(downloaded).toBe(0);
+        },
+      );
+    },
+  );
+test("keep individual downloads when files exceed the combined size cap", async ({
+  page,
+}) => {
+  await collect(
+    page,
+    { "first.pdf": 17 * 1024 * 1024, "second.pdf": 16 * 1024 * 1024 },
+    async () => {
+      await expect(page.getByText(/合计超过 32 MiB/)).toBeVisible();
+      await expect(page.getByRole("button", { name: /打包下载/ })).toHaveCount(
+        0,
+      );
+      await expect(
+        page.getByRole("button", { name: /下载.*pdf 的副本/ }),
+      ).toHaveCount(2);
+    },
+  );
+});
