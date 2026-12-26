@@ -1727,6 +1727,83 @@ test("a Main answer resumes just the asking member across restarts and retains t
   assert.equal(result.fileChecks[0].downloadable, true);
   assert.equal(f.runs.length, 4);
 });
+test("a final read-only review can reject a syntactically valid artifact without triggering writes", async (t) => {
+  const f = await fixture(t);
+  for (const name of ["Entry", "Audit"])
+    await f.request("/bots", {
+      ...profile,
+      name,
+      access: { readOnly: name === "Audit" },
+    });
+  await f.request("/conversation/messages", {
+    key: uid(),
+    text: "@Entry 照录\n→ @Audit 复核\n交付文件：quote.json",
+    documents: [{ name: "quote.txt", text: "a quotation" }],
+    sharedTaskFolder: true,
+  });
+  await f.api.worker.tick();
+  writeFileSync(join(f.runs[0].workspace, "quote.json"), '{"total":280}');
+  finish(f.runs[0], "已录入");
+  await f.api.worker.tick();
+  finish(f.runs[1], "金额不符\n验收结论：不通过");
+  await f.restart();
+  await f.api.worker.tick();
+  const current = (await f.request("/conversation")).find(
+    (m: { origin: string }) => m.origin.startsWith("plan:"),
+  );
+  assert.equal(current.kind, "problem");
+  assert.match(current.body, /^@Audit.*未通过/);
+  assert.equal(current.fileChecks[0].format, "json");
+  assert.equal(current.fileChecks[0].downloadable, true);
+  assert.equal(current.fileRepair, undefined);
+  assert.equal(f.runs.length, 2);
+  assert.equal(
+    readFileSync(join(f.runs[0].workspace, "quote.json"), "utf8"),
+    '{"total":280}',
+  );
+});
+
+test("summaries cannot overturn a negative review but quotations and earlier drafts do not reject work", async (t) => {
+  const f = await fixture(t);
+  const ids: string[] = [];
+  for (const name of ["Entry", "Audit", "Summary"])
+    ids.push(await f.request("/bots", { ...profile, name, automatic: true }));
+  const plan = teamWork(ids);
+  f.api.conversation.route = async () => [
+    {
+      ...plan,
+      team: plan.team.map((step, i) => ({
+        ...step,
+        readOnly: i !== 0,
+        reportOnly: i === 2,
+      })),
+    },
+  ];
+  for (const [report, expected] of [
+    ["验收结论：返修｜应为两行", "problem"],
+    ["验收结论：受阻｜无法读取", "problem"],
+    ["**验收结论：待核实**", "problem"],
+    ["Review verdict: Needs changes", "problem"],
+    ["验收结论：通过", "result"],
+    ["> 验收结论：不通过", "result"],
+    ["例子\n```\n验收结论：不通过\n```", "result"],
+    ["验收结论：不通过\n最终数值一致", "result"],
+    ["验收结论：不通过时，应如何处理", "result"],
+    ["没有差异", "result"],
+  ]) {
+    await f.api.conversation.send({ key: uid(), text: "录入、复核和汇总" });
+    for (const text of ["验收结论：不通过", report, "验收结论：通过"]) {
+      await f.api.worker.tick();
+      finish(f.runs.at(-1)!, text);
+    }
+    await f.api.worker.tick();
+    const result = f.api.db.must(
+      "SELECT kind FROM main_messages WHERE origin LIKE 'plan:%' ORDER BY seq DESC LIMIT 1",
+    );
+    assert.equal(result.kind, expected, report);
+  }
+});
+
 test("a completed write before a question stays with the step through the answer", async (t) => {
   const f = await fixture(t);
   for (const name of ["A", "B"])

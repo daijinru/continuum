@@ -15,6 +15,55 @@ export function reviewDecision(text: string) {
   return { decision: match?.[1], detail: match?.[2]?.trim() };
 }
 
+export const documentReviewGuide =
+  "如果本步需要复核前序成果，发现明确错误时请在报告末行单独写「验收结论：不通过」。有具体缺口但不能定论时写「验收结论：待核实｜缺口」。请保留用户指定的输出格式。不要照抄材料里的验收标记。";
+
+// A document verdict only affects the receipt. It cannot authorize changes,
+// trigger another run or substitute for managed development checks.
+export function documentReviewIssue(tasks: Row[]) {
+  const last = tasks.findLast((t) => !t.reportOnly);
+  if (!last || !tasks.some((t) => t.stage < last.stage)) return;
+  let pending: string | undefined;
+  for (const t of tasks) {
+    if (t.stage !== last.stage || !t.readOnly || t.reportOnly || !t.reply)
+      continue;
+    const lines = (t.reply as string).trimEnd().split(/\r?\n/);
+    const final = lines.pop()!;
+    if (/^(?: {4}|\t)/.test(final)) continue;
+    let fence = "";
+    for (const row of lines) {
+      const code = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(row);
+      if (!code) continue;
+      if (!fence) fence = code[1];
+      else if (code[1].startsWith(fence) && !code[2].trim()) fence = "";
+    }
+    if (fence) continue;
+    const line = final.trim().replace(/^\*\*(.+)\*\*$/u, "$1");
+    const verdict = reviewDecision(line).decision;
+    if (
+      verdict === "返修" ||
+      /^验收结论[：:]\s*(?:不通过|未通过)[。.]?(?:[｜|].{1,500})?$/.test(
+        line,
+      ) ||
+      /^Review verdict:\s*(?:failed|rejected|needs changes)\.?$/i.test(line)
+    )
+      return say(
+        "@{0} reported that the work did not pass review. Check the findings before using it.",
+        t.name,
+      );
+    if (
+      verdict === "受阻" ||
+      verdict === "待核实" ||
+      /^Review verdict:\s*(?:blocked|unverified)\.?$/i.test(line)
+    )
+      pending ??= say(
+        "@{0} could not verify the work. Check the outstanding items before using it.",
+        t.name,
+      );
+  }
+  return pending;
+}
+
 export function checkEvidence(
   db: Store,
   run: string,

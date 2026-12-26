@@ -59,6 +59,8 @@ export const chinese = {
   "Choose a current group member. Only opted-in members can be assigned automatically.": "请用 @ 指定群成员。只有开启自动接单的成员可由主 Bot 分派。",
   "Earlier group messages for reference only:": "以下是此前的群消息，仅供参考。",
   "Partial progress from @{0} (unverified) · {1}": "阶段成果（未验收）@{0} · {1}",
+  "@{0} reported that the work did not pass review. Check the findings before using it.": "@{0} 复核未通过，请先查看报告中的问题再使用成果。",
+  "@{0} could not verify the work. Check the outstanding items before using it.": "@{0} 尚未完成复核，请先确认报告中的待核实项。",
   "Evidence remains unverified.": "仍有依据待核实，未确认交付。",
   "Automatic repair skipped. The remaining budget cannot cover both repair and independent recheck.": "剩余额度不足以完成返修和独立复验，未启动自动返修。",
   "Check passed. Too little budget remains for independent recheck.": "补测通过，独立复验剩余额度不足，验收尚未完成。",
