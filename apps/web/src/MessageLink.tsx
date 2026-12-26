@@ -18,6 +18,46 @@ export function parseMessageLink(hash: string) {
   return { route, seq, id, part };
 }
 
+export function localMessageLink(value: string) {
+  const prefix = location.origin + "/";
+  if (!value.startsWith(prefix)) return;
+  const hash = value.slice(prefix.length);
+  const link = parseMessageLink(hash);
+  return link && { ...link, hash };
+}
+
+// Only recognize complete, locally generated links. Never request a pasted URL.
+export function* messageLinks(text: string) {
+  for (const match of text.matchAll(
+    /https?:\/\/[^\s<>"'，。！？；：、（）“”]+/g,
+  )) {
+    const value = match[0].replace(/[),.\]!?;:]+$/, "");
+    const link = localMessageLink(value);
+    if (link)
+      yield { ...link, start: match.index, end: match.index + value.length };
+  }
+}
+
+export function RequestText({ text }: { text: string }) {
+  const parts: React.ReactNode[] = [];
+  let index = 0;
+  for (const link of messageLinks(text)) {
+    parts.push(
+      text.slice(index, link.start),
+      <a key={link.start} className="message-source" href={link.hash}>
+        {msg("Open conversation message")}
+      </a>,
+    );
+    index = link.end;
+  }
+  return (
+    <>
+      {parts}
+      {text.slice(index)}
+    </>
+  );
+}
+
 export function CopyMessageLink({
   route = "chat",
   row,

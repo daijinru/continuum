@@ -2,7 +2,8 @@ import { msg } from "./i18n.ts";
 import { chatImageUrl, imageTypes, maxImageBytes, maxImages } from "../../../packages/contracts/src/chat-images.ts";
 import { RunProgressList } from "./RunProgressList.tsx";
 import { useHistory } from "./useHistory.ts";
-import { messageQuote, type ReplyQuote } from "./reply-quote.ts";
+import { DraftLink, QuotePreview } from "./QuotePreview.tsx";
+import { messageQuote, messageTime, sender, type ReplyQuote } from "./reply-quote.ts";
 import type { VirtuosoHandle } from "react-virtuoso";
 import { ChatDetails } from "./ChatDetails.tsx";
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
@@ -15,7 +16,7 @@ import { CornerUpLeft, X } from "lucide-react";
 
 const ChatHistory = React.lazy(() => import("./ChatHistory.tsx"));
 
-export function Conversation({ route, live }: { route: string; live: boolean }) {
+export function Conversation({ route, live, linkVisit }: { route: string; live: boolean; linkVisit: number }) {
   const focus = route.startsWith("chat/message/") ? undefined : route.split("/")[1];
   const { notice } = useApp();
   const { data: settings } = useData<Data>("/settings");
@@ -27,7 +28,7 @@ export function Conversation({ route, live }: { route: string; live: boolean }) 
     const link = parseMessageLink("#" + route);
     if (link) reveal(link);
     else notice(msg("This message is unavailable."));
-  }, [route]);
+  }, [route, linkVisit]);
   const [text, setText] = useState(
       () => conversationStorage().getItem("main-draft") || "",
     ),
@@ -56,11 +57,11 @@ export function Conversation({ route, live }: { route: string; live: boolean }) 
     else conversationStorage().removeItem("main-draft-project");
   }
   useEffect(() => {
-    if (project && reply) {
+    if (reply) {
       const {id,role,kind,created,origin,body} = reply;
       conversationStorage().setItem("main-draft-reply",JSON.stringify({id,role,kind,created,origin,body:body.slice(0,240)}));
     } else conversationStorage().removeItem("main-draft-reply");
-  }, [project,reply]);
+  }, [reply]);
   const [uploading, setUploading] = useState(false);
   const pasteInFlight = useRef(false);
   function changeImages(next: typeof images) {
@@ -112,6 +113,8 @@ export function Conversation({ route, live }: { route: string; live: boolean }) 
   useEffect(() => {
     let alive = true;
     setTarget(null);
+    // An explicit assignment link supersedes a restored reply target.
+    if (focus) setReply(null);
     if (focus)
       api("/goals/" + focus)
         .then((g) => {
@@ -174,6 +177,11 @@ export function Conversation({ route, live }: { route: string; live: boolean }) 
     }
   };
   const replyTo = useCallback((m: Data) => { setReply(m); editor.current?.focus(); }, []);
+  function write(value: string) {
+    draftKey.current = crypto.randomUUID();
+    setText(value);
+    conversationStorage().setItem("main-draft", value);
+  }
   const chatUsage = settings?.usage?.conversation;
   return (
     <><div className="conversation">
@@ -201,10 +209,18 @@ export function Conversation({ route, live }: { route: string; live: boolean }) 
         }}
       >
         <div className="compose-inner">
-          {(reply || focus) && (
+          {reply ? (
+            <QuotePreview
+              title={msg("Reply to {0} · {1}", sender(reply.role, reply.kind), messageTime(reply.created))}
+              text={messageQuote(reply).text}
+              open={() => reveal({ id: reply.id })}
+              remove={() => { setReply(null); editor.current?.focus(); }}
+              label={msg("Remove reply")}
+            />
+          ) : focus && (
             <div className="reply-context">
               <CornerUpLeft size={14} />
-              <span>{msg("Replying to: ")}{reply ? reply.body.slice(0, 75) : target?.title || msg("this assignment")}
+              <span>{msg("Replying to: ")}{target?.title || msg("this assignment")}
               </span>
               <button
                 type="button"
@@ -232,13 +248,10 @@ export function Conversation({ route, live }: { route: string; live: boolean }) 
             }}/>
             {msg("Use only this project for this team assignment. Bots with write access may edit here.")}
           </label>}
+          <DraftLink draft={text} write={write} editor={editor} />
           <ProjectEntry bots={reply||focus?[]:settings?.bots??[]} editor={editor} text={text} onPaste={pasteImages} selection={project}
             onSelect={changeProject} projects={settings?.workspaces ?? []} continuing={projectReply}
-            disabled={uploading || !canSend} onChange={value => {
-              draftKey.current = crypto.randomUUID();
-              setText(value);
-              conversationStorage().setItem("main-draft",value);
-            }} />
+            disabled={uploading || !canSend} onChange={write} />
           {error && <p role="alert">{error}</p>}
           <div className="compose-tools">
             <button

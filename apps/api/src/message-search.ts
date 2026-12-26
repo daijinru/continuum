@@ -1,6 +1,9 @@
 import { setImmediate } from "node:timers/promises";
 import { z } from "zod";
-import type { MessageMatches } from "../../../packages/contracts/src/outputs.ts";
+import type {
+  MessageMatches,
+  MessagePreview,
+} from "../../../packages/contracts/src/outputs.ts";
 import { directReply } from "./bots.ts";
 import type { Store } from "./db.ts";
 
@@ -18,14 +21,78 @@ const search = z.discriminatedUnion("scope", [
     .strict(),
 ]);
 
-// Search only message text. Approval cards are grouped controls in Main chat.
+// Approval cards are grouped controls in Main chat, not individual text rows.
+const individual = `NOT EXISTS (SELECT 1 FROM inbox_items i WHERE i.id=substr(m.origin,7)
+           AND m.origin='inbox:'||i.id AND i.kind='approval')`;
+const key = { id: z.string().uuid(), seq: z.number().int().positive().safe() };
+const turn = {
+  ...key,
+  owner: z.string().uuid(),
+  thread: z.string().uuid(),
+  part: z.enum(["question", "reply"]),
+};
+const reference = z.discriminatedUnion("scope", [
+  z.object({ scope: z.literal("main"), ...key }).strict(),
+  z.object({ scope: z.literal("bot"), ...turn }).strict(),
+  z.object({ scope: z.literal("group"), ...turn }).strict(),
+]);
+
+// Return only the requested side of a turn. Never mount message history or
+// acknowledge a read receipt just because a link occurs in a draft.
+export function previewMessage(db: Store, body: unknown): MessagePreview {
+  const input = reference.parse(body);
+  let row;
+  if (input.scope === "main") {
+    row = db.one(
+      `SELECT m.created, m.role, substr(m.body,1,241) text FROM main_messages m
+      WHERE m.id=? AND m.seq=? AND ${individual}`,
+      input.id,
+      input.seq,
+    );
+  } else if (input.scope === "bot") {
+    row = db.one(
+      `SELECT b.name conversation, u.created,
+      substr(${input.part === "question" ? "u.content" : directReply},1,241) text
+      FROM bot_chat_rows h JOIN user_messages u ON u.id=h.message_id
+      JOIN bot_conversations c ON c.id=h.chat_id JOIN bots b ON b.id=c.bot_id
+      LEFT JOIN agent_runs r ON r.goal_id=u.goal_id AND r.key=u.id
+      WHERE h.message_id=? AND h.seq=? AND h.chat_id=? AND c.bot_id=?
+      AND c.state<>'deleted'`,
+      input.id,
+      input.seq,
+      input.thread,
+      input.owner,
+    );
+  } else {
+    row = db.one(
+      `SELECT g.name conversation, t.created,
+      substr(${input.part === "question" ? "t.content" : "coalesce(t.answer,r.body)"},1,241) text
+      FROM bot_group_turns t JOIN bot_group_threads h ON h.id=t.thread_id
+      JOIN bot_groups g ON g.id=h.group_id
+      LEFT JOIN bot_group_receipts r ON r.origin='plan:'||t.root
+      WHERE t.id=? AND t.seq=? AND h.id=? AND h.group_id=?`,
+      input.id,
+      input.seq,
+      input.thread,
+      input.owner,
+    );
+  }
+  if (row?.text == null) return null;
+  const text = Array.from(row.text);
+  return {
+    created: row.created,
+    question:
+      input.scope === "main" ? row.role === "user" : input.part === "question",
+    conversation: row.conversation,
+    text: text.length > 240 ? text.slice(0, 240).join("") + "…" : row.text,
+  };
+}
 const sources = {
   main: `SELECT m.id, m.seq, m.created,
            CASE WHEN m.role='user' THEN m.body END question,
            CASE WHEN m.role='assistant' THEN m.body END reply
          FROM main_messages m WHERE m.seq < ?
-         AND NOT EXISTS (SELECT 1 FROM inbox_items i WHERE i.id=substr(m.origin,7)
-           AND m.origin='inbox:'||i.id AND i.kind='approval')
+         AND ${individual}
          ORDER BY m.seq DESC`,
   bot: `SELECT u.id, h.seq, u.created, u.content question, ${directReply} reply
         FROM bot_chat_rows h JOIN user_messages u ON u.id=h.message_id

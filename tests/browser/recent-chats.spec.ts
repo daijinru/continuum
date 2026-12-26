@@ -175,6 +175,139 @@ test("message links separate a Bot request and reply and page into a narrow grou
   await page.screenshot({ path: info.outputPath("message-links.png") });
 });
 
+test("quote previews let a reader revisit or remove a Main reply without losing the draft", async ({
+  page,
+  chats,
+}) => {
+  const { server, url } = chats;
+  const id = crypto.randomUUID();
+  server.db.run(
+    "INSERT INTO main_messages(id,role,kind,body,created) VALUES(?,'assistant','answer',?,?)",
+    id,
+    "计划周五提交，先确认验收范围。",
+    new Date().toISOString(),
+  );
+  await page.goto(url + "/#chat");
+  const draft = page.getByRole("textbox", { name: "发到主对话" });
+  await page.getByRole("button", { name: "回复这条" }).click();
+  await draft.fill("附上本周验收单");
+  await page.reload();
+  const preview = page.locator(".quote-preview");
+  await expect(preview).toContainText("计划周五提交");
+  await preview.getByRole("button", { name: "定位到原消息" }).press("Enter");
+  await expect(page.locator('[data-message-id="' + id + '"]')).toBeFocused();
+  await preview.getByRole("button", { name: "取消关联" }).click();
+  await expect(preview).toHaveCount(0);
+  await expect(draft).toBeFocused();
+  await expect(draft).toHaveValue("附上本周验收单");
+  await page.getByRole("button", { name: "回复这条" }).click();
+  const goal = crypto.randomUUID();
+  await page.route("**/goals/" + goal, r => r.fulfill({ json: { data: { id: goal, title: "新的委托" } } }));
+  await page.goto(url + "/#chat/" + goal);
+  await expect(page.locator(".reply-context")).toContainText("新的委托");
+  await expect(draft).toHaveValue("附上本周验收单");
+});
+
+test("sent Main links and a group draft reopen the same source on repeated visits", async ({
+  page,
+  chats,
+}) => {
+  const { server, url, group } = chats;
+  const id = crypto.randomUUID();
+  const link = url + "/#chat/message/1/" + id;
+  const insert = (key: string, body: string) =>
+    server.db.run(
+      "INSERT INTO main_messages(id,role,kind,body,created) VALUES(?,'user','message',?,?)",
+      key,
+      body,
+      new Date().toISOString(),
+    );
+  insert(id, "回顾周报");
+  insert(crypto.randomUUID(), "参考 " + link);
+  const thread = groupDetail(server.db, group).threads[0].id;
+  await page.goto(url + "/#groups/" + group + "/" + thread);
+  await page.getByPlaceholder("发消息到群聊").fill(link);
+  const card = page.locator(".quote-preview");
+  await expect(card).toContainText("回顾周报");
+  await card.getByRole("link").click();
+  const row = page.locator('[data-message-id="' + id + '"]');
+  await expect(row).toBeFocused();
+  const source = page.locator("article.user a.message-source");
+  await source.press("Enter");
+  await expect(row).toBeFocused();
+});
+
+test("quote previews only resolve a local link, keep old group replies unread and send no excerpt", async ({
+  page,
+  chats,
+}, info) => {
+  const { server, group, editor, url } = chats;
+  const thread = groupDetail(server.db, group).threads[0].id;
+  const id = crypto.randomUUID();
+  const path =
+    "/#groups/" + group + "/" + thread + "/message/1/" + id + "/reply";
+  const link = url + path;
+  const source = "周报由编辑复核，周五上午交付。";
+  for (let i = 0; i < 85; i++)
+    server.db.run(
+      "INSERT INTO bot_group_turns(id,thread_id,revision,content,created,answer) VALUES(?,?,1,?,?,?)",
+      i ? crypto.randomUUID() : id,
+      thread,
+      "周报的进度怎么样了？",
+      new Date().toISOString(),
+      i ? "更新 " + i : source + "补充说明".repeat(90),
+    );
+  const previews: object[] = [];
+  const remote: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().endsWith("/conversation/preview"))
+      previews.push(r.postDataJSON());
+    if (r.url().startsWith("https://example.org")) remote.push(r.url());
+  });
+  await page.setViewportSize({ width: 375, height: 790 });
+  await page.goto(url + "/#bots/" + editor);
+  const draft = page.getByRole("textbox", { name: "发消息给 编辑" });
+  const preview = page.locator(".quote-preview");
+  await draft.fill("https://example.org" + path + " " + link);
+  await expect(preview).toContainText(source);
+  await expect(preview).toContainText("…");
+  expect(previews).toEqual([
+    { scope: "group", owner: group, thread, seq: 1, id, part: "reply" },
+  ]);
+  expect(remote).toEqual([]);
+  expect(
+    server.db.all("SELECT * FROM unread_replies WHERE group_turn=?", id),
+  ).toHaveLength(1);
+  await draft.fill(
+    "请确认 " + link.replace(id, crypto.randomUUID()) + " 的时间",
+  );
+  await expect(preview).toContainText("这条消息已不可用");
+  await preview.getByRole("button", { name: "移除消息链接" }).press("Enter");
+  await expect(draft).toHaveValue("请确认  的时间");
+  await expect(draft).toBeFocused();
+  const text = "请跟进这条消息 " + link;
+  await draft.fill(text);
+  await expect(preview).toContainText(source);
+  await page.screenshot({ path: info.outputPath("quote-previews.png") });
+  await preview.getByRole("link", { name: "定位到原消息" }).press("Enter");
+  await expect(
+    page.locator('[data-message-id="' + id + '"] .bot-reply-head'),
+  ).toBeFocused();
+  await page.goBack();
+  await expect(draft).toHaveValue(text);
+  const request = page.waitForRequest((r) =>
+    r.url().endsWith("/bots/" + editor + "/messages"),
+  );
+  await draft.press("Enter");
+  expect((await request).postDataJSON().text).toBe(text);
+  const sent = page.locator(".bot-request");
+  await expect(sent).not.toContainText(source);
+  await sent.getByRole("link", { name: "定位到原消息" }).click();
+  await expect(
+    page.locator('[data-message-id="' + id + '"] .bot-reply-head'),
+  ).toBeFocused();
+});
+
 test("find in main chat pages through results before loading an old message and keeps the draft", async ({
   page,
   chats,

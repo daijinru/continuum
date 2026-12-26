@@ -27,7 +27,7 @@ import { connectInput, gitlabSetup, gitlabInstanceInput, gitlabInstanceEdit, wat
 import { Worker } from "../../worker/src/index.ts";
 import { conversationRunProgress, conversationWorkStatus, monitorTasks, processSampler } from "./monitor.ts";
 import { MainConversation, projectDecision, sendInput, timeline } from "./main-conversation.ts";
-import { searchMessages } from "./message-search.ts";
+import { previewMessage, searchMessages } from "./message-search.ts";
 import { registerChatImages } from "./chat-images.ts";
 import { availableMessageFiles, messageFile, openDocument, readFileText, readPreview } from "./message-files.ts";
 import { MainAgenda } from "./main-agenda.ts";
@@ -285,6 +285,7 @@ export async function createServer(
     }
   });
   const chatVersion = () => Number(db.must("SELECT coalesce(max(version),0) v FROM conversation_changes").v);
+  post("/conversation/preview", ({ body }) => previewMessage(db, body));
   post("/conversation/search", ({ body }) => searchMessages(db, body));
   // Resolve only the supplied thread IDs. Draft text stays in the tab.
   get("/conversation/draft-targets", ({ q }) => {

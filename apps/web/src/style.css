@@ -2314,6 +2314,41 @@ dialog::backdrop {
   padding: 0 4px 5px;
   font-size: 13px;
 }
+.quote-preview {
+  margin-bottom: 6px;
+  padding: 6px 8px;
+  gap: 9px;
+  border-inline-start: 2px solid var(--muted);
+  background: var(--side);
+  border-radius: 0 8px 8px 0;
+}
+.bot-compose:has(.quote-preview) textarea { max-height: 16vh; overflow-y: auto; }
+.quote-preview > svg { flex: none; align-self: flex-start; margin-top: 3px; }
+.quote-preview .quote-source {
+  display: grid;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  font-size: .84rem;
+  text-align: start;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.quote-preview .quote-source strong {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  color: var(--ink);
+}
+.quote-preview .quote-source span {
+  display: -webkit-box;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+.quote-preview :is(a,button).quote-source:hover strong, .message-source { text-decoration: underline; text-underline-offset: 3px; }
 .reply-context span {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2446,7 +2481,7 @@ dialog::backdrop {
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  .reply-context button { flex: none; min-width: 32px; min-height: 32px; }
+  .reply-context button:not(.quote-source) { flex: none; min-width: 32px; min-height: 32px; }
   .main-composer .chat-image-list { flex-wrap: nowrap; gap: 6px; }
   .draft-image { flex: 0 1 60px; min-width: 0; }
   .draft-image img { display: block; width: 100%; height: 48px; border-radius: 5px; }

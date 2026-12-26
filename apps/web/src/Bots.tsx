@@ -25,7 +25,8 @@ import {
 } from "lucide-react";
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
 import { useHistoryViewport } from "./HistoryViewport.tsx";
-import { CopyMessageLink, MissingMessage } from "./MessageLink.tsx";
+import { DraftLink } from "./QuotePreview.tsx";
+import { CopyMessageLink, MissingMessage, RequestText } from "./MessageLink.tsx";
 import { ChatReply, useReplyTarget } from "./UnreadReply.tsx";
 import { useHistory } from "./useHistory.ts";
 import {
@@ -611,7 +612,7 @@ export function BotChat({
                     {msg("You")} · {dt(m.created)}{" "}
                     <CopyMessageLink route={messageRoute} row={m} part="question" />
                   </small>
-                  <p className="bot-request">{m.content}</p>
+                  <p className="bot-request"><RequestText text={m.content} /></p>
                 </div>
                 <div className="bot-reply-head" tabIndex={-1}>
                   <span aria-hidden="true">{bot.avatar}</span>
@@ -661,6 +662,7 @@ export function BotChat({
           }}
         >
           <div className="bot-compose">
+            <DraftLink draft={draft} write={write} editor={composer} />
             <textarea
               ref={composer}
               name="text"

@@ -2778,6 +2778,62 @@ test("message search pages through literal main chat hits without returning whol
   assert.equal(f.runs.length, 0);
 });
 
+test("message previews match scope, thread, row and side without reading or exposing private progress", async (t) => {
+  const f = await fixture(t);
+  const db = f.api.db;
+  const path = "/conversation/preview";
+  const id = uid();
+  db.run(
+    "INSERT INTO main_messages(id,role,kind,body,created) VALUES(?,'assistant','answer',?,?)",
+    id,
+    "🍀".repeat(242),
+    new Date().toISOString(),
+  );
+  const main = {
+    scope: "main",
+    id,
+    seq: db.must("SELECT seq FROM main_messages WHERE id=?", id).seq,
+  };
+  assert.equal((await f.request(path, main)).text, "🍀".repeat(240) + "…");
+  assert.equal(await f.request(path, { ...main, seq: 1000 }), null);
+  await f.request(
+    path,
+    { ...main, url: "https://example.com" },
+    undefined,
+    422,
+  );
+  const owner = await f.request("/bots", profile);
+  await f.request("/bots/" + owner + "/messages", {
+    key: uid(),
+    text: "核对进度",
+  });
+  await f.api.worker.tick();
+  const row = db.must(
+    "SELECT message_id id,seq FROM bot_chat_rows WHERE chat_id=?",
+    owner,
+  );
+  const bot = { scope: "bot", owner, thread: owner, ...row, part: "reply" };
+  f.runs[0].emit({
+    key: "progress",
+    type: "agent.message",
+    title: "内部准备",
+    data: { phase: "commentary" },
+  });
+  assert.equal(await f.request(path, bot), null);
+  finish(f.runs[0], "整理完成");
+  const pending = () => db.all("SELECT * FROM unread_replies");
+  const before = pending();
+  assert.equal(before.length, 1);
+  assert.equal((await f.request(path, bot)).text, "整理完成");
+  assert.equal(
+    (await f.request(path, { ...bot, part: "question" })).text,
+    "核对进度",
+  );
+  assert.equal(await f.request(path, { ...bot, thread: uid() }), null);
+  assert.equal(await f.request(path, { ...bot, owner: uid() }), null);
+  assert.deepEqual(pending(), before);
+});
+
 test("message search stays within a single Bot or group thread and ignores private progress", async (t) => {
   const f = await fixture(t);
   const bot = await f.request("/bots", profile);

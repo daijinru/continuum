@@ -36,6 +36,13 @@ const draftTarget = z.object({
   title: str,
 });
 export type DraftTarget = z.infer<typeof draftTarget>;
+const messagePreview = z.object({
+  created: str,
+  question: z.boolean(),
+  conversation: str.optional(),
+  text: str,
+}).nullable();
+export type MessagePreview = z.infer<typeof messagePreview>;
 const messageMatches = z.object({
   matches: z.array(z.object({
     id: str,
@@ -263,6 +270,7 @@ export const outputs: Record<string, ZodTypeAny> = {
   "POST /memory/:id/forget": row({ id }),
   "GET /conversation/library": z.array(file),
   "GET /conversation/draft-targets": z.array(draftTarget),
+  "POST /conversation/preview": messagePreview,
   "POST /conversation/search": messageMatches,
   "GET /conversation": conversationRows,
   "GET /conversation/turns": z.object({ turns: z.array(conversationTurn), more: z.boolean() }),

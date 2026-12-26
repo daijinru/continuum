@@ -347,6 +347,8 @@ A blue dot marks a new reply in a Bot or group. Select **Unread only** to narrow
 
 Use the chain icon beside a message to **Copy message link**. Open it at the same local workspace address to jump back, even to an earlier page. A question and its reply have separate links. Links contain identifiers only. They do not publish messages or grant access.
 
+Choose **Reply** in Main chat or paste a local message link into any chat to preview the source. Select the preview to return to the original. Removing the preview removes only the reply target or the first linked address, keeping your other text. Pasted links send the address as typed, without adding the excerpt. The preview only looks up the first local message link and leaves read receipts unchanged.
+
 Use **Mark as unread** below a Bot or group reply to set it aside. The blue dot stays even after a reload or when another window shows the reply. Open the marked conversation from the sidebar to jump to that reply and clear its reminder once visible, or choose **Mark reply as read** underneath it.
 
 Enter just a name to create a general assistant with the Main Bot executor and a separate folder. Templates can select a different executor. Configure working folders and automatic routing explicitly.
