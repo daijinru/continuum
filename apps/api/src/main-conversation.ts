@@ -204,7 +204,7 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
       const quote = m.quote && JSON.parse(m.quote);
       if (quote?.type === "message") quote.text = readableMessage(quote.role, quote.kind, quote.text);
       const { teamRoot, fileChecks, ...row } = m;
-      if (fileChecks) row.fileChecks = JSON.parse(fileChecks);
+      if (fileChecks && fileChecks !== "[]") row.fileChecks = JSON.parse(fileChecks);
       if (!row.fileRepair) delete row.fileRepair;
       const tasks = teamRoot ? botTasks(db,teamRoot) : [];
       const team = teamRoot ? tasks.map(t => ({
@@ -275,7 +275,7 @@ export function reportRun(db: Store, r: Row, type: string, title: string) {
       return;
     }
     const body = type === "succeeded"
-      ? sentUpdate ? say("File delivery checked against the original request.") : last?.title || say("The run ended without a readable reply.")
+      ? sentUpdate ? say(check?.discovered ? "Documents found in the task folder." : "File delivery checked against the original request.") : last?.title || say("The run ended without a readable reply.")
       : type === "interrupted" && r.thread_id
         ? say("Run interrupted: {0}. Reply “continue task” to resume the original thread.", title)
         : say("Run {0}: {1}", type === "interrupted" ? say("interrupted") : say("incomplete"), title);

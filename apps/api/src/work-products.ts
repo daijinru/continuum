@@ -33,6 +33,15 @@ export function productPath(root: string, value: unknown) {
   return name;
 }
 
+export function folderStamp(root: string) {
+  try {
+    const s = lstatSync(root, { bigint: true });
+    return s.isDirectory() ? s.dev + "-" + s.ino : undefined;
+  } catch {
+    return;
+  }
+}
+
 export function fileVersion(stat: BigIntStats) {
   return [stat.dev, stat.ino, stat.mtimeNs, stat.ctimeNs, stat.size].join("-");
 }

@@ -81,6 +81,180 @@ function finish(c: Context, title = "完成") {
   c.emit({ key: "done", type: "run.completed", title: "done" });
 }
 
+test("unlisted documents require a new local file and evidence from this run, with immutable downloads", async (t) => {
+  const f = await fixture(t);
+  const route = "/conversation/messages";
+  const documents = [{ name: "policy.txt", text: "Use the brief" }];
+  await f.request(route, {
+    key: uid(),
+    text: "Draft a report and a table",
+    documents,
+  });
+  await f.api.worker.tick();
+  const c = f.runs[0];
+  for (const [file, content] of Object.entries({
+    "result.md": "summary",
+    "counts.csv": "item,qty\nfoo,2",
+    "noise.md": "intermediate",
+    "empty.txt": "",
+    "wrong.txt": "unlisted",
+    ".secret.txt": "private",
+    "setup.sh": "echo no",
+    "stale.txt": "failed",
+    "draft.json": "unfinished{",
+  }))
+    writeFileSync(join(c.workspace, file), content);
+  symlinkSync(join(c.workspace, "result.md"), join(c.workspace, "alias.md"));
+  for (const name of [
+    "counts.csv",
+    "stale.txt",
+    "setup.sh",
+    ".secret.txt",
+    "alias.md",
+    "missing.md",
+    "empty.txt",
+    "../notes.txt",
+  ])
+    c.emit({
+      key: uid(),
+      type: "file.changed",
+      title: "edit",
+      data: {
+        path: join(c.workspace, name),
+        status: name === "stale.txt" ? "failed" : "completed",
+      },
+    });
+  finish(
+    c,
+    "See [summary](./result.md) and `draft.json`. Compare [external](https://example.invalid/wrong.txt).",
+  );
+  const origin = "run:" + c.id;
+  const get = async () =>
+    (await f.request("/conversation")).find(
+      (m: { origin: string }) => m.origin === origin,
+    );
+  const receipt = await get();
+  assert.equal(receipt.kind, "result");
+  assert.equal(receipt.fileRepair, undefined);
+  assert.deepEqual(
+    receipt.fileChecks.map((file: any) => [
+      file.path,
+      file.format,
+      file.discovered,
+      !!file.downloadable,
+    ]),
+    [
+      ["result.md", "text", true, true],
+      ["draft.json", "bad-json", true, false],
+      ["counts.csv", "table", true, true],
+    ],
+  );
+  const read = () =>
+    f.api.app.inject({
+      method: "POST",
+      url: "/api/v1/conversation/messages/" + receipt.id + "/download-file",
+      headers: { "x-continuum-token": f.api.token },
+      payload: { index: 0 },
+    });
+  await f.restart();
+  assert.equal((await read()).body, "summary");
+  writeFileSync(join(c.workspace, "result.md"), "changed");
+  assert.equal((await read()).statusCode, 409);
+  assert.deepEqual(checkDelivery(f.api.db, origin)?.checks, receipt.fileChecks);
+  await f.request(route, {
+    key: uid(),
+    text: "Continue this assignment",
+    focus: f.api.s.run(c.id).goal_id,
+    documents,
+  });
+  await f.api.worker.tick();
+  const next = f.runs[1];
+  assert.equal(next.workspace, c.workspace);
+  finish(next, "See `result.md`.");
+  assert.equal(checkDelivery(f.api.db, "run:" + next.id), undefined);
+});
+
+test("auto-discovery is limited to fresh folders and never broadens a user-specified list", async (t) => {
+  for (const mode of ["project", "explicit", "no-files", "limit"]) {
+    const f = await fixture(t);
+    const text =
+      "Give me a formatted table" +
+      (mode === "explicit" ? "\nDeliverable: specified.csv" : "");
+    const workspaceId =
+      mode === "project"
+        ? f.api.db.workspace(
+            realpathSync(mkdtempSync(join(f.api.db.home, "user-"))),
+          ).id
+        : undefined;
+    await f.request("/conversation/messages", {
+      key: uid(),
+      text,
+      workspaceId,
+      documents: [{ name: "a.csv", text: "sku,qty\na,8" }],
+    });
+    await f.api.worker.tick();
+    const c = f.runs[0];
+    if (mode !== "no-files")
+      for (let i = 0; i < 10; i++) {
+        writeFileSync(join(c.workspace, i + ".csv"), "id,qty\n" + i + ",8");
+        c.emit({
+          key: uid(),
+          type: "file.changed",
+          title: "edit",
+          data: { path: i + ".csv", status: "completed" },
+        });
+      }
+    finish(c, "I made `0.csv`.");
+    const receipt = checkDelivery(f.api.db, "run:" + c.id);
+    if (mode === "limit") {
+      assert.equal(receipt?.checks.length, 8);
+      assert.ok(receipt?.checks.every((v) => v.discovered && v.downloadable));
+    } else if (mode === "explicit") {
+      assert.deepEqual(receipt?.checks, [
+        { path: "specified.csv", state: "unavailable" },
+      ]);
+      assert.equal(receipt?.missing, true);
+    } else {
+      writeFileSync(join(c.workspace, "0.csv"), "id,qty\n0,8");
+      assert.equal(checkDelivery(f.api.db, "run:" + c.id), undefined);
+    }
+  }
+});
+
+test("an unlisted file from the first team step is downloadable after restarting before review", async (t) => {
+  const f = await fixture(t);
+  for (const name of ["Writer", "Reader"])
+    await f.request("/bots", {
+      ...profile,
+      name,
+      provider: "codex",
+      access: { readOnly: name === "Reader" },
+    });
+  await f.request("/conversation/messages", {
+    key: uid(),
+    text: "@Writer 汇总客户问题\n→ @Reader 核对摘要",
+    sharedTaskFolder: true,
+    documents: [{ name: "issues.csv", text: "id,title\n1,Login" }],
+  });
+  await f.api.worker.tick();
+  writeFileSync(join(f.runs[0].workspace, "客服摘要.md"), "1 Login");
+  finish(f.runs[0], "见 `客服摘要.md`。");
+  await f.restart();
+  await f.api.worker.tick();
+  finish(f.runs[1], "核对通过");
+  await f.api.worker.tick();
+  const row = (await f.request("/conversation")).find((m: { origin: string }) =>
+    m.origin.startsWith("plan:"),
+  );
+  assert.equal(row.fileChecks[0].path, "客服摘要.md");
+  assert.equal(row.fileChecks[0].downloadable, true);
+  assert.equal(row.fileChecks[0].discovered, true);
+  assert.equal(
+    messageFile(f.api.db, row.id, "客服摘要.md"),
+    join(f.runs[0].workspace, "客服摘要.md"),
+  );
+});
+
 test("only explicit output paths count, including quoted filenames", () => {
   assert.deepEqual(
     requestedOutputs(

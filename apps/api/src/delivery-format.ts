@@ -41,7 +41,7 @@ function inspectText(ext: string, data: Buffer): Format {
   return "text";
 }
 
-// Called only for a changed, explicitly requested ordinary file. Bound reads
+// Called only for a changed ordinary file on a delivery receipt. Bound reads
 // inside the completion transaction, and never persist content or parser errors.
 export function deliveryFormat(
   root: string,
