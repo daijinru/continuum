@@ -1,5 +1,5 @@
 import React from "react";
-import { CircleCheck, CircleAlert } from "lucide-react";
+import { CircleCheck, CircleAlert, Download } from "lucide-react";
 import type { DeliveryCheck } from "../../../packages/contracts/src/outputs.ts";
 import { msg, locale } from "./i18n.ts";
 import { Action, api } from "./lib.tsx";
@@ -13,6 +13,21 @@ const labels = {
   invalid: "Check the project-relative path and access",
   limit: "Only the first eight requested files were checked",
 } as const;
+async function saveCopy(id: string, index: number, path: string) {
+  const data: Blob = await api(
+    "/conversation/messages/" + id + "/download-file",
+    { index },
+  );
+  const link = document.createElement("a");
+  const url = URL.createObjectURL(data);
+  link.download = path.split("/").at(-1)!;
+  link.href = url;
+  try {
+    link.click();
+  } finally {
+    window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
+}
 export function DeliveryFiles({
   files,
   id,
@@ -36,11 +51,23 @@ export function DeliveryFiles({
           ) : (
             <span>{f.path}</span>
           )}
-          <small>
-            {msg(labels[f.state])}
-            {f.bytes !== undefined &&
-              " · " + f.bytes.toLocaleString(locale()) + " B"}
-          </small>
+          <div className="file-result">
+            <small>
+              {msg(labels[f.state])}
+              {f.bytes !== undefined &&
+                " · " + f.bytes.toLocaleString(locale()) + " B"}
+            </small>
+            {f.downloadable && (
+              <Action
+                className="delivery-download"
+                label={msg("Download a copy of {0}", f.path)}
+                run={() => saveCopy(id, index, f.path)}
+              >
+                <Download size={14} aria-hidden="true" />
+                {msg("Download")}
+              </Action>
+            )}
+          </div>
         </div>
       ))}
       <small>

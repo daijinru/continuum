@@ -17,6 +17,14 @@
   flex-wrap: wrap;
   padding: 8px 0;
 }
+.delivery-file .file-result,
+.delivery-file .delivery-download {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.delivery-file .delivery-download { min-height: 32px; padding: 5px 8px; font-size: 13px; }
 .delivery-file + .delivery-file { border-top: 1px solid var(--line); }
 .delivery-file p { margin: 0; }
 .delivery-repair { margin-top: 8px; }

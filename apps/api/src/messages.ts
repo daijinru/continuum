@@ -1,4 +1,5 @@
 export const chinese = {
+  "This file has changed or is no longer available. Check the latest delivery.": "文件已变更或无法访问，请核对最新的交付结果。",
   "A shared task folder requires a team without configured folders.": "共用任务目录仅适用于未绑定目录的团队。请先核对成员的目录设置。",
   "This team has a new folder for this assignment only.": "已为本次委托新建团队共用目录。",
   "Files or the assignment changed. Check the latest result before requesting a repair.": "文件或委托已变更，请查看最新结果后再安排补交。",

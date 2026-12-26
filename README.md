@@ -125,6 +125,8 @@ For a team handling attachments without a project, choose “Share a new folder 
 
 Give each requested output its own line, for example “Deliverable: reports/sales.csv”. You can also end a request with “Save as reports/sales.csv”. Quote names containing spaces. Use project-relative paths and select a shared project for team work. Up to eight paths are compared with the baseline taken before execution. The receipt above the reply distinguishes new or modified nonempty files from empty, unchanged or unavailable outputs. Links, executable files, hidden paths and paths outside the project do not qualify.
 
+Choose “Download” on a new receipt to save a copy. This works for supported document and media files up to 32 MiB each. A changed file, a replaced path or revoked access blocks the download. The original stays in its task directory. For older receipts, use the file link to open the current version.
+
 Use “Request missing or incomplete files” on a receipt to queue a follow-up for absent, empty or unchanged outputs. The original assignment and project are retained. Paths, file metadata and access are checked again on request and before dispatch. Each receipt can queue one request. The follow-up has a separate check and uses the usual model budget. For ambiguous ownership, unsafe paths or changed projects, review the details and address the responsible Bot explicitly. On a team the public owner must be the sole writer.
 
 File identity, modification time and size are evidence of a change. Review content, formulas and conclusions separately. The receipt records the delivery-time check. Opening a supported output rechecks project access and availability.

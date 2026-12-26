@@ -1,4 +1,4 @@
-import { lstatSync } from "node:fs";
+import { lstatSync, type BigIntStats } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { maskSecrets } from "../../../packages/agent-core/src/index.ts";
 import { parseMessageFilePaths } from "../../../packages/contracts/src/parse-message-files.ts";
@@ -33,6 +33,10 @@ export function productPath(root: string, value: unknown) {
   return name;
 }
 
+export function fileVersion(stat: BigIntStats) {
+  return [stat.dev, stat.ino, stat.mtimeNs, stat.ctimeNs, stat.size].join("-");
+}
+
 export function inspectProduct(root: string, path: string, version = false) {
   const unavailable = { path, state: "unavailable" as const };
   if (productPath(root, path) !== path) return unavailable;
@@ -50,6 +54,7 @@ export function inspectProduct(root: string, path: string, version = false) {
           state: stat.size ? ("available" as const) : ("empty" as const),
           bytes: Number(stat.size),
           ...(version && {
+            version: fileVersion(stat),
             stamp: [stat.dev, stat.ino, stat.mtimeNs, stat.size].join("-"),
           }),
         };

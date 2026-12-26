@@ -29,6 +29,7 @@ import { conversationRunProgress, conversationWorkStatus, monitorTasks, processS
 import { MainConversation, projectDecision, sendInput, timeline } from "./main-conversation.ts";
 import { previewMessage, searchMessages } from "./message-search.ts";
 import { registerChatImages } from "./chat-images.ts";
+import { downloadDelivery } from "./delivery-download.ts";
 import { requestRepair } from "./delivery-repair.ts";
 import { availableMessageFiles, messageFile, openDocument, readFileText, readPreview } from "./message-files.ts";
 import { MainAgenda } from "./main-agenda.ts";
@@ -383,6 +384,14 @@ export async function createServer(
     });
   post("/conversation/file-text", ({ body }) => readFileText(db, body));
   get("/conversation/messages/:id/files", ({ id }) => availableMessageFiles(db, id));
+  app.post<{ Params: { id: string } }>(prefix + "/conversation/messages/:id/download-file", async (req, reply) => {
+    const { index } = z.object({index:z.number().int().min(0).max(7)}).strict().parse(req.body);
+    const {data,name} = await downloadDelivery(db, req.params.id, index);
+    const filename = encodeURIComponent(name).replace(/['()*]/g, c=>"%"+c.charCodeAt(0).toString(16));
+    return reply.header("Cross-Origin-Resource-Policy","same-origin")
+      .header("Content-Disposition","attachment; filename*=UTF-8''"+filename)
+      .type("application/octet-stream").send(data);
+  });
   post("/conversation/messages/:id/repair-files", ({ id, body }) => {
     z.object({}).strict().parse(body);
     return requestRepair(db, id);

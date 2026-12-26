@@ -1,4 +1,5 @@
 import { offerRepair } from "./delivery-repair.ts";
+import { documentFile } from "../../../packages/contracts/src/message-files.ts";
 import type { DeliveryCheck } from "../../../packages/contracts/src/outputs.ts";
 import { isAbsolute } from "node:path";
 import { maskSecrets } from "../../../packages/agent-core/src/index.ts";
@@ -6,6 +7,15 @@ import { productPath, inspectProduct } from "./work-products.ts";
 import { goalAccess } from "./bot-capabilities.ts";
 import { runFolders } from "./bot-folders.ts";
 import type { Row, Store } from "./db.ts";
+
+export function canDownload(path: string, bytes: number) {
+  return (
+    bytes > 0 &&
+    bytes <= 32 * 1024 * 1024 &&
+    documentFile.test(path) &&
+    Buffer.from(path, "utf8").toString("utf8") === path
+  );
+}
 
 // Only a user-specified output counts. A file mentioned as source material or
 // in the model's final answer must not quietly become a required deliverable.
@@ -151,8 +161,22 @@ export function checkDelivery(db: Store, origin: string) {
       )
         gaps.push({ path, stamp: file.stamp });
       if (file.state === "unavailable") return { path, state: "unavailable" };
+      const downloadVersion =
+        file.state === "available" &&
+        file.stamp !== stamp &&
+        canDownload(path, file.bytes) &&
+        file.version;
+      if (downloadVersion)
+        db.run(
+          "INSERT INTO delivery_downloads VALUES(?,?,?,?)",
+          origin,
+          i,
+          db.runWorkspace(input.run_id),
+          downloadVersion,
+        );
       return {
         path,
+        ...(downloadVersion && { downloadable: true }),
         bytes: file.bytes,
         state:
           file.state === "empty"

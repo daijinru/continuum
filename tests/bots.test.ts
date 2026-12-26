@@ -14,6 +14,7 @@ import {
   realpathSync,
   renameSync,
   symlinkSync,
+  truncateSync,
   mkdtempSync,
   rmSync,
 } from "node:fs";
@@ -147,6 +148,74 @@ test("Main Bot checks new, empty, unchanged, missing and unsafe files against a 
   renameSync(join(root, "summary.md"), join(root, "moved.md"));
   symlinkSync(join(root, "moved.md"), join(root, "summary.md"));
   assert.throws(() => messageFile(f.api.db, item.id, "summary.md"));
+});
+
+test("a receipt downloads only its checked file versions with a live project grant", async (t) => {
+  const f = await fixture(t);
+  const root = realpathSync(mkdtempSync(join(f.api.db.home, "export-")));
+  const workspaceId = f.api.db.workspace(root).id;
+  const task = {
+    key: uid(),
+    text: "输出销售数据\n交付文件：销售 合计.csv\n交付文件：doc.pdf\n交付文件：data.sh\n交付文件：absent.md\n交付文件：large.txt",
+    workspaceId,
+    documents: [{ name: "a.csv", text: "x,y\n1,73" }],
+  };
+  await f.request("/conversation/messages", task);
+  await f.api.worker.tick();
+  const filename = "销售 合计.csv",
+    csv = join(root, filename),
+    content = "地区,数量\n华东,42\n华北,31\n";
+  writeFileSync(csv, content);
+  const binary = Buffer.from([37, 80, 68, 70, 0, 254, 200]);
+  writeFileSync(join(root, "doc.pdf"), binary);
+  writeFileSync(join(root, "data.sh"), "text");
+  writeFileSync(join(root, "extra.txt"), "private");
+  writeFileSync(join(root, "large.txt"), "x");
+  truncateSync(join(root, "large.txt"), 32 * 1024 * 1024 + 1);
+  finish(f.runs[0], "文档另见 extra.txt");
+  await f.restart();
+  const receipt = (await f.request("/conversation")).find(
+    (m: { origin: string }) => m.origin === "run:" + f.runs[0].id,
+  );
+  const url = "/api/v1/conversation/messages/" + receipt.id + "/download-file";
+  const read = (index: number, extra: object = {}, token = f.api.token) =>
+    f.api.app.inject({
+      method: "POST",
+      url,
+      payload: { index, ...extra },
+      headers: { "x-continuum-token": token },
+    });
+  const ok = await read(0);
+  assert.equal(ok.statusCode, 200, ok.body);
+  assert.equal(ok.headers["content-type"], "application/octet-stream");
+  assert.equal(ok.headers["cache-control"], "no-store");
+  assert.match(String(ok.headers["content-disposition"]), /^attachment;/);
+  assert.ok(
+    String(ok.headers["content-disposition"]).includes(
+      encodeURIComponent(filename),
+    ),
+  );
+  assert.equal(ok.body, content);
+  assert.deepEqual((await read(1)).rawPayload, binary);
+  assert.deepEqual(
+    receipt.fileChecks.map((v: { downloadable?: boolean }) => !!v.downloadable),
+    [true, true, false, false, false],
+  );
+  assert.equal((await read(0, {}, "other")).statusCode, 403);
+  assert.equal((await read(0, { path: "extra.txt" })).statusCode, 422);
+  for (const index of [2, 3, 4, 5])
+    assert.equal((await read(index)).statusCode, 409);
+  f.api.db.run("UPDATE workspaces SET enabled=0 WHERE id=?", workspaceId);
+  assert.equal((await read(0)).statusCode, 409);
+  f.api.db.run("UPDATE workspaces SET enabled=1 WHERE id=?", workspaceId);
+  renameSync(csv, csv + ".old");
+  writeFileSync(csv, content);
+  assert.equal((await read(0)).statusCode, 409);
+  writeFileSync(join(root, "doc.pdf"), Buffer.from([37, 80, 68, 70, 0, 1, 2]));
+  assert.equal((await read(1)).statusCode, 409);
+  renameSync(join(root, "doc.pdf"), join(root, "moved.pdf"));
+  symlinkSync(join(root, "extra.txt"), join(root, "doc.pdf"));
+  assert.equal((await read(1)).statusCode, 409);
 });
 
 function repairPath(message: string) {
@@ -402,7 +471,7 @@ test("team delivery checks start before the writer, stay bound to the project an
   );
   assert.equal(receipt.kind, "result");
   assert.deepEqual(receipt.fileChecks, [
-    { path: "sales.csv", bytes: 8, state: "updated" },
+    { path: "sales.csv", bytes: 8, state: "updated", downloadable:true },
   ]);
   assert.equal(
     messageFile(f.api.db, receipt.id, "sales.csv"),

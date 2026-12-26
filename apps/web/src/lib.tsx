@@ -27,6 +27,7 @@ export async function api(
     },
     body: body instanceof Blob ? body : body === undefined ? undefined : JSON.stringify(body),
   });
+  if (res.ok && res.headers.get("content-type") === "application/octet-stream") return res.blob();
   const value = await res.json();
   if (res.status === 403 && method !== "GET") token = "";
   if (!res.ok) throw Object.assign(Error(value.error || msg("Request failed")), { status: res.status });
@@ -158,11 +159,13 @@ export function Provider({ value }: { value: string }) {
 }
 export function Action({
   children,
+  label,
   run,
   className = "",
   disabled = false,
 }: {
   children: React.ReactNode;
+  label?: string;
   run: () => Promise<unknown>;
   className?: string;
   disabled?: boolean;
@@ -172,6 +175,7 @@ export function Action({
   return (
     <button
       className={className}
+      aria-label={label}
       disabled={disabled || busy}
       onClick={async () => {
         set(true);
