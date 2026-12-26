@@ -6,7 +6,8 @@ import { messageQuote, type ReplyQuote } from "./reply-quote.ts";
 import type { VirtuosoHandle } from "react-virtuoso";
 import { ChatDetails } from "./ChatDetails.tsx";
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
-import { api, useData, type Data } from "./lib.tsx";
+import { parseMessageLink } from "./MessageLink.tsx";
+import { api, useApp, useData, type Data } from "./lib.tsx";
 import { conversationStorage, outgoingRow, queueMessage, useOutbox } from "./conversation-outbox.ts";
 import { tokenTotal } from "./TokenUsage.tsx";
 import { ProjectEntry, type ChatProject } from "./ProjectEntry.tsx";
@@ -14,11 +15,19 @@ import { CornerUpLeft, X } from "lucide-react";
 
 const ChatHistory = React.lazy(() => import("./ChatHistory.tsx"));
 
-export function Conversation({ focus, live }: { focus?: string; live: boolean }) {
+export function Conversation({ route, live }: { route: string; live: boolean }) {
+  const focus = route.startsWith("chat/message/") ? undefined : route.split("/")[1];
+  const { notice } = useApp();
   const { data: settings } = useData<Data>("/settings");
   const outbox = useOutbox();
   const {rows:messages,firstIndex,more,loaded,offline,loadEarlier,refresh,setHistory} = useHistory();
-  const [searchHit, reveal] = useState<{ id: string }>();
+  const [searchHit, reveal] = useState<{ id: string; seq?: number }>();
+  useEffect(() => {
+    if (!route.startsWith("chat/message/")) return;
+    const link = parseMessageLink("#" + route);
+    if (link) reveal(link);
+    else notice(msg("This message is unavailable."));
+  }, [route]);
   const [text, setText] = useState(
       () => conversationStorage().getItem("main-draft") || "",
     ),

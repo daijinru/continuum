@@ -239,7 +239,7 @@ function App() {
           <DetailsState.Provider value={{ open: details, set: showDetails }}>
           <main key={page}>
             {page === "chat" ? (
-              <Conversation focus={id} live={!!live} />
+              <Conversation route={route} live={!!live} />
             ) : page === "groups" && id ? (
               <GroupChat key={route} id={id} threadId={conversationId}/>
             ) : page === "bots" && id ? (

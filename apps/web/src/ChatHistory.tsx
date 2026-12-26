@@ -17,7 +17,8 @@ import {
   Link2,
   Infinity as Loop,
 } from "lucide-react";
-import { Action, api, Form, field, type Data } from "./lib.tsx";
+import { CopyMessageLink } from "./MessageLink.tsx";
+import { Action, api, Form, field, useApp, type Data } from "./lib.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { ProjectFolder } from "./ProjectFolder.tsx";
 import { ChatApprovals } from "./ChatApprovals.tsx";
@@ -49,21 +50,22 @@ export default memo(function ChatHistory({
     firstIndex: number;
     loaded: boolean;
     list: RefObject<VirtuosoHandle | null>;
-    searchHit?: { id: string };
+    searchHit?: { id: string; seq?: number };
   }) {
   useLanguage();
   const memory = useRef(new Map<string, unknown>());
   const {scroller,clearAnchor,viewport,latest} = useHistoryViewport(list,firstIndex, {more,offline,earlier}, rows.at(-1));
-  const [jump, setJump] = useState<{ id: string; align: "center" | "start" } | null>(null);
+  const { notice } = useApp();
+  const [jump, setJump] = useState<{ id: string; seq?: number; align: "center" | "start" } | null>(null);
   const [position, setPosition] = useState({ revision: 0, index: "LAST" as "LAST" | number, align: "end" as "end" | "center" | "start" });
   const focusOnMount = useRef<string | null>(null);
   useEffect(() => {
-    if (searchHit) setJump({ id: searchHit.id, align: "start" });
+    if (searchHit) setJump({ ...searchHit, align: "start" });
   }, [searchHit]);
   useEffect(() => {
     if (!jump || !loaded) return;
-    const index = rows.findIndex(row => row.id === jump.id);
-    if (index < 0 && more) {
+    const index = rows.findIndex(row => row.id === jump.id && (!jump.seq || row.seq === jump.seq));
+    if (index < 0 && more && (!jump.seq || rows[0]?.seq > jump.seq)) {
       earlier();
       return;
     }
@@ -73,7 +75,7 @@ export default memo(function ChatHistory({
       clearAnchor();
       focusOnMount.current = jump.id;
       setPosition(old => ({ revision: old.revision + 1, index, align: jump.align }));
-    }
+    } else notice(msg("This message is unavailable."));
     setJump(null);
   }, [jump, rows, more, earlier, loaded]);
   if (!rows.length)
@@ -205,6 +207,7 @@ function Message({
             </b>
             {m.botName && <strong>@{m.botName}</strong>}
             <time dateTime={m.created}>{messageTime(m.created)}</time>
+            {!m.delivery && <CopyMessageLink row={{id: m.id, seq: m.seq}} />}
             {m.delivery && (
               <span role="status">
                 {

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { msg } from "./i18n.ts";
 
-type Format = "code" | "markdown" | "sheet";
+type Format = "link" | "code" | "markdown" | "sheet";
 
 // Keep feedback with the selected block. An earlier clipboard request can
 // finish after a newer click on the same block.

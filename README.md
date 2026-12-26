@@ -345,6 +345,8 @@ Main chat stays at the top. Use the pin beside a Bot or group to keep it below M
 
 A blue dot marks a new reply in a Bot or group. Select **Unread only** to narrow the list. Open a marked chat to jump to its earliest unread reply, even in an older thread. Only replies shown on screen in a visible tab are marked read. Existing messages start as read on upgrade.
 
+Use the chain icon beside a message to **Copy message link**. Open it at the same local workspace address to jump back, even to an earlier page. A question and its reply have separate links. Links contain identifiers only. They do not publish messages or grant access.
+
 Use **Mark as unread** below a Bot or group reply to set it aside. The blue dot stays even after a reload or when another window shows the reply. Open the marked conversation from the sidebar to jump to that reply and clear its reminder once visible, or choose **Mark reply as read** underneath it.
 
 Enter just a name to create a general assistant with the Main Bot executor and a separate folder. Templates can select a different executor. Configure working folders and automatic routing explicitly.

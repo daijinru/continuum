@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Mail, MailOpen } from "lucide-react";
 import { Action, api } from "./lib.tsx";
 import { msg } from "./i18n.ts";
+import { parseMessageLink } from "./MessageLink.tsx";
 import { focusMessage } from "./HistoryViewport.tsx";
 import type { MessageHit } from "./MessageSearch.tsx";
 
@@ -92,16 +93,19 @@ export function ChatReply({
 // Mount the virtual list at the target, after paging back if needed. Mounting
 // at the end first could acknowledge replies the reader never actually saw.
 export function useReplyTarget(
-  rows: { seq: number }[],
+  rows: { id: string; seq: number; reply?: string | null }[],
   more: boolean,
   loadEarlier: () => void,
 ) {
+  const [link] = useState(() => parseMessageLink(location.hash));
   const [target, select] = useState(() => ({
-    seq: Number(location.hash.match(/\/reply-(\d+)(?:\/mark-\d+)?$/)?.[1]),
+    seq:
+      link?.seq ??
+      Number(location.hash.match(/\/reply-(\d+)(?:\/mark-\d+)?$/)?.[1]),
     revision: 0,
-    align: "end" as "start" | "end",
+    align: (link?.part === "question" ? "start" : "end") as "start" | "end",
   }));
-  const pending = useRef<number | null>(null);
+  const pending = useRef<number | null>(link?.seq ?? null);
   const paging = more && rows[0]?.seq > target.seq;
   useEffect(() => {
     if (paging) loadEarlier();
@@ -110,6 +114,12 @@ export function useReplyTarget(
     ? rows.findIndex((row) => row.seq === target.seq)
     : -1;
   return {
+    missing:
+      target.revision === 0 &&
+      location.hash.includes("/message/") &&
+      (!link ||
+        rows[index]?.id !== link.id ||
+        (link.part === "reply" && !rows[index].reply)),
     position: paging
       ? undefined
       : { index: index < 0 ? ("LAST" as const) : index, align: target.align },
@@ -123,10 +133,17 @@ export function useReplyTarget(
       }));
     },
     focus(el: HTMLDivElement | null, seq: number) {
-      if (el && pending.current === seq)
-        return focusMessage(el, () => {
-          pending.current = null;
-        });
+      if (!el || pending.current !== seq) return;
+      const part =
+        !target.revision && link
+          ? el.querySelector<HTMLElement>(
+              link.part === "question" ? ".bot-user" : ".bot-reply-head",
+            )
+          : null;
+      return focusMessage(part ?? el, () => {
+        if (part) part.scrollIntoView({ block: "nearest" });
+        pending.current = null;
+      });
     },
   };
 }
