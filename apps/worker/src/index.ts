@@ -1,4 +1,6 @@
 import { checkPrivateFolders, teamFolderBusy } from "../../api/src/bot-folders.ts";
+import { processStudy } from "../../api/src/bot-study.ts";
+import { deriveInsights } from "../../api/src/main-model.ts";
 import { processRoutines } from "../../api/src/routines.ts";
 import { advancePlans } from "../../api/src/bot-tasks.ts";
 import { post } from "../../api/src/main-messages.ts";
@@ -11,6 +13,8 @@ export class Worker {
   service: Service;
   timer?: ReturnType<typeof setInterval>;
   busy = false;
+  derive = deriveInsights;
+  studying?: Promise<void>;
   active?: Promise<void>;
   lastTick: string | null = null;
   error: string | null = null;
@@ -29,6 +33,7 @@ export class Worker {
   async stop() {
     clearInterval(this.timer);
     await this.active;
+    await this.studying;
   }
   async tick() {
     if (this.busy) return;
@@ -78,6 +83,11 @@ export class Worker {
       checkPrivateFolders(db);
       processRoutines(s,stamp);
       advancePlans(db);
+      // Slow model calls must not hold up normal dispatch or approval expiry.
+      if (!this.studying && db.one("SELECT 1 FROM study_inputs WHERE pending=1 LIMIT 1"))
+        this.studying = processStudy(db,this.derive)
+          .catch(()=>{this.error="归纳私聊失败";})
+          .finally(()=>{this.studying=undefined;});
       for (const msg of db.all(
         `SELECT m.* FROM user_messages m JOIN dispatchable_goals g ON g.id=m.goal_id WHERE m.status IN('queued','dispatching') AND NOT EXISTS (
             SELECT 1 FROM team_dispatch t WHERE t.goal_id=g.id AND t.dispatch_key<>m.id

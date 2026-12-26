@@ -10,6 +10,7 @@ import {blockedSource,recentEvents} from "./bot-connectors.ts";
 import { checksAllowed, goalAccess, goalBot,skillInstructions } from "./bot-capabilities.ts";
 import { settleRoutines } from "./routines.ts";
 import { revokedParticipation } from "./participation.ts";
+import { queueStudy } from "./bot-study.ts";
 import { learnPreference } from "./bot-learning.ts";
 import { executionBrief } from "./task-briefs.ts";
 import { botInstruction } from "./bots.ts";
@@ -740,6 +741,7 @@ export class Service {
       projectStory(db, r, event, e);
       if (e.type === "agent.message" && e.data?.delivery === "async") deliverUpdate(db, r, event);
       if (!r.finished && target && this.run(id).finished) {
+        if (target==="succeeded") queueStudy(db,r.goal_id,r.key);
         db.run("DELETE FROM run_withdrawals WHERE run_id=?", id);
         db.run("DELETE FROM codex_turn_dispatch WHERE run_id=?", id);
         this.withdrawing.delete(id);

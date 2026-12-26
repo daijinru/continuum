@@ -242,6 +242,7 @@ export const outputs: Record<string, ZodTypeAny> = {
   "POST /bots/:id/messages/steer": id,
   "POST /bots/:id/messages/queue": id,
   "POST /bots/:id/learning": id,
+  "POST /bots/:id/study": id,
   "GET /connectors": connectorView,
   "POST /connectors/gitlab/setup": z.object({ base: str, redirect: str }),
   "POST /connectors/gitlab/instances": id,

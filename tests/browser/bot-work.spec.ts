@@ -1,6 +1,61 @@
 import { expect } from "@playwright/test";
 import { test } from "./chat-fixture.ts";
 
+test("project knowledge shows its source and can be corrected and forgotten", async ({
+  chats,
+  page,
+}, info) => {
+  const { server, url, editor } = chats;
+  server.s.adapters.codex.start = async (c) => {
+    c.reference("test", c.id);
+    c.emit({ key: "start", type: "run.started", title: "test" });
+    c.emit({ key: "reply", type: "agent.message", title: "已核对本周统计。" });
+    c.emit({ key: "done", type: "run.completed", title: "done" });
+  };
+  server.worker.derive = async () => [
+    {
+      kind: "project",
+      topic: "周报口径",
+      summary: "按自然周统计周报",
+      evidence: "周报按自然周统计",
+      previous: "",
+    },
+  ];
+  await page.goto(url + "/#bots/" + editor);
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const open = async () => {
+    await button("会话详情").click();
+    await button("Bot 设置").click();
+    await page.locator(".bot-study summary").click();
+  };
+  await open();
+  await button("开启项目归纳").click();
+  await expect(button("暂停归纳和使用")).toBeVisible();
+  await button("关闭").click();
+  const draft = page.getByRole("textbox", { name: "发消息给 编辑" });
+  await draft.fill("这份周报按自然周统计，核对一下数字");
+  await draft.press("Enter");
+  await expect(page.getByText(/已排队 · 将按顺序/)).toBeVisible();
+  await server.worker.tick();
+  await server.worker.tick();
+  await server.worker.studying;
+  await open();
+  const note = page.getByLabel("周报口径");
+  await expect(note).toHaveValue("按自然周统计周报");
+  await expect(page.getByRole("link", { name: "来源 1" })).toHaveAttribute(
+    "href",
+    /message\/1\/.+\/question$/,
+  );
+  await button("保存纠正").scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath("project-study.png") });
+  await note.fill("按工作周统计周报");
+  await button("保存纠正").click();
+  await expect(page.locator(".bot-study")).toContainText("已手动纠正");
+  await button("忘记这条").click();
+  await expect(note).toHaveCount(0);
+});
+
 test("private learning shows a source and allows correction, pausing and forgetting", async ({
   chats,
   page,
@@ -18,7 +73,7 @@ test("private learning shows a source and allows correction, pausing and forgett
   const open = async () => {
     await button("会话详情").click();
     await button("Bot 设置").click();
-    await page.locator(".bot-learning summary").click();
+    await page.locator("summary").filter({ hasText: "自动记忆私聊偏好" }).click();
   };
   await open();
   await button("开启自动记忆").click();

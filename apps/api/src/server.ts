@@ -61,6 +61,7 @@ import { readBrief, saveBrief } from "./task-briefs.ts";
 import { groups,groupDetail,saveGroup,newThread,groupPage,sendGroup } from "./bot-groups.ts";
 import { listTools, saveTool, removeTool } from "./tool-library.ts";
 import { sharedSkills, writeSkill, deleteSkill } from "./shared-skills.ts";
+import { changeStudy } from "./bot-study.ts";
 import { changeLearning } from "./bot-learning.ts";
 import { listBots, saveBot, botDetail, botSchedules, messageBot, withdrawMessage } from "./bots.ts";
 import { markRepliesRead, markReplyUnread, withUnread } from "./unread-replies.ts";
@@ -207,6 +208,7 @@ export async function createServer(
   post("/bots/:id/reviews", ({id,body}) => requestReview(s,id,body));
   post("/bots/:id/reviews/stop", ({id,body}) => stopReview(db,id,body));
   post("/bots/:id/reviews/answer", ({id,body}) => answerReview(db,id,body));
+  post("/bots/:id/study", ({id,body}) => changeStudy(db,id,body));
   post("/bots/:id/learning", ({id,body}) => changeLearning(db,id,body));
   post("/bots/:id/messages/steer", ({id,body}) => steerBot(s,id,body));
   post("/bots/:id/messages/queue", ({id,body}) => queueRejected(db,id,body));
@@ -922,6 +924,8 @@ export async function createServer(
     return null;
   });
   db.db.exec(`CREATE TEMP TRIGGER unread_added AFTER INSERT ON unread_replies
+    BEGIN SELECT wake_unread(); END;
+    CREATE TEMP TRIGGER study_changed AFTER UPDATE OF version,failed ON bot_study
     BEGIN SELECT wake_unread(); END;
     CREATE TEMP TRIGGER unread_removed AFTER DELETE ON unread_replies
     BEGIN SELECT wake_unread(); END`);

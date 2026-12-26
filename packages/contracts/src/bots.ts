@@ -149,6 +149,14 @@ export const botLearning = z.object({
 });
 export const botDetail = botSummary.extend({
   learning: botLearning.optional(),
+  study: z.object({
+    enabled:z.boolean(),version:z.string().uuid().nullable(),failed:z.boolean(),shared:z.boolean(),
+    items:z.array(z.object({
+      id:z.string().uuid(),topic:z.string(),summary:z.string(),kind:z.enum(["project","habit"]),
+      learned:z.string(),edited:z.boolean(),
+      sources:z.array(z.object({message:z.string().uuid(),thread:z.string().uuid(),seq:z.number().int()})),
+    })),
+  }).optional(),
   ...capabilities.shape,
   conversation: botConversation,
   activeTurn: z.string().uuid().nullish(),

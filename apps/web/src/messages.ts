@@ -1,5 +1,17 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "Project knowledge and habits": "项目知识与工作习惯",
+  "Applies to all private chats with this Bot. Main Bot uses model quota to summarize up to six new user messages at a time. Habits require two messages.": "为此 Bot 的所有私聊开启。主 Bot 会消耗模型额度，每次最多归纳六条新用户消息。工作习惯须有两条消息佐证。",
+  "Shared across this Bot’s private topics for its one project.": "这个 Bot 只绑定一个项目，知识在其私聊话题间共享。",
+  "Separate by topic unless the Bot has exactly one working folder.": "未绑定或绑定多个工作目录时，知识只用于各自话题。",
+  "Changing folders or permissions clears these notes.": "更换工作目录或权限会清空这些记录。",
+  "Pause project learning and use": "暂停归纳和使用",
+  "Enable project learning": "开启项目归纳",
+  "Could not verify the last summary. No new note saved.": "上次归纳未能核实，没有添加新知识。",
+  "New knowledge appears after a successful conversation.": "完成新对话后，归纳结果会显示在这里。",
+  "Project fact": "项目知识",
+  "Work habit": "工作习惯",
+  "Source {0}": "来源 {0}",
   "Volunteer based on role and group context": "根据职责和群聊上下文主动参与",
   "Main Bot can assess the current message, two recent turns and the shared task record. Uses model quota. Only one volunteer can start a read-only task.": "主 Bot 会参考本条消息、最近两轮和群聊任务记录，判断会消耗模型额度。每次最多一名成员主动执行只读任务。",
   "Use @ to choose a member or let volunteers decide whether to help.": "可 @ 指定成员，也可让已开启主动参与的成员按需帮忙。",
