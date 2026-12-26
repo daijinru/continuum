@@ -94,7 +94,9 @@ SQLite 由本机 API 单实例持有写连接。改执行链路时，核对同�
 
 ## 在隔离数据上验证
 
-[开发协作实测](../tests/code-team-live.mjs)用两个临时项目调用真实模型，消耗两个账号的额度。执行 `node tests/code-team-live.mjs --user-settings` 使用已配置的 Claude 连接，省略选项则沿用终端设置。可追加 `codex` 或 `claude` 只测试指定的开发方。每组修复一个临界值错误，复核已有测试。程序逐字节核对源码及测试，只在另一目录中执行已知样例，并分别检查代码结果和团队验收状态。Codex 负责开发时，预设测试必须通过。Claude Code 负责开发时，目前系统不会生成预设测试记录，因此程序要求团队明确提示缺证或受阻。
+[开发协作实测](../tests/code-team-live.mjs)用两个临时项目调用真实模型，消耗两个账号的额度。执行 `node tests/code-team-live.mjs --user-settings` 使用已配置的 Claude 连接，省略选项则沿用终端设置。可追加 `codex` 或 `claude` 只测试指定的开发方。每组修复一个临界值错误，复核已有测试。程序逐字节核对源码及测试，只在另一目录中执行已知样例，并分别检查代码结果和团队验收状态。两个方向均需记录修改前的失败、修改后的预设测试通过、独立验收通过。合成附件带有修改前的完整原文，便于无法使用 Git 的成员比对。
+
+[Claude Code 开发验收](../apps/api/src/claude-check.ts)只接入可写目录的预设沙箱测试。[独立执行器](../apps/api/src/standalone-check.ts)仅使用 Codex 命令通道。启动前检查授权、目录快照和当前权限。等待用户答复时不跑交卷检查，结束检查后才交接，中断要覆盖开工和交卷两个阶段。见[离线测试](../tests/claude.test.ts)。
 
 [双执行器实测](../tests/dual-provider-live.mjs)需要手动运行。登录 Codex 和 Claude Code 后执行 `node tests/dual-provider-live.mjs --user-settings`。它会向模型提交合成资料，消耗两个账号的额度。省略选项时沿用终端的 Claude 连接。可在命令末尾加 `inventory` 或 `expenses` 单独验证一个方向。库存案例明确点名两位成员，报销案例由主 Bot 组队。测试检查共用目录、复核成员只读权限、模型标识、用量、下载文件的实际内容和独立计算结果。写入者只把交接码写进文件，复核者必须读出。模型标识来自本机配置的服务，无法独立证明远端模型身份。
 

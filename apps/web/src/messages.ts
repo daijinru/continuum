@@ -329,6 +329,8 @@ export const chinese = {
   "Allow Glob and Grep. Read stays available for known files.": "允许使用 Glob 和 Grep。关闭搜索后仍可读取已知文件。",
   "Batch file reading": "批量读取",
   "Expose continuum_read for targeted reads across files.": "提供 continuum_read，按需读取多个文件的片段。",
+  "Preset sandbox tests": "预设沙箱测试",
+  "Run only a saved project test in the local Codex sandbox before development and after hand-in. No desktop tests or shell tools.": "仅在开发前和交卷后用本机 Codex 沙箱运行已保存的项目测试。不开放桌面测试或终端工具。",
   "Managed checks": "托管检查",
   "Allow continuum_check and preset acceptance checks when the workspace permits writes.": "在授权可写时，允许 continuum_check 和预设验收检查。",
   "Authorized desktop tests": "已授权的桌面测试",

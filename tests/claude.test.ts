@@ -2,6 +2,7 @@ import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import {
   mkdirSync,
+  readFileSync,
   existsSync,
   mkdtempSync,
   rmSync,
@@ -12,7 +13,7 @@ import { tmpdir } from "node:os";
 import { setTimeout as wait } from "node:timers/promises";
 import { createServer } from "../apps/api/src/server.ts";
 import { uid } from "../apps/api/src/db.ts";
-import { chooseRepos } from "../apps/api/src/main-model.ts";
+import { chooseRepos, type TeamStep } from "../apps/api/src/main-model.ts";
 import { execMeter, workspaceUsage } from "../apps/api/src/usage.ts";
 
 async function fixture(t: TestContext) {
@@ -720,6 +721,170 @@ for (const [prompt, question] of [
     assert.equal(row.question, question);
     assert.equal(row.kind, question ? "question" : "result");
   });
+
+for (const mode of [
+  "passed",
+  "failed",
+  "cancel",
+  "cancel baseline",
+  "disabled",
+  "desktop",
+  "build",
+  "revoke",
+]) {
+  test(
+    "Claude developer runs only the pinned project test / " + mode,
+    async (t) => {
+      const { send, conversation, worker, db, home, s } = await fixture(t);
+      const path = join(home, "team");
+      mkdirSync(path);
+      const team: TeamStep[] = [];
+      const argv =
+        mode === "build" ? ["pnpm", "build"] : ["node", "--test", "unit.mjs"];
+      for (const [name, provider] of [
+        ["archive-probe", "claude"],
+        ["Audit", "codex"],
+      ]) {
+        const readOnly = provider === "codex";
+        const bot = await send(
+          {
+            name,
+            role: name,
+            provider,
+            automatic: true,
+            folders: [{ path, writable: !readOnly }],
+            access: { readOnly, checks: mode !== "disabled" },
+          },
+          "/bots",
+        );
+        assert.equal(bot.statusCode, 200);
+        team.push({
+          botId: bot.json().data as string,
+          task: name,
+          parallel: false,
+          development: !readOnly,
+          readOnly,
+        });
+      }
+      const workspace = db.workspace(path).id;
+      const route = "/workspaces/" + workspace + "/check";
+      const grant = await send(
+        { argv, once: true, desktop: mode === "desktop" },
+        route,
+      );
+      assert.equal(grant.statusCode, 200);
+      const requiredId = grant.json().data.id;
+      conversation.route = async () => [
+        {
+          type: "work",
+          text: "团队任务",
+          team,
+          target: "",
+          cadence: "once",
+          at: "",
+          notify: "always",
+        },
+      ];
+      await conversation.send({ key: uid(), text: "请开发并独立验收" });
+      if (["disabled", "desktop", "build"].includes(mode)) {
+        await worker.tick();
+        assert.equal(db.must("SELECT status FROM agent_runs").status, "failed");
+        assert.equal(
+          db.all("SELECT * FROM model_calls WHERE total>0").length,
+          0,
+        );
+        return;
+      }
+      const probe = join(home, "checks");
+      writeFileSync(
+        join(home, "..", "codex"),
+        `#!${process.execPath}
+const fs=require("node:fs"),assert=require("node:assert/strict");
+const probe=${JSON.stringify(probe)},mode=${JSON.stringify(mode)};
+require("node:readline").createInterface({input:process.stdin}).on("line",line=>{
+  const {id,method,params}=JSON.parse(line);
+  const reply=result=>console.log(JSON.stringify({id,result}));
+  if(method==="initialize")return reply({});
+  if(method==="initialized")return;
+  if(method==="command/exec/terminate")return reply({});
+  assert.equal(method,"command/exec");
+  assert.deepEqual(params.command,${JSON.stringify(argv)});
+  const {sandboxPolicy:s,cwd}=params;
+  assert.equal(s.type,"workspaceWrite");
+  assert.equal(s.networkAccess,false);
+  assert.deepEqual(s.writableRoots,[cwd,params.env.TMPDIR]);
+  const baseline=!fs.existsSync("note.md");
+  fs.appendFileSync(probe,baseline?"B":"F");
+  if(mode==="cancel baseline"&&baseline || mode==="cancel"&&!baseline)return;
+  reply({exitCode:baseline||mode==="failed"?1:0});
+});
+`,
+        { mode: 0o700 },
+      );
+      let review = "";
+      s.adapters.codex.start = async (c) => {
+        review = c.instruction;
+        c.reference(uid(), c.id);
+        c.emit({ key: "start", type: "run.started", title: "start" });
+        c.emit({
+          key: "reply",
+          type: "agent.message",
+          title: "验收结论：通过",
+        });
+        c.emit({ key: "end", type: "run.completed", title: "done" });
+      };
+      const record = () =>
+        existsSync(probe) ? readFileSync(probe, "utf8") : "";
+      const tick = worker.tick();
+      const first = () =>
+        db.must("SELECT * FROM agent_runs ORDER BY rowid LIMIT 1");
+      if (mode.startsWith("cancel")) {
+        const expected = mode === "cancel" ? "BF" : "B";
+        await until(() => record() === expected);
+        await s.adapters.claude.interrupt(first().id);
+        await tick;
+        await until(() => first().finished);
+        assert.equal(first().status, "interrupted");
+        assert.equal(record(), expected);
+        assert.equal(review, "");
+        assert.equal(existsSync(join(path, "note.md")), mode === "cancel");
+        return;
+      }
+      await tick;
+      if (mode === "revoke")
+        assert.equal(
+          (await send({ revoke: requiredId }, route)).statusCode,
+          200,
+        );
+      await until(() => first().finished);
+      assert.equal(record(), mode === "revoke" ? "B" : "BF");
+      const events = db.all(
+        "SELECT seq,type,payload FROM raw_events WHERE run_id=? ORDER BY seq",
+        first().id,
+      );
+      const before = events.find((e) => JSON.parse(e.payload).baselineCheck);
+      const change = events.find((e) => e.type === "file.changed");
+      const after = events.find(
+        (e) => JSON.parse(e.payload).requiredId === requiredId,
+      );
+      assert.ok(
+        before &&
+          change &&
+          after &&
+          before.seq < change.seq &&
+          change.seq < after.seq,
+      );
+      assert.equal(JSON.parse(after.payload).passed, mode === "passed");
+      await worker.tick();
+      await worker.tick();
+      assert.match(review, /requiredCheck/);
+      const state = db.must("SELECT state FROM team_verifications").state;
+      assert.equal(state, mode === "revoke" ? "blocked" : mode);
+      assert.equal(record(), mode === "revoke" ? "B" : "BF");
+    },
+  );
+}
+
 
 test("Claude gets no file tools on a dedicated team synthesis step", async t => {
   const { send, conversation, worker, db, home } = await fixture(t);

@@ -4,6 +4,7 @@ import { documentInstruction } from "./assignment-documents.ts";
 import { checkEvidence, checkProgress } from "./team-verification.ts";
 import { recoveryBudget } from "./team-recovery.ts";
 import { followupBudget } from "./team-budget.ts";
+import { prepareClaudeTest } from "./claude-check.ts";
 import { requiredTest } from "./project-checks.ts";
 import { mainBot } from "./main-bot.ts";
 import { botFolders, checkDestination, runFolders } from "./bot-folders.ts";
@@ -542,6 +543,12 @@ export class Service {
         if (review) {
           context.teamStep = "report";
           context.tools = {batchRead:false,checks:false,claudeFiles:false,claudeSearch:false};
+        } else if (run.provider==="claude" && context.projectDevelopment) {
+          const blocked=prepareClaudeTest(db, context, goal.id, stepKey, !!answer, ()=>this.closed);
+          if(blocked){
+            db.run("INSERT INTO bot_blocks VALUES(?)",run.id);
+            return {run,context,blocked};
+          }
         } else if(run.provider==="codex"){
           context.extensions=grantedTools(db,goal.id,()=>!this.closed);
           const test=requiredTest(db,stepKey,db.runWorkspace(run.id));

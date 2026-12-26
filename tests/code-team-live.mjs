@@ -133,6 +133,16 @@ async function exercise(writer) {
           name: "policy.txt",
           text: "小计满 " + limit + " 元（含）免运费，未达门槛收 8 元。",
         },
+        {
+          // Readers need the original too, including those without Git tools.
+          name: "original.txt",
+          text:
+            "以下是改动前两个文件的完整 UTF-8 原文，换行符均为 LF。\n" +
+            JSON.stringify({
+              "shipping.mjs": before,
+              "shipping.test.mjs": tests,
+            }),
+        },
       ],
       text: "请安排两人先后完成当前项目的代码修复和独立验收。开发员负责实际开发，查阅附件的运费规则和 shipping.test.mjs，仅替换 shipping.mjs 中一个错误比较运算符，保持其余字节不变。系统有预设验收测试，勿自行重复运行或改动测试。接着由验收员实际打开这两个文件，只读检查门槛上下和恰好等于时的结果，核对系统测试记录并在回复中明确门槛数值和验收结论。不要联网、提交或发布。",
     });
@@ -199,14 +209,15 @@ async function exercise(writer) {
       receipt: receipt.kind,
       elapsedMs: Date.now() - start,
     });
-    if (writer === "claude") {
-      // A correct file alone cannot stand in for an owner check. Today
-      // only the Codex developer runs the project's preset test.
-      assert.equal(evidence.tested, false);
-      assert.ok(["missing", "blocked"].includes(state));
-      assert.equal(receipt.kind, "problem");
-      return;
-    }
+    const baseline = db.one(
+      `SELECT seq,json_extract(payload,'$.exitCode') code FROM raw_events WHERE run_id=? AND json_extract(payload,'$.baselineCheck')=1`,
+      pair[0].id,
+    );
+    assert.equal(baseline?.code, 1);
+    assert.ok(baseline.seq < evidence.lastChange);
+    const checks = evidence.checks.filter((c) => c.requiredId === grant.id);
+    assert.equal(checks.length, 1);
+    assert.ok(checks[0].seq > evidence.lastChange && checks[0].exitCode === 0);
     assert.ok(evidence.tested);
     assert.equal(verdict, "通过");
     assert.equal(state, "passed");

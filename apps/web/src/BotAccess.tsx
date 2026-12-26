@@ -91,6 +91,12 @@ export function BotAccessSettings({
               "Allow Glob and Grep. Read stays available for known files.",
               !value.claudeFiles,
             )}
+            {toggle(
+              "checks",
+              "Preset sandbox tests",
+              "Run only a saved project test in the local Codex sandbox before development and after hand-in. No desktop tests or shell tools.",
+              value.readOnly || !value.claudeFiles,
+            )}
           </>
         ) : (
           <>

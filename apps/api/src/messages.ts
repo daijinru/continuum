@@ -56,6 +56,7 @@ export const chinese = {
   "Choose a connected repository.": "请选择已连接的仓库。",
   "This Bot does not accept this source. Check its connector settings.": "这位 Bot 未获准接收该来源，请检查它的连接器设置。",
   "This Bot is read-only. Choose a developer with write access.": "这位 Bot 设为只读，请选择有写入权限的开发成员。",
+  "Claude Code development requires a sandbox test. Choose a test command or a Codex developer.": "Claude Code 开发成员只能使用沙箱预设测试，请选择测试命令或改用 Codex 开发成员。",
   "Bot permissions prevent the required check. Review Tools and permissions.": "Bot 权限不允许执行必需的验收，请检查「工具与权限」。",
   "The group changed. Refresh before sending again.": "群聊已更新，请刷新后重新发送。",
   "Choose a current group member. Only opted-in members can be assigned automatically.": "请用 @ 指定群成员。只有开启自动接单的成员可由主 Bot 分派。",
