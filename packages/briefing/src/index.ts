@@ -145,7 +145,8 @@ export function reports(
 ) {
   return db.all(
     `SELECT m.id,g.id goal_id,g.title goal,r.id run_id,r.provider,
-      g.title title,m.title summary,w.name workspace,'insight' category,'reported' verification,
+      g.title title,coalesce((SELECT msg.body FROM main_messages msg JOIN delivery_checks d USING(origin)
+        WHERE d.run_id=r.id AND msg.kind='problem'),m.title) summary,w.name workspace,'insight' category,'reported' verification,
       e.received updated,e.seq last_seq
     FROM raw_events e JOIN agent_runs r ON r.id=e.run_id JOIN goals g ON g.id=r.goal_id JOIN run_workspaces rw ON rw.run_id=r.id JOIN workspaces w ON w.id=rw.workspace_id
     JOIN raw_events m ON m.seq=(SELECT max(x.seq) FROM raw_events x

@@ -1,3 +1,4 @@
+import { checkDelivery } from "./delivery-checks.ts";
 import { documentsInput, packet, storeDocuments } from "./assignment-documents.ts";
 import { recoveryView } from "./check-retries.ts";
 import { basename } from "node:path";
@@ -160,6 +161,7 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
         WHEN selected.id IS NOT NULL THEN json_object('type','goal','id',selected.id,'text',selected.title)
       END quote,
       substr(p.origin,7) nextApproval, json_extract(q.intent,'$.project') project, coalesce(q.resolved_by,h.resolved_by,mr.receipt,ia.answer_id) resolvedBy,
+      (SELECT receipt FROM delivery_checks WHERE origin=m.origin) fileChecks,
       (SELECT json_group_array(json_extract(j.value,'$.name')) FROM assignment_documents d, json_each(d.payload) j WHERE d.message_id=m.id) documents,
       (SELECT json_group_array(id ORDER BY position) FROM conversation_images WHERE message_id=m.id) images,
       (SELECT json_group_array(json_object('id',u.id,'subject',u.subject,'cue',u.cue,'projectName',u.project_name,'workspaceId',u.workspace_id,'goal',g.title) ORDER BY u.id)
@@ -194,7 +196,8 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
     .map(m => {
       const quote = m.quote && JSON.parse(m.quote);
       if (quote?.type === "message") quote.text = readableMessage(quote.role, quote.kind, quote.text);
-      const { teamRoot, ...row } = m;
+      const { teamRoot, fileChecks, ...row } = m;
+      if (fileChecks) row.fileChecks = JSON.parse(fileChecks);
       const tasks = teamRoot ? botTasks(db,teamRoot) : [];
       const team = teamRoot ? tasks.map(t => ({
         name: t.name, stage: t.stage, description: t.description, run: t.run,
@@ -254,22 +257,25 @@ export function reportRun(db: Store, r: Row, type: string, title: string) {
       r.id,
     );
     const question = type === "succeeded" && last?.question;
+    const check = type === "succeeded" && !question ? checkDelivery(db, "run:" + r.id) : undefined;
     // Reconciliation may replay an async message that never reached main chat.
-    if (type === "succeeded" && last?.delivery === "async" &&
-        db.one("SELECT 1 FROM main_messages WHERE id=?", last.id)) {
+    const sentUpdate = type === "succeeded" && last?.delivery === "async" &&
+        db.one("SELECT 1 FROM main_messages WHERE id=?", last.id);
+    if (!check && sentUpdate) {
       if (question)
         db.run("INSERT OR IGNORE INTO followup_questions(message_id,run_id,question) VALUES(?,?,?)", last.id, r.id, question);
       return;
     }
     const body = type === "succeeded"
-      ? last?.title || say("The run ended without a readable reply.")
+      ? sentUpdate ? say("File delivery checked against the original request.") : last?.title || say("The run ended without a readable reply.")
       : type === "interrupted" && r.thread_id
         ? say("Run interrupted: {0}. Reply “continue task” to resume the original thread.", title)
         : say("Run {0}: {1}", type === "interrupted" ? say("interrupted") : say("incomplete"), title);
     const id = post(
       db,
       "assistant",
-      question ? "question" : type === "succeeded" && last ? "result" : "problem",
+      question ? "question" : type === "succeeded" && last && !check?.missing ? "result" : "problem",
+      check?.missing ? say("File delivery is incomplete. Check the output paths before accepting the reply.") + "\n\n" + body :
       question && !body.includes(question) ? body + "\n\n" + question : body,
       [r.goal_id],
       "run:" + r.id,

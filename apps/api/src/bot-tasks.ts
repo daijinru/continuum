@@ -1,4 +1,5 @@
 import { evidenceGuide, evidenceRequest, reserveEvidence } from "./team-evidence.ts";
+import { checkDelivery } from "./delivery-checks.ts";
 import { productGuide, productHandoff } from "./work-products.ts";
 import { fitReports, handoffGuide, memberResult } from "./team-handoff.ts";
 import { finishRetryReviews, retryHandoff } from "./check-retries.ts";
@@ -657,10 +658,13 @@ function advance(db: Store, root: string): void {
       sections[last]=sections[last].replace("\n\n","\n\n"+verdict.reason+"\n\n");
     } else sections.unshift(verdict.reason);
   }
+  const fileCheck = !failed && checkDelivery(db, "plan:" + root);
+  if (fileCheck && fileCheck.missing)
+    sections.unshift(say("File delivery is incomplete. Check the output paths before accepting the reply."));
   const message = deliver(
     db,
     root,
-    question ? "question" : failed || unresolved || (verdict && verdict.state!=="passed") ? "problem" : "result",
+    question ? "question" : failed || (fileCheck && fileCheck.missing) || unresolved || (verdict && verdict.state!=="passed") ? "problem" : "result",
     sections.join("\n\n"),
   );
   if (question && message)

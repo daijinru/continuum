@@ -162,6 +162,12 @@ const projectMemoryDetail = z.object({
   sources: memorySources,
 });
 export type ProjectMemoryDetail = z.infer<typeof projectMemoryDetail>;
+const deliveryFile = z.object({
+  path: str,
+  state: z.enum(["updated", "unchanged", "empty", "unavailable", "invalid", "limit"]),
+  bytes: z.number().nonnegative().optional(),
+});
+export type DeliveryCheck = z.infer<typeof deliveryFile>;
 const conversationRows = z.array(
   row({
     id,
@@ -173,6 +179,7 @@ const conversationRows = z.array(
     refs: z.array(row({ id, title: str })),
     images: z.array(id),
     documents: z.array(str).optional(),
+    fileChecks: z.array(deliveryFile).optional(),
     projectMemories: z.array(projectMemoryUse),
     quote: replyQuote.nullable(),
     approvalGoal: id.nullable(),

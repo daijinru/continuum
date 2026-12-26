@@ -1,4 +1,6 @@
 export const chinese = {
+  "File delivery checked against the original request.": "已按原要求核查交付文件。",
+  "File delivery is incomplete. Check the output paths before accepting the reply.": "文件尚未交齐，请核对输出路径后再验收以下答复。",
   "Resolve the pending plan before adding documents.": "请先处理待确认的方案，再补充文件。",
   "Choose an active main chat assignment for the documents.": "请选择主对话中仍可继续的委托来补充文件。",
   "Attachments need a task description. Use a new message for a different project.": "请写明附件要完成的任务。要更换项目，请另外发送。",

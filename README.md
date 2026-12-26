@@ -117,6 +117,12 @@ In main chat choose **Attach files**. Add up to four UTF-8 CSV, TSV, Markdown, T
 
 The draft and outgoing queue keep the text locally. Submitted text is masked for recognized secrets, saved with the task and passed to the chosen executor, which may use a remote model. Only attach material you can share. The chat shows file names. The original files are left in place. Convert binary spreadsheets to UTF-8 CSV first.
 
+### Check requested files
+
+Give each requested output its own line, for example “Deliverable: reports/sales.csv”. You can also end a request with “Save as reports/sales.csv”. Quote names containing spaces. Use project-relative paths and select a shared project for team work. Up to eight paths are compared with the baseline taken before execution. The receipt above the reply distinguishes new or modified nonempty files from empty, unchanged or unavailable outputs. Links, executable files, hidden paths and paths outside the project do not qualify.
+
+File identity, modification time and size are evidence of a change. Review content, formulas and conclusions separately. The receipt records the delivery-time check. Opening a supported output rechecks project access and availability.
+
 ### How assignments start
 
 [![Task flow from main chat. Immediate work goes into the Codex work queue. When a schedule is due, ordinary work joins the same queue, reminders go straight to chat, and watches check GitHub Trending.](docs/diagrams/task-triggers.svg)](docs/diagrams/task-triggers.svg)
