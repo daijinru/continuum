@@ -1,6 +1,30 @@
 import { expect } from "@playwright/test";
 import { test } from "./chat-fixture.ts";
 
+test("group participation explains a quiet turn and a matched turn", async ({
+  chats,
+  page,
+}) => {
+  const { url, editor, group } = chats;
+  await page.goto(url + "/#bots/" + editor);
+  await page.getByRole("button", { name: "编辑 Bot" }).click();
+  await page.getByText("高级设置", { exact: true }).click();
+  await page.getByLabel("按关键词主动参与群聊").fill("周报, 会议记录");
+  await page.getByRole("checkbox", { name: /允许在同一群话题/ }).check();
+  await page.getByRole("dialog").getByRole("button", { name: /保存/ }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.goto(url + "/#groups/" + group);
+  const draft = page.getByRole("textbox", { name: "发消息到群聊" });
+  await draft.fill("你好");
+  await draft.press("Enter");
+  await expect(page.getByText("没有成员匹配 · 未启动")).toBeVisible();
+  await draft.fill("整理周报");
+  await draft.press("Enter");
+  await expect(page.getByText("匹配群聊关键词")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("匹配群聊关键词")).toHaveCount(1);
+});
+
 test("a task record can be inspected and corrected in conversation details", async ({
   chats,
   page,

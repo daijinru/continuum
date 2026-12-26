@@ -243,6 +243,15 @@ function Panel({
   );
 }
 
+export function participationLabel(bot:Bot) {
+  const labels=[
+    bot.automatic && msg("Available for automatic assignment"),
+    bot.volunteers && msg("Group keywords"),
+    bot.follow && msg("Group follow-up"),
+  ].filter(Boolean);
+  return labels.join(" · ") || msg("Mention only");
+}
+
 function Controls({ bot, members, edit }: Props) {
   if (members)
     return (
@@ -259,9 +268,7 @@ function Controls({ bot, members, edit }: Props) {
             <div>
               <strong>{b.name}</strong>
               <small>
-                {b.automatic
-                  ? msg("Available for automatic assignment")
-                  : msg("Mention only")}
+                {participationLabel(b)}
               </small>
             </div>
             <ChevronRight size={15} />
@@ -294,9 +301,7 @@ function Controls({ bot, members, edit }: Props) {
       <p>{bot.role}</p>
       <small>
         {bot.provider === "claude" ? "Claude Code" : "Codex"} ·{" "}
-        {bot.automatic
-          ? msg("Available for automatic assignment")
-          : msg("Mention only")}
+        {participationLabel({...bot,volunteers:!!bot.topics?.length})}
       </small>
       <h3>{msg("Tools and permissions")}</h3>
       <p>{accessSummary(bot.provider,bot.access)}</p>

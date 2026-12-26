@@ -27,6 +27,7 @@ export const groupTurn = z.object({
   content: z.string(),
   created: z.string(),
   root: id.nullable(),
+  reason: z.enum(["mention","automatic","topic","follow","ambiguous","quiet","limit","busy"]).nullish(),
   reply: z.string().nullable(),
   manualUnread: z.boolean().optional(),
   unreadId: z.number().int().nullish(),

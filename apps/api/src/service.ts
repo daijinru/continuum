@@ -8,6 +8,7 @@ import { handoff, pendingPlan } from "./bot-tasks.ts";
 import { grantedTools } from "./tool-library.ts";
 import {blockedSource,recentEvents} from "./bot-connectors.ts";
 import { checksAllowed, goalAccess, goalBot,skillInstructions } from "./bot-capabilities.ts";
+import { revokedParticipation } from "./participation.ts";
 import { executionBrief } from "./task-briefs.ts";
 import { botInstruction } from "./bots.ts";
 import { checkBotLimit } from "./bot-budget.ts";
@@ -437,6 +438,10 @@ export class Service {
         );
         if (briefVersion) db.run("INSERT INTO run_briefs VALUES(?,?)",run.id,briefVersion);
         const context = this.context(run);
+        if (revokedParticipation(db,goal.id)) {
+          db.run("INSERT INTO bot_blocks VALUES(?)",run.id);
+          return {run,context,blocked:say("Group participation changed. Send the request again.")};
+        }
         if(blockedSource(db,goal.id)){
           db.run("INSERT INTO bot_blocks VALUES(?)",run.id);
           return {run,context,blocked:say("This Bot does not accept this source. Check its connector settings.")};

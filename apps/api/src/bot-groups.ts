@@ -5,6 +5,7 @@ import { now, uid, Problem, type Store } from "./db.ts";
 import { acceptTeam, queuePlan } from "./bot-tasks.ts";
 import { mentionedBot, routingBots } from "./bots.ts";
 import type { Interpret, Intent } from "./main-model.ts";
+import { voluntary } from "./participation.ts";
 import { briefText, groupHistory } from "./task-briefs.ts";
 import { execMeter } from "./usage.ts";
 import { say } from "./language.ts";
@@ -90,7 +91,7 @@ export function groupPage(db: Store, thread: string, query: unknown) {
   ).v;
   // Deliver receipts for earlier turns even if a newer request finished first.
   const rows = db.all(
-    `SELECT t.version,t.id,t.seq,t.created,t.content,t.root,coalesce(t.answer,r.body) reply,
+    `SELECT t.version,t.id,t.seq,t.created,t.content,t.root,(SELECT reason FROM group_decisions WHERE turn=t.id) reason,coalesce(t.answer,r.body) reply,
  pending.id unreadId,pending.manual manualUnread,
  coalesce(r.kind,CASE WHEN t.root IS NULL THEN 'result' WHEN g.state!='active' THEN g.state ELSE 'running' END) status
  FROM bot_group_turns t LEFT JOIN bot_group_receipts r ON r.origin='plan:'||t.root
@@ -177,7 +178,9 @@ export async function sendGroup(
   )?.seq;
   const history = groupHistory(db,thread,revision,brief?.boundary ?? 0);
   let plan: Intent | undefined;
-  if (!text.startsWith("@")) {
+  const mention = text.startsWith("@");
+  const choice = mention ? undefined : voluntary(db,thread,text,brief?.boundary ?? 0,!!bots.length);
+  if (!mention && !choice) {
     if (!bots.length) throw unavailable();
     const actions = await route(
       {
@@ -212,7 +215,14 @@ export async function sendGroup(
       current.bots.some((b) => b.id === id) && bots.some((b) => b.id === id);
     let root: string | null = null,
       answer: string | null = null;
-    if (plan && ["talk", "clarify"].includes(plan.type) && plan.text.trim())
+    if (choice) {
+      if (choice.bot) {
+        if (!current.ids.includes(choice.bot.id)) throw stale();
+        root = queuePlan(s,[{bot:choice.bot,request:text,stage:0,readOnly:true}]).goal;
+      } else if (choice.reason==="ambiguous") {
+        answer = say("Several members matched. Who should take this? Use @ to choose one.");
+      }
+    } else if (plan && ["talk", "clarify"].includes(plan.type) && plan.text.trim())
       answer = redact(plan.text);
     else if (
       plan &&
@@ -262,6 +272,8 @@ export async function sendGroup(
       root,
       answer,
     );
+    db.run("INSERT INTO group_decisions VALUES(?,?,?)",key,
+      choice?.reason ?? (mention ? "mention" : "automatic"),choice?.permission ?? null);
     db.run(
       "UPDATE bot_group_threads SET updated=?,title=CASE WHEN title='' THEN ? ELSE title END WHERE id=?",
       at,
