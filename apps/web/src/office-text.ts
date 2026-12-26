@@ -1,10 +1,11 @@
 import { ZipReader, Uint8ArrayReader, type FileEntry } from "@zip.js/zip.js";
+import { openSlides } from "./slide-text.ts";
 import { msg } from "./i18n.ts";
 import { maskSecrets } from "../../../packages/agent-core/src/index.ts";
 
 export type OfficeLines = {
   sheet?: string;
-  lines: { index: number; text: string }[];
+  lines: { index: number; text: string; hidden?: boolean }[];
 };
 const MiB = 1024 * 1024;
 const officeSize = 5 * MiB;
@@ -104,7 +105,7 @@ export async function openOffice(file: File) {
         throw Error();
       if (!e.directory) entries.set(e.filename, e);
     }
-    async function xml(path: string) {
+    async function xml(path: string, signal?: AbortSignal) {
       const entry = entries.get(path);
       if (!entry || entry.uncompressedSize > 4 * MiB) throw Error();
       const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -113,6 +114,7 @@ export async function openOffice(file: File) {
       await entry.getData(
         new WritableStream<Uint8Array>({
           write(chunk) {
+            signal?.throwIfAborted();
             read += chunk.byteLength;
             if (read > entry.uncompressedSize || read > 4 * MiB) throw Error();
             source += decoder.decode(chunk, { stream: true });
@@ -130,6 +132,7 @@ export async function openOffice(file: File) {
       if (elements(doc, "parsererror").length) throw Error();
       return doc;
     }
+    if (/\.pptx$/i.test(file.name)) return await openSlides(xml, close);
     if (/\.docx$/i.test(file.name)) {
       const document = paragraphs(await xml("word/document.xml"));
       return {

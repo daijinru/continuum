@@ -17,7 +17,7 @@ export const AddToDraft = React.createContext<
 export function maxSourceBytes(name: string) {
   return /\.pdf$/i.test(name)
     ? 10 * 1024 * 1024
-    : /\.(docx|xlsx)$/i.test(name)
+    : /\.(docx|xlsx|pptx)$/i.test(name)
       ? 5 * 1024 * 1024
       : documentBytes;
 }
@@ -28,7 +28,7 @@ export async function readDocuments(
   choose: (file: File, remaining: number) => Promise<string | undefined>,
 ) {
   const limit = msg("Choose up to four different files totaling 48 KB.");
-  const preview = /\.(docx|xlsx|pdf)$/i;
+  const preview = /\.(docx|xlsx|pptx|pdf)$/i;
   if (
     current.length + files.length > maxDocuments ||
     files.some((f) => !preview.test(f.name) && f.size > documentBytes)
@@ -38,7 +38,7 @@ export async function readDocuments(
   for (const file of files) {
     if (!supportedDocument(file.name))
       throw Error(
-        msg("Choose PDF, XLSX, DOCX, CSV, TSV, Markdown, JSON, TXT or logs."),
+        msg("Choose PDF, PPTX, XLSX, DOCX, CSV, TSV, Markdown, JSON, TXT or logs."),
       );
     if (next.some((d) => d.name === maskSecrets(file.name)))
       throw Error(msg("The draft already has a file named {0}.", file.name));
