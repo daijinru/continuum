@@ -164,6 +164,7 @@ const projectMemoryDetail = z.object({
 export type ProjectMemoryDetail = z.infer<typeof projectMemoryDetail>;
 const deliveryFile = z.object({
   path: str,
+  downloadable: z.boolean().optional(),
   state: z.enum(["updated", "unchanged", "empty", "unavailable", "invalid", "limit"]),
   bytes: z.number().nonnegative().optional(),
 });

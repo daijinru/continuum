@@ -122,6 +122,23 @@ for (const width of [1280, 375])
           await expect.poll(() => opened).toEqual(["合计 73"]);
           await page.screenshot({ path: info.outputPath("file-repair.png") });
         }
+        const copy = evidence
+          .last()
+          .getByRole("button", { name: "下载 汇总.md 的副本" });
+        const pending = page.waitForEvent("download");
+        await copy.click();
+        const saved = await pending;
+        expect(saved.suggestedFilename()).toBe("汇总.md");
+        expect(readFileSync(await saved.path(), "utf8")).toBe("合计 73");
+        await page.screenshot({
+          path: info.outputPath("download-" + width + ".png"),
+        });
+        const [target] = db.all(
+          "SELECT w.path FROM delivery_downloads d JOIN workspaces w ON w.id=d.workspace",
+        );
+        writeFileSync(join(target.path, "汇总.md"), "later change");
+        await copy.click();
+        await expect(page.getByText(/文件已变更或无法访问/)).toBeVisible();
         expect(
           await page.evaluate(() => document.documentElement.scrollWidth),
         ).toBeLessThanOrEqual(width);
