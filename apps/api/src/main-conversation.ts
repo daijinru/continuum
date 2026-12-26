@@ -81,6 +81,7 @@ export const sendInput = z
     key: z.string().uuid(),
     text: z.string().trim().max(4000),
     documents: documentsInput.optional(),
+    sharedTaskFolder: z.literal(true).optional(),
     documentTeam: z.array(z.string().uuid()).min(2).max(128).refine(ids=>new Set(ids).size===ids.length).optional(),
     images: z.array(z.string().uuid()).min(1).max(maxImages).optional(),
     replyTo: z.string().uuid().optional(),
@@ -89,6 +90,8 @@ export const sendInput = z
     teamProjectOnly: z.literal(true).optional(),
   })
   .strict().refine(input => !input.documents || (input.text && !input.teamProjectOnly))
+  .refine(input=>!input.sharedTaskFolder || (input.documents && !input.images && !input.focus && !input.replyTo &&
+    !input.workspaceId && (input.documentTeam || (input.text.startsWith("@") && /\n(?:\+|->|→)[ \t]+@/u.test(input.text)))))
   .refine(input=>!input.documentTeam || (input.documents && !input.images && !input.focus && !input.replyTo && !input.text.startsWith("@")))
   .refine(input => !input.teamProjectOnly ||
     (input.workspaceId && !input.replyTo && !input.focus && !input.images?.length && !input.text.startsWith("@")))
@@ -780,8 +783,10 @@ export class MainConversation {
     const { db } = this.s;
     // The caption alone selects the executor. Never parse attachment contents
     // as routing instructions, schedule changes or approvals.
-    const planned=b.documentTeam && await planDocuments(db,this.route,text,b.documentTeam,project?.id);
+    const planned=b.documentTeam && await planDocuments(db,this.route,text,b.documentTeam,project?.id,b.sharedTaskFolder);
     const steps = botPlan(db, text);
+    if (b.sharedTaskFolder && !steps && !planned)
+      throw new Problem(say("A shared task folder requires a team without configured folders."), 409);
     const named = !steps && mentionedBot(db, text);
     if (named && named.daily) throw new Problem(say("Attach documents to an immediate task."));
     if (steps && b.images) throw new Problem(say("Send images to one Bot at a time."));
@@ -789,12 +794,13 @@ export class MainConversation {
       const user = post(db, "user", "message", text, [], "in:" + b.key, null, b.key);
       if (project) db.run("UPDATE main_messages SET project_id=? WHERE id=?", project.id, user);
       if (b.images) attachImages(db, user, b.images);
-      const created = planned ? acceptTeam(this.s,planned(),text,text.split("\n")[0].slice(0,80),project?.id)
-        : steps ? queuePlan(this.s, steps, project?.id) : this.accept({
+      const created = planned ? acceptTeam(this.s,planned(),text,text.split("\n")[0].slice(0,80),project?.id,false,b.sharedTaskFolder)
+        : steps ? queuePlan(this.s, steps, project?.id, undefined, b.sharedTaskFolder) : this.accept({
         type:"work", target:"", text:named ? named.request : text, at:"", cadence:"once", notify:"always",
       }, new Date(), project, b.images ? user : undefined, undefined, named ? named.bot : undefined);
       db.run("INSERT INTO main_refs VALUES(?,?)", user, created.goal);
       storeDocuments(db, user, created.goal, b.documents!, true);
+      if (b.sharedTaskFolder) db.run("INSERT INTO document_workspaces SELECT ?,workspace_id FROM goals WHERE id=?",user,created.goal);
       if(b.documentTeam)db.run("INSERT INTO document_teams VALUES(?,?)",user,JSON.stringify(b.documentTeam));
       post(db, "assistant", "ack", created.answer, [created.goal], "ack:" + user, user);
       return { id: user };
@@ -846,6 +852,7 @@ export class MainConversation {
         previous.role !== "user" ||
         previous.body !== text ||
         db.one("SELECT payload FROM assignment_documents WHERE message_id=?",b.key)?.payload !== (b.documents && packet(b.documents)) ||
+        (b.documents && !!db.one("SELECT 1 FROM document_workspaces WHERE message=?",b.key) !== !!b.sharedTaskFolder) ||
         (b.documents && db.one("SELECT candidates FROM document_teams WHERE message=?",b.key)?.candidates !==
           (b.documentTeam && JSON.stringify(b.documentTeam))) ||
         previous.project_id !== (b.workspaceId ?? null) ||

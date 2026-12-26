@@ -1,5 +1,5 @@
 import { Problem, type Store } from "./db.ts";
-import { canUseProject } from "./bot-folders.ts";
+import { botFolders, canUseProject } from "./bot-folders.ts";
 import { say } from "./language.ts";
 import { execMeter } from "./usage.ts";
 import type { Interpret } from "./main-model.ts";
@@ -15,6 +15,7 @@ export async function planDocuments(
   caption: string,
   ids: string[],
   project?: string,
+  sharedTaskFolder = false,
 ) {
   // Sending the file or its name to the intent model is unnecessary. Only
   // members whose IDs were visible when opting in can receive the packet.
@@ -27,6 +28,7 @@ export async function planDocuments(
    WHERE b.id IN (SELECT value FROM json_each(?)) ORDER BY b.id`,
         JSON.stringify(ids),
       )
+      .filter((bot) => !sharedTaskFolder || !botFolders(db, bot.id).length)
       .filter((bot) => !project || canUseProject(db, bot.id, project));
   const candidates = roster();
   if (candidates.length < 2) throw unavailable();

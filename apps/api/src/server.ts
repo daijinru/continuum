@@ -65,7 +65,7 @@ import { sharedSkills, writeSkill, deleteSkill } from "./shared-skills.ts";
 import { saveWatch } from "./bot-updates.ts";
 import { changeStudy } from "./bot-study.ts";
 import { changeLearning } from "./bot-learning.ts";
-import { listBots, saveBot, botDetail, botSchedules, messageBot, withdrawMessage } from "./bots.ts";
+import { listBots, teamCandidates, saveBot, botDetail, botSchedules, messageBot, withdrawMessage } from "./bots.ts";
 import { markRepliesRead, markReplyUnread, withUnread } from "./unread-replies.ts";
 import { checkClaude } from "../../../packages/claude-adapter/src/index.ts";
 import { checkCodex } from "../../../packages/codex-adapter/src/index.ts";
@@ -500,7 +500,7 @@ export async function createServer(
   get("/settings", () => ({
     ...s.config(),
     service: { instance, canRestart: !!options.restart, canChooseFolder: process.platform === "darwin" },
-    bots: listBots(db).map(({id,name,automatic})=>({id,name,automatic})),
+    bots: teamCandidates(db),
     usage: workspaceUsage(db),
     workspaces: projectSettings(db),
     connections: db.all("SELECT * FROM agent_connections"),

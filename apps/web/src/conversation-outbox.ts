@@ -15,6 +15,7 @@ type Submission = {
   workspaceId?: string;
   teamProjectOnly?: true;
   documentTeam?:string[];
+  sharedTaskFolder?: true;
 };
 type Entry = {
   submission: Submission;
