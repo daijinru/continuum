@@ -224,6 +224,15 @@ export function inspectionRounds(budget: number, scope?: Context["inspection"]) 
   return Math.max(1, Math.min(12, base + extra, Math.floor(budget / 22_000)));
 }
 
+// A report may fill in the optional field even when nothing is pending.
+// Match the entire value. A condition like “无发票时如何处理？” still asks for input.
+function requestedInput(reply: string) {
+  const value = /(?:^|\n)待补充[：:]\s*([^\n]+)$/.exec(reply.trim())?.[1]?.trim();
+  if (!value || /^(?:无|暂无|没有|无需补充|无须补充|不需要补充|none|n\/a|no (?:further |additional )?input (?:is )?(?:needed|required))[。.!！]?$/iu.test(value))
+    return undefined;
+  return value;
+}
+
 function userMessage(c: Context) {
   const content = [
     {
@@ -231,7 +240,7 @@ function userMessage(c: Context) {
       text:
         c.instruction +
         (c.runBudget ? "\n本轮预算 "+c.runBudget+" tokens（含缓存输入）。先检索定位，合并独立查阅，大文件按行分段。续聊或压缩后核对已有成果，只补缺口。预留验证和交付用量，未完成时说明进度、证据和下一步。" : "") +
-        "\n\n仅使用当前目录内的文件工具。若无法完成，请说明限制。若需要用户补充资料才能继续，末尾另起一行写「待补充：」和具体问题。",
+        "\n\n仅使用当前目录内的文件工具。若无法完成，请说明限制。若需要用户补充资料才能继续，末尾另起一行写「待补充：」和具体问题。无需补充时省略该行。",
     },
     ...(c.imageUrls ?? []).map((url) => {
       const match = /^data:(image\/[\w+.-]+);base64,(.+)$/.exec(url);
@@ -537,9 +546,7 @@ export class ClaudeAdapter implements AgentAdapter {
         return;
       }
       c.reference(id, c.id);
-      const followup = /(?:^|\n)待补充[：:]\s*([^\n]+)$/.exec(
-        result.result.trim(),
-      )?.[1];
+      const followup = requestedInput(result.result);
       c.emit({
         key: "reply",
         type: "agent.message",

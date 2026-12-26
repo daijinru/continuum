@@ -150,6 +150,9 @@ if(input.includes("直接补交一次")) {
 } else if(input.includes("no-tools-probe") || input.includes("no-search-probe")){
   assert.equal(arg("--tools"),input.includes("no-tools-probe")?"":"Read");
   assert.equal(arg("--permission-mode"),"dontAsk");
+} else if (input.includes("no-answer-probe") && arg("--permission-mode")==="dontAsk") {
+  assert.equal(arg("--tools"),"Read,Glob,Grep");
+  assert.equal(fs.readFileSync("qa.csv","utf8").split(String.fromCharCode(10))[1],"x,3");
 } else if (input.includes("folder-probe")) {
   assert(input.includes("大文件按行分段"));
   assert.equal(require("node:path").basename(process.cwd()),"source");
@@ -166,6 +169,13 @@ const content=JSON.parse(input).message.content;
 const resumed=flags.includes("--resume");
 const session_id=arg(resumed?"--resume":"--session-id");
 send({type:"system",subtype:"init",session_id,model:"claude-test"});
+if(input.includes("write-csv-probe")&&arg("--tools").includes("Write")){
+  fs.writeFileSync("qa.csv","id,items"+String.fromCharCode(10)+"x,3");
+  return send({...result,session_id,result:"已写入 qa.csv"});
+}
+for(const [probe,tail] of [["no-answer-probe","无。"],["none-probe","None."],["condition-probe","无发票时，报销还需要附件吗？"],["compound-probe","无其他问题，请确认发票日期。"]]){
+ if(input.includes(probe))return send({...result,session_id,result:"核对完成。"+String.fromCharCode(10)+"待补充："+tail});
+}
 if(input.includes("budget-probe")) {
   const progress={type:"assistant",session_id,message:{id:"note",content:[
     {type:"thinking",thinking:"阶段成果：secret reasoning"},
@@ -588,6 +598,68 @@ test("Claude launches read-only with a primary and an additional folder on every
     );
   }
 });
+
+test("Claude team checks and delivers the real file when no additional input is requested", async (t) => {
+  const { send, worker, db, conversation } = await fixture(t);
+  for (const name of ["Write", "Check"]) {
+    const bot = await send(
+      {
+        name,
+        role: name,
+        provider: "claude",
+        access: { readOnly: name === "Check" },
+      },
+      "/bots",
+    );
+    assert.equal(bot.statusCode, 200);
+  }
+  await conversation.send({
+    key: uid(),
+    text: "@Write write-csv-probe\n→ @Check no-answer-probe\n交付文件：qa.csv",
+    sharedTaskFolder: true,
+    documents: [{ name: "source.csv", text: "id,items\nx,3" }],
+  });
+  for (const count of [1, 2]) {
+    await worker.tick();
+    await until(
+      () =>
+        db.all("SELECT * FROM agent_runs WHERE status='succeeded'").length ===
+        count,
+    );
+  }
+  await worker.tick();
+  const result = db.must(
+    "SELECT kind,body,receipt FROM main_messages JOIN delivery_checks USING(origin) WHERE origin LIKE 'plan:%'",
+  );
+  assert.equal(result.kind, "result");
+  assert.match(result.body, /待补充：无。/);
+  assert.equal(JSON.parse(result.receipt)[0].downloadable, true);
+  assert.equal(db.all("SELECT * FROM followup_questions").length, 0);
+});
+
+for (const [prompt, question] of [
+  ["none-probe", null],
+  ["condition-probe", "无发票时，报销还需要附件吗？"],
+  ["compound-probe", "无其他问题，请确认发票日期。"],
+] as const)
+  test("Claude preserves input semantics for " + prompt, async (t) => {
+    const { send, conversation, worker, db } = await fixture(t);
+    await send({ provider: "claude" });
+    await conversation.send({
+      key: uid(),
+      text: prompt,
+      documents: [{ name: "invoice.csv", text: "id,cost\n1,23" }],
+    });
+    await worker.tick();
+    await until(
+      () => !!db.one("SELECT 1 FROM agent_runs WHERE status='succeeded'"),
+    );
+    const row = db.must(
+      "SELECT m.kind, q.question FROM main_messages m LEFT JOIN followup_questions q ON q.message_id=m.id WHERE m.origin LIKE 'run:%'",
+    );
+    assert.equal(row.question, question);
+    assert.equal(row.kind, question ? "question" : "result");
+  });
 
 test("Claude gets no file tools on a dedicated team synthesis step", async t => {
   const { send, conversation, worker, db, home } = await fixture(t);

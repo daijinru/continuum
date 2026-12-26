@@ -112,6 +112,8 @@ For interrupted teams, [dispatch](../apps/api/src/bot-tasks.ts) reads at most 48
 
 The [Claude Code adapter](../packages/claude-adapter/src/index.ts) tracks tool activity by invocation separately from usage by message. One model message can produce text, reads and writes in separate blocks. Activity describes the attempted operation only. Keep paths, arguments and drafts out of progress. The final result supplies the measured usage. [Adapter tests](../tests/claude.test.ts) replay split and repeated blocks.
 
+Claude Code can request input on the final line with `待补充：`. A short explicit no-input value such as `无。` keeps a delivery moving. The [adapter](../packages/claude-adapter/src/index.ts) preserves the full reply and matches the entire marker value so longer questions still pause the assignment.
+
 [Team budgets](../apps/api/src/team-budget.ts) persist a follow-up reserve and an in-run validation target in [migration 067](../migrations/067_team_reserves.sql). The planner selects a complexity tier per step. The server uses the higher implementation or review tier for independent reviews (200k, 224k or 240k including 80k reserved for recheck). Unrated plans keep the original limit. Subtract only the follow-up reserve for the first CLI threshold. The team total uses original allowances once. Retry and repair eligibility use measured remaining amounts. Map repair, verification and follow-up goals to their original funded step before dispatch. Resumed Codex turns use the stored cumulative token count as their starting point. Claude reports per invocation.
 
 ## Verify with isolated data
