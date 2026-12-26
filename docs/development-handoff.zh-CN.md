@@ -78,6 +78,8 @@ SQLite 由本机 API 单实例持有写连接。改执行链路时，核对同�
 
 ## 在隔离数据上验证
 
+[双执行器实测](../tests/dual-provider-live.mjs)需要手动运行。登录 Codex 和 Claude Code 后执行 `node tests/dual-provider-live.mjs --user-settings`。它会向模型提交合成资料，消耗两个账号的额度。省略选项时沿用终端的 Claude 连接。可在命令末尾加 `inventory` 或 `expenses` 单独验证一个方向。库存案例明确点名两位成员，报销案例由主 Bot 组队。测试检查共用目录、复核成员只读权限、模型标识、用量、下载文件的实际内容和独立计算结果。写入者只把交接码写进文件，复核者必须读出。模型标识来自本机配置的服务，无法独立证明远端模型身份。
+
 从仓库根目录运行表中链接的 Node 回归测试。例如，运行 `node --test tests/recovery.test.ts` 可核对目录移动后的行为。
 
 新检出按 [README](../README.zh-CN.md#在本机启动) 安装依赖并启动。若要确认默认端口上的工作台是否就绪，运行 `curl -fsS http://127.0.0.1:4317/api/v1/health` 并查看 `data.ready`。在 macOS 上独立试验时，可在安装依赖后运行 `CONTINUUM_DATA="$(mktemp -d)" CONTINUUM_SEED=0 PORT=4396 pnpm dev`，用临时空库和另一个端口验证。
