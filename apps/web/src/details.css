@@ -84,6 +84,45 @@
   font-size: 0.9rem;
   margin: 18px 0 9px;
 }
+.details-search {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg);
+  padding-block: 4px;
+  display: flex;
+  align-items: center;
+}
+.details-search input {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 32px;
+  border-radius: 9px;
+}
+.details-search input::-webkit-search-cancel-button {
+  display: none;
+}
+.details-search > svg {
+  position: absolute;
+  left: 10px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.details-search button {
+  position: absolute;
+  right: 2px;
+  min-height: 30px;
+  padding: 7px;
+  border: 0;
+  background: transparent;
+}
+.details-search button:hover {
+  background: var(--soft);
+}
+.details-scroll mark {
+  background: #ffd04f66;
+  color: inherit;
+}
 .details-scroll small,
 .details-scroll p {
   color: var(--muted);
