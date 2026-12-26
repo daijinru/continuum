@@ -15,6 +15,14 @@ export function botCapabilities(db: Store, id: string): Capabilities {
   return row ? capabilities.parse(JSON.parse(row.settings)) : {};
 }
 
+// The planner sees the same upper bound as the dispatcher. A folder or
+// per-step read-only restriction can narrow access further.
+export function taskFileAccess(db: Store, id: string, provider: string): "inline" | "read" | "write" {
+  const access = botCapabilities(db, id).access;
+  if (provider === "claude" && access?.claudeFiles === false) return "inline";
+  return access?.readOnly ? "read" : "write";
+}
+
 export function capabilityView(db: Store, id: string) {
   return {
     ...botCapabilities(db, id),

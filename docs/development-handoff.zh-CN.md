@@ -56,6 +56,8 @@ SQLite 由本机 API 单实例持有写连接。改执行链路时，核对同�
 
 权限受阻会暂缓原定的独立审查。[补测流程](../apps/api/src/check-retries.ts)在补测通过后恢复原计划。已有审查结果时，复验仍须核对余额。保留原问题记录，重启时不重放命令。
 
+新建共用目录且指定交付文件时，[自动组队](../apps/api/src/document-team.ts)和派单采用相同的[文件权限判断](../apps/api/src/bot-capabilities.ts)。规划输入只增加权限类别。返回计划后重新检查候选人和权限，最后一位作者交稿后要有另一名可读文件的成员复核。[相关测试](../tests/bots.test.ts)覆盖缺少复核员、规划过程中权限变化和只讨论附件摘录的情况。
+
 [任务附件](../apps/api/src/assignment-documents.ts)的正文直接放入执行指令。附件名只标明来源，不能据此查找本机同名文件。组队时，规划模型只接收任务说明与候选成员。实际交付的文件仍需打开核验。见[执行指令与恢复测试](../tests/bots.test.ts)。
 
 [PowerPoint 导出](../apps/web/src/PowerPointExport.tsx)在预览与保存时分别读取核查过的版本。后台线程只接受[简短提纲](../apps/web/src/briefing.ts)，遇到不支持的内容会停止转换。预览与[可编辑幻灯片](../apps/web/src/powerpoint-output.ts)共用布局，只在下载时加载生成库。参见[提纲限制](../tests/briefing.test.ts)和[浏览器复读与变更检查](../tests/browser/office-export.spec.ts)。

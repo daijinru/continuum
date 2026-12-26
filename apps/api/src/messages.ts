@@ -15,6 +15,7 @@ export const chinese = {
   "Describe the change without specifying a new file name.": "请说明修改要求，保留原来的文件名。",
   "Revise {0} with @{1}, then have @{2} review the new copy.": "请 @{1} 修订 {0}，再由 @{2} 复核新副本。",
   "The reviewer has not confirmed the new copy. Check the report before using it.": "复核员尚未确认新副本，请核对报告后再使用。",
+  "Choose a Bot that can write files and a different Bot that can open them for review.": "请安排一名可写文件的 Bot，再让另一名可读文件的 Bot 复核。",
   "Deliverable: {0}": "交付文件：{0}",
   "Choose at least two available Bots with access to the same project.": "请选择至少两位有权处理该项目且可自动分派的 Bot。",
   "File delivery checked against the original request.": "已按原要求核查交付文件。",

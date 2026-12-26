@@ -1,3 +1,4 @@
+import { taskFileAccess } from "./bot-capabilities.ts";
 import { Problem, type Store } from "./db.ts";
 import { botFolders, canUseProject } from "./bot-folders.ts";
 import { say } from "./language.ts";
@@ -10,6 +11,14 @@ const unavailable = () =>
     say("Choose at least two available Bots with access to the same project."),
     409,
   );
+const fileTeamRequired = () =>
+  new Problem(
+    say(
+      "Choose a Bot that can write files and a different Bot that can open them for review.",
+    ),
+    409,
+  );
+
 export async function planDocuments(
   db: Store,
   route: Interpret,
@@ -20,25 +29,47 @@ export async function planDocuments(
 ) {
   // Sending the file or its name to the intent model is unnecessary. Only
   // members whose IDs were visible when opting in can receive the packet.
+  const outputs = requestedOutputs(caption);
+  const checkFiles = sharedTaskFolder && outputs.length > 0;
   const roster = () =>
     db
       .all(
-        `SELECT b.id,b.name,b.role,b.revision,coalesce(c.revision,0) access
+        `SELECT b.id,b.name,b.role,b.provider,b.revision,coalesce(c.revision,0) access
    FROM custom_bots b JOIN routing_bots a ON a.bot_id=b.id
    LEFT JOIN bot_capabilities c ON c.bot_id=b.id
    WHERE b.id IN (SELECT value FROM json_each(?)) ORDER BY b.id`,
         JSON.stringify(ids),
       )
       .filter((bot) => !sharedTaskFolder || !botFolders(db, bot.id).length)
-      .filter((bot) => !project || canUseProject(db, bot.id, project));
+      .filter((bot) => !project || canUseProject(db, bot.id, project))
+      .map(({ id, name, role, provider, revision, access }) => ({
+        id,
+        name,
+        role,
+        provider,
+        revision,
+        access,
+        fileAccess: checkFiles ? taskFileAccess(db, id, provider) : undefined,
+      }));
   const candidates = roster();
   if (candidates.length < 2) throw unavailable();
+  if (
+    checkFiles &&
+    (!candidates.some((b) => b.fileAccess === "write") ||
+      candidates.filter((b) => b.fileAccess !== "inline").length < 2)
+  )
+    throw fileTeamRequired();
   const actions = await route(
     {
       text: caption,
       allowTeam: true,
       documentTeam: true,
-      bots: candidates.map(({ id, name, role }) => ({ id, name, role })),
+      bots: candidates.map(({ id, name, role, fileAccess }) => ({
+        id,
+        name,
+        role,
+        ...(fileAccess && { fileAccess }),
+      })),
       goals: [],
       recent: [],
       replyTargets: [],
@@ -64,10 +95,34 @@ export async function planDocuments(
     if (JSON.stringify(roster()) !== JSON.stringify(candidates))
       throw unavailable();
     if (project) db.allowed(project);
+    if (checkFiles) {
+      const rights = new Map(candidates.map((b) => [b.id, b.fileAccess]));
+      const author = team.findLastIndex((step) => !step.readOnly);
+      // Match acceptTeam's stage boundary. Parallel checks can only inspect
+      // the file if their stage starts after the last writer.
+      const next = team.findIndex(
+        (step, i) => i > author && (!step.parallel || i === team.length - 1),
+      );
+      if (
+        author < 0 ||
+        next < 0 ||
+        team.some(
+          (step) => !step.readOnly && rights.get(step.botId) !== "write",
+        ) ||
+        !team
+          .slice(next)
+          .some(
+            (step) =>
+              step.readOnly &&
+              !step.reportOnly &&
+              rights.get(step.botId) !== "inline",
+          )
+      )
+        throw fileTeamRequired();
+    }
     // A planner may mistake a file-writing tool for a coding assignment.
     // Only override that hint for explicit office outputs in fresh folders.
     // Preserve all access flags and all project and mixed-source checks.
-    const outputs = requestedOutputs(caption);
     if (
       !project &&
       outputs.length > 0 &&

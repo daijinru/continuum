@@ -1317,6 +1317,130 @@ test("shared task folders serialize writers and reject existing grants or an imp
   assert.equal(f.runs[0].workspace, f.runs[1].workspace);
 });
 
+test("named shared file planning exposes only effective access and requires an independent reader", async (t) => {
+  const f = await fixture(t);
+  const one = async (name: string, provider: string, access: object) =>
+    f.request("/bots", {
+      ...profile,
+      name,
+      provider,
+      automatic: true,
+      memory: "private profile",
+      access,
+    });
+  const writer = await one("Reviewer", "codex", { claudeFiles: false });
+  const reader = await one("Writer", "claude", { readOnly: true });
+  const inline = await one("Analyst", "claude", { claudeFiles: false });
+  const route = "/conversation/messages";
+  const submit = (ids: string[], status: number) =>
+    f.request(
+      route,
+      {
+        key: uid(),
+        text: "核对库存\n交付文件：stock.csv",
+        sharedTaskFolder: true,
+        documentTeam: ids,
+        documents: [{ name: "private.csv", text: "sample,79" }],
+      },
+      undefined,
+      status,
+    );
+  let calls = 0;
+  let plan = [reader, writer];
+  let report = false,
+    change = false;
+  f.api.conversation.route = async (input) => {
+    calls++;
+    assert.deepEqual(input.bots?.map((b) => [b.name, b.fileAccess]).sort(), [
+      ["Analyst", "inline"],
+      ["Reviewer", "write"],
+      ["Writer", "read"],
+    ]);
+    assert.doesNotMatch(
+      JSON.stringify(input),
+      /private|sample|claude|codex|revision|claudeFiles/,
+    );
+    if (change)
+      await f.request(
+        "/bots/" + writer,
+        {
+          ...profile,
+          name: "Reviewer",
+          provider: "codex",
+          automatic: true,
+          access: { readOnly: true },
+        },
+        "PATCH",
+      );
+    const task = teamWork(plan);
+    return [
+      {
+        ...task,
+        team: task.team.map((x, i) => ({
+          ...x,
+          readOnly: i !== 0,
+          reportOnly: report && i === 1,
+        })),
+      },
+    ];
+  };
+  await submit([reader, inline], 409);
+  await submit([writer, inline], 409);
+  assert.equal(calls, 0);
+  const ids = [reader, writer, inline];
+  await submit(ids, 409);
+  plan = [writer, inline];
+  await submit(ids, 409);
+  plan = [writer, reader];
+  report = true;
+  await submit(ids, 409);
+  report = false;
+  assert.equal(f.api.db.all("SELECT * FROM bot_tasks").length, 0);
+  await submit(ids, 200);
+  await f.api.worker.tick();
+  const author = f.runs[0];
+  assert.equal(author.folders?.[0].writable, true);
+  assert.match(author.instruction, /sample,79/);
+  writeFileSync(
+    join(author.workspace, "stock.csv"),
+    "field,total\nsample,79\n",
+  );
+  finish(author);
+  await f.api.worker.tick();
+  assert.equal(f.runs[1].folders?.[0].writable, false);
+  finish(f.runs[1], "验收结论：通过");
+  await f.api.worker.tick();
+  change = true;
+  await submit(ids, 409);
+  assert.equal(f.api.db.all("SELECT * FROM bot_tasks").length, 2);
+});
+test("read-only members can still discuss inline source data without a file output", async (t) => {
+  const f = await fixture(t);
+  const ids: string[] = [];
+  for (const name of ["A", "B"])
+    ids.push(
+      await f.request("/bots", {
+        ...profile,
+        name,
+        automatic: true,
+        access: { readOnly: true, claudeFiles: false },
+      }),
+    );
+  f.api.conversation.route = async (input) => {
+    assert.ok(input.bots?.every((b) => !("fileAccess" in b)));
+    return [teamWork(ids)];
+  };
+  await f.request("/conversation/messages", {
+    key: uid(),
+    text: "讨论原始资料",
+    documents: [{ name: "a.txt", text: "context" }],
+    sharedTaskFolder: true,
+    documentTeam: ids,
+  });
+  await f.api.worker.tick();
+  assert.equal(f.runs[0].folders?.[0].writable, false);
+});
+
 async function overclassifiedFileTeam(f: Awaited<ReturnType<typeof fixture>>, bound?: string) {
   const ids: string[] = [];
   for (const name of ["Triage", "Audit"])
