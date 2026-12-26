@@ -1,7 +1,7 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
 import {
   BookOpen, CalendarClock, ChartNoAxesColumn, FileText, FolderOpen,
-  List, Monitor, Plug, Server, Terminal,
+  Keyboard, List, Monitor, Plug, Server, Terminal,
 } from "lucide-react";
 import { msg, type Message } from "./i18n.ts";
 
@@ -12,6 +12,7 @@ const sectionIcons = {
   "Runs and briefings": CalendarClock,
   "Main chat memory": BookOpen,
   Appearance: Monitor,
+  "Send shortcut": Keyboard,
   "Token usage": ChartNoAxesColumn,
   "Executor connections": Terminal,
   "Local service": Server,
