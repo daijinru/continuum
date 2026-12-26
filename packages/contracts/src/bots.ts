@@ -63,6 +63,7 @@ export const botProfile = z
   .strict();
 
 export const unreadReply = z.object({
+  mark: z.number().int().positive().optional(),
   thread: z.string().uuid(),
   title: z.string(),
   seq: z.number().int().positive(),
@@ -104,6 +105,7 @@ export const botDetail = botSummary.extend({
       status: z.string(),
       run: z.string().nullable(),
       reply: z.string().nullable(),
+      manualUnread: z.boolean().optional(),
       unreadId: z.number().int().nullish(),
     }),
   ),

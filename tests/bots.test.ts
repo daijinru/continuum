@@ -2855,6 +2855,39 @@ test("draft targets only resolve requested live Bot and group conversations", as
   assert.equal(f.runs.length, 0);
 });
 
+test("manual reminders survive automatic reads and retire on explicit read or archive", async t => {
+  const f = await fixture(t);
+  const bot = await f.request("/bots", profile);
+  const path = "/bots/" + bot;
+  const id = uid();
+  const mark = { id, scope: "bot" };
+  const unread = "/chat-replies/unread";
+  const read = "/chat-replies/read";
+  await f.request(path + "/messages", { text: "本周汇总", key: id });
+  await f.request(unread, mark, undefined, 404);
+  await f.api.worker.tick();
+  finish(f.runs[0]);
+  const original = await f.request(path);
+  const first = await f.request(unread, mark);
+  assert.ok(first > original.messages[0].unreadId);
+  assert.equal(await f.request(unread, mark), first);
+  await f.request(unread, { ...mark, scope: "group" }, undefined, 404);
+  await f.restart();
+  assert.equal(await f.request(read, { ids: [original.messages[0].unreadId, first] }), 0);
+  const update = await f.request(path + "?since=" + original.version);
+  assert.equal(update.messages[0].manualUnread, true);
+  assert.equal((await f.request("/bots"))[0].unread.mark, first);
+  assert.equal(await f.request(read, { ids: [first], manual: true }), 1);
+  assert.equal((await f.request(path + "?since=" + update.version)).messages[0].manualUnread, false);
+  const second = await f.request(unread, mark);
+  assert.ok(second > first);
+  assert.equal(await f.request(read, { ids: [first], manual: true }), 0);
+  await f.request(path + "/conversations", {});
+  await f.request(path + "/conversations", { action: "archive", id: bot }, "PATCH");
+  await f.request(unread, mark, undefined, 404);
+  assert.equal((await f.request("/bots"))[0].unread, undefined);
+});
+
 test("unread replies survive restarts, stay in their thread and ignore stale reads", async t => {
   const f = await fixture(t);
   const bot = await f.request("/bots", profile);

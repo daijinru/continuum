@@ -58,6 +58,23 @@
 .bot-reply-head { margin-bottom: 10px; flex-wrap: wrap; }
 .bot-reply-head span { font-size: 1.25rem; }
 .bot-reply-head a { margin-left: auto; font-size: .82rem; text-decoration: underline; text-underline-offset: 3px; color: var(--muted); }
+.bot-log .reply-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 6px 8px;
+  margin-inline-start: -8px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: .8rem;
+}
+.bot-log .reply-mark:is(:hover, :focus-visible, .marked) {
+  background: var(--side);
+  color: var(--ink);
+}
+.bot-log .reply-mark.marked svg { color: var(--accent); }
 .bot-log .markdown-body p { color: inherit; }
 .bot-request, .bot-log .markdown-body, .bot-compose textarea { font-family: var(--font-chat); }
 .bot-chat > form { padding: 10px var(--gutter) clamp(14px, 4vh, 36px); }

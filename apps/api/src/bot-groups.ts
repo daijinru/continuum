@@ -90,10 +90,11 @@ export function groupPage(db: Store, thread: string, query: unknown) {
   // Deliver receipts for earlier turns even if a newer request finished first.
   const rows = db.all(
     `SELECT t.version,t.id,t.seq,t.created,t.content,t.root,coalesce(t.answer,r.body) reply,
- (SELECT id FROM unread_replies WHERE group_turn=t.id) unreadId,
+ pending.id unreadId,pending.manual manualUnread,
  coalesce(r.kind,CASE WHEN t.root IS NULL THEN 'result' WHEN g.state!='active' THEN g.state ELSE 'running' END) status
  FROM bot_group_turns t LEFT JOIN bot_group_receipts r ON r.origin='plan:'||t.root
  LEFT JOIN goals g ON g.id=t.root
+ LEFT JOIN unread_replies pending ON pending.group_turn=t.id
  WHERE thread_id=? AND t.seq<? AND t.version>? ORDER BY ${since === undefined ? "t.seq DESC" : "t.version ASC"} LIMIT 41`,
     thread,
     before ?? Number.MAX_SAFE_INTEGER,
@@ -102,6 +103,7 @@ export function groupPage(db: Store, thread: string, query: unknown) {
   const more = rows.length > 40;
   const messages = rows.slice(0, 40).map((row) => ({
     ...row,
+    manualUnread: !!row.manualUnread,
     steps: row.root
       ? db.all(
           `

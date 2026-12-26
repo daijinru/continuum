@@ -148,6 +148,7 @@ export class Store {
       "073_shared_skills.sql",
       "074_bot_tools.sql",
       "075_unread_replies.sql",
+      "076_manual_unread.sql",
     ].entries()) {
       const version = index + 1;
       const migrated =
@@ -168,6 +169,10 @@ export class Store {
         if (file === "045_project_choice_timestamps.sql" &&
           !this.one("SELECT 1 FROM pragma_table_info('project_choice_patterns') WHERE name='last_choice'")) {
           this.db.exec("ALTER TABLE project_choice_patterns ADD COLUMN last_choice TEXT NOT NULL DEFAULT ''");
+        }
+        if (file === "076_manual_unread.sql" &&
+          !this.one("SELECT 1 FROM pragma_table_info('unread_replies') WHERE name='manual'")) {
+          this.db.exec("ALTER TABLE unread_replies ADD COLUMN manual INTEGER NOT NULL DEFAULT 0 CHECK(manual IN (0,1))");
         }
         if (file === "038_connector_storage.sql") this.upgradeConnectorStorage();
         // Older profile recovery can replay migrations over intact model calls.

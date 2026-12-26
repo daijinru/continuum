@@ -204,6 +204,7 @@ export const outputs: Record<string, ZodTypeAny> = {
   "GET /main-bot/schedules": z.array(botSchedule),
   "PATCH /main-bot": mainBotView,
   "GET /groups": z.array(groupSummary),
+  "POST /chat-replies/unread": z.number().int().positive(),
   "POST /chat-replies/read": z.number().int().nonnegative(),
   "POST /groups": id,
   "GET /groups/:id": groupDetail,

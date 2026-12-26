@@ -266,6 +266,60 @@ test("drafts reopen exact Bot and group threads without taking over unread links
   await expect(unread).toHaveAttribute("href", new RegExp(last + "/reply-"));
 });
 
+test("manual reminders persist across tabs until the marked reply opens or is cleared", async ({
+  page, chats, context,
+}, info) => {
+  const { server, editor, group, url } = chats;
+  server.s.adapters.codex.start = async (c) => {
+    c.reference(c.id, c.id);
+    c.emit({ key: "start", type: "run.started", title: "start" });
+    c.emit({ key: "reply", type: "agent.message", title: "等你核对后再归档。" });
+    c.emit({ key: "done", type: "run.completed", title: "done" });
+  };
+  messageBot(server.s, editor, { key: crypto.randomUUID(), text: "检查本周的交付" });
+  await server.worker.tick();
+  const chat = url + "/#bots/" + editor + "/" + editor;
+  await page.goto(chat);
+  const other = await context.newPage();
+  await other.goto(chat);
+  const mark = page.getByRole("button", { name: "标为未读" });
+  const clear = page.getByRole("button", { name: "标为已读" });
+  const link = page.getByRole("link", { name: "编辑", exact: true });
+  await expect.poll(() => server.db.all("SELECT id FROM unread_replies")).toHaveLength(0);
+  await page.bringToFront();
+  await mark.press("Enter");
+  await expect(clear).toBeVisible();
+  await other.bringToFront();
+  await expect(other.getByRole("button", { name: "标为已读" })).toBeVisible();
+  await page.bringToFront();
+  await page.reload();
+  await expect(clear).toBeInViewport();
+  await expect(link).toHaveAttribute("href", /\/mark-\d+$/);
+  await page.screenshot({ path: info.outputPath("manual-unread.png") });
+  await link.click();
+  await expect(mark).toBeVisible();
+  await expect(link).not.toHaveAttribute("aria-description", "有未读回复");
+  await mark.click();
+  await expect(clear).toBeVisible();
+  await clear.click();
+  await expect(mark).toBeVisible();
+  await other.close();
+
+  const thread = groupDetail(server.db, group).threads[0].id;
+  server.db.run(
+    "INSERT INTO bot_group_turns(id,thread_id,revision,content,created,answer) VALUES(?,?,1,?,?,?)",
+    crypto.randomUUID(), thread, "校对", new Date().toISOString(), "再看一遍",
+  );
+  await page.goto(url + "/#groups/" + group + "/" + thread);
+  await page.setViewportSize({ width: 375, height: 700 });
+  await mark.click();
+  await expect(clear).toBeInViewport();
+  await page.getByRole("button", { name: "切换到英文" }).click();
+  await page.getByRole("button", { name: "Mark reply as read" }).click();
+  await expect(page.getByRole("button", { name: "Mark as unread" })).toBeVisible();
+  await expect.poll(() => server.db.all("SELECT id FROM unread_replies")).toHaveLength(0);
+});
+
 test("unread links open the right conversation and sync only visible replies across tabs", async ({
   page,
   chats,

@@ -141,6 +141,8 @@ export const chinese = {
   "Recent chats": "最近会话",
   "Pin {0}": "置顶 {0}",
   "Unpin {0}": "取消置顶 {0}",
+  "Mark as unread": "标为未读",
+  "Mark reply as read": "标为已读",
   "Unread only": "只看未读",
   "Unread reply": "有未读回复",
   "No unread replies": "没有未读回复",

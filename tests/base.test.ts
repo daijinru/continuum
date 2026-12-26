@@ -18,9 +18,34 @@ test("数据库迁移可重复打开，同时只允许一个服务持有数据�
   assert.deepEqual(upgraded.all("SELECT * FROM team_reserves"), []);
   upgraded.close();
   const reopened = new Store(path);
-  assert.equal(reopened.all("SELECT * FROM schema_migrations").length, 75);
+  assert.equal(reopened.all("SELECT * FROM schema_migrations").length, 76);
   reopened.close();
 });
+test("upgrading a version 75 database keeps automatic unread receipts", t => {
+  const path = mkdtempSync(join(tmpdir(), "continuum-unread-"));
+  t.after(() => rmSync(path, { recursive: true, force: true }));
+  const db = new Store(path);
+  db.db.exec(`
+    DROP TRIGGER manual_unread_added;
+    DROP TRIGGER manual_unread_removed;
+    ALTER TABLE unread_replies DROP COLUMN manual;
+    DELETE FROM schema_migrations WHERE version=76;
+    INSERT INTO bot_groups VALUES('g','editor',1,'now');
+    INSERT INTO bot_group_threads VALUES('t','g','draft','now');
+    INSERT INTO bot_group_turns(id,thread_id,revision,content,created,answer)
+      VALUES('turn','t',1,'review','now','ready');
+  `);
+  const receipt = db.must("SELECT id FROM unread_replies").id;
+  db.close();
+  const upgraded = new Store(path);
+  try {
+    assert.equal(upgraded.must("SELECT manual FROM unread_replies WHERE id=?", receipt).manual, 0);
+    assert.equal(upgraded.must("SELECT count(*) n FROM unread_replies").n, 1);
+  } finally {
+    upgraded.close();
+  }
+});
+
 for (const branch of ["answer text", "run withdrawals"]) {
   test(`Opening and reopening a version-30 database from the ${branch} branch preserves its records`, t => {
     const path = mkdtempSync(join(tmpdir(), "continuum-upgrade-"));

@@ -28,6 +28,7 @@ export const groupTurn = z.object({
   created: z.string(),
   root: id.nullable(),
   reply: z.string().nullable(),
+  manualUnread: z.boolean().optional(),
   unreadId: z.number().int().nullish(),
   status: z.string(),
   steps: z.array(
