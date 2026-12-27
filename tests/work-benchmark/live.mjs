@@ -12,9 +12,7 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { parseArgs } from "node:util";
-import { operations } from "./operations.mjs";
-import { office } from "./office.mjs";
-import { development } from "./development.mjs";
+import { selectTasks } from "./catalog.mjs";
 import { gradeAttempt } from "./attempt.mjs";
 import { team } from "./team.mjs";
 
@@ -30,16 +28,12 @@ const { values: options } = parseArgs({
 });
 const lanes = ["codex", "claude", "bot", "team", "auto"];
 const trial = Number(options.trial);
-const cases = [...operations, ...office, ...development];
-const ids = options.tasks?.split(",") ?? cases.map((c) => c.id.slice(0, 2));
-const selected = cases.filter((c) => ids.includes(c.id.slice(0, 2)));
+const selected = selectTasks(options.tasks);
 if (
   !options.live ||
   !Number.isSafeInteger(trial) ||
   trial < 1 ||
-  !lanes.includes(options.lane) ||
-  !selected.length ||
-  selected.length !== ids.length
+  !lanes.includes(options.lane)
 )
   throw new Error(
     "Use --live --lane codex|claude|bot|team|auto [--trial 1] [--tasks 01,02] [--user-settings] [--keep]",

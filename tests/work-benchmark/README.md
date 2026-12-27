@@ -1,4 +1,4 @@
-# Twenty practical assignments
+# Practical assignments
 
 Use the same generated project and business request for each run. All customers, documents and transactions are fictional. Keep logs, databases and workspaces on your machine.
 
@@ -7,10 +7,14 @@ Use the same generated project and business request for each run. All customers,
 | [01–08](operations.mjs) | Shipment status, payments, room conflicts, restocking, campaign conversions, support deadlines, procurement, dispatch | Latest events, ties, refunds, time zones, working intervals, inclusive boundaries, optimal costs and capacity |
 | [09–16](office.mjs) | Meeting actions, launch plan, vendor evidence, release notes, support handoff, approved edits, archive manifest, waitlist | Corrections, dependencies, evidence dates, exclusions, redaction, version conflicts, ordering and all required files |
 | [17–20](development.mjs) | Contract prices, reservations, rounding, retries | A prescribed single-token fix with unchanged tests and surrounding bytes |
+| [21–23](settlements.mjs) | Merchant settlement, metered billing, expense conversion | Eligible refunds, corrected readings, price tiers and signed half-cent conversions |
+| [24–25](allocations.mjs) | Shared charges and stock recalls | Largest remainders, merged weights, revised lot dates and warehouse balances |
 
 ## Run locally
 
 Run `node --test tests/work-benchmark/*.test.mjs` to check grading and reproduce the four failing programs and their known fixes offline. These tests also run under `pnpm test`.
+
+The original twenty remain the default. Additional assignments require explicit IDs such as `--tasks 21` or `--tasks 24,25` on each lane. Selection follows catalog order. Unknown and repeated IDs are rejected before launch. Each reconciliation uses three synthetic sources and needs both a JSON report and a CSV detail file. [Reference tests](reconciliation.test.mjs) recompute all five answers from the inputs. [Grading tests](catalog.test.mjs) reject missing or incorrect files, changed sources and extra output, including after approval. Keep results for these tasks separate from the six-task pilot.
 
 Live runs send generated material to the signed-in CLIs and use model quota. Start with one ID per command. Remove `--tasks 01` for all twenty or use a comma-separated list such as `--tasks 05,17`. Each command emits one JSON line per case and exits nonzero if any case fails.
 
