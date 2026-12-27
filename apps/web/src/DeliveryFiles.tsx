@@ -60,22 +60,25 @@ export function DeliveryFiles({
 }) {
   const add = React.useContext(AddToDraft);
   const discovered = !!files[0]?.discovered;
+  const sources = files[0]?.protectedInputs;
+  const checkSources = !!sources && sources.state !== "unchanged";
   const items = files.flatMap((f, index) =>
     f.downloadable && f.bytes ? [{ index, path: f.path, bytes: f.bytes }] : [],
   );
   const size = items.reduce((sum, file) => sum + file.bytes, 0);
   const ok = files.every((file) => file.state === "updated");
+  const ready = ok && !needsReview && !checkSources;
   return (
     <section className="delivery-files" aria-label={msg("File delivery check")}>
       <div className="delivery-heading">
         <strong>
-          {ok && !needsReview ? (
+          {ready ? (
             <CircleCheck size={16} />
           ) : (
             <CircleAlert size={16} />
           )}
           {msg(
-            ok && needsReview
+            checkSources || (ok && needsReview)
               ? "Review needed before using these files"
               : discovered
                 ? "New documents in this task"
@@ -111,6 +114,17 @@ export function DeliveryFiles({
             </small>
           ))}
       </div>
+      {sources && (
+        <small>
+          {sources.state === "unchanged"
+            ? msg("Protected source files unchanged ({0})", sources.count)
+            : msg(
+                sources.state === "changed"
+                  ? "A protected source file changed. Check the originals before using these files."
+                  : "Could not verify the protected source files. Check the originals before using these files.",
+              )}
+        </small>
+      )}
       {files.map((f, index) => {
         const name = f.path.split("/").at(-1)!;
         return (
@@ -140,10 +154,10 @@ export function DeliveryFiles({
                   {msg("Download")}
                 </Action>
               )}
-              {f.downloadable && f.calendar && ok && !needsReview && (
+              {f.downloadable && f.calendar && ready && (
                 <CalendarExport name={name} read={() => checkedCopy(id, index)} />
               )}
-              {ok && !needsReview && f.downloadable && f.format === "table" && (
+              {ready && f.downloadable && f.format === "table" && (
                 <TableReview name={name} read={() => checkedCopy(id, index)} />
               )}
               {f.downloadable && f.format === "table" && (
@@ -196,10 +210,10 @@ export function DeliveryFiles({
             : "Checks reflect the files at delivery. Review the results for accuracy.",
         )}
       </small>
-      {revision && (
+      {!checkSources && revision && (
         <DocumentRevision id={id} file={files[0].path} revision={revision} />
       )}
-      {!ok && !discovered && (
+      {!checkSources && !ok && !discovered && (
         <div className="delivery-repair">
           {repair === "available" ? (
             <Action

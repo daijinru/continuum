@@ -1,7 +1,7 @@
 import { maskSecrets } from "../../../packages/agent-core/src/index.ts";
 import { usableText } from "../../../packages/contracts/src/assignment-documents.ts";
 import { quotedBlocks, quotedPassages } from "./assignment-text.ts";
-import { goalAccess } from "./bot-capabilities.ts";
+import { canReadProjectInput, projectRequest } from "./project-request.ts";
 import type { Store, Row } from "./db.ts";
 import { deliveryWorkspace, requestedOutputs } from "./delivery-checks.ts";
 import { readVersion } from "./delivery-format.ts";
@@ -63,31 +63,11 @@ export function timeWindowInput(text: string) {
 // Fresh project assignments only. A reviewer gets a fresh pinned read of the
 // original source, never the writer's copy, path suggestions or computed totals.
 export function timeWindowEvidence(db: Store, run: Row) {
-  if (run.thread_id) return "";
-  const request = db.one(
-    `SELECT m.body FROM agent_runs a JOIN run_workspaces w ON w.run_id=a.id
-    LEFT JOIN bot_tasks t ON t.goal_id=a.goal_id
-    JOIN main_refs r ON r.goal_id=coalesce(t.root,a.goal_id)
-    JOIN main_messages m ON m.id=r.message_id AND m.project_id=w.workspace_id
-    WHERE a.id=? AND m.role='user' AND m.reply_to IS NULL
-    AND NOT EXISTS(SELECT 1 FROM main_refs other WHERE other.message_id=m.id AND other.goal_id<>r.goal_id)
-    AND NOT EXISTS(SELECT 1 FROM main_refs ref JOIN main_messages newer ON ref.message_id=newer.id
-      WHERE ref.goal_id=r.goal_id AND newer.role='user' AND newer.seq>m.seq)
-    AND NOT EXISTS(SELECT 1 FROM assignment_documents d WHERE d.goal_id=r.goal_id)
-    AND NOT EXISTS(SELECT 1 FROM agent_runs prev WHERE prev.goal_id=a.goal_id AND prev.id<>a.id)
-    AND ((t.root IS NULL AND EXISTS(SELECT 1 FROM main_tasks h WHERE h.goal_id=a.goal_id AND h.mode='work' AND h.cadence='once'))
-      OR (t.task_key=a.key AND EXISTS(SELECT 1 FROM bot_team_briefs WHERE root=t.root)
-        AND NOT EXISTS(SELECT 1 FROM bot_task_reports WHERE task_key=t.task_key)))
-    ORDER BY m.seq LIMIT 1`,
-    run.id,
-  );
-  if (!request) return "";
-  const input = timeWindowInput(request.body);
-  if (
-    !input ||
-    (run.provider === "codex" && !goalAccess(db, run.goal_id).batchRead)
-  )
-    return "";
+  const request = projectRequest(db, run);
+
+  if (!request || !canReadProjectInput(db, run.id)) return "";
+  const input = timeWindowInput(request);
+  if (!input) return "";
   const root = deliveryWorkspace(db, run.id);
   if (!root) return "";
   const { name, seconds } = input;
