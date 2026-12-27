@@ -173,3 +173,76 @@ test("no blank lines applies to the named text only and accepts ordinary final n
     undefined,
   );
 });
+
+for (const [field, key, request] of [
+  [
+    "lines",
+    "sku",
+    "提交 result.json，包含 lines（只列需要采购的 SKU，按 sku 字典序升序，每项只有 sku、balance 即补货前预计结余、boxes 即采购箱数、units 即采购件数）、totalUnits（合计采购件数）。数量均为整数。",
+  ],
+  [
+    "channels",
+    "channel",
+    "提交 result.json，包含 channels 数组，按 channel 字典序升序列出有首访用户的渠道，每项只有 channel、visitors（首访人数）、signups（有效注册人数）、payers（有效付款人数），人数均为整数。",
+  ],
+  [
+    "allocations",
+    "sku",
+    "提交 result.json，包含 allocations（按 sku 字典序升序的数组，每项只有 sku 和 vendor 两个字符串）、goods（商品总额）、freight（运费总额）、total（合计）。",
+  ],
+  ["items", "code", "交付 result.json，只有 items 数组，按 code 字典序升序。"],
+]) {
+  test(`dictionary order for ${field} allows ties and detects adjacent swaps`, (t) => {
+    const check = inspect(t, "result.json", request);
+    const rows = (...values: string[]) =>
+      JSON.stringify({ [field]: values.map((value) => ({ [key]: value })) });
+    check(rows("alpha", "beta", "gamma"), "json");
+    check(rows("A", "A", "B"), "json");
+    check(rows("beta", "alpha", "gamma"), "wrong-order");
+    check(rows("A", "C", "B"), "wrong-order");
+  });
+}
+
+test("an unsupported key anywhere prevents a dictionary order verdict", (t) => {
+  const check = inspect(
+    t,
+    "list.json",
+    "提交 list.json，包含 items 数组，按 code 字典序升序。",
+  );
+  for (const values of [
+    ["b", "A"],
+    ["乙", "丁"],
+    [2, 1],
+    ["b", "a", undefined],
+    ["b", "a", null],
+    ["b", "a", 1],
+    ["b", "a", true],
+    ["b", "a", ["z"]],
+    ["b", "a", "甲"],
+    ["b", "a", "C"],
+  ])
+    check(JSON.stringify({ items: values.map((code) => ({ code })) }), "json");
+});
+
+test("ambiguous, optional and quoted instructions cannot impose dictionary order", (t) => {
+  const direct = "提交 list.json，包含 items 数组，按 code 字典序升序。";
+  const reversed =
+    '{"items":[{"code":"b","id":"z","score":2},{"code":"a","id":"a","score":1}]}';
+  for (const request of [
+    "提交 list.json，包含 items 数组，按 code 字典序升序，再按 id 字典序升序。",
+    "提交 list.json，包含 items 数组，按 score 降序后按 code 字典序升序。",
+    "提交 list.json，包含 items 数组，按 code 数值升序。",
+    direct + "相同时再按其他字段排序。",
+    direct + "改为降序。",
+    "提交 list.json，包含 items 数组，不要按 code 字典序升序。",
+    "提交 list.json，包含 items 数组，可选按 code 字典序升序。",
+    "提交 list.json，包含 items 数组，按 code 字典序升序或保留原顺序。",
+    "提交 list.json，包含 items 数组，示例「按 code 字典序升序」。",
+    `“${direct}”`,
+    `> ${direct}`,
+    `~~~\n${direct}\n~~~`,
+  ]) {
+    if (outputRequirement(request, "list.json"))
+      inspect(t, "list.json", request)(reversed, "json");
+  }
+});

@@ -7997,6 +7997,7 @@ test("protected project inputs are verified at handoff and on final delivery, ap
 test("file requirements survive handoff, approval, redelivery and replay", async (t) => {
   for (const mode of [
     "valid",
+    "order",
     "mismatch",
     "negative",
     "solo",
@@ -8018,7 +8019,7 @@ test("file requirements survive handoff, approval, redelivery and replay", async
           access: { readOnly: name === "Reader" },
         }),
       );
-    const solo = ["solo", "repair"].includes(mode);
+    const solo = ["solo", "repair", "order"].includes(mode);
     f.api.conversation.route = async () => {
       const { team, ...work } = teamWork(ids);
       return [
@@ -8030,7 +8031,7 @@ test("file requirements survive handoff, approval, redelivery and replay", async
     await f.request("/conversation/messages", {
       key: uid(),
       workspaceId,
-      text: "交付两份文件。policy.md 首行为「# 本季说明」。audit.json 只有 changes 数组。",
+      text: "交付两份文件。policy.md 首行为「# 本季说明」。audit.json 只有 changes 数组，按 code 字典序升序。",
     });
     await f.api.worker.tick();
     const bad = ["mismatch", "repair", "solo"].includes(mode);
@@ -8042,7 +8043,11 @@ test("file requirements survive handoff, approval, redelivery and replay", async
     );
     writeFileSync(
       join(path, "audit.json"),
-      bad ? '{"changes":[],"other":0}' : '{"changes":[]}',
+      mode === "order"
+        ? '{"changes":[{"code":"ZZTOP"},{"code":"AABASE"}]}'
+        : bad
+          ? '{"changes":[],"other":0}'
+          : '{"changes":[]}',
     );
     finish(f.runs[0]);
     await f.api.worker.tick();
@@ -8059,7 +8064,10 @@ test("file requirements survive handoff, approval, redelivery and replay", async
     const { origin, baseline, receipt } = db.must(
       "SELECT * FROM delivery_checks",
     );
-    assert.doesNotMatch(baseline + receipt, /私人材料|本季说明|WRONG/);
+    assert.doesNotMatch(
+      baseline + receipt,
+      /私人材料|本季说明|WRONG|ZZTOP|AABASE/,
+    );
     const row = (await f.request("/conversation")).find(
       (r: { origin: string }) => r.origin === origin,
     );
@@ -8079,6 +8087,27 @@ test("file requirements survive handoff, approval, redelivery and replay", async
     }
     if (mode === "changed") assert.equal(checks[1].state, "replaced");
     if (mode === "large") assert.equal(checks[0].state, "unavailable");
+    if (mode === "order") {
+      assert.equal(checks[1].format, "wrong-order");
+      assert.equal(checks[1].state, "broken");
+      assert.equal(row.fileRepair, "available");
+      await f.request(repairPath(row.id), {});
+      await f.api.worker.tick();
+      assert.match(f.runs[1].instruction, /字典序/);
+      writeFileSync(
+        join(path, "audit.json"),
+        '{"changes":[{"code":"AA"},{"code":"ZZ"}]}',
+      );
+      finish(f.runs[1]);
+      await f.api.worker.tick();
+      const repaired = checkDelivery(db, "run:" + f.runs[1].id)!;
+      assert.equal(repaired.missing, false);
+      assert.deepEqual(
+        repaired.checks.map((c) => c.path),
+        ["audit.json"],
+      );
+      await f.restart();
+    }
     if (mode === "repair") {
       assert.equal(row.fileRepair, "available");
       await f.request(repairPath(row.id), {});
