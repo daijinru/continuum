@@ -207,6 +207,7 @@ const conversationRows = z.array(
     documents: z.array(str).optional(),
     fileChecks: z.array(deliveryFile).optional(),
     fileRepair: z.enum(["available", "requested"]).optional(),
+    repairTeam: z.object({ writer: str, reviewer: str, revise: str.optional() }).optional(),
     fileRevision: fileRevision.optional(),
     supplements: supplements.optional(),
     projectMemories: z.array(projectMemoryUse),

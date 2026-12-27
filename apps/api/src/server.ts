@@ -409,8 +409,8 @@ export async function createServer(
   post("/conversation/teams/:id/supplement", ({id,body}) => supplementTeam(s,id,body));
   post("/conversation/messages/:id/revise-document", ({ id, body }) => requestRevision(s, id, body));
   post("/conversation/messages/:id/repair-files", ({ id, body }) => {
-    z.object({}).strict().parse(body);
-    return requestRepair(db, id);
+    const { revise } = z.object({ revise: z.string().min(1).max(4000).optional() }).strict().parse(body);
+    return requestRepair(db, id, revise);
   });
   post("/conversation/messages/:id/open-file", async ({ id, body }) => {
     const { path } = z.object({ path: z.string().min(1).max(4000) }).strict().parse(body);

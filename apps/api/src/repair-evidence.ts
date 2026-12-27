@@ -73,10 +73,22 @@ export function repairEvidenceIntact(
   workspace: string,
   owner: string,
   root: string,
+  revised?: RetainedDocument,
 ) {
   const evidence = repairEvidence(db, origin, workspace);
-  if (!evidence || changedDocuments(root, evidence.retained).length)
-    return false;
+  if (!evidence) return false;
+  // Only the recheck after a confirmed revision can replace this one pin.
+  // Until the writer starts, the whole original delivery stays protected.
+  if (revised) {
+    const [draft] = evidence.retained;
+    if (
+      !evidence.sources?.length ||
+      evidence.retained.length !== 1 ||
+      draft.path !== revised.path ||
+      draft.version !== revised.version
+    )
+      return false;
+  } else if (changedDocuments(root, evidence.retained).length) return false;
   return (
     !evidence.sources ||
     (canReadProjectInput(db, owner) &&

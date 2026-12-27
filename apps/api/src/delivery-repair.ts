@@ -1,3 +1,5 @@
+import { revisionTarget, reportedRevisionOutsideScope } from "./project-revision.ts";
+import type { DeliveryCheck } from "../../../packages/contracts/src/outputs.ts";
 import { Problem, now, uid, type Row, type Store } from "./db.ts";
 import { deliveryParticipant } from "./delivery-participants.ts";
 import { post } from "./main-messages.ts";
@@ -19,6 +21,7 @@ export type Gap = {
   stamp: string;
   version?: string;
   defect?: Defect;
+  priorDigest?: string;
 };
 const fix = {
   blank: "Write non-blank text.",
@@ -54,6 +57,28 @@ function ownerRun(db: Store, origin: string, run: string) {
 
 // Snapshot only genuine holes at delivery. An inaccessible file or a link
 // never has a stamp. The visible receipt remains immutable.
+// A project revision is distinct from an incomplete-file repair. It
+// requires a new output, a checked refusal and explicit path confirmation.
+export function offerProjectRevision(
+  db: Store,
+  origin: string,
+  files: DeliveryCheck[],
+) {
+  if (files.length !== 1) return;
+  const run = db.one(
+    "SELECT run_id FROM delivery_checks WHERE origin=?",
+    origin,
+  )?.run_id;
+  if (!run) return;
+  const workspace = db.runWorkspace(run);
+  const root = deliveryParticipant(db, run, workspace, "author")?.root;
+  if (!root) return;
+  const pair = projectRepairPair(db, origin, workspace, run, root, true);
+  if (!pair) return;
+  const gap = revisionTarget(db, origin, root, files[0]);
+  if (gap) recordRepair(db, origin, run, root, [gap], pair);
+}
+
 export function offerRepair(
   db: Store,
   origin: string,
@@ -62,18 +87,34 @@ export function offerRepair(
   gaps: Gap[],
 ) {
   const workspace = db.runWorkspace(run);
-  const pair = reviewPair(db, origin, workspace) ??
+  const pair =
+    reviewPair(db, origin, workspace) ??
     projectRepairPair(db, origin, workspace, run, root);
+  recordRepair(db, origin, run, root, gaps, pair);
+}
+
+function recordRepair(
+  db: Store,
+  origin: string,
+  run: string,
+  root: string,
+  gaps: Gap[],
+  pair?: Row,
+) {
+  const workspace = db.runWorkspace(run);
   const owner = pair?.owner ?? ownerRun(db, origin, run);
   const stamp = folderStamp(root);
   if (
     !owner ||
     !stamp ||
-    deliveryParticipant(db, owner, workspace, pair ? "author" : "public")?.root !== root
+    deliveryParticipant(db, owner, workspace, pair ? "author" : "public")
+      ?.root !== root
   )
     return;
   if (pair) {
-    const kept = retainedOutputs(db, origin, root);
+    const kept = gaps[0]?.priorDigest
+      ? "[]"
+      : retainedOutputs(db, origin, root);
     if (
       !kept ||
       deliveryParticipant(db, pair.reviewer, workspace, "reader")?.root !== root
@@ -157,22 +198,29 @@ const stale = () =>
     "Files or the assignment changed. Check the latest result before requesting a repair.",
   );
 
-export function requestRepair(db: Store, id: string) {
+export function requestRepair(db: Store, id: string, revise?: string) {
   return db.tx(() => {
     const repair = db.one(
       `SELECT f.* FROM main_messages m JOIN file_repairs f USING(origin)
  WHERE m.id=? AND m.role='assistant' AND m.kind='problem'`,
       id,
     );
+    const [gap] = repair ? JSON.parse(repair.gaps) : [];
+    if ((gap?.priorDigest ? gap.path : undefined) !== revise)
+      throw new Problem(stale(), 409);
     if (repair?.message) return true;
     const active = repair && current(db, repair);
     if (!active) throw new Problem(stale(), 409);
     const { owner, gaps, review } = active;
     const key = uid();
     const request = [
-      say(
-        "Complete only these outstanding files using the original requirements. Leave other outputs alone and do not repeat external actions.",
-      ),
+      revise
+        ? say(
+            "Revise only the rejected file in place, then have the original reviewer check it again. Keep all other files unchanged. Do not repeat external actions.",
+          )
+        : say(
+            "Complete only these outstanding files using the original requirements. Leave other outputs alone and do not repeat external actions.",
+          ),
       ...gaps.flatMap(({ path, defect }: Gap) => [
         say("Deliverable: {0}", path),
         ...(defect ? [say(fix[defect])] : []),
@@ -227,6 +275,7 @@ export function repairBlock(
     key,
   );
   if (recheck) {
+    const [gap] = JSON.parse(recheck.gaps);
     const reader = deliveryParticipant(
       db,
       recheck.reviewer,
@@ -239,11 +288,20 @@ export function repairBlock(
       source !== recheck.reviewer ||
       workspace !== recheck.workspace ||
       folderStamp(reader.root) !== recheck.folder ||
-      !reviewScopeIntact(db,recheck,workspace) ||
+      !reviewScopeIntact(db, recheck, workspace) ||
       !retainedIntact(reader.root, recheck.retained) ||
-      !repairEvidenceIntact(db, recheck.origin, workspace, recheck.owner, reader.root)
+      !repairEvidenceIntact(
+        db,
+        recheck.origin,
+        workspace,
+        recheck.owner,
+        reader.root,
+        gap?.priorDigest ? gap : undefined,
+      )
     )
       return stale();
+    if (gap?.priorDigest && reportedRevisionOutsideScope(db, recheck.message, reader.root, gap.path))
+      return say("The writer reported changes outside the confirmed file. Check the project before continuing.");
     // Freeze the replacements too. A later edit cannot be certified by
     // a review that began with a different version of the file.
     const pinned = JSON.parse(recheck.retained);
