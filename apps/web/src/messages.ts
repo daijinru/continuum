@@ -223,7 +223,7 @@ export const chinese = {
   "Values stay as text unless you select a numeric column. Formula-like text stays literal.": "默认保留原文。可勾选需要计算的数值列。看起来像公式的内容仍作为文字保存。",
   "Save as numbers": "按数值保存",
   "Download Excel": "下载 Excel",
-  "Changed during review. Review the new version.": "复核期间文件已变更，请重新核对。",
+  "Changed during review or repair. Check the current file.": "复核或补交期间文件已变更，请重新核对。",
   "Check the file content": "请检查文件内容",
   "Metadata only": "仅核对文件信息",
   "Readable text": "文字可读",
