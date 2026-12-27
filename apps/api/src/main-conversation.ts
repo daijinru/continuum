@@ -3,6 +3,7 @@ import { imageReviewSteps, checkRecipients, imageTeamInput, sameRecipients, stor
 import { supplementView } from "./document-supplements.ts";
 import {planDocuments} from "./document-team.ts";
 import { checkDelivery, requestedOutputs } from "./delivery-checks.ts";
+import { pinnedReview, hasReview, reviewRequired, verifyReview } from "./pinned-review.ts";
 import { projectFileRouting } from "./project-file-routing.ts";
 import { documentsInput, packet, storeDocuments } from "./assignment-documents.ts";
 import { recoveryView } from "./check-retries.ts";
@@ -1219,6 +1220,7 @@ export class MainConversation {
       !/不要组队|不需要组队|不用组队|不必组队|无需组队|单独完成|[?？]$/u.test(text.trim());
     let needsTeam = canPlanTeam && directTeam;
     let fileRouting: ReturnType<typeof projectFileRouting> | undefined;
+    let requiredReview: string | undefined;
     const oneTimeChoice = freshRequest && declinesProjectLearning(text);
     const observeChoices = freshRequest && !oneTimeChoice && this.s.config().memoryMode !== "off" &&
       !!db.one("SELECT 1 FROM authorized_projects LIMIT 1");
@@ -1318,7 +1320,9 @@ export class MainConversation {
         : quoted ? replyAncestors(db, quoted) : recent;
       const bots = routingBots(db).filter(bot =>
         !selectedProject || b.teamProjectOnly || canUseProject(db, bot.id, selectedProject.id));
-      if (selectedProject && canPlanTeam && requestedOutputs(text).length)
+      if (selectedProject && canPlanTeam && bots.length >= 2)
+        requiredReview = pinnedReview(db,selectedProject.id,text);
+      if (selectedProject && canPlanTeam && (requiredReview || requestedOutputs(text).length))
         fileRouting = projectFileRouting(db, selectedProject, !!b.teamProjectOnly, bots);
       const {id:mainId,role,memory}=mainBot(db);
       const connectorEvents=recentEvents(db,mainId,text);
@@ -1326,6 +1330,7 @@ export class MainConversation {
       const routing: Parameters<Interpret>[0] = {
         ...(connectorEvents ? {connectorEvents}:{}),
         ...(role || notes ? {mainBot:{role,notes}}:{}),
+        ...(requiredReview ? {requireProjectReview:true} : {}),
         ...(fileRouting ? {mainFileAccess:fileRouting.mainFileAccess} : {}),
         ...(bots.length ? {bots:bots.map(({id,name,role})=>({id,name,role,
           ...(fileRouting ? {fileAccess:fileRouting.access.get(id)} : {})}))} : {}),
@@ -1370,9 +1375,10 @@ export class MainConversation {
       const planned = actions.length === 1 ? actions[0] : undefined;
       if (canPlanTeam && actions.some(a=>a.type==="work" && a.teamRequested)) needsTeam = true;
       const team = planned?.team ?? [];
-      if (routing.allowTeam && planned?.type === "work" && (team.length || needsTeam || b.teamProjectOnly) &&
-          planned.cadence === "once" && !planned.target && !planned.botId && !planned.at &&
-          (team.length < 2 || new Set(team.map(t => t.botId)).size !== team.length) &&
+      const missingReview = !!requiredReview && !hasReview(team);
+      if (routing.allowTeam && planned?.type === "work" && (team.length || needsTeam || b.teamProjectOnly || missingReview) &&
+          planned.cadence === "once" && !planned.target && (!planned.botId || missingReview) && !planned.at &&
+          (missingReview || team.length < 2 || new Set(team.map(t => t.botId)).size !== team.length) &&
           team.every(t => bots.some(bot => bot.id === t.botId))) {
         // Correct only the proposed team, never accept another action or change
         // the assignment or selected project during a planning retry.
@@ -1380,9 +1386,10 @@ export class MainConversation {
         const next = corrected.length === 1 ? corrected[0] : undefined;
         if (next?.type === "work" && next.team?.length && !next.target && !next.botId &&
             !next.at && next.cadence === "once" &&
+            (!planned.botId || next.team.some(t=>t.botId===planned.botId && t.development && !t.readOnly)) &&
             next.team.every(t => bots.some(bot => bot.id === t.botId))) {
           const readOnly = team.length > 0 && team.every(t => t.readOnly);
-          actions = [{ ...planned, team: next.team.map(step =>
+          actions = [{ ...planned, botId:"", team: next.team.map(step =>
             readOnly || team.some(t => t.botId === step.botId && t.readOnly)
               ? { ...step, readOnly: true } : step) }];
         }
@@ -1790,9 +1797,12 @@ export class MainConversation {
           }
           const imageMessage = a.type === "work" && (material?.kind === "complete" || b.images?.length || (followup?.clarification && a.target === followup.goal))
             ? db.one("SELECT message_id FROM main_input_images WHERE message_id=? LIMIT 1", user)?.message_id : undefined;
-          if (a.type === "work" && actions.length === 1 && !a.at && a.cadence === "once")
-            fileRouting?.verify(a);
+          const immediate = a.type === "work" && !a.at && a.cadence === "once";
+          if (immediate && requiredReview && (actions.length !== 1 || !hasReview(a.team ?? [])))
+            throw reviewRequired();
+          if (immediate && actions.length === 1) fileRouting?.verify(a);
           const created = this.accept(a, instant, project, imageMessage, brief, undefined, !!b.teamProjectOnly);
+          if (immediate && requiredReview) verifyReview(db,created.goal,selectedProject!.id,requiredReview);
           links.push(created.goal);
           if (a.type === "work" && mode === "automatic") rememberAssignmentNotes(db,created.goal,records);
           if (remembered) usedProjects.push({match:remembered, goal:created.goal});

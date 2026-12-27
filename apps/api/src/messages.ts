@@ -19,6 +19,7 @@ export const chinese = {
   "Describe the change without specifying a new file name.": "请说明修改要求，保留原来的文件名。",
   "Revise {0} with @{1}, then have @{2} review the new copy.": "请 @{1} 修订 {0}，再由 @{2} 复核新副本。",
   "The reviewer has not confirmed the new copy. Check the report before using it.": "复核员尚未确认新副本，请核对报告后再使用。",
+  "This edit needs the selected project test, a developer and an independent reviewer. Check the test and Bot permissions. No work started.": "本次修改需要预设项目测试、开发成员和独立复核员。请核对测试和成员权限。工作尚未开始。",
   "Check file access for this project. Choose a writer and give any reviewer read access. No work started.": "请核对项目权限，安排能写文件的成员执行，并确保复核员能读取文件。工作尚未开始。",
   "Choose a Bot that can write files and a different Bot that can open them for review.": "请安排一名可写文件的 Bot，再让另一名可读文件的 Bot 复核。",
   "A correction has no confirmed delivery. Check the file against your latest request.": "补充要求的送达情况未确认，请按最新要求核对文件。",

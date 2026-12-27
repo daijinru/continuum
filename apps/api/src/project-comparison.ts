@@ -16,12 +16,12 @@ const originals = new WeakMap<Store, Map<string, Map<string, string>>>();
 export function forgetOriginals(db: Store, root: string) {
   originals.get(db)?.delete(root);
 }
+const sourceFile =
+  /\.(?:[cm]?[jt]sx?|py|rb|rs|go|java|kt|swift|cs|cpp|c|h|vue|css|html|sql)$/i;
 function inspect(dir: string, path: string) {
   if (
     productPath(dir, path) !== path ||
-    !/\.(?:[cm]?[jt]sx?|py|rb|rs|go|java|kt|swift|cs|cpp|c|h|vue|css|html|sql)$/i.test(
-      path,
-    ) ||
+    !sourceFile.test(path) ||
     /(?:secrets?|token|credentials?|password|private[_.-]?key)/i.test(path)
   )
     return;
@@ -53,11 +53,10 @@ function location(db: Store, goal: string, workspace: string) {
 
 // Only the original user message in a selected project can request this.
 // In particular, ignore any paths suggested by a planner, Bot or attachment.
-export function captureComparison(db: Store, run: Row, team: Row) {
-  if (!team.project_id || team.project_id !== db.runWorkspace(run.id)) return;
+function comparisonTargets(text: string) {
   const explicit = new Set<string>();
   const scoped = new Set<string>();
-  for (const { line, commands } of requestLines(String(team.body))) {
+  for (const { line, commands } of requestLines(text)) {
     const label = /^(?:对照文件|compare file)[ \t]*[:：][ \t]*(.+)$/i.exec(
       line,
     );
@@ -85,6 +84,27 @@ export function captureComparison(db: Store, run: Row, team: Row) {
       scoped.add(path.replace(/^\.\//u, ""));
     }
   }
+  return { explicit, scoped };
+}
+
+export function requestsSourceEdit(text: string) {
+  const { scoped } = comparisonTargets(text);
+  if ([...scoped].some((path) => sourceFile.test(path))) return true;
+  for (const { commands } of requestLines(text))
+    for (const sentence of commands) {
+      if (uncertainRequest.test(sentence)) continue;
+      const edit =
+        /^\s*(?:请?(?:修复|修改|更新|修正)|(?:please\s+)?(?:fix|edit|modify|update)(?: only)?)\s+([\p{L}\p{N}_./-]+\.[a-z]+)(?=[\s，,。]|$)/iu.exec(
+          sentence,
+        );
+      if (edit && sourceFile.test(edit[1])) return true;
+    }
+  return false;
+}
+
+export function captureComparison(db: Store, run: Row, team: Row) {
+  if (!team.project_id || team.project_id !== db.runWorkspace(run.id)) return;
+  const { explicit, scoped } = comparisonTargets(String(team.body));
   // Named comparisons take priority. Never guess between multiple targets.
   const names = explicit.size
     ? [...explicit]
