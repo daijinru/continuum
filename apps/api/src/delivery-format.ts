@@ -2,7 +2,7 @@ import { coverageMatches } from "./project-coverage.ts";
 import { adjustedRowsMatch } from "./project-adjustments.ts";
 import { maskMatches } from "./masked-column.ts";
 import { totalsMatch } from "./json-totals.ts";
-import { misplaced } from "./ordered-insertions.ts";
+import { clausesMatch, misplaced } from "./ordered-insertions.ts";
 import {
   requirementDigest,
   type Requirement,
@@ -30,6 +30,7 @@ export type Defect = Extract<
   | "wrong-fields"
   | "wrong-order"
   | "wrong-mask"
+  | "wrong-clauses"
   | "wrong-position"
   | "wrong-heading"
   | "wrong-header"
@@ -44,6 +45,7 @@ export function defective(format: Format): format is Defect {
     format === "wrong-fields" ||
     format === "wrong-order" ||
     format === "wrong-mask" ||
+    format === "wrong-clauses" ||
     format === "wrong-position" ||
     format === "wrong-heading" ||
     format === "wrong-header" ||
@@ -176,6 +178,12 @@ function inspectText(
     return "extra-blank";
   if (rule?.kind === "text" && rule.mask && !maskMatches(text, rule.mask))
     return "wrong-mask";
+  if (
+    rule?.kind === "text" &&
+    rule.clauses &&
+    !clausesMatch(text, rule.clauses)
+  )
+    return "wrong-clauses";
   if (rule?.kind === "text" && rule.pairs && misplaced(text, rule.pairs))
     return "wrong-position";
   return "text";

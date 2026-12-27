@@ -11,15 +11,15 @@ function lines(text: string) {
 
 // Only derive relationships explicitly requested by the change log. We do
 // not build the finished document, assign line numbers or select a verdict.
-export function insertionPairs(base: string, edits: string): InsertionPair[] {
+export function approvedEdits(base: string, edits: string) {
   const clauses = new Map<string, string>();
   const source = lines(base);
   const changes = lines(edits);
-  if (source.length > 256 || changes.length > 128) return [];
+  if (source.length > 256 || changes.length > 128) return;
   if (source[0]?.startsWith("# ")) source.shift();
   for (const line of source) {
     const match = /^\[([A-Za-z0-9_-]{1,32})\]\s+(.{1,1024})$/u.exec(line);
-    if (!match || clauses.has(match[1])) return [];
+    if (!match || clauses.has(match[1])) return;
     clauses.set(match[1], match[2]);
   }
   const batches = new Map<number, string>();
@@ -28,7 +28,7 @@ export function insertionPairs(base: string, edits: string): InsertionPair[] {
       /^批次\s*(\d{1,9})\s*(已批准|待批准|已撤回|未批准|已拒绝)[。:：]\s*(.{1,1200})$/u.exec(
         line,
       );
-    if (!match || batches.has(Number(match[1]))) return [];
+    if (!match || batches.has(Number(match[1]))) return;
     batches.set(Number(match[1]), match[2] === "已批准" ? match[3] : "");
   }
   const seen = new Set(clauses.keys());
@@ -40,7 +40,7 @@ export function insertionPairs(base: string, edits: string): InsertionPair[] {
         change,
       );
     if (replace) {
-      if (!clauses.has(replace[1])) return [];
+      if (!clauses.has(replace[1])) return;
       clauses.set(replace[1], replace[2]);
       continue;
     }
@@ -49,15 +49,14 @@ export function insertionPairs(base: string, edits: string): InsertionPair[] {
         change,
       );
     if (remove) {
-      for (const key of remove[1].split("、"))
-        if (!clauses.delete(key)) return [];
+      for (const key of remove[1].split("、")) if (!clauses.delete(key)) return;
       continue;
     }
     const insert =
       /^在\s*([A-Za-z0-9_-]{1,32})\s*(前|后)插入\s*([A-Za-z0-9_-]{1,32})\s*「([^「」]{1,1024})」。?$/u.exec(
         change,
       );
-    if (!insert) return [];
+    if (!insert) return;
     const [, anchor, side, id, value] = insert;
     // Two insertions at the same location can invalidate prior adjacency.
     if (
@@ -66,13 +65,13 @@ export function insertionPairs(base: string, edits: string): InsertionPair[] {
       links.some((pair) => pair.includes(anchor)) ||
       links.length >= 8
     )
-      return [];
+      return;
     seen.add(id);
     clauses.set(id, value);
     links.push(side === "前" ? [id, anchor] : [anchor, id]);
   }
   const values = [...clauses.values()];
-  if (new Set(values).size !== values.length) return [];
+  if (new Set(values).size !== values.length) return;
   const pairs: InsertionPair[] = [];
   for (const [a, b] of links) {
     const left = clauses.get(a),
@@ -80,7 +79,31 @@ export function insertionPairs(base: string, edits: string): InsertionPair[] {
     if (left && right)
       pairs.push([requirementDigest(left), requirementDigest(right)]);
   }
-  return pairs;
+  // Ambiguous whitespace in literal changes cannot establish exact wording.
+  const clausesDigest =
+    values.length && values.every((v) => v === v.trim())
+      ? requirementDigest(values.sort())
+      : undefined;
+  return { pairs, clauses: clausesDigest };
+}
+
+export function insertionPairs(base: string, edits: string): InsertionPair[] {
+  return approvedEdits(base, edits)?.pairs ?? [];
+}
+
+// Compare wording independently of position. Keep duplicate entries in the
+// sorted list so repeating a clause cannot compensate for a missing one.
+export function clausesMatch(text: string, digest: string) {
+  const rows = lines(text);
+  if (rows[0]?.startsWith("# ")) rows.shift();
+  if (!rows.length || rows.length > 384) return false;
+  const clauses: string[] = [];
+  for (const row of rows) {
+    const item = /^\d{1,4}[.、)]\s*(.{1,1024})$/u.exec(row);
+    if (!item) return false;
+    clauses.push(item[1]);
+  }
+  return requirementDigest(clauses.sort()) === digest;
 }
 
 // The texts must each have a unique exact match. An omitted or paraphrased

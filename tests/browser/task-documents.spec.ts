@@ -582,38 +582,52 @@ test("request just the missing file from the writer and recheck both documents",
   }
 });
 
-test("an incomplete roster explains the identifier check and offers repair without download", async ({
-  page,
-}) => {
-  const data = [
-    {
-      id: crypto.randomUUID(),
-      seq: 1,
-      role: "assistant",
-      kind: "problem",
-      created: new Date().toISOString(),
-      refs: [],
-      body: "核查名单",
-      fileRepair: "available",
-      fileChecks: [
-        {
-          path: "stores.json",
-          state: "broken",
-          format: "wrong-coverage",
-          protectedInputs: { count: 1, state: "unchanged" },
-        },
-      ],
-    },
-  ];
-  await page.route("**/api/v1/conversation", (route) =>
-    route.fulfill({ json: { data } }),
-  );
-  await page.setViewportSize({ width: 375, height: 880 });
-  await page.goto("/#chat");
-  const checks = page.getByRole("region", { name: "交付文件核查" });
-  await expect(checks).toContainText("每个编号应恰好出现一次");
-  await expect(checks.getByRole("button", { name: /补交/ })).toBeVisible();
-  await expect(
-    checks.getByRole("button", { name: /下载|加入草稿/ }),
-  ).toHaveCount(0);
-});
+for (const [title, path, format, count, hint] of [
+  [
+    "an incomplete roster explains the identifier check",
+    "stores.json",
+    "wrong-coverage",
+    1,
+    "每个编号应恰好出现一次",
+  ],
+  [
+    "an incomplete document explains the clause check",
+    "guide.md",
+    "wrong-clauses",
+    2,
+    "条款有无遗漏或重复",
+  ],
+] as const)
+  test(title + " and offers repair without download", async ({ page }) => {
+    const data = [
+      {
+        id: crypto.randomUUID(),
+        seq: 1,
+        role: "assistant",
+        kind: "problem",
+        created: new Date().toISOString(),
+        refs: [],
+        body: "核查文件",
+        fileRepair: "available",
+        fileChecks: [
+          {
+            path,
+            state: "broken",
+            format,
+            protectedInputs: { count, state: "unchanged" },
+          },
+        ],
+      },
+    ];
+    await page.route("**/api/v1/conversation", (route) =>
+      route.fulfill({ json: { data } }),
+    );
+    await page.setViewportSize({ width: 375, height: 880 });
+    await page.goto("/#chat");
+    const checks = page.getByRole("region", { name: "交付文件核查" });
+    await expect(checks).toContainText(hint);
+    await expect(checks.getByRole("button", { name: /补交/ })).toBeVisible();
+    await expect(
+      checks.getByRole("button", { name: /下载|加入草稿/ }),
+    ).toHaveCount(0);
+  });

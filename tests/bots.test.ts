@@ -9155,6 +9155,69 @@ test("approved insertions use pinned inputs at review and scoped repair without 
   }
 });
 
+test("a missing approved clause blocks delivery without blaming position and stays repairable only on unchanged inputs", async (t) => {
+  const proposals =
+    "批次 7 已批准。在 X3 后插入 U8「新增条款。」\n批次 3 已批准。将 X3 替换为「修订条款。」\n批次 9 已撤回。删除 Y2。";
+  for (const changed of [false, true]) {
+    const { f, path, workspaceId, meter } = await projectReviewFixture(t);
+    const changes = join(path, "proposals.txt");
+    const audit = join(path, "guide.md");
+    writeFileSync(
+      join(path, "handbook.md"),
+      "# 指南\n[X3] 原始条款。\n[Y2] 留存条款。\n",
+    );
+    writeFileSync(changes, proposals);
+    await f.request("/conversation/messages", {
+      key: uid(),
+      workspaceId,
+      text:
+        "将 proposals.txt 中已批准的修改按批次号升序应用到 handbook.md。替换是整条替换，未改动文字及标点保持不变。\n" +
+        "交付 guide.md，保留原标题，去掉条款定位编号，按合并后的顺序从 1 开始编号，格式为「1. 条款正文」，每条独占一行，不加空行。保留其他文件原样。",
+    });
+    await f.api.worker.tick();
+    writeFileSync(audit, "# 指南\n1. 修订条款。\n2. 留存条款。\n");
+    meter(f.runs[0]);
+    finish(f.runs[0]);
+    await f.api.worker.tick();
+    const hint = deliveryChecklist(f.api.db, f.runs[1].id);
+    if (changed)
+      writeFileSync(changes, proposals.replace("7 已批准", "7 已撤回"));
+    meter(f.runs[1]);
+    finish(f.runs[1], "验收结论：通过");
+    await f.api.worker.tick();
+    const saved = f.api.db.must("SELECT * FROM delivery_checks");
+    assert.doesNotMatch(
+      saved.baseline + saved.receipt + hint,
+      /新增条款|修订条款|留存条款|原始条款/,
+    );
+    const receipt = (await f.request("/conversation")).find(
+      (m: { origin: string }) => m.origin === saved.origin,
+    );
+    assert.equal(receipt.kind, "problem");
+    const check = receipt.fileChecks[0];
+    const url = repairPath(receipt.id);
+    assert.notEqual(check.format, "wrong-position");
+    assert.equal(check.downloadable, undefined);
+    if (changed) {
+      assert.equal(check.protectedInputs.state, "changed");
+      assert.notEqual(check.format, "wrong-clauses");
+      assert.equal(receipt.fileRepair, undefined);
+      await f.request(url, {}, undefined, 409);
+      continue;
+    }
+    assert.equal(check.format, "wrong-clauses");
+    assert.match(hint, /发现.*条款/);
+    assert.doesNotMatch(hint, /插入位置不符|[a-f0-9]{64}/);
+    assert.ok(f.runs[1].instruction.includes(hint));
+    assert.equal(receipt.fileRepair, "available");
+    await verifyRestartedRepair(
+      { f, path, audit, receipt, url },
+      "# 指南\n1. 修订条款。\n2. 新增条款。\n3. 留存条款。\n",
+      "text",
+    );
+  }
+});
+
 test("team edit count shows only the active writer's current verified changes and survives a stop", async (t) => {
   for (const mode of [
     "interrupted",
@@ -9596,7 +9659,7 @@ test("exact item fields survive approval, repair and restarted review", async (t
 async function verifyRestartedRepair(
   { f, audit, receipt, url }: Awaited<ReturnType<typeof projectTeamGap>>,
   corrected: string,
-  format: "json" | "table",
+  format: "json" | "table" | "text",
 ) {
   await f.request(url, {});
   await f.restart();

@@ -112,8 +112,10 @@ for (const task of documents)
       else if (![1, 10, 15, 16].includes(id))
         assert.equal(rule?.kind, "array", path);
       if (id === 13) assert.ok(rule.mask, path);
-      if (id === 14 && path.endsWith(".md"))
+      if (id === 14 && path.endsWith(".md")) {
         assert.ok(rule.pairs?.length, path);
+        assert.ok(rule.clauses, path);
+      }
       if (!path.endsWith(".json")) continue;
       if (id === 4) assert.ok(rule.adjustment, path);
       if ([2, 4, 5, 6, 7, 8].includes(id)) assert.ok(rule.itemDigest, path);
@@ -125,7 +127,7 @@ for (const task of documents)
 
 // Keep a valid file syntax and the same successful writer reply. These
 // defects have to reach the product receipt as well as the outside grader.
-for (const [id, name, change] of [
+for (const [id, name, change, reason] of [
   [
     "04",
     "result.json",
@@ -135,6 +137,12 @@ for (const [id, name, change] of [
     },
   ],
   ["13", "handoff.txt", (v) => v.replace("****", "1234")],
+  [
+    "14",
+    "final.md",
+    (v) => v.replace("3. 闭馆前 15 分钟停止入场。\n", ""),
+    "omission",
+  ],
   [
     "14",
     "final.md",
@@ -165,16 +173,36 @@ for (const [id, name, change] of [
   ],
   ["31", "stock.csv", (v) => v.replace("lot,left", "left,lot")],
 ])
-  test(id + " rejects a well-formed but incorrect " + name, async () => {
-    const task = documents.find((t) => t.id.startsWith(id + "-"));
-    const answers = structuredClone(task.expected);
-    answers[name] = change(answers[name]);
-    const { targets, result } = await replay(task, answers);
-    assert.equal(result.status, "completed");
-    assert.equal(result.artifactPass, false);
-    assert.equal(result.receipt, "problem");
-    assert.deepEqual(
-      result.fileChecks,
-      targets.map((t) => (t.path === name ? "broken" : "updated")),
-    );
-  });
+  test(
+    id +
+      " rejects a well-formed but incorrect " +
+      name +
+      (reason ? " (" + reason + ")" : ""),
+    async () => {
+      const task = documents.find((t) => t.id.startsWith(id + "-"));
+      const answers = structuredClone(task.expected);
+      answers[name] = change(answers[name]);
+      const { targets, result } = await replay(task, answers);
+      assert.equal(result.status, "completed");
+      assert.equal(result.artifactPass, false);
+      assert.equal(result.receipt, "problem");
+      assert.deepEqual(
+        result.fileChecks,
+        targets.map((t) => (t.path === name ? "broken" : "updated")),
+      );
+    },
+  );
+
+test("subset and custom layout requests cannot pin a complete clause set", async () => {
+  const source = documents.find((t) => t.id.startsWith("14-"));
+  for (const request of [
+    source.request.replace("交付 final.md", "仅列部分条款。交付 final.md"),
+    source.request.replace("1. 条款正文", "第1条 条款正文"),
+    source.request.replace("未改动文字及标点保持不变", "未改动文字可适当润色"),
+  ]) {
+    const { targets } = await replay({ ...source, request });
+    const doc = targets.find((t) => t.path === "final.md");
+    assert.ok(doc);
+    assert.equal(doc.requirement?.clauses, undefined);
+  }
+});
