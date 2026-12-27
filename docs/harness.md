@@ -49,6 +49,8 @@ pnpm harness commit log --issue 42
 pnpm harness commit show HEAD
 ```
 
+`pnpm test` runs the offline Node suite under a new [private temporary directory](../scripts/test-suite.ts). When the runner exits normally or reports a test failure, it removes that directory, including any remaining fixture databases. Standalone commands and opt-in live benchmark workspaces keep their own lifecycles.
+
 The declared paths must match the entire index. A partially staged file contributes only its staged hunks. Paths are relative to the repository root. Declare both old and new paths for a rename. The harness verifies the issue online and writes `Refs: #42` into the commit. Supplying a PR number aborts the commit.
 
 ```sh
