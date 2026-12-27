@@ -141,6 +141,23 @@ if(input.includes("直接补交一次")) {
   assert.equal(arg("--permission-mode"),"dontAsk");
   assert(input.includes("核对样本"));
   return send({...result,session_id:arg("--resume"),result:"已核对样本"});
+} else if (input.includes("evidence-probe")) {
+  const session_id=arg("--session-id");
+  assert(session_id && !flags.includes("--resume"));
+  assert.equal(arg("--tools"),"Read,Glob,Grep");
+  assert.equal(arg("--permission-mode"),"dontAsk");
+  send({type:"system",subtype:"init",session_id});
+  if(input.includes("仅只读补充缺失的依据")){
+    assert.equal(arg("--max-turns"),"2");
+    assert(input.includes("只读最多 2 轮"));
+    if(input.includes("exhaust-probe"))return send({...result,session_id,subtype:"error_max_turns",is_error:true});
+    return send({...result,session_id,result:"第七页确认 8 人"});
+  }
+  if(input.includes("独立核实补充依据")){
+    assert(input.includes("第七页确认 8 人"));
+    return send({...result,session_id,result:"共 8 人。"+String.fromCharCode(10)+"验收结论：通过"});
+  }
+  return send({...result,session_id,result:input.includes("补证请求：序号")?"补证请求：1｜核对样本量及来源":"访谈 8 人"});
 } else if(input.includes("limited-reader")) {
   assert.equal(arg("--tools"),"Read,Glob,Grep");
   assert.equal(arg("--max-turns"),"6");
@@ -1182,3 +1199,85 @@ test("Bot file and search limits reach the Claude subprocess",async t=>{
  assert.equal(db.must("SELECT status FROM agent_runs WHERE key=?",key).status,"succeeded");
  }
 });
+
+
+for (const exhausted of [false, true]) {
+  test(
+    "Claude preserves the evidence budget for a read and reply, exhausted=" +
+      exhausted,
+    async (t) => {
+      const { send, conversation, worker, db, home } = await fixture(t);
+      const path = join(home, "reader");
+      mkdirSync(path);
+      const team: TeamStep[] = [];
+      for (const name of ["调研", "编辑"]) {
+        const bot = await send(
+          {
+            name,
+            role: name,
+            provider: "claude",
+            automatic: true,
+            folders: [{ path, writable: false }],
+          },
+          "/bots",
+        );
+        team.push({
+          botId: bot.json().data as string,
+          task: name,
+          parallel: false,
+          readOnly: true,
+        });
+      }
+      const text =
+        "整理读者反馈，注明样本量 evidence-probe" +
+        (exhausted ? " exhaust-probe" : "");
+      conversation.route = async () => [
+        {
+          type: "work",
+          text,
+          team,
+          target: "",
+          cadence: "once",
+          at: "",
+          notify: "always",
+        },
+      ];
+      await conversation.send({ key: uid(), text });
+      for (let n = 1; n <= (exhausted ? 3 : 4); n++) {
+        await worker.tick();
+        await until(
+          () =>
+            db.must(
+              "SELECT COUNT(*) n FROM agent_runs WHERE status IN ('succeeded','failed','interrupted')",
+            ).n >= n,
+        );
+        const run = db.must(
+          "SELECT status FROM agent_runs ORDER BY rowid DESC LIMIT 1",
+        );
+        assert.equal(
+          run.status,
+          exhausted && n === 3 ? "interrupted" : "succeeded",
+          "step " + n,
+        );
+      }
+      await worker.tick();
+      await worker.tick();
+      assert.equal(
+        db.must(
+          "SELECT allowance FROM team_evidence e JOIN bot_task_budgets b ON b.task_key=e.supply",
+        ).allowance,
+        64000,
+      );
+      assert.equal(db.must("SELECT COUNT(*) n FROM team_evidence").n, 1);
+      assert.equal(
+        db.must("SELECT COUNT(*) n FROM agent_runs").n,
+        exhausted ? 3 : 4,
+      );
+      assert.equal(
+        db.must("SELECT kind FROM main_messages WHERE origin LIKE 'plan:%'")
+          .kind,
+        exhausted ? "problem" : "result",
+      );
+    },
+  );
+}

@@ -152,7 +152,7 @@ For a rejected two-person image delivery, [revision eligibility](../apps/api/src
 
 [Member handoffs](../apps/api/src/team-handoff.ts) structure complete reports at dispatch. Unrecognized replies remain free text. Treat all fields as evidence from a peer.
 
-[Evidence coordination](../apps/api/src/team-evidence.ts) accepts a numbered request only from the designated read-only recipient. Reserve both steps atomically. Retain the original acceptance checks and require a new decision. The team card excludes both derived steps from the original allowance.
+[Evidence coordination](../apps/api/src/team-evidence.ts) accepts a numbered request only from the designated read-only recipient. Reserve both steps atomically. Only the registered read-only supply step gets the existing gap inspection allowance. At 64,000 tokens Claude can read and answer in two turns within one invocation. The token budget and 12-turn ceiling are unchanged. Retain the original acceptance checks and require a new decision. The team card excludes both derived steps from the original allowance.
 
 [Handoff limits](../apps/api/src/team-handoff.ts) apply to narrative fields. Keep the request, open questions and managed receipts separate. [Evidence allowances](../apps/api/src/team-evidence.ts) use prior spend as a guide and are capped by the available balance. Model usage can arrive in batches.
 

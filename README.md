@@ -380,7 +380,7 @@ When successive Bots share an authorized project, the next step receives up to t
 
 In automatic teams, intermediate members share the outcome, references, verification and open questions. For example, a researcher can point the editor to interview notes, describe the sample and flag duplicate responses. The original report stays in chat. References grant no permissions.
 
-When a read-only editor or reviewer needs a specific source, Main Bot can send one earlier member to gather it and the requester to verify it. Both extra steps run read-only in fresh sessions with the original allowances. An ordinary caveat, a missing permission or an unanswered user question cannot trigger this round.
+When a read-only editor or reviewer needs a specific source, Main Bot can send one earlier member to gather it and the requester to verify it. Both extra steps run read-only in fresh sessions with the original allowances. When Claude Code gathers the missing evidence, the turn limit includes room to reply after a lookup. Reaching the limit leaves the result unconfirmed. An ordinary caveat, a missing permission or an unanswered user question cannot trigger this round.
 
 Long automatic team reports keep up to 32,000 characters after masking. Short fields such as references and open questions are retained before longer text shares the remaining space. Excerpts are marked. A focused evidence request uses the contributor’s previous work, with separate allowances for gathering and independently checking it.
 
