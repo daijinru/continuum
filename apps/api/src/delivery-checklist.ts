@@ -20,6 +20,11 @@ const issue: Record<Defect, string> = {
 };
 
 export function checklistRule(rule: Requirement) {
+  if (rule.kind === "report")
+    return (
+      "顶层字段必须与要求完全一致，指定数组须为数组" +
+      (rule.items ? "，每项必须包含且仅包含全部指定字段" : "")
+    );
   if (rule.kind === "header") return "逐列核对用户指定的列名和顺序";
   if (rule.kind === "text")
     return [
@@ -34,7 +39,9 @@ export function checklistRule(rule: Requirement) {
   return (
     (rule.exclusive ? "顶层仅含数组 " : "顶层包含数组 ") +
     rule.name +
-    (rule.adjustment ? "，按相同编号核对符合状态和截止日的批次，重算调整后数值" : "") +
+    (rule.adjustment
+      ? "，按相同编号核对符合状态和截止日的批次，重算调整后数值"
+      : "") +
     (rule.totals ? "，逐项阅读明细并重算指定的整数合计" : "") +
     (rule.itemDigest ? "，每项必须包含且仅包含全部指定字段" : "") +
     (rule.ascending ? "，按 " + rule.ascending + " 字典序升序" : "")

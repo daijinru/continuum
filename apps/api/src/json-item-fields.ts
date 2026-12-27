@@ -63,3 +63,39 @@ export function jsonItemFields(clause: string) {
     keys: keys.sort(),
   };
 }
+
+// Descriptions can contain their own comma-separated row fields. Split
+// only after a closing parenthesis and reject nesting or incomplete lists.
+export function jsonReportFields(clause: string) {
+  if (
+    clause.length > 1024 ||
+    ambiguous.test(clause) ||
+    /非数组|不是数组|可省|是否|按需|不一定|…|[()]/u.test(clause)
+  )
+    return;
+  const list = clause.replace(/^(?:只有|仅含)\s+/u, "");
+  if (list === clause) return;
+  const parts = list
+    .replace(
+      /，(?:各|两个|全部)?数组(?:均|都)?按字典序(?:升序|降序)(?:排列)?$/u,
+      "",
+    )
+    .split(/(?<=）)\s*[、和]\s*/u);
+  if (parts.length < 2 || parts.length > 16) return;
+  const keys: string[] = [];
+  const arrays = new Set<string>();
+  for (const part of parts) {
+    const match =
+      /^([A-Za-z_][A-Za-z_0-9]{0,63})\s*（([^（）]{1,240})）$/u.exec(part);
+    if (!match || !match[2].trim() || keys.includes(match[1])) return;
+    keys.push(match[1]);
+    const first = match[2].split("，", 1)[0].trim();
+    if (/(?:^|的|字符串|对象|明细|整数|数字)数组$/u.test(first)) arrays.add(match[1]);
+  }
+  if (!arrays.size) return;
+  keys.sort();
+  return {
+    keys,
+    arrays: keys.flatMap((key, i) => (arrays.has(key) ? [i] : [])),
+  };
+}

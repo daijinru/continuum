@@ -6,7 +6,11 @@ import {
   qualifiedTotal,
   type IntegerTotal,
 } from "./json-totals.ts";
-import { conflictingItemFields, jsonItemFields } from "./json-item-fields.ts";
+import {
+  conflictingItemFields,
+  jsonItemFields,
+  jsonReportFields,
+} from "./json-item-fields.ts";
 import type { InsertionPair } from "./ordered-insertions.ts";
 import { createHash } from "node:crypto";
 import { requestLines, uncertainRequest } from "./request-lines.ts";
@@ -15,6 +19,12 @@ import { quotedBlocks, quotedPassages } from "./assignment-text.ts";
 
 export type Requirement =
   | { kind: "header"; digest: string }
+  | {
+      kind: "report";
+      digest: string;
+      arrays: number[];
+      items?: { at: number; digest: string };
+    }
   | {
       kind: "text";
       digest?: string;
@@ -114,6 +124,27 @@ function parse(
       !/降序|逆序|倒序|改为|再按|同值|相同时|无需排序/u.test(next) &&
       dictionaryOrder(clause);
     const items = jsonItemFields(clause);
+    // A second explicitly declared key makes the first array nonexclusive.
+    // Do not fall back to a single-array rule on a malformed sibling list.
+    if (
+      /^(?:只有|仅含)\s+[A-Za-z_][A-Za-z_0-9]{0,63}\s*（[^（）]{1,240}）\s*[、和]/u.test(
+        clause,
+      )
+    ) {
+      const report = jsonReportFields(clause);
+      if (!report) return;
+      const at = items && report.keys.indexOf(items.name);
+      return {
+        kind: "report",
+        digest: requirementDigest(report.keys),
+        arrays: report.arrays,
+        ...(items &&
+          at != null &&
+          report.arrays.includes(at) && {
+            items: { at, digest: requirementDigest(items.keys) },
+          }),
+      };
+    }
     if (
       items &&
       (!ordered ||
@@ -155,6 +186,15 @@ export function outputRequirement(text: string, path: string) {
     const counted = countedDocuments(commands, previous, line);
     previous += line + "\n";
     for (const [i, command] of commands.entries()) {
+      if (result?.kind === "report") {
+        if (
+          /顶层|改为|改成|可省|可选|可加|另含|额外字段|字段改|增加字段|补充字段|另加|追加字段/u.test(
+            command,
+          )
+        )
+          return;
+        if (conflictingItemFields(command)) delete result.items;
+      }
       // A later sentence can qualify an earlier list, even on another line.
       if (
         result?.kind === "array" &&
