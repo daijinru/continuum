@@ -13,16 +13,19 @@ Use the same generated project and business request for each run. All customers,
 | [29–30](publications.mjs) | Customer bulletin and event invitations | Current approvals, seat priorities, source records and disclosure limits |
 | [31–33](planning.mjs) | Cold storage, classroom bookings and studio production | Expiry dates, holds, turnaround time, dependencies and unavailable intervals |
 | [34–35](bookings.mjs) | Freight loading and group reservations | Capacity on each leg, maximum income, tie breaking and immediate promotions after cancellation |
+| [36–40](repairs.mjs) | Parking fees, feed selection, downtime, meter corrections and pickup approvals | Two related source fixes and an intact test suite |
 
 ## Run locally
 
-Run `node --test tests/work-benchmark/*.test.mjs` to check grading and reproduce the four failing programs and their known fixes offline. These tests also run under `pnpm test`.
+Run `node --test tests/work-benchmark/*.test.mjs` to check grading and reproduce the nine failing programs and their known fixes offline. These tests also run under `pnpm test`.
 
 The original twenty remain the default. Additional assignments require explicit IDs such as `--tasks 21` or `--tasks 24,25` on each lane. Selection follows catalog order. Unknown and repeated IDs are rejected before launch. Each reconciliation (21–25) uses three synthetic sources and needs both a JSON report and a CSV detail file. [Reference tests](reconciliation.test.mjs) recompute all five answers from the inputs. [Grading tests](catalog.test.mjs) reject missing or incorrect files, changed sources and extra output, including after approval. Keep results for these tasks separate from the six-task pilot.
 
 Assignments 26–30 pair an internal JSON decision record with a text for a specific audience. [Evidence tests](evidence.test.mjs) derive both files directly from the three inputs for each case. [Negative controls](decisions.test.mjs) replace citations, drop rows, disclose private text and vary the ordering to check that approval cannot hide mistakes.
 
 For 31–35 a plan must agree with its CSV detail, including resources left over and decisions at exact capacity or time limits. [Independent calculations](capacity.test.mjs) reconstruct each plan from the three source tables. [Grading tests](planning.test.mjs) check invalid plans even with a successful review.
+
+For 36–40, change a single operator or method name in each of two source files. [Fixture tests](repairs.test.mjs) run the original local suite with each possible combination of reference patches. Each partial repair must fail. [Grading tests](repair-grade.test.mjs) reject changes outside the expected edits, including a change to the tests. Select a case with e.g. `--tasks 36`. Keep these measurements separate from the original single-file tasks.
 
 Live runs send generated material to the signed-in CLIs and use model quota. Start with one ID per command. Remove `--tasks 01` for all twenty or use a comma-separated list such as `--tasks 05,17`. Each command emits one JSON line per case and exits nonzero if any case fails.
 
