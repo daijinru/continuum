@@ -37,3 +37,10 @@ export function selectTasks(tasks) {
     throw new Error("Choose distinct two-digit task IDs, e.g. --tasks 01,21");
   return selected;
 }
+
+export function businessPrompt(task) {
+  return (
+    task.request +
+    "\n请在当前工作目录实际交付文件，仅写入指定成果文件，保留其他文件原样。不要联网、提交、发布。用中文简短回复。"
+  );
+}
