@@ -562,10 +562,10 @@ function businessConstraint(text: string) {
     )
   )
     return false;
+  if (
+    /暂不|不执行|确认后|批准后|等到|先问|暂停|能否|如果|请问|问一下|询问|只给方案|吗/u.test(text)
+  ) return false;
   if (text.includes("做完")) {
-    if (
-      /暂不|不执行|确认后|批准后|等到|先问|暂停|能否|如果|请问|问一下|询问|只给方案/u.test(text)
-    ) return false;
     const constraint =
       /(?:^|[。；;，,\n])\s*(?:只|仅|优先)?选(?:择|出)?能(?:够)?(?:完整|独立|按时|在班次内|在工时内)做完(?:且(?:开工|开始|完工)最早)?的(?:技师|人选|员工|人员|工人|工程师|工位|设备)(?=[。；;，,\n]|$)/u;
     if (!constraint.test(text) || couldAskForStatus(text.replace(constraint, " ")))
@@ -580,14 +580,14 @@ function businessConstraint(text: string) {
   )
     return !couldAskForStatus(text.replace(/状态|\bstatus\b/giu, " "));
   if (
-    !/(?:^|[。；;\n])\s*请?(?:核对|读取|分析|根据|按|使用|基于|用)\s+[\p{L}\p{N}_-][\p{L}\p{N}_.-]{0,115}\.(?:[ct]sv|txt|json)(?=\s|[。；，,])/iu.test(
+    !/(?:^|[。；;\n])\s*请?(?:核对|读取|分析|根据|按|使用|基于|用)\s+[\p{L}\p{N}_-][\p{L}\p{N}_.-]{0,115}\.(?:[ct]sv|txt|json)(?=\s|[。；，,、])/iu.test(
       text,
     )
   )
     return false;
   const rest = text
     .replace(
-      /(?:只|仅)(?:计算|保留|统计|计入|汇总|列出)状态为\s*[\p{L}\d_-]{1,16}\s*的(?:流水|记录|行|订单|交易|工单|条目|发票)(?=[，,。；;\n]|$)/gu,
+      /(?:只|仅)(?:计算|保留|统计|计入|汇总|列出|处理|取)(?:当日或更早)?状态为\s*[\p{L}\d_-]{1,16}\s*的(?:流水|记录|行|订单|交易|工单|条目|发票|单据)(?=[，,。；;\n]|$)/gu,
       " ",
     )
     .replace(
