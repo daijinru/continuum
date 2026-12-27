@@ -117,6 +117,7 @@ test("keep the full planner for anything outside an isolated document assignment
     );
   for (const text of [
     request.split("保留")[0],
+    request.replace("统计上月营收", "检查营业额是否达标"),
     request.replace("sales.csv", "数据"),
     "示例：" + request,
   ])
