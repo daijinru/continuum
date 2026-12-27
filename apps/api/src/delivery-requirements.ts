@@ -1,3 +1,4 @@
+import { maskedColumn, type MaskedColumn } from "./masked-column.ts";
 import {
   integerAliases,
   integerTotals,
@@ -13,7 +14,13 @@ import { quotedBlocks, quotedPassages } from "./assignment-text.ts";
 
 export type Requirement =
   | { kind: "header"; digest: string }
-  | { kind: "text"; digest?: string; compact: boolean; pairs?: InsertionPair[] }
+  | {
+      kind: "text";
+      digest?: string;
+      compact: boolean;
+      pairs?: InsertionPair[];
+      mask?: MaskedColumn;
+    }
   | {
       kind: "array";
       name: string;
@@ -179,5 +186,8 @@ export function outputRequirement(text: string, path: string) {
       result = rule;
     }
   }
+  const mask = maskedColumn(prose, path);
+  if (mask && (!result || result.kind === "text"))
+    return { kind: "text" as const, compact: false, ...result, mask };
   return result;
 }

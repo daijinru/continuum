@@ -30,6 +30,7 @@ const fix = {
   "wrong-total": "Recalculate the requested integer totals from the JSON rows. Check the amounts and their signs.",
   "wrong-fields": "Include all and only the requested fields in every JSON item.",
   "wrong-order": "Sort the JSON rows by the requested field in ascending dictionary order.",
+  "wrong-mask": "Check the masked column, asterisk count and visible suffix on each line.",
   "wrong-position": "Check the inserted clause against the requested neighboring clause before renumbering.",
   "bad-table": "Check quoting and make the column counts consistent.",
   "bad-text": "Write readable UTF-8 text.",

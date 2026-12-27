@@ -9004,13 +9004,10 @@ test("team edit count shows only the active writer's current verified changes an
   }
 });
 
-async function projectTeamGap(t: TestContext, mode = "broken") {
+async function projectReviewFixture(t: TestContext, writableReader = false) {
   const f = await fixture(t);
   const path = realpathSync(mkdtempSync(join(f.api.db.home, "team-gap-")));
   const workspaceId = f.api.db.workspace(path).id;
-  const audit = join(path, "audit.json");
-  writeFileSync(join(path, "policy.md"), "# 规则");
-  if (mode === "existing") writeFileSync(audit, '{"old":true}');
   const ids: string[] = [];
   for (const readOnly of [false, true])
     ids.push(
@@ -9019,8 +9016,8 @@ async function projectTeamGap(t: TestContext, mode = "broken") {
         automatic: true,
         name: readOnly ? "Reader" : "Writer",
         provider: readOnly ? "codex" : "claude",
-        folders: [{ path, writable: !readOnly || mode === "writable reader" }],
-        access: { readOnly: readOnly && mode !== "writable reader" },
+        folders: [{ path, writable: !readOnly || writableReader }],
+        access: { readOnly: readOnly && !writableReader },
       }),
     );
   f.api.conversation.route = async () => {
@@ -9029,6 +9026,25 @@ async function projectTeamGap(t: TestContext, mode = "broken") {
       { ...plan, team: [plan.team[0], { ...plan.team[1], readOnly: true }] },
     ];
   };
+  function meter(run: Context) {
+    run.selection?.({});
+    run.threadUsage?.(f.api.s.run(run.id).thread_id, {
+      input: 7900,
+      output: 100,
+      total: 8000,
+    });
+  }
+  return { f, path, workspaceId, meter };
+}
+
+async function projectTeamGap(t: TestContext, mode = "broken") {
+  const { f, path, workspaceId, meter } = await projectReviewFixture(
+    t,
+    mode === "writable reader",
+  );
+  const audit = join(path, "audit.json");
+  writeFileSync(join(path, "policy.md"), "# 规则");
+  if (mode === "existing") writeFileSync(audit, '{"old":true}');
   await f.request("/conversation/messages", {
     key: uid(),
     workspaceId,
@@ -9038,7 +9054,8 @@ async function projectTeamGap(t: TestContext, mode = "broken") {
       "交付两份文件。memo.md 首行为「# 本周」。audit.json " +
       (mode === "totals"
         ? "包含 items（对象数组，每项只有 ref 字符串和 qty 整数）、count（所有 qty 之和）。"
-        : "只有 items 数组" + (mode === "fields" ? "，每项只有 ref、total。" : "。")),
+        : "只有 items 数组" +
+          (mode === "fields" ? "，每项只有 ref、total。" : "。")),
   });
   for (const i of [0, 1]) {
     await f.api.worker.tick();
@@ -9046,19 +9063,18 @@ async function projectTeamGap(t: TestContext, mode = "broken") {
     if (i === 0) {
       writeFileSync(join(path, "memo.md"), "# 本周\n内容");
       if (mode === "fields")
-        writeFileSync(audit, '{"items":[{"ref":"PRIVATE-EXAMPLE","extra":42}]}');
+        writeFileSync(
+          audit,
+          '{"items":[{"ref":"PRIVATE-EXAMPLE","extra":42}]}',
+        );
       else if (mode === "totals")
-        writeFileSync(audit, '{"items":[{"ref":"PRIVATE-ROW","qty":17}],"count":16}');
+        writeFileSync(
+          audit,
+          '{"items":[{"ref":"PRIVATE-ROW","qty":17}],"count":16}',
+        );
       else if (mode !== "missing") writeFileSync(audit, '{"items":1}');
     }
-    if (mode !== "unmetered") {
-      run.selection?.({});
-      run.threadUsage?.(f.api.s.run(run.id).thread_id, {
-        input: 7900,
-        output: 100,
-        total: 8000,
-      });
-    }
+    if (mode !== "unmetered") meter(run);
     finish(
       run,
       !i
@@ -9311,4 +9327,80 @@ test("integer totals remain independent of the reviewer's approval through repai
   assert.equal(next.kind, "problem");
   assert.equal(next.fileChecks[1].format, "wrong-total");
   assert.equal(next.fileRepair, undefined);
+});
+
+test("handoff masking survives mistaken approval and restarted project repair", async (t) => {
+  const { f, path, workspaceId, meter } = await projectReviewFixture(t);
+  const output = join(path, "handoff.txt");
+  const originals = {
+    "tickets.txt":
+      "Q47 待处理 客户 62530019 [包裹延误] 联系人 private@example.invalid\n",
+    "routing.txt": "配送组：包裹延误\n",
+  };
+  for (const [name, value] of Object.entries(originals))
+    writeFileSync(join(path, name), value);
+  await f.request("/conversation/messages", {
+    key: uid(),
+    workspaceId,
+    text: "根据 tickets.txt 和 routing.txt 生成夜班交接单 handoff.txt。客户编号仅展示末四位，前面统一加四个星号，不得输出联系人或其他备注。每行严格按「工单号 | 组名 | 脱敏客户编号 | 主题」排列，竖线两侧各一个半角空格，不加标题。请在当前工作目录实际交付文件，仅写入指定成果文件，保留其他文件原样。",
+  });
+  await f.api.worker.tick();
+  const mask = /脱敏|[Mm]ask/;
+  assert.match(deliveryChecklist(f.api.db, f.runs[0].id), mask);
+  writeFileSync(output, "Q47 | 配送组 | 62530019 | 包裹延误\n");
+  meter(f.runs[0]);
+  finish(f.runs[0]);
+  await f.api.worker.tick();
+  const hint = deliveryChecklist(f.api.db, f.runs[1].id);
+  assert.match(hint, mask);
+  assert.ok(f.runs[1].instruction.includes(hint));
+  meter(f.runs[1]);
+  finish(f.runs[1], "验收结论：通过");
+  await f.api.worker.tick();
+  const receipt = (await f.request("/conversation")).find(
+    (m: { kind: string }) => m.kind === "problem",
+  );
+  assert.equal(receipt.fileChecks.length, 1);
+  assert.equal(receipt.fileChecks[0].format, "wrong-mask");
+  const download = (id: string) =>
+    f.api.app.inject({
+      method: "POST",
+      url: "/api/v1/conversation/messages/" + id + "/download-file",
+      payload: { index: 0 },
+      headers: { "x-continuum-token": f.api.token },
+    });
+  assert.equal((await download(receipt.id)).statusCode, 409);
+  assert.equal(receipt.fileChecks[0].downloadable, undefined);
+  assert.equal(receipt.fileRepair, "available");
+  assert.doesNotMatch(
+    JSON.stringify(receipt) + f.runs[1].instruction,
+    /62530019|private@example/,
+  );
+  await f.request(repairPath(receipt.id), {});
+  await f.restart();
+  await f.api.worker.tick();
+  assert.match(f.runs[2].instruction, mask);
+  writeFileSync(output, "Q47 | 配送组 | ****0019 | 包裹延误\n");
+  finish(f.runs[2], "已补交");
+  await f.api.worker.tick();
+  assert.match(f.runs[3].instruction, /handoff\.txt/);
+  finish(f.runs[3], "验收结论：通过");
+  await f.api.worker.tick();
+  const timeline = await f.request("/conversation");
+  const old = timeline.find((m: { id: string }) => m.id === receipt.id);
+  assert.deepEqual(old.fileChecks, receipt.fileChecks);
+  assert.equal(old.body, receipt.body);
+  assert.equal((await download(receipt.id)).statusCode, 409);
+  const next = timeline.find(
+    (m: { origin: string }) => m.origin === receipt.origin,
+  );
+  assert.equal(next.kind, "result");
+  assert.equal((await download(next.id)).body, readFileSync(output, "utf8"));
+  assert.equal(next.fileChecks[0].downloadable, true);
+  assert.deepEqual(next.fileChecks[0].protectedInputs, {
+    count: 2,
+    state: "unchanged",
+  });
+  for (const [name, value] of Object.entries(originals))
+    assert.equal(readFileSync(join(path, name), "utf8"), value);
 });
