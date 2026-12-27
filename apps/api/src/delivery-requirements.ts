@@ -1,3 +1,4 @@
+import type { Coverage } from "./project-coverage.ts";
 import type { Adjustment } from "./project-adjustments.ts";
 import { maskedColumn, type MaskedColumn } from "./masked-column.ts";
 import {
@@ -40,6 +41,7 @@ export type Requirement =
       itemDigest?: string;
       totals?: IntegerTotal[];
       adjustment?: Adjustment;
+      coverage?: Coverage;
     };
 
 // Compare literal headings and headers without saving any text to the receipt.
