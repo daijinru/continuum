@@ -7607,3 +7607,88 @@ test("tool grants are private, revocable in flight, revision-bound and subordina
   assert.equal((await f.request("/bots/"+b)).extensions,undefined);
   assert.deepEqual((await chat(a)).extensions,[]);
 });
+
+test("ordinary project deliveries plan against actual file access and recheck it before enqueue", async (t) => {
+  const f = await fixture(t);
+  const folder = () =>
+    realpathSync(mkdtempSync(join(f.api.db.home, "project-")));
+  const path = folder();
+  const workspaceId = f.api.db.workspace(path).id;
+  const make = (
+    name: string,
+    writable: boolean,
+    access: object,
+    location = path,
+  ) => ({
+    ...profile,
+    name,
+    role: name,
+    memory: "secret-note",
+    automatic: true,
+    access,
+    folders: [{ path: location, writable }],
+  });
+  const writer = await f.request("/bots", make("Checker", true, {}));
+  const reader = await f.request("/bots", make("Writer", false, {}));
+  const inline = await f.request(
+    "/bots",
+    make("Analyst", true, { claudeFiles: false }),
+  );
+  await f.request("/bots", make("Elsewhere", true, {}, folder()));
+  let chosen = reader;
+  let change = false;
+  let review = "";
+  f.api.conversation.route = async (input) => {
+    assert.deepEqual(input.bots?.map((b) => [b.name, b.fileAccess]).sort(), [
+      ["Analyst", "inline"],
+      ["Checker", "write"],
+      ["Writer", "read"],
+    ]);
+    assert.equal(input.mainFileAccess, "write");
+    assert.doesNotMatch(
+      JSON.stringify(input.bots),
+      /secret-note|claude|project-|writable/,
+    );
+    if (change)
+      await f.request(
+        "/bots/" + writer,
+        make("Checker", true, { readOnly: true }),
+        "PATCH",
+      );
+    const { team, ...work } = teamWork([chosen, review]);
+    return [
+      review
+        ? { ...work, team: [team[0], { ...team[1], readOnly: true }] }
+        : { ...work, botId: chosen },
+    ];
+  };
+  const send = (status = 409) =>
+    f.request(
+      "/conversation/messages",
+      {
+        key: uid(),
+        workspaceId,
+        text: "按 records.csv 统计数量。提交 totals.csv。",
+      },
+      undefined,
+      status,
+    );
+  await send();
+  chosen = inline;
+  await send();
+  chosen = writer;
+  review = inline;
+  await send();
+  assert.equal(f.api.db.all("SELECT * FROM goals").length, 0);
+  review = "";
+  await send(200);
+  assert.equal(f.api.db.all("SELECT * FROM bot_tasks").length, 0);
+  assert.equal(f.api.db.must("SELECT bot_id FROM bot_goals").bot_id, writer);
+  review = reader;
+  await send(200);
+  assert.equal(f.api.db.all("SELECT * FROM bot_tasks").length, 2);
+  change = true;
+  await send();
+  assert.equal(f.api.db.all("SELECT * FROM goals").length, 3);
+  assert.equal(f.runs.length, 0);
+});

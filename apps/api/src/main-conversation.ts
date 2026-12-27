@@ -2,7 +2,8 @@ import { imageRevisionView } from "./document-revision.ts";
 import { imageReviewSteps, checkRecipients, imageTeamInput, sameRecipients, storeRecipients, imageTeamChanged } from "./image-team.ts";
 import { supplementView } from "./document-supplements.ts";
 import {planDocuments} from "./document-team.ts";
-import { checkDelivery } from "./delivery-checks.ts";
+import { checkDelivery, requestedOutputs } from "./delivery-checks.ts";
+import { projectFileRouting } from "./project-file-routing.ts";
 import { documentsInput, packet, storeDocuments } from "./assignment-documents.ts";
 import { recoveryView } from "./check-retries.ts";
 import { basename } from "node:path";
@@ -1217,6 +1218,7 @@ export class MainConversation {
     const directTeam = /^(?:(?:请|帮我|麻烦|请帮我)?(?:组织|安排|让|交给|请)(?:一个|整个)?(?:研发|开发|工程|产品|测试|设计)?团队(?!的|成员|负责人)|(?:请|帮我)?组队(?:来|做|开发|完成|分析|评审)|(?:please )?(?:ask|use|assemble) (?:the |a )?(?:engineering |development )?team to\b)/iu.test(text.trim()) &&
       !/不要组队|不需要组队|不用组队|不必组队|无需组队|单独完成|[?？]$/u.test(text.trim());
     let needsTeam = canPlanTeam && directTeam;
+    let fileRouting: ReturnType<typeof projectFileRouting> | undefined;
     const oneTimeChoice = freshRequest && declinesProjectLearning(text);
     const observeChoices = freshRequest && !oneTimeChoice && this.s.config().memoryMode !== "off" &&
       !!db.one("SELECT 1 FROM authorized_projects LIMIT 1");
@@ -1316,13 +1318,17 @@ export class MainConversation {
         : quoted ? replyAncestors(db, quoted) : recent;
       const bots = routingBots(db).filter(bot =>
         !selectedProject || b.teamProjectOnly || canUseProject(db, bot.id, selectedProject.id));
+      if (selectedProject && canPlanTeam && requestedOutputs(text).length)
+        fileRouting = projectFileRouting(db, selectedProject, !!b.teamProjectOnly, bots);
       const {id:mainId,role,memory}=mainBot(db);
       const connectorEvents=recentEvents(db,mainId,text);
       const notes=[memory,skillInstructions(db,mainId)].filter(Boolean).join("\n");
       const routing: Parameters<Interpret>[0] = {
         ...(connectorEvents ? {connectorEvents}:{}),
         ...(role || notes ? {mainBot:{role,notes}}:{}),
-        ...(bots.length ? {bots:bots.map(({id,name,role})=>({id,name,role}))} : {}),
+        ...(fileRouting ? {mainFileAccess:fileRouting.mainFileAccess} : {}),
+        ...(bots.length ? {bots:bots.map(({id,name,role})=>({id,name,role,
+          ...(fileRouting ? {fileAccess:fileRouting.access.get(id)} : {})}))} : {}),
         ...(bots.length >= 2 && canPlanTeam ? {allowTeam:true} : {}),
         text,
         goals: catalog.goals.map(({ id, title, state }) => ({
@@ -1784,6 +1790,8 @@ export class MainConversation {
           }
           const imageMessage = a.type === "work" && (material?.kind === "complete" || b.images?.length || (followup?.clarification && a.target === followup.goal))
             ? db.one("SELECT message_id FROM main_input_images WHERE message_id=? LIMIT 1", user)?.message_id : undefined;
+          if (a.type === "work" && actions.length === 1 && !a.at && a.cadence === "once")
+            fileRouting?.verify(a);
           const created = this.accept(a, instant, project, imageMessage, brief, undefined, !!b.teamProjectOnly);
           links.push(created.goal);
           if (a.type === "work" && mode === "automatic") rememberAssignmentNotes(db,created.goal,records);

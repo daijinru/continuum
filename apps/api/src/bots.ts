@@ -382,7 +382,7 @@ export function botInstruction(db: Store, goal: string, key?: string) {
 
 export function routingBots(db: Store) {
   return db.all(
-    "SELECT id,name,role FROM custom_bots JOIN routing_bots ON bot_id=id ORDER BY name",
+    "SELECT id,name,role,provider FROM custom_bots JOIN routing_bots ON bot_id=id ORDER BY name",
   );
 }
 
