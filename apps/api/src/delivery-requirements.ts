@@ -8,6 +8,7 @@ import {
   type IntegerTotal,
 } from "./json-totals.ts";
 import {
+  adjacentItemFields,
   conflictingItemFields,
   jsonItemFields,
   jsonReportFields,
@@ -15,7 +16,7 @@ import {
 import type { InsertionPair } from "./ordered-insertions.ts";
 import { createHash } from "node:crypto";
 import { requestLines, uncertainRequest } from "./request-lines.ts";
-import { countedDocuments } from "./delivery-requests.ts";
+import { countedDocuments, requestedOutputs } from "./delivery-requests.ts";
 import { quotedBlocks, quotedPassages } from "./assignment-text.ts";
 
 export type Requirement =
@@ -206,6 +207,7 @@ export function outputRequirement(text: string, path: string) {
     )
     .replace(/^@[\p{L}\p{N}_-]+\s+/u, "");
   const aliases: ReturnType<typeof integerAliases> = [];
+  let adjacent = false;
   let previous = "",
     result: Requirement | undefined;
   for (const { line, commands } of requestLines(prose)) {
@@ -225,8 +227,11 @@ export function outputRequirement(text: string, path: string) {
       if (
         result?.kind === "array" &&
         result.itemDigest &&
-        conflictingItemFields(command)
+        (conflictingItemFields(command) ||
+          (adjacent &&
+            /改成|增加字段|不再需要|不用交付|不用包含|删除字段/u.test(command)))
       ) {
+        if (adjacent) return;
         delete result.itemDigest;
         delete result.totals;
       }
@@ -234,6 +239,30 @@ export function outputRequirement(text: string, path: string) {
         delete result.totals;
       if (!uncertainRequest.test(command))
         aliases.push(...integerAliases(command));
+      // Preserve physical adjacency. requestLines filters example sentences,
+      // so comparing command indices alone could bridge an excluded example.
+      if (
+        i === 1 &&
+        /\.json$/iu.test(path) &&
+        line.split("。", 2).join("。") === commands[0] + "。" + command &&
+        /^\s*请?(?:提交|交付)\s+([\p{L}\p{N}_./-]+)\s*$/u.exec(
+          commands[0],
+        )?.[1] === path &&
+        !uncertainRequest.test(command)
+      ) {
+        const fields = adjacentItemFields(command.trim());
+        if (fields) {
+          if (result || requestedOutputs(prose).length !== 1) return;
+          adjacent = true;
+          result = {
+            kind: "array",
+            name: fields.name,
+            exclusive: false,
+            itemDigest: requirementDigest(fields.keys),
+          };
+          continue;
+        }
+      }
       const declaration =
         /^(请?另?(?:提交|交付)\s+)?([\p{L}\p{N}_./-]+)(?:\s*[，,]\s*|\s+)(.+)$/u.exec(
           command.trim(),

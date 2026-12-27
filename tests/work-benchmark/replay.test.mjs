@@ -109,14 +109,18 @@ for (const task of documents)
       else if (!path.endsWith(".json")) assert.equal(rule?.kind, "text", path);
       else if ([21, 24, 25, 34].includes(id))
         assert.equal(rule?.kind, "report", path);
-      else if (![1, 10, 15, 16].includes(id))
-        assert.equal(rule?.kind, "array", path);
+      else if (![1, 16].includes(id)) assert.equal(rule?.kind, "array", path);
       if (id === 13) assert.ok(rule.mask, path);
       if (id === 14 && path.endsWith(".md")) {
         assert.ok(rule.pairs?.length, path);
         assert.ok(rule.clauses, path);
       }
       if (!path.endsWith(".json")) continue;
+      if (id === 10 || id === 15) {
+        assert.equal(rule.name, id === 10 ? "tasks" : "archive");
+        assert.equal(rule.exclusive, false);
+        assert.ok(rule.itemDigest, path);
+      }
       if (id === 4) assert.ok(rule.adjustment?.selection, path);
       if ([2, 4, 5, 6, 7, 8].includes(id)) assert.ok(rule.itemDigest, path);
       if ([2, 4].includes(id)) assert.ok(rule.totals?.length, path);
@@ -146,6 +150,14 @@ for (const [id, name, change, reason] of [
     },
     "omitted purchase with a matching total",
   ],
+  [
+    "10",
+    "result.json",
+    (v) => {
+      delete v.tasks[1].finish;
+      return v;
+    },
+  ],
   ["13", "handoff.txt", (v) => v.replace("****", "1234")],
   [
     "14",
@@ -163,6 +175,14 @@ for (const [id, name, change, reason] of [
         lines[3].replace(/^3/, "4"),
       ];
       return lines.join("\n");
+    },
+  ],
+  [
+    "15",
+    "result.json",
+    (v) => {
+      v.archive[1].version = 10;
+      return v;
     },
   ],
   [

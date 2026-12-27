@@ -779,3 +779,48 @@ test("row instructions cannot mask a changed or ambiguous column list", () => {
       tail,
     );
 });
+
+test("a separate sentence binds exhaustive row fields to one JSON deliverable", (t) => {
+  const check = inspect(
+    t,
+    "book.json",
+    "请提交 book.json。 rows 数组按 code 升序，每项只有 code、expires，日期用 YYYY-MM-DD。notes 另列。",
+  );
+  check('{"rows":[{"expires":null,"code":"A"}],"notes":["ok"]}', "json");
+  check('{"rows":[{"expires":null}]}', "wrong-fields");
+  check('{"rows":[{"code":"A","expires":null,"n":2}]}', "wrong-fields");
+  check('{"notes":[]}', "wrong-array");
+  const audit = inspect(
+    t,
+    "book.json",
+    "交付 book.json。rows 数组每项只有 source（文件名）、target（目标名，格式为 名称-v版本.txt，版本用数字），按 target 字典序升序。",
+  );
+  audit('{"rows":[{"source":"A","target":"B"}],"other":0}', "json");
+  audit('{"rows":[{"source":"A"}]}', "wrong-fields");
+});
+
+test("a separate sentence never bridges examples, files or uncertain row keys", () => {
+  const fields = "rows 数组每项只有 code、name。";
+  const direct = "交付 book.json。";
+  for (const text of [
+    "示例：\n" + direct + fields,
+    "若确认。" + direct + fields,
+    direct + "例如。" + fields,
+    direct + "rows 数组每项只有 code、name（示例）。" + fields,
+    direct + fields + "字段改成 id 和 owner。",
+    direct + "\n" + fields,
+    direct + "另交付 other.json。" + fields,
+    direct + fields + "\n提交 other.json。",
+    direct + "如果通过，" + fields,
+    direct + fields + "code 可选。",
+    direct + fields + "明细每项只有 a、b。",
+    direct + "rows 数组每项只有 code、name（可省略）。",
+    direct + "rows 数组每项只有 code、name（说明，另加备注）。",
+    direct + "rows 数组按 id 升序，每项只有 code、name。",
+    direct + "rows 数组每项只有 code、name，按 id 字典序升序。",
+    direct + "rows 数组每项只有 code、name、code。",
+    direct + "rows 数组每项只有 code、name 或 value。",
+    direct + "rows 数组每项只有 code、name（说明（附加））。",
+  ])
+    assert.equal(outputRequirement(text, "book.json"), undefined, text);
+});
