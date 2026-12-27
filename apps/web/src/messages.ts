@@ -657,6 +657,7 @@ export const chinese = {
   "Latest retry · {0}": "最近补测 · {0}",
   "Cancel check": "取消补测",
   "Resume checks in {0} ({1})": "{0} · 继续验收（{1} 项）",
+  "Claude Code retries need the original reusable sandbox test grant. Passing the test resumes independent review.": "Claude Code 补测需要原有且可重复使用的沙箱测试授权。测试通过后恢复独立复核。",
   "Only the saved check can run. After all checks pass, the reviewer uses its remaining budget.": "请在已授权项目里保存相同的检查命令。全部通过后，由原审查员使用剩余预算复验。",
   "Retry authorized desktop test": "补跑已授权的桌面测试",
   "Retry in sandbox": "在沙箱中补测",

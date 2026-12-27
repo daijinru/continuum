@@ -5,7 +5,8 @@ import type {
   Observation,
 } from "../../../packages/agent-core/src/index.ts";
 import { runProjectCheck } from "./standalone-check.ts";
-import { checksAllowed } from "./bot-capabilities.ts";
+import { checkKind } from "../../../packages/codex-adapter/src/check.ts";
+import { checksAllowed, goalAccess, goalBot } from "./bot-capabilities.ts";
 import { botTasks } from "./bot-tasks.ts";
 import { runFolders } from "./bot-folders.ts";
 import { now, Problem, uid, type Row, type Store } from "./db.ts";
@@ -13,13 +14,49 @@ import { say } from "./language.ts";
 import { post } from "./main-messages.ts";
 import { desktopReceipt } from "./desktop-test.ts";
 import { projectGrant } from "./project-checks.ts";
-import { eligible, reserveStep } from "./team-correction.ts";
+import { availableMember, eligible, reserveStep } from "./team-correction.ts";
 import {
   assess,
   checkEvidence,
   reviewGuide,
   saveVerdict,
 } from "./team-verification.ts";
+
+// Claude has no command tool. Only the final host-managed sandbox test
+// from the current writer can defer review. A failed assertion, baseline,
+// auxiliary command or a check predating the last edit is not a retry.
+export function holdReview(
+  dev: Row,
+  required: string | undefined,
+  evidence: ReturnType<typeof checkEvidence>,
+) {
+  if (
+    !evidence.blocked ||
+    !evidence.blockedChecks.length ||
+    !evidence.blockedChecks.every((c) => /^[a-f0-9]{64}$/.test(c.checkId))
+  )
+    return false;
+  if (dev.provider === "codex")
+    return evidence.blockedChecks.every((c) =>
+      ["test", "validation"].includes(c.checkType),
+    );
+  const [check] = evidence.blockedChecks;
+  return (
+    dev.provider === "claude" &&
+    !!required &&
+    !evidence.failed &&
+    evidence.blockedChecks.length === 1 &&
+    check.run === dev.run &&
+    check.seq > evidence.lastChange &&
+    check.managedCheck === true &&
+    check.blocked === true &&
+    check.requiredId === required &&
+    check.checkType === "test" &&
+    check.environment === "sandbox" &&
+    check.desktop === false &&
+    check.passed === false
+  );
+}
 
 function plan(db: Store, root: string, current?: ReturnType<typeof botTasks>) {
   const gate = db.one(
@@ -32,7 +69,17 @@ function plan(db: Store, root: string, current?: ReturnType<typeof botTasks>) {
   const tasks = current ?? botTasks(db, root);
   const task = (key: string) => tasks.find((t) => t.task_key === key);
   const dev = task(gate.repair ?? gate.developer);
-  if (!dev?.run || dev.readOnly || dev.provider !== "codex") return;
+  if (!dev?.run || dev.readOnly) return;
+  const reviewer = task(gate.recheck ?? gate.reviewer);
+  if (
+    dev.provider !== "codex" &&
+    (dev.provider !== "claude" ||
+      !gate.check_id ||
+      dev.status !== "succeeded" ||
+      reviewer?.status !== "waiting" ||
+      !reviewer.readOnly)
+  )
+    return;
   const project = db.runWorkspace(dev.run);
   const evidence = checkEvidence(
     db,
@@ -47,7 +94,7 @@ function plan(db: Store, root: string, current?: ReturnType<typeof botTasks>) {
     dev,
     project,
     evidence,
-    reviewer: task(gate.recheck ?? gate.reviewer),
+    reviewer,
   };
 }
 
@@ -77,6 +124,45 @@ function available(db: Store, project: string) {
   );
 }
 
+type Recovery = NonNullable<ReturnType<typeof plan>>;
+
+// A replacement grant with identical arguments must not take over a Claude
+// assignment. The author's original project and tool permissions still apply.
+function retryGrant(db: Store, info: Recovery) {
+  const { dev, gate, project, evidence } = info;
+  const grant = available(db, project);
+  if (!grant || !checksAllowed(db, dev.goal_id, grant.desktop)) return;
+  if (dev.provider === "codex") return grant;
+  if (
+    grant.desktop ||
+    grant.id !== gate.check_id ||
+    !holdReview(dev, gate.check_id, evidence) ||
+    grant.hash !== evidence.blockedChecks[0].checkId ||
+    !goalAccess(db, dev.goal_id).claudeFiles ||
+    !availableMember(db, dev)
+  )
+    return;
+  const owner = goalBot(db, dev.goal_id);
+  const revision =
+    db.one("SELECT revision FROM run_capabilities WHERE run_id=?", dev.run)
+      ?.revision ?? 0;
+  if (!owner || owner.revision !== revision) return;
+  try {
+    const path = db.allowed(project);
+    const folders = runFolders(db, dev.goal_id, project);
+    const test = projectGrant(db, grant.id, project, gate.root).authorize(path);
+    if (
+      test &&
+      !test.desktop &&
+      checkKind(test.argv) === "test" &&
+      folders?.some((f) => f.writable && f.path === path)
+    )
+      return grant;
+  } catch (error) {
+    if (!(error instanceof Problem)) throw error;
+  }
+}
+
 export function recoveryView(
   db: Store,
   root: string,
@@ -88,12 +174,12 @@ export function recoveryView(
     "SELECT id,state,title,review FROM check_retries WHERE root=? ORDER BY rowid DESC LIMIT 1",
     root,
   );
-  const candidate = available(db, info.project);
-  const grant=candidate && checksAllowed(db,info.dev.goal_id,candidate.desktop)?candidate:undefined;
+  const grant = retryGrant(db, info);
   return {
     last,
     project: db.must("SELECT name FROM workspaces WHERE id=?", info.project)
       .name,
+    ...(info.dev.provider === "claude" && { originalSandboxOnly: true }),
     checks: info.evidence.blockedChecks.map((c) => ({
       source: c.seq,
       command: c.command,
@@ -146,7 +232,7 @@ export class CheckRetries {
   }
   start(root: string, source: number, grantId: string, last: string | null) {
     const db = this.db;
-    const { id, workspace, test } = db.tx(() => {
+    const { id, workspace, test, validReceipt } = db.tx(() => {
       const info = plan(db, root);
       if (!info)
         throw new Problem(
@@ -154,7 +240,7 @@ export class CheckRetries {
           409,
         );
       const { dev, project, evidence } = info;
-      const grant = available(db, project);
+      const grant = retryGrant(db, info);
       const check = evidence.blockedChecks.find((c) => c.seq === source);
       if (
         (db.one(
@@ -184,9 +270,15 @@ export class CheckRetries {
       const test = projectGrant(db, grantId, project, root);
       const validate = () => {
         const folders = runFolders(db, dev.goal_id, project);
+        const active = dev.provider === "claude" ? plan(db, root) : info;
         if (
           !db.one("SELECT 1 FROM goals WHERE id=? AND state='active'", root) ||
-          !checksAllowed(db,dev.goal_id,test.desktop) ||
+          !checksAllowed(db, dev.goal_id, test.desktop) ||
+          (dev.provider === "claude" &&
+            (!active ||
+              active.dev.run !== dev.run ||
+              active.evidence.blockedChecks[0]?.seq !== source ||
+              retryGrant(db, active)?.id !== grantId)) ||
           (test.desktop && folders?.filter((f) => f.writable).length !== 1) ||
           !folders?.some((f) => f.path === workspace && f.writable) ||
           !test.authorize(workspace)
@@ -215,11 +307,31 @@ export class CheckRetries {
       return {
         id,
         workspace,
+        validReceipt: (e: Observation) => {
+          if (dev.provider === "codex") return true;
+          try {
+            validate();
+          } catch (error) {
+            if (error instanceof Problem) return false;
+            throw error;
+          }
+          return (
+            e.type === "team.activity" &&
+            e.data?.managedCheck === true &&
+            !e.data.baselineCheck &&
+            !e.data.diagnostic &&
+            e.data.environment === "sandbox" &&
+            e.data.desktop === false &&
+            e.data.checkId === check.checkId &&
+            e.data.checkType === "test" &&
+            typeof e.data.passed === "boolean"
+          );
+        },
         test: {
           ...test,
-          authorize: (path: string, launch?:boolean) => {
+          authorize: (path: string, launch?: boolean) => {
             validate();
-            return test.authorize(path,launch);
+            return test.authorize(path, launch);
           },
         },
       };
@@ -246,7 +358,7 @@ export class CheckRetries {
       .catch(() => {})
       .then(() => {
         const state =
-          controller.signal.aborted || !receipt
+          controller.signal.aborted || !receipt || !validReceipt(receipt)
             ? "interrupted"
             : receipt.data?.blocked
               ? "blocked"

@@ -49,6 +49,7 @@ function CheckProgress({check}:{check:LiveCheck}) {
 }
 
 type Recovery = {
+  originalSandboxOnly?: boolean;
   project:string;
   last?: {id:string;state:string;title:string;review?:string};
   checks: {source:number;run:string;test:boolean;validation?:boolean;command?:string;grant?:string;desktop?:boolean}[];
@@ -63,7 +64,9 @@ export function RecoveryActions({root,recovery,configure}:{root:string;recovery:
       ? <Action run={()=>api("/check-retries/"+last.id+"/cancel",{})}>{msg("Cancel check")}</Action>
       : <details>
           <summary>{msg("Resume checks in {0} ({1})",project,checks.length)}</summary>
-          <p>{msg("Only the saved check can run. After all checks pass, the reviewer uses its remaining budget.")}</p>
+          <p>{msg(recovery.originalSandboxOnly
+            ? "Claude Code retries need the original reusable sandbox test grant. Passing the test resumes independent review."
+            : "Only the saved check can run. After all checks pass, the reviewer uses its remaining budget.")}</p>
           {checks.map(item=><div key={item.source}>
             {item.command && <code>{item.command}</code>}
             {item.grant ? <Action run={()=>api("/goals/"+root+"/retry-check",
