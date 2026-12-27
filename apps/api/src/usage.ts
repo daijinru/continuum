@@ -33,7 +33,7 @@ export function recordUsage(
 }
 
 export type ExecDetails = {
-  purpose: "plan" | "team-correction" | "document-confirmation" | "reply-correction" | "batch-confirmation" | "status" | "interpret";
+  purpose: "plan" | "file-plan" | "team-correction" | "document-confirmation" | "reply-correction" | "batch-confirmation" | "status" | "interpret";
   attempt: number;
 };
 
