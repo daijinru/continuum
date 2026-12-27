@@ -1,5 +1,6 @@
 import { documentVerdictPlacement } from "./team-verification.ts";
 import { namedHeading, quotedBlocks, quotedPassages, separateHeading } from "./assignment-source.ts";
+import { requestedOutputs } from "./delivery-checks.ts";
 import { couldAskForStatus, type StatusReading } from "./progress-request.ts";
 import { directNamedResume, lifecycleOperations } from "./assignment-controls.ts";
 import { mentions } from "./chat-memory.ts";
@@ -546,6 +547,16 @@ async function readStatus(
 ): Promise<StatusReading | "new_work" | undefined> {
   const { text } = input;
   if (!couldAskForStatus(text, !!input.followup)) return;
+  // A new file can summarize a field called "status" even before the first
+  // assignment exists. Keep the ordinary action planner, including its option
+  // to clarify or decline. No project permission follows from a filename.
+  if (input.selectedProject && input.goals?.length === 0 && !input.limitedGoalCatalog &&
+      !input.followup && !input.replyText && !input.targetQuestion && !input.recentFocus &&
+      !(Array.isArray(input.replyTargets) && input.replyTargets.length) &&
+      /按[^，,。；;\n]{0,30}状态(?:进行)?(?:统计|分组|汇总|分类|排序)|\bby (?:[\w-]+ )?status\b/iu.test(text) &&
+      !/[?？]|委托|任务|是否|等我|先别|不要执行|\b(?:assignment|task|wait|hold|do not)\b/iu.test(text) &&
+      !couldAskForStatus(text.replace(/状态|\bstatus\b/giu," ")) &&
+      requestedOutputs(text).length) return;
   const namedTitles = (input.goals ?? [])
     .filter((goal) => text.toLowerCase().includes(goal.title.toLowerCase()))
     .map((goal) => goal.title);
