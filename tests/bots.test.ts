@@ -10336,6 +10336,21 @@ function checkProjectLookup(run: Context, expected: boolean) {
   );
 }
 
+test("Claude keeps normal progress guidance outside a single named team document", async (t) => {
+  for (const text of [
+    "核对两批到货总量，在回复中给出算式。",
+    "核对两批到货总量。提交 total.txt。另交付 audit.md。",
+  ]) {
+    const { f, workspaceId } = await projectReviewFixture(t);
+    await f.request("/conversation/messages", { key: uid(), workspaceId, text });
+    await f.api.worker.tick();
+    const { instruction } = f.runs[0];
+    assert.ok(instruction.startsWith(text));
+    assert.match(instruction, /长任务在取得关键依据后/);
+    assert.doesNotMatch(instruction, /完成必要核对后直接交接/);
+  }
+});
+
 for (const mismatch of [false, true]) {
   test(
     "initial Claude team brief " +
@@ -10362,6 +10377,12 @@ for (const mismatch of [false, true]) {
       const writer = f.runs[0];
       assert.equal(f.api.s.run(writer.id).provider, "claude");
       checkProjectLookup(writer, !mismatch);
+      for (const phrase of ["完成必要核对后直接交接", "不要为进度重复读写"])
+        assert.equal(writer.instruction.includes(phrase), !mismatch, phrase);
+      assert.equal(
+        writer.instruction.includes("长任务在取得关键依据后"),
+        mismatch,
+      );
       if (mismatch) {
         assert.ok(!writer.instruction.startsWith(text));
         assert.ok(!writer.instruction.startsWith(changed));
@@ -10388,6 +10409,10 @@ for (const mismatch of [false, true]) {
       const reader = f.runs[1];
       assert.equal(f.api.s.run(reader.id).provider, "codex");
       checkProjectLookup(reader, false);
+      assert.doesNotMatch(
+        reader.instruction,
+        /完成必要核对后直接交接|不要为进度重复读写/,
+      );
       assert.deepEqual(reader.folders, [{ path, writable: false }]);
       assert.match(reader.instruction, /只读目录禁止修改/);
       const handoff = teamInput(reader);
