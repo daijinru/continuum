@@ -129,6 +129,8 @@ SQLite 由本机 API 单实例持有写连接。改执行链路时，核对同�
 
 [Claude Code 开发验收](../apps/api/src/claude-check.ts)只接入可写目录的预设沙箱测试。[独立执行器](../apps/api/src/standalone-check.ts)仅使用 Codex 命令通道。启动前检查授权、目录快照和当前权限。等待用户答复时不跑交卷检查，结束检查后才交接，中断要覆盖开工和交卷两个阶段。见[离线测试](../tests/claude.test.ts)。
 
+[20 项工作实测](../tests/work-benchmark/README.md)用同样的示例项目对比 Codex 单独执行、Claude Code 单独执行、主 Bot 调度两种执行器分工和复核。`pnpm test` 只跑离线评分测试。实测需显式开启，会消耗模型额度。
+
 [双执行器实测](../tests/dual-provider-live.mjs)需要手动运行。登录 Codex 和 Claude Code 后执行 `node tests/dual-provider-live.mjs --user-settings`。它会向模型提交合成资料，消耗两个账号的额度。省略选项时沿用终端的 Claude 连接。可在命令末尾加 `inventory` 或 `expenses` 单独验证一个方向。库存案例明确点名两位成员，报销案例由主 Bot 组队。测试检查共用目录、复核成员只读权限、模型标识、用量、下载文件的实际内容和独立计算结果。写入者只把交接码写进文件，复核者必须读出。模型标识来自本机配置的服务，无法独立证明远端模型身份。
 
 从仓库根目录运行表中链接的 Node 回归测试。例如，运行 `node --test tests/recovery.test.ts` 可核对目录移动后的行为。
