@@ -52,13 +52,28 @@ const examples = [
 
 export function BotCreator({ active }: { active: boolean }) {
   const { value, set, unsaved } = useCreatorDraft();
-  const { turn, text, options, history = [] } = value;
-  const write = (text: string) => set({ ...value, text });
+  const { turn, options, history = [], reanswer } = value;
+  const snapshot = turn?.answer.draft
+    ? {
+        message: turn.message,
+        draft: turn.answer.draft,
+        clarification: turn.clarification,
+      }
+    : undefined;
+  // Keep an unsent revision separate while trying another answer.
+  const brief = snapshot?.clarification;
+  const revisiting = !!brief && reanswer !== undefined;
+  const shown = revisiting
+    ? { message: brief.request, answer: brief.question }
+    : turn;
+  const text = revisiting ? reanswer : value.text;
+  const write = (text: string) =>
+    set(revisiting ? { ...value, reanswer: text } : { ...value, text });
   const setOptions = (options: Options) => set({ ...value, options });
   const [busy, setBusy] = useState<"design" | "save">();
   const [error, fail] = useState("");
   const { update, notice } = useApp();
-  const draft = turn?.answer.draft;
+  const draft = shown?.answer.draft;
   const valid = !draft || botProposal.safeParse(draft).success;
 
   function change(patch: Partial<BotProposal>) {
@@ -86,22 +101,25 @@ export function BotCreator({ active }: { active: boolean }) {
     try {
       const context = draft
         ? { draft }
-        : turn
-          ? { request: turn.message, question: turn.answer.reply }
+        : shown
+          ? { request: shown.message, question: shown.answer.reply }
           : undefined;
       const answer: CreatorResponse = await api("/bot-creator/draft", {
         message,
         context,
         provider: using,
       });
+      const clarification =
+        shown?.answer.draft === null
+          ? { request: shown.message, question: shown.answer, answer: message }
+          : brief;
       set({
-        text: "",
-        turn: { message, answer },
-        history:
-          draft && turn
-            ? remember({ message: turn.message, draft }, history)
-            : undefined,
-        options: draft ? options : { ...emptyDesign.options, provider: using },
+        text: revisiting ? value.text : "",
+        turn: { message, answer, clarification },
+        history: snapshot ? remember(snapshot, history) : undefined,
+        options: snapshot
+          ? options
+          : { ...emptyDesign.options, provider: using },
       });
       if (location.hash === "#bot-creator") window.scrollTo(0, 0);
     } catch (e) {
@@ -169,16 +187,59 @@ export function BotCreator({ active }: { active: boolean }) {
           {msg("Tab storage unavailable. Refreshing may clear this design.")}
         </p>
       )}
-      {turn ? (
+      {shown ? (
         <>
-          <div className="creator-request">{turn.message}</div>
+          {brief &&
+            (revisiting ? (
+              <div className="creator-brief">
+                <p>
+                  {msg(
+                    "Only the original request, question and new answer go to the model. You can restore this draft and keep your unsent changes.",
+                  )}
+                </p>
+                <button
+                  type="button"
+                  disabled={!!busy}
+                  onClick={() => {
+                    fail("");
+                    set({ ...value, reanswer: undefined });
+                  }}
+                >
+                  {msg("Back to current draft")}
+                </button>
+              </div>
+            ) : (
+              <details className="creator-brief">
+                <summary>{msg("Original request and answer")}</summary>
+                <dl>
+                  <dt>{msg("Original request")}</dt>
+                  <dd>{brief.request}</dd>
+                  <dt>{msg("Creator's question")}</dt>
+                  <dd>{brief.question.reply}</dd>
+                  <dt>{msg("Your answer")}</dt>
+                  <dd>{brief.answer}</dd>
+                </dl>
+                <button
+                  type="button"
+                  disabled={!!busy}
+                  onClick={() => {
+                    fail("");
+                    set({ ...value, reanswer: brief.answer });
+                    window.scrollTo(0, 0);
+                  }}
+                >
+                  {msg("Answer again")}
+                </button>
+              </details>
+            ))}
+          <div className="creator-request">{shown.message}</div>
           <div className="creator-reply" role="status">
             <WandSparkles size={18} />
-            {turn.answer.reply}
+            {shown.answer.reply}
           </div>
-          {draft && history.length > 0 && (
+          {draft && snapshot && history.length > 0 && (
             <CreatorRevisions
-              current={draft}
+              current={snapshot}
               versions={history}
               disabled={!!busy}
               change={change}
@@ -188,6 +249,7 @@ export function BotCreator({ active }: { active: boolean }) {
                   ...value,
                   turn: {
                     message: version.message,
+                    clarification: version.clarification,
                     answer: {
                       choices: [],
                       draft: version.draft,
@@ -197,7 +259,7 @@ export function BotCreator({ active }: { active: boolean }) {
                     },
                   },
                   history: remember(
-                    { message: turn.message, draft },
+                    snapshot,
                     history.filter((v) => v !== version),
                   ),
                 });
@@ -214,7 +276,7 @@ export function BotCreator({ active }: { active: boolean }) {
             />
           ) : (
             <div className="creator-choices">
-              {turn.answer.choices.map((c, i) => (
+              {shown.answer.choices.map((c, i) => (
                 <button
                   key={i}
                   type="button"
@@ -261,8 +323,9 @@ export function BotCreator({ active }: { active: boolean }) {
         }}
         first={!turn}
         revising={!!draft}
+        reanswering={revisiting}
         busy={!!busy}
-        valid={valid}
+        valid={valid && (!revisiting || text.trim() !== brief.answer)}
       />
       {busy === "design" && <p role="status">{msg("Preparing your Bot…")}</p>}
       {!valid && (
@@ -323,6 +386,7 @@ function Composer({
   reuse,
   first,
   revising,
+  reanswering,
   busy,
   valid,
 }: {
@@ -332,6 +396,7 @@ function Composer({
   reuse: (source: string, draft: BotProposal, provider: Provider) => void;
   first: boolean;
   revising: boolean;
+  reanswering: boolean;
   busy: boolean;
   valid: boolean;
 }) {
@@ -356,7 +421,11 @@ function Composer({
           disabled={busy}
           maxLength={2000}
           aria-label={msg(
-            revising ? "Describe changes" : "Message Bot Creator",
+            reanswering
+              ? "New answer"
+              : revising
+                ? "Describe changes"
+                : "Message Bot Creator",
           )}
           placeholder={
             first
@@ -384,7 +453,13 @@ function Composer({
             disabled={disabled}
             title={shortcut.title}
           >
-            {msg(revising ? "Update draft" : "Draft a Bot")}
+            {msg(
+              reanswering
+                ? "Draft from new answer"
+                : revising
+                  ? "Update draft"
+                  : "Draft a Bot",
+            )}
             <ArrowRight size={16} />
           </button>
         </div>

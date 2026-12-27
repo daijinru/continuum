@@ -1,5 +1,15 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "Original request and answer": "原始需求与回答",
+  "Original request": "原始需求",
+  "Creator's question": "助手追问",
+  "Your answer": "你的回答",
+  "Answer again": "重新回答",
+  "Back to current draft": "返回当前草稿",
+  "Only the original request, question and new answer go to the model. You can restore this draft and keep your unsent changes.":
+    "只会把原始需求、追问和新回答发给模型。当前草稿可从「对比版本」找回，未发送的修改要求也会保留。",
+  "New answer": "新回答",
+  "Draft from new answer": "按新回答起草",
   "Keep the first task as a private chat example": "将试用任务保留为私聊示例",
   "This saves the example on this device for new chats with this Bot. Leave out private data.": "勾选后，示例保存在本机，可在这个 Bot 的新私聊里复用。请勿包含隐私信息。",
   "Private chat example": "私聊示例",

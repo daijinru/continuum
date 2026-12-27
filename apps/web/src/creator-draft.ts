@@ -27,10 +27,18 @@ const editing = botProposal.extend({
     .strict(),
   firstTask: z.string().max(1000),
 });
+const clarification = z
+  .object({
+    request: z.string().min(1).max(2000),
+    question: creatorResponse.options[0],
+    answer: z.string().min(1).max(2000),
+  })
+  .strict();
 const version = z
   .object({
     message: z.string().min(1).max(2000),
     draft: editing,
+    clarification: clarification.optional(),
   })
   .strict();
 export type Version = z.infer<typeof version>;
@@ -43,9 +51,11 @@ export function remember(current: Version, previous: Version[] = []) {
 const design = z
   .object({
     text: z.string().max(2000),
+    reanswer: z.string().max(2000).optional(),
     turn: z
       .object({
         message: z.string().min(1).max(2000),
+        clarification: clarification.optional(),
         answer: z.union([
           creatorResponse.options[0],
           creatorResponse.options[1].extend({ draft: editing }),

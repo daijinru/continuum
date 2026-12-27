@@ -45,7 +45,7 @@ export function CreatorRevisions({
   restore,
   disabled,
 }: {
-  current: BotProposal;
+  current: Version;
   versions: Version[];
   change: (patch: Partial<BotProposal>) => void;
   restore: (version: Version) => void;
@@ -54,7 +54,9 @@ export function CreatorRevisions({
   const [selected, select] = useState<{ versions: Version[]; index: number }>();
   const index = selected?.versions === versions ? selected.index : 0;
   const previous = versions[index];
-  const changes = differences(previous.draft, current);
+  const changes = differences(previous.draft, current.draft);
+  const differentAnswer =
+    previous.clarification?.answer !== current.clarification?.answer;
   return (
     <details className="creator-versions">
       <summary>
@@ -75,7 +77,7 @@ export function CreatorRevisions({
         </select>
         <button
           type="button"
-          disabled={disabled || !changes.length}
+          disabled={disabled || (!changes.length && !differentAnswer)}
           onClick={() => restore(previous)}
         >
           {msg("Restore this version")}
