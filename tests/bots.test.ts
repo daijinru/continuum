@@ -9631,31 +9631,34 @@ test("handoff masking survives mistaken approval and restarted project repair", 
     assert.equal(readFileSync(join(path, name), "utf8"), value);
 });
 
-test("project column subtotals are recomputed for the read-only reviewer without exposing row identifiers", async (t) => {
+test("project column subtotals include only accepted adjustments through the cutoff and are recomputed for review", async (t) => {
   const { f, path, workspaceId } = await projectReviewFixture(t);
-  const base = join(path, "base.csv");
-  const data = "ref,gross,refund,fee\nPRIVATE-ROW-A,8,5,16\n";
-  writeFileSync(base, data);
-  writeFileSync(join(path, "extra.csv"), "ref,adjustment\nPRIVATE-ROW-A,7\n");
+  writeFileSync(join(path, "base.csv"), "ref,gross,refund,fee\nPRIVATE-ROW-A,8,5,16\n");
+  const extra = join(path, "extra.csv");
+  const batches =
+    "ref,date,qty,state\n" +
+    "PRIVATE-ROW-A,2027-06-06,6,accepted\n" +
+    "PRIVATE-ROW-A,2027-06-07,15,rejected\n" +
+    "PRIVATE-ROW-A,2027-06-08,4,accepted\n" +
+    "PRIVATE-ROW-A,2027-06-09,21,accepted\n";
+  writeFileSync(extra, batches);
   await f.request("/conversation/messages", {
     key: uid(),
     workspaceId,
-    text: "读取 base.csv 和 extra.csv，整理本周报告。净额 = 本期 gross - 退回 refund - 手续费 fee + 另表调整。提交 report.txt。保留其他文件原样。",
+    text: "读取 base.csv 和 extra.csv，整理截至 2027-06-08 当天结束的报告。净额 = 本期 gross - 退回 refund - 手续费 fee + 另表调整。调整只计 accepted 且 date 不晚于截止日的批次，同 REF 多批累加。提交 report.txt。保留其他文件原样。",
   });
   await f.api.worker.tick();
   const writer = f.runs[0];
-  assert.match(writer.instruction, /小计/);
-  assert.match(writer.instruction, /第 2 行.*-13/);
+  assert.match(writer.instruction, /第 2 行.*调整后 -3(?!\d)/);
   assert.doesNotMatch(writer.instruction, /PRIVATE-ROW-A/);
-  writeFileSync(join(path, "report.txt"), "本周净额 -6\n");
-  writeFileSync(base, data.replace(",8,", ",68,"));
+  writeFileSync(join(path, "report.txt"), "净额 -3\n");
+  writeFileSync(extra, batches + "PRIVATE-ROW-A,2027-06-08,2,accepted\n");
   finish(writer, "已提交报告");
   await f.api.worker.tick();
   const reader = f.runs[1];
   assert.equal(reader.folders?.[0].writable, false);
-  assert.match(reader.instruction, /小计/);
-  assert.match(reader.instruction, /第 2 行.*47/);
-  assert.doesNotMatch(reader.instruction, /第 2 行.*-13|PRIVATE-ROW-A/);
+  assert.match(reader.instruction, /第 2 行.*调整后 -1(?!\d)/);
+  assert.doesNotMatch(reader.instruction, /第 2 行.*调整后 -3|PRIVATE-ROW-A/);
 });
 
 test("a project subtotal requires current input access and an ordinary nonlinked source", async (t) => {
