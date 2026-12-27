@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -148,6 +148,11 @@ test("offline CLI merges JSONL files and pairs the matching direct baseline", (t
   assert.equal(report.lanes.codex.pass, 1);
   assert.equal(report.pairs.find((p) => p.left === "codex" && p.right === "team").tokenDelta, 10);
   assert.equal(report.teamVsAuto.comparable, 1);
+  writeFileSync(b, JSON.stringify({ ...d, revision: "another build" }) + "\n");
+  const mixed = spawnSync(process.execPath, [script, a, b], { encoding: "utf8" });
+  assert.equal(mixed.status, 1);
+  assert.match(mixed.stderr, /Separate revisions/);
+  assert.equal(JSON.parse(mixed.stdout).lanes, null);
 });
 
 test("legacy rows stay distinct from traced correction and retry counts", () => {
@@ -160,4 +165,64 @@ test("legacy rows stay distinct from traced correction and retry counts", () => 
   const lane = compare([{ ...e, usage }]).lanes.auto;
   assert.deepEqual(lane.byPurpose.map(({purpose, calls, retries}) => [purpose,calls,retries]),
     [["plan",2,1],["team-correction",1,0],["unknown",1,null]]);
+});
+
+test("opposing changes on distinct builds or different inputs cannot cancel across trials", () => {
+  for (const [key, replacement] of [
+    ["revision", "next"],
+    ["fingerprint", "changed"],
+  ]) {
+    const second = (row) => ({ ...row, trial: 2, [key]: replacement });
+    const rows = [
+      d,
+      { ...e, pass: false },
+      second({ ...d, pass: false }),
+      second({ ...e, tokens: 30 }),
+    ];
+    const mixed = compare(rows);
+    assert.equal(mixed.lanes, null);
+    assert.ok(mixed.conflicts.some((c) => c.reason === key));
+    assert.equal(mixed.teamVsAuto.comparable, 0);
+    assert.equal(mixed.teamVsAuto.passDelta, null);
+    assert.equal(mixed.teamVsAuto.tokenDelta, null);
+    const pairs = mixed.pairs.filter(
+      (p) => p.left === "team" && p.right === "auto",
+    );
+    assert.equal(pairs.length, 2);
+    assert.deepEqual(
+      pairs.map((p) => p[key]),
+      [d[key], replacement],
+    );
+    assert.ok(pairs.every((p) => p.reason === "mixed-scope"));
+    for (const [trial, delta] of [
+      [1, -1],
+      [2, 1],
+    ]) {
+      const separate = compare(rows.filter((r) => r.trial === trial));
+      assert.equal(separate.teamVsAuto.passDelta, delta);
+      assert.equal(separate.teamVsAuto.tokenDelta, 10 * delta);
+    }
+  }
+});
+
+test("each task has its own stable fingerprint and all lanes belong to the same scope", () => {
+  const other = { ...e, id: "02-other", fingerprint: "other inputs" };
+  const report = compare([d, e, other]);
+  assert.deepEqual(report.conflicts, []);
+  assert.equal(report.lanes.auto.runs, 2);
+  const matched = report.pairs.find((p) => p.left === "team" && !p.reason);
+  assert.equal(matched.revision, d.revision);
+  assert.equal(matched.fingerprint, d.fingerprint);
+  assert.ok(
+    report.pairs.some((p) => p.id === other.id && p.reason === "missing-run"),
+  );
+  assert.equal(
+    compare([d, e, { ...other, revision: "different" }]).lanes,
+    null,
+  );
+  assert.equal(compare([d, e, { ...other, revision: null }]).lanes, null);
+  assert.equal(
+    compare([d, e, { ...d, trial: 2, fingerprint: null }]).lanes,
+    null,
+  );
 });
