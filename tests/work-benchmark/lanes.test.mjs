@@ -4,11 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createServer } from "../../apps/api/src/server.ts";
-import { team } from "./team.mjs";
+import { invocation, team } from "./team.mjs";
 
 const prompt = "请汇总本周完成的订单数量。";
 
-async function run(t, provider, reportOnly = false) {
+async function run(t, provider, reportOnly = false, trace = false) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "ct-lanes-")));
   const env = process.env;
   process.env = { ...env, PATH: root };
@@ -24,9 +24,26 @@ async function run(t, provider, reportOnly = false) {
     const api = await createServer(options);
     sent = t.mock.method(api.conversation, "send");
     api.conversation.route = async ({ text, bots }, meter) => {
-      meter.begin({ model: "router" }, "standard");
-      meter({ input: 4, output: 1, cachedInput: 0, total: 5 });
-      meter.end(true);
+      if (trace) {
+        for (const [purpose, attempt, ok] of [
+          ["plan", 1, false],
+          ["plan", 2, true],
+          ["team-correction", 1, true],
+          ["document-confirmation", 1, false],
+          ["status", 1, true],
+        ]) {
+          meter.begin({ model: "fixture-router" }, "standard", {
+            purpose,
+            attempt,
+          });
+          meter({ input: 3, output: 1, total: 4, cachedInput: 0 });
+          meter.end(ok);
+        }
+      } else {
+        meter.begin({ model: "router" }, "standard");
+        meter({ input: 4, output: 1, cachedInput: 0, total: 5 });
+        meter.end(true);
+      }
       const id = (name) => bots.find((b) => b.name === name).id;
       const action = {
         type: "work",
@@ -36,6 +53,7 @@ async function run(t, provider, reportOnly = false) {
         cadence: "once",
         notify: "always",
       };
+      if (trace) return [action];
       if (provider === "auto") return [{ ...action, botId: id("执行员") }];
       action.team = [
         { botId: id("执行员"), task: "统计数量", parallel: false },
@@ -75,7 +93,14 @@ async function run(t, provider, reportOnly = false) {
     return api;
   }
   const result = await team(
-    { provider, home, path, prompt, timeout: 5000, writer: "codex" },
+    {
+      provider,
+      home,
+      path,
+      prompt,
+      timeout: 5000,
+      writer: trace ? "claude" : "codex",
+    },
     open,
   );
   assert.equal(sent.mock.callCount(), 1);
@@ -126,4 +151,57 @@ test("a reporter repeating a passing verdict cannot replace an independent revie
   assert.equal(result.status, "blocked");
   assert.equal(result.reason, "missing-handoff");
   assert.ok(result.usage.every((call) => call.role !== "reviewer"));
+});
+
+test("a configured writer cannot mask a different worker or a planning follow-up", async (t) => {
+  const { result } = await run(t, "auto", false, true);
+  assert.equal(result.configuredWriter, "claude");
+  assert.equal(result.writer, "codex");
+  assert.equal(result.writerActor, "main");
+  assert.deepEqual(
+    result.usage.map((c) => [c.purpose, c.attempt, c.retry]),
+    [
+      ["plan", 1, false],
+      ["plan", 2, true],
+      ["team-correction", 1, false],
+      ["document-confirmation", 1, false],
+      ["status", 1, false],
+      ["write", 1, false],
+    ],
+  );
+});
+
+test("new work, a recheck and a resumed thread each have a distinct purpose", () => {
+  const source = "now",
+    writer = { stage: 0 },
+    reader = { stage: 1, readOnly: true };
+  for (const [step, previous_status, purpose] of [
+    [writer, null, "write"],
+    [{ ...writer, readOnly: true }, null, "research"],
+    [reader, null, "review"],
+    [{ ...writer, correction: true }, null, "repair"],
+    [{ ...reader, correction: true }, null, "recheck"],
+    [{ ...reader, retryReview: true }, null, "recheck"],
+    [
+      { ...reader, interrupted_run: "first", run: source },
+      "succeeded",
+      "verdict-confirmation",
+    ],
+    [
+      { ...reader, interrupted_run: "first", run: source },
+      "interrupted",
+      "recovery",
+    ],
+    [{ ...reader, evidence: "supply" }, null, "evidence"],
+    [{ ...reader, reportOnly: true }, null, "summary"],
+  ])
+    assert.deepEqual(
+      invocation({ source, previous_status }, step, [writer, reader]),
+      { purpose, attempt: 1, retry: false },
+    );
+  assert.deepEqual(invocation({ source: "exec:legacy" }, undefined, []), {
+    purpose: "unknown",
+    attempt: null,
+    retry: null,
+  });
 });

@@ -149,3 +149,15 @@ test("offline CLI merges JSONL files and pairs the matching direct baseline", (t
   assert.equal(report.pairs.find((p) => p.left === "codex" && p.right === "team").tokenDelta, 10);
   assert.equal(report.teamVsAuto.comparable, 1);
 });
+
+test("legacy rows stay distinct from traced correction and retry counts", () => {
+  const usage = [
+    { ...writer, role: "planner", purpose: "plan", attempt: 1 },
+    { ...writer, role: "planner", purpose: "plan", attempt: 2, retry: true },
+    { ...writer, role: "planner", purpose: "team-correction", attempt: 1 },
+    { ...writer, retry: null },
+  ];
+  const lane = compare([{ ...e, usage }]).lanes.auto;
+  assert.deepEqual(lane.byPurpose.map(({purpose, calls, retries}) => [purpose,calls,retries]),
+    [["plan",2,1],["team-correction",1,0],["unknown",1,null]]);
+});

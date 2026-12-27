@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type {
   Workload,
   ModelSelection,
@@ -31,6 +32,15 @@ export function recordUsage(
   ).changes;
 }
 
+export type ExecDetails = {
+  purpose: "plan" | "team-correction" | "document-confirmation" | "reply-correction" | "batch-confirmation" | "status" | "interpret";
+  attempt: number;
+};
+
+// An opt-in trace for a single measured assignment. No prompt, reply, task
+// identifier or new persistent data is needed to distinguish a second call.
+export const execTrace = new AsyncLocalStorage<Map<string, ExecDetails>>();
+
 // Each real invocation (including retries after a failed interpretation) can incur usage.
 export function execMeter(db: Store, goal: string | null) {
   let source = "exec:" + uid();
@@ -57,11 +67,12 @@ export function execMeter(db: Store, goal: string | null) {
     {
       provider: mainBot(db).provider,
       check: () => checkMainLimit(db),
-      begin(choice: ModelSelection, workload: Workload) {
+      begin(choice: ModelSelection, workload: Workload, details?: ExecDetails) {
         // Model lookup can yield. Recheck just before recording this call.
         checkMainLimit(db);
         source = "exec:" + uid();
         recordChoice(db, source, goal ? "筛选" : "理解消息", workload, choice);
+        if(details)execTrace.getStore()?.set(source, details);
       },
       end(ok: boolean) {
         db.run(

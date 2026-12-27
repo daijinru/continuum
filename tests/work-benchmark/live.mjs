@@ -15,7 +15,7 @@ import { parseArgs } from "node:util";
 import { operations } from "./operations.mjs";
 import { office } from "./office.mjs";
 import { development } from "./development.mjs";
-import { grade, score } from "./grade.mjs";
+import { gradeAttempt } from "./attempt.mjs";
 import { team } from "./team.mjs";
 
 const { values: options } = parseArgs({
@@ -114,20 +114,16 @@ for (const task of selected) {
       timeout: 240000,
       check: task.check,
     });
-    const issues = grade(task, path);
-    const { pass, artifactPass } = score(lane, result, issues, !!task.check);
+    const attempt = gradeAttempt(lane, task, path, result);
     console.log(
       JSON.stringify({
         ...meta,
-        pass,
-        artifactPass,
-        ...result,
-        issues,
+        ...attempt,
         ms: Date.now() - start,
         ...(options.keep && { root }),
       }),
     );
-    if (!pass) process.exitCode = 1;
+    if (!attempt.pass) process.exitCode = 1;
   } catch {
     console.log(
       JSON.stringify({

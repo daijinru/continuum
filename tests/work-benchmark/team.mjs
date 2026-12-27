@@ -1,3 +1,4 @@
+import { execTrace } from "../../apps/api/src/usage.ts";
 import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { createServer } from "../../apps/api/src/server.ts";
@@ -47,38 +48,57 @@ export function evidence(db, root, rows, check) {
 // The database is private to one attempt. Keep all invocations, including
 // failed planners and corrections. A follow-up evidence request is a new
 // step, not a retry of the original check.
-function metrics(db, rows, writerId) {
+export function invocation(c, step, rows) {
+  if (c.source.startsWith("exec:")) {
+    const info = execTrace.getStore()?.get(c.source);
+    return {
+      purpose: info?.purpose ?? "unknown",
+      attempt: info?.attempt ?? null,
+      retry: info ? info.attempt > 1 : null,
+    };
+  }
+  let purpose = "write";
+  if (step?.interrupted_run && step.run === c.source)
+    purpose =
+      c.previous_status === "succeeded" ? "verdict-confirmation" : "recovery";
+  else if (step?.evidence)
+    purpose = step.evidence === "supply" ? "evidence" : "verify-evidence";
+  else if (step?.reportOnly) purpose = "summary";
+  else if (step?.correction) purpose = step.readOnly ? "recheck" : "repair";
+  else if (step?.retryReview) purpose = "recheck";
+  else if (step?.readOnly)
+    purpose = rows.some((r) => !r.readOnly && r.stage < step.stage)
+      ? "review"
+      : "research";
+  return { purpose, attempt: 1, retry: false };
+}
+
+export function metrics(db, rows, writerId) {
   const main = db.must(
     "SELECT b.id,b.provider FROM bots b JOIN main_bot m ON b.id=m.bot_id",
   );
-  let failedPlan = false;
+
   const usage = db
     .all(
-      `SELECT c.*, r.goal_id, r.provider, g.bot_id,
+      `SELECT c.*, r.goal_id, r.provider, g.bot_id,prev.status previous_status,
     coalesce(r.finished,c.finished) ended, coalesce(r.status,c.outcome) status
     FROM model_calls c LEFT JOIN agent_runs r ON r.id=c.source
+    LEFT JOIN team_recoveries x ON x.recovery=r.key LEFT JOIN agent_runs prev ON prev.id=x.source_run
     LEFT JOIN bot_goals g ON g.goal_id=r.goal_id ORDER BY c.seq`,
     )
     .map((c) => {
       const step = rows.find((r) => r.goal_id === c.goal_id);
       const planner = c.source.startsWith("exec:");
+      const detail = invocation(c, step, rows);
       const role = planner
         ? "planner"
-        : step?.evidence || step?.reportOnly
+        : step?.evidence || step?.reportOnly || detail.purpose === "research"
           ? "other"
           : step?.readOnly
             ? "reviewer"
             : c.bot_id === writerId || c.bot_id === main.id
               ? "writer"
               : "other";
-      const retry = planner
-        ? failedPlan
-        : !!(
-            step?.correction ||
-            step?.retryReview ||
-            (step?.interrupted_run && step.run === c.source)
-          );
-      if (planner) failedPlan = c.status === "failed";
       return {
         role,
         provider: c.provider ?? main.provider,
@@ -93,11 +113,18 @@ function metrics(db, rows, writerId) {
         total: c.total,
         ms: c.ended ? Date.parse(c.ended) - Date.parse(c.started) : null,
         fallback: !!c.fallback,
-        retry,
+        ...detail,
         status: c.status,
       };
     });
+  const writers = usage.filter((c) => c.role === "writer");
+  const distinct = (key) =>
+    writers.length && writers.every((w) => w[key] === writers[0][key])
+      ? writers[0][key]
+      : null;
   return {
+    writer: distinct("provider"),
+    writerActor: distinct("actor"),
     models: [...new Set(usage.map((c) => c.model).filter(Boolean))],
     tokens:
       usage.length && usage.every((c) => c.total != null)
@@ -108,7 +135,11 @@ function metrics(db, rows, writerId) {
   };
 }
 
-export async function team(
+export function team(input, open = createServer) {
+  return execTrace.run(new Map(), () => runTeam(input, open));
+}
+
+async function runTeam(
   { home, path, prompt, timeout, writer, check, provider: lane = "team" },
   open = createServer,
 ) {
@@ -136,7 +167,7 @@ export async function team(
       status,
       reason,
       route,
-      writer,
+      configuredWriter: writer,
       members: rows.map((r) => [
         r.provider,
         r.status,

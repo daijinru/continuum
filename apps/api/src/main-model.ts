@@ -1,3 +1,4 @@
+import type { ExecDetails } from "./usage.ts";
 import { documentVerdictPlacement } from "./team-verification.ts";
 import { namedHeading, quotedBlocks, quotedPassages, separateHeading } from "./assignment-source.ts";
 import { requestedOutputs } from "./delivery-checks.ts";
@@ -32,7 +33,7 @@ import type {
 type Meter = ((counts: TokenCounts) => void) & {
   provider?: "codex" | "claude";
   check?:()=>void;
-  begin?: (choice: ModelSelection, workload: Workload) => void;
+  begin?: (choice: ModelSelection, workload: Workload, details?: ExecDetails) => void;
   end?: (ok: boolean) => void;
 };
 function readExecUsage(stdout: string, meter: Meter) {
@@ -84,12 +85,13 @@ export async function structured<T>(
   meter: Meter,
   validate: (result: unknown) => T,
   tier: Workload = "light",
+  purpose: ExecDetails["purpose"] = "interpret",
 ) {
   meter.check?.();
   const dir = await mkdtemp(join(tmpdir(), "continuum-interpret-"));
   try {
     if (meter.provider === "claude") {
-      meter.begin?.({model: "Claude Code"}, tier);
+      meter.begin?.({model: "Claude Code"}, tier, {purpose, attempt: 1});
       try {
         const result = validate(await interpretClaude(dir, prompt, schema, meter));
         meter.end?.(true);
@@ -102,8 +104,9 @@ export async function structured<T>(
     await writeFile(join(dir, "schema.json"), JSON.stringify(schema));
     // Isolated exec ignores user provider configuration and uses OpenAI.
     const choice = selectModel(await modelCatalog("openai"), tier);
+    let attempts = 0;
     const attempt = async (selected: ModelSelection) => {
-      meter.begin?.(selected, tier);
+      meter.begin?.(selected, tier, {purpose, attempt: ++attempts});
       try {
         await new Promise<void>((ok, fail) => {
           const p = execFile(
@@ -579,6 +582,7 @@ async function readStatus(
     meter,
     (value) =>
       z.object({ scope, mentions: z.array(z.string()).max(6), count: z.number().int().nonnegative() }).parse(value),
+    "light", "status",
   );
   if (reading.scope === "new_work") {
     // The separate job must also be grounded in the user's own request.
@@ -1721,6 +1725,10 @@ work=明确的一次性或定期工作；reminder=准点直接提醒；trending=
             !/[\r\n]/.test(name) && currentText.includes(name) ? name : undefined };
         }),
     input.replyText ? "standard" : "light",
+    input.repairTeam ? "team-correction" :
+      input.confirmDocumentWork ? "document-confirmation" :
+      input.requireVisibleReply ? "reply-correction" :
+      input.confirmedNewBatch ? "batch-confirmation" : "plan",
   );
   if (input.literalInstruction && planned.some(a => !permittedTypes.includes(a.type)))
     return completeSeparatePlan(input.literalInstruction, [], []);
