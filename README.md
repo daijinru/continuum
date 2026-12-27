@@ -358,6 +358,8 @@ To use another project for a single team assignment, select an authorized projec
 
 For a new request such as “根据 sales.csv 统计金额。交付 report.json。保留其他文件原样。”, Main Bot can first check whether a single project writer can do the entire job. This narrower decision applies when the selected project is the only project in context, there is one eligible writer and no other assignment is in context. If the decision is unclear, the full planning step uses an additional model call.
 
+When an explicit file assignment describes an ordering rule such as “依次往后排” or a per-event charge such as “每次交易扣除手续费”, Main Bot can skip a separate project memory check. A request to remember a project for future work still goes through the normal memory decision.
+
 Main Bot decides whether to form a team while interpreting the request. For a single immediate assignment needing complementary skills, it can select two to six distinct Bots, outline their tasks and ask one member to deliver the combined result. Each member receives the original request and the text results from all earlier stages. For read-only reviews, Main Bot divides the scope among reviewers. Members aim for focused lookups and concise findings. The final member reuses their evidence. Actual usage depends on the task and executor. Each member uses its own allowance. Scheduled work, messages with images and follow-ups on existing assignments do not trigger automatic teams.
 
 If a plan repeats members or has only one, Main Bot can replan once before dispatch. If planning still fails, expand the unsent message to retry, edit the request or remove the local copy. Network retries reuse the original message and key. Removing a local copy cannot cancel accepted work.
