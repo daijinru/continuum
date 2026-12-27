@@ -1,3 +1,4 @@
+import { totalsMatch } from "./json-totals.ts";
 import { misplaced } from "./ordered-insertions.ts";
 import {
   requirementDigest,
@@ -20,6 +21,7 @@ export type Defect = Extract<
   | "blank"
   | "extra-blank"
   | "wrong-array"
+  | "wrong-total"
   | "wrong-fields"
   | "wrong-order"
   | "wrong-position"
@@ -30,6 +32,7 @@ export function defective(format: Format): format is Defect {
   return (
     format === "extra-blank" ||
     format === "wrong-array" ||
+    format === "wrong-total" ||
     format === "wrong-fields" ||
     format === "wrong-order" ||
     format === "wrong-position" ||
@@ -110,6 +113,8 @@ function inspectText(
           )
             return "wrong-fields";
         }
+        if (rule.totals && !totalsMatch(value, value[rule.name], rule.totals))
+          return "wrong-total";
       }
       if (
         rule?.kind === "array" &&

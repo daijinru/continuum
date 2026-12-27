@@ -12,6 +12,7 @@ const issue: Record<Defect, string> = {
   "wrong-header": "列名或列顺序不符",
   "wrong-array": "数组名、类型或顶层字段不符",
   "wrong-position": "条款插入位置不符",
+  "wrong-total": "明细与合计不符",
   "wrong-fields": "明细字段不符",
   "wrong-order": "明细顺序不符",
 };
@@ -29,6 +30,7 @@ export function checklistRule(rule: Requirement) {
   return (
     (rule.exclusive ? "顶层仅含数组 " : "顶层包含数组 ") +
     rule.name +
+    (rule.totals ? "，逐项阅读明细并重算指定的整数合计" : "") +
     (rule.itemDigest ? "，每项必须包含且仅包含全部指定字段" : "") +
     (rule.ascending ? "，按 " + rule.ascending + " 字典序升序" : "")
   );

@@ -184,7 +184,7 @@ const rowExamples: [string, Record<string, unknown>, string, string?][] = [
   [
     "lines",
     { sku: "P1", balance: 1, boxes: 2, units: 8 },
-    "提交 result.json，包含 lines（只列需要采购的 SKU，按 sku 字典序升序，每项只有 sku、balance 即补货前预计结余、boxes 即采购箱数、units 即采购件数）、totalUnits（合计采购件数）。数量均为整数。",
+    "提交 result.json，包含 lines（只列需要采购的 SKU，按 sku 字典序升序，每项只有 sku、balance 即补货前预计结余、boxes 即采购箱数、units 即采购件数）、totalUnits（合计采购件数）。",
     "sku",
   ],
   [
@@ -385,4 +385,153 @@ test("complete output lists follow context in the same paragraph without turning
     for (const name of ["memo.md", "audit.json"])
       assert.equal(outputRequirement(request, name), undefined, request);
   }
+});
+
+const paymentOutput =
+  "提交 result.json，包含 differences（对象数组，每项只有 invoice 字符串和 delta 整数，按差额绝对值降序，同值按发票号字典序升序）、shortfall（所有负差额的绝对值之和）、excess（所有正差额之和）。";
+const paymentRequest = `核对 invoices.csv 和 ledger.csv，金额均为整数分。只计算状态为成功的流水，按流水号 tx 去重（重复行完全一致）。收款增加实收，退款减少实收。按发票号汇总，差额 delta = 净实收 - 应收。无流水时实收为零，无发票时应收为零。只列差额不为零的项目。
+${paymentOutput}`;
+const stockRequest =
+  "提交 result.json，包含 lines（只列需要采购的 SKU，按 sku 字典序升序，每项只有 sku、balance 即补货前预计结余、boxes 即采购箱数、units 即采购件数）、totalUnits（合计采购件数）。数量均为整数。";
+const countRequest =
+  "提交 list.json，包含 rows（对象数组，每项只有 code 字符串和 count 整数）、overall（所有 count 之和）。";
+
+test("shortfall sums negative magnitudes separately from positive excess", (t) => {
+  const check = inspect(t, "result.json", paymentRequest);
+  const report = (values: unknown[], shortfall: unknown, excess: unknown) =>
+    JSON.stringify({
+      differences: values.map((delta, i) => ({ invoice: `I${i}`, delta })),
+      shortfall,
+      excess,
+    });
+  const values = [-11, 8, -3, 2];
+  check(report(values, 14, 10), "json");
+  check(report([-5, -1], 6, 0), "json");
+  check(report([5, 1], 0, 6), "json");
+  check(report([], 0, 0), "json");
+  for (const changed of [
+    report(values, -14, 10),
+    report(values, 14, 11),
+    report(values, 10, 14),
+    report(values, undefined, 10),
+    report(values, 14, undefined),
+    report([-11, 8, 2], 14, 10),
+    report([-11, 7, -3, 2], 14, 10),
+    report([-11, "8", -3, 2], 14, 10),
+  ])
+    check(changed, "wrong-total");
+});
+
+test("a labeled quantity total ignores unrelated integer columns", (t) => {
+  const check = inspect(t, "result.json", stockRequest);
+  const report = (values: unknown[], totalUnits: unknown) =>
+    JSON.stringify({
+      lines: values.map((units, i) => ({
+        sku: `P${i}`,
+        balance: -2,
+        boxes: 1,
+        units,
+      })),
+      totalUnits,
+    });
+  check(report([8, 3], 11), "json");
+  check(report([], 0), "json");
+  for (const changed of [
+    report([8, 3], 2),
+    report([8, 3], undefined),
+    report([8, 3], "11"),
+    report([8], 11),
+    report([8, 4], 11),
+    report([8, null], 8),
+    report([8, "3"], 11),
+    report([8.5, 2.5], 11),
+    report([], 1),
+  ])
+    check(changed, "wrong-total");
+});
+
+test("an explicit sum binds the named integer field and keeps signed values", (t) => {
+  const check = inspect(t, "list.json", countRequest);
+  const report = (values: unknown[], overall: unknown) =>
+    JSON.stringify({
+      rows: values.map((count, i) => ({ code: `C${i}`, count })),
+      overall,
+    });
+  check(report([5, 0, -3], 2), "json");
+  check(report([-5, 3], -2), "json");
+  check(report([0], 0), "json");
+  check(report([], 0), "json");
+  for (const total of [undefined, null, "2", 2.5, 8, -2])
+    check(report([5, 0, -3], total), "wrong-total");
+  for (const values of [[2, null], ["2"], [true, 1], [1.5, 0.5]])
+    check(report(values, 2), "wrong-total");
+});
+
+test("uncertain labels, missing integer declarations and examples cannot impose totals", (t) => {
+  const counts = '{"rows":[{"code":"C","count":3}],"overall":99}';
+  const stock =
+    '{"lines":[{"sku":"P","balance":1,"boxes":2,"units":3}],"totalUnits":99}';
+  const payment =
+    '{"differences":[{"invoice":"I","delta":3}],"shortfall":0,"excess":99}';
+  for (const [path, request, sample] of [
+    ["result.json", paymentOutput, payment],
+    [
+      "result.json",
+      paymentRequest.replace("差额 delta =", "差额 net ="),
+      payment,
+    ],
+    ["result.json", stockRequest.replace("数量均为整数。", ""), stock],
+    ["result.json", stockRequest.replace("采购箱数", "采购件数"), stock],
+    [
+      "list.json",
+      countRequest.replace("、overall（所有 count 之和）", ""),
+      counts,
+    ],
+    ["list.json", countRequest.replace("所有 count 之和", "合计"), counts],
+    ["list.json", countRequest.replace("所有 count", "所有 amount"), counts],
+    ["list.json", countRequest.replace("count 整数", "count 数字"), counts],
+    [
+      "list.json",
+      countRequest.replace("所有 count", "仅当通过时统计所有 count"),
+      counts,
+    ],
+    ["list.json", countRequest.replace("overall", "可选 overall"), counts],
+    ["list.json", `示例：\n${countRequest}`, counts],
+    ["list.json", `“${countRequest}”`, counts],
+  ])
+    if (outputRequirement(request, path))
+      inspect(t, path, request)(sample, "json");
+});
+
+test("integer totals use exact accumulation and abstain on conflicting definitions", (t) => {
+  const check = inspect(t, "list.json", countRequest);
+  const amount = Number.MAX_SAFE_INTEGER;
+  const rows = [amount, 2, -amount].map((count) => ({ count, code: "a" }));
+  check(JSON.stringify({ rows, overall: 2 }), "json");
+  check(JSON.stringify({ rows, overall: 1 }), "wrong-total");
+  check(
+    JSON.stringify({
+      rows: [{ code: "a", count: amount + 1 }],
+      overall: amount + 1,
+    }),
+    "wrong-total",
+  );
+  const duplicate = paymentRequest.replace(
+    "差额 delta =",
+    "差额 other = 异常。差额 delta =",
+  );
+  inspect(
+    t,
+    "result.json",
+    duplicate,
+  )(
+    '{"differences":[{"invoice":"X","delta":-11}],"shortfall":99,"excess":99}',
+    "json",
+  );
+  const qualified = countRequest + "\n合计只包含已审核的明细。";
+  inspect(
+    t,
+    "list.json",
+    qualified,
+  )('{"rows":[{"code":"C","count":10}],"overall":0}', "json");
 });

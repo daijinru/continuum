@@ -1,3 +1,9 @@
+import {
+  integerAliases,
+  integerTotals,
+  qualifiedTotal,
+  type IntegerTotal,
+} from "./json-totals.ts";
 import { conflictingItemFields, jsonItemFields } from "./json-item-fields.ts";
 import type { InsertionPair } from "./ordered-insertions.ts";
 import { createHash } from "node:crypto";
@@ -14,6 +20,7 @@ export type Requirement =
       exclusive: boolean;
       ascending?: string;
       itemDigest?: string;
+      totals?: IntegerTotal[];
     };
 
 // Compare literal headings and headers without saving any text to the receipt.
@@ -53,6 +60,7 @@ function parse(
   path: string,
   clause: string,
   next: string,
+  aliases: ReturnType<typeof integerAliases>,
 ): Requirement | undefined {
   if (
     uncertainRequest.test(clause) ||
@@ -101,14 +109,17 @@ function parse(
       items &&
       (!ordered ||
         (ordered.name === items.name && items.keys.includes(ordered.ascending)))
-    )
+    ) {
+      const totals = integerTotals(clause, items.keys, aliases, next);
       return {
         kind: "array",
         name: items.name,
         exclusive: items.exclusive,
         ...(ordered && { ascending: ordered.ascending }),
         itemDigest: requirementDigest(items.keys),
+        ...(totals && { totals }),
       };
+    }
     if (ordered) return { kind: "array", ...ordered };
     const match =
       /^(只有|仅含|包含)\s+([a-zA-Z_][a-zA-Z0-9_]{0,63})\s*数组(?:，|$)/u.exec(
@@ -128,6 +139,7 @@ export function outputRequirement(text: string, path: string) {
       quote.startsWith("「") && !/[。；;\n]/u.test(quote) ? quote : "…",
     )
     .replace(/^@[\p{L}\p{N}_-]+\s+/u, "");
+  const aliases: ReturnType<typeof integerAliases> = [];
   let previous = "",
     result: Requirement | undefined;
   for (const { line, commands } of requestLines(prose)) {
@@ -139,8 +151,14 @@ export function outputRequirement(text: string, path: string) {
         result?.kind === "array" &&
         result.itemDigest &&
         conflictingItemFields(command)
-      )
+      ) {
         delete result.itemDigest;
+        delete result.totals;
+      }
+      if (result?.kind === "array" && qualifiedTotal(command))
+        delete result.totals;
+      if (!uncertainRequest.test(command))
+        aliases.push(...integerAliases(command));
       const declaration =
         /^(请?另?(?:提交|交付)\s+)?([\p{L}\p{N}_./-]+)(?:\s*[，,]\s*|\s+)(.+)$/u.exec(
           command.trim(),
@@ -151,7 +169,12 @@ export function outputRequirement(text: string, path: string) {
         (!declaration[1] && !counted.includes(path))
       )
         continue;
-      const rule = parse(path, declaration[3], commands[i + 1]?.trim() ?? "");
+      const rule = parse(
+        path,
+        declaration[3],
+        commands[i + 1]?.trim() ?? "",
+        aliases,
+      );
       if (!rule || result) return;
       result = rule;
     }
