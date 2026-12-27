@@ -309,7 +309,7 @@ function stepGuidance(task: Row, development: boolean) {
     "若用户未要求更多，目标在 6 次工具调用内核实最重要的 1–2 项，证据充分即停止。只交付简短结论、证据定位、建议和验收，默认 300 字以内。涉及源码时给出可复用的文件路径、符号或行号。";
 }
 
-export function handoff(db: Store, key: string, workspace: string, resumedGoal?: string, startingRun?: string, projectMessage?: string): { text: string; initialWriter?: boolean; initialReviewer?: boolean; teamStep?: "work" | "report"; projectDevelopment?: boolean; teamBudget?: number; inspection?: "local" | "broad" | "gap"; validationBudget?: number } {
+export function handoff(db: Store, key: string, workspace: string, resumedGoal?: string, startingRun?: string, projectMessage?: string, confirmedRevision = false): { text: string; initialWriter?: boolean; initialReviewer?: boolean; teamStep?: "work" | "report"; projectDevelopment?: boolean; teamBudget?: number; inspection?: "local" | "broad" | "gap"; validationBudget?: number } {
   const reply = db.one("SELECT task_key FROM review_answers WHERE message=?",key);
   if (reply) key = reply.task_key;
   const task = db.one(
@@ -420,7 +420,7 @@ export function handoff(db: Store, key: string, workspace: string, resumedGoal?:
       (task.goal_id === task.root
         ? "你是最后一位成员，请综合 previousResults 直接交付最终成果。结论冲突时优先采用可复核的一手证据，无法确认的注明限制。"
         : "直接交付你的成果供后续成员使用。" + handoffGuide) +
-      (task.reportOnly ? "" : directHandoff ?
+      (task.reportOnly || (confirmedRevision && reply && !task.readOnly) ? "" : directHandoff ?
         "按原要求写入文件，完成必要核对后直接交接，不要为进度重复读写或单独汇报。只有用户要求或有具体疑点才再查。未验证的内容注明缺口，不公开草稿、敏感信息或推理过程。" :
         "长任务在取得关键依据后，随下一次工具操作用独立单行公开「阶段成果：已核实的事实、依据位置和剩余缺口」。不写草稿、敏感信息或推理过程，不为简报单独调用工具。每次取得依据后对照原需求，只补具体缺口，满足要求就交付。") +
       stepGuidance(task,projectDevelopment) + retryHandoff(db,key) +
