@@ -7,6 +7,7 @@
 | 资源 | 主要操作 |
 | --- | --- |
 | 主 Bot | 用 `GET /main-bot` 读取内置身份，向 `PATCH /main-bot` 提交不含 ID 的[配置](../packages/contracts/src/bots.ts)。可选的 `folders` 字段沿用自定义 Bot 的目录格式。`dailyRuns` 和 `dailyTokens` 为 0 表示不限。返回今日总次数 `todayRuns`、其中的对话与筛选次数 `todayChat` 和可为空的 `todayTokens`。超限拦截消息理解时返回 HTTP 429。主 Bot 继续使用 `/conversation/messages`，不走自定义 Bot 私聊接口。 |
+| 技能历史 | `GET /bots/:id/skill-history` 按从新到旧返回最近 20 份非空技能记录，包含被替换的能力版本号、替换时间 `savedAt` 和 `skills`。选取旧版文本，去掉共享引用，使用当前 `capabilityRevision` 提交主 Bot 或自定义 Bot 的设置。版本过期返回 409。 |
 | 私聊示例 | `POST /bots` 和 `PATCH /bots/:id` 可传入最多 1000 字符的 `privateStarter`。省略时保留原值，传空串时删除。只有 `GET /bots/:id` 返回已保存的示例，不会产生待发消息。 |
 | 沿用已有 Bot | `GET /bot-creator/templates/:id` 返回建议的新名称、头像、职责和已启用的技能文本。不会调用模型，也不返回共享技能引用或私聊资料。主 Bot 和不存在的 ID 返回 404。 |
 | Bot 创建助手 | `POST /bot-creator/draft` 按[草稿契约](../packages/contracts/src/bot-creator.ts)接收 `{provider,message,context?}`。传入界面显示的主 Bot 执行器，执行器不一致返回 409，额度不足返回 429。首次可能返回选项和空草稿。回答追问时附上 `context: {request,question}`，改稿时附上 `context: {draft}`。成功返回 `{reply,choices,draft}`，不会创建 Bot 或发送消息。确认后另调 `POST /bots`。 |

@@ -667,6 +667,9 @@ dialog.bot-conversation-dialog {
 .cap-fields,.skill-card {display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
 .cap-fields {padding:0 0 18px}
 .skill-card {padding:10px 12px;border-radius:13px;background:var(--side)}
+.skill-history {display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:12px;border:1px solid var(--rule);border-radius:13px}
+.skill-history .skill-preview {max-height:10rem;overflow:auto;background:var(--side);border-radius:8px;padding:8px}
+.skill-history select {min-width:0}
 .skill-row {display:flex;gap:10px;align-items:center}
 .skill-row button {background:none;border:0;box-shadow:none;padding:4px;min-width:0}
 .skill-row button:first-child {flex:1;justify-content:start;overflow-wrap:anywhere;text-align:left}

@@ -65,6 +65,7 @@ import { listRoutines, changeRoutine } from "./routines.ts";
 import { readBrief, saveBrief } from "./task-briefs.ts";
 import { groups,groupDetail,saveGroup,newThread,groupPage,sendGroup } from "./bot-groups.ts";
 import { listTools, saveTool, removeTool } from "./tool-library.ts";
+import { skillHistory } from "./bot-capabilities.ts";
 import { sharedSkills, writeSkill, deleteSkill } from "./shared-skills.ts";
 import { saveWatch } from "./bot-updates.ts";
 import { changeStudy } from "./bot-study.ts";
@@ -202,6 +203,7 @@ export async function createServer(
   get("/bot-creator/templates/:id", ({id})=>creator.template(id));
   post("/bot-creator/draft", ({body})=>creator.draft(body));
   get("/bots", () => withUnread(db, "bot", listBots(db)));
+  get("/bots/:id/skill-history", ({ id }) => skillHistory(db, id));
   get("/bots/:id/schedules", ({ id }) => {
     db.must("SELECT id FROM custom_bots WHERE id=?", id);
     return botSchedules(db, id);
