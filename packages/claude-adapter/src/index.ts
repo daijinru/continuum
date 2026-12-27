@@ -1,3 +1,4 @@
+import { fileResults } from "./file-results.ts";
 import { LookupOutcomes } from "./lookup-outcomes.ts";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { LiveInput } from "./live-input.ts";
@@ -412,7 +413,7 @@ export class ClaudeAdapter implements AgentAdapter {
     const seen = new Set<string>();
     const reportedTools = new Set<string>();
     const lookups = new LookupOutcomes(fileTools);
-    const pendingWrites = new Map<string, string>();
+    const pendingWrites = new Map<string, { write: "Write" | "Edit"; candidate: string }>();
     let writes = 0;
     let preview: TokenCounts = { input: 0, output: 0, total: 0, cachedInput: 0 };
     child.on("error", (e: NodeJS.ErrnoException) => {
@@ -475,11 +476,17 @@ export class ClaudeAdapter implements AgentAdapter {
             data,
           });
         }
-        for (const part of event.message.content) {
-          if (part?.type !== "tool_result" || !pendingWrites.has(part.tool_use_id)) continue;
-          const candidate = pendingWrites.get(part.tool_use_id)!;
-          pendingWrites.delete(part.tool_use_id);
-          if (part.is_error !== undefined && part.is_error !== false) continue;
+        for (const { request, failed } of fileResults(pendingWrites, event.message.content)) {
+          const { write, candidate } = request;
+          if (failed) {
+            c.emit({
+              key: "activity:" + ++activity,
+              type: "team.activity",
+              title: write === "Write" ? "写入文件失败" : "修改文件失败",
+              data: { write, outcome: "failed" },
+            });
+            continue;
+          }
           const path = c.verifiedWrite?.(candidate);
           if (path) c.emit({
             key: "write:" + ++writes,
@@ -534,15 +541,21 @@ export class ClaudeAdapter implements AgentAdapter {
             ? "call:" + tool.id
             : messageId ? JSON.stringify([messageId, tool.name, index]) : undefined;
           if (key && reportedTools.has(key)) {
-            if (direct) lookups.repeated(tool.id, tool.name);
+            if (direct) {
+              lookups.repeated(tool.id, tool.name);
+              const prior = pendingWrites.get(tool.id);
+              if (prior && (prior.write !== tool.name || prior.candidate !== tool.input?.file_path))
+                pendingWrites.delete(tool.id);
+            }
             continue;
           }
           if (key) reportedTools.add(key);
           if (direct && (!result || live)) lookups.record(tool.id, tool.name);
-          if (direct && !readOnly && c.verifiedWrite && typeof tool.id === "string" && tool.id &&
+          if (direct && (!result || live) && !readOnly && c.verifiedWrite &&
+              typeof tool.id === "string" && tool.id && tool.id.length <= 256 && pendingWrites.size < 256 &&
               (tool.name === "Write" || tool.name === "Edit") &&
-              typeof tool.input?.file_path === "string" && tool.input.file_path.length <= 1024)
-            pendingWrites.set(tool.id, tool.input.file_path);
+              typeof tool.input?.file_path === "string" && tool.input.file_path && tool.input.file_path.length <= 1024)
+            pendingWrites.set(tool.id, { write: tool.name, candidate: tool.input.file_path });
           progress(tool.name === "Write" ? "正在写入项目文件"
             : tool.name === "Edit" ? "正在修改项目文件"
             : ["Read", "Glob", "Grep"].includes(tool.name) ? "正在查阅项目文件" : "正在使用工具");
