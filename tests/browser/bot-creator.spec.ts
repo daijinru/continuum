@@ -1,0 +1,252 @@
+import { expect, test } from "@playwright/test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createServer } from "../../apps/api/src/server.ts";
+import { saveBot } from "../../apps/api/src/bots.ts";
+
+async function start() {
+  const home = mkdtempSync(join(tmpdir(), "ct-browser-creator-"));
+  const server = await createServer({
+    home,
+    worker: false,
+    seed: false,
+    webDist: fileURLToPath(new URL("../../apps/web/dist/", import.meta.url)),
+  });
+  const url = await server.app.listen({ host: "127.0.0.1", port: 0 });
+  return {
+    ...server,
+    url,
+    async close() {
+      await server.app.close();
+      rmSync(home, { recursive: true, force: true });
+    },
+  };
+}
+
+const draft = {
+  name: "票据员",
+  avatar: "🔍",
+  role: "核对差旅票据",
+  skill: { name: "票号去重", instructions: "按票号分组，标明重复项。" },
+  firstTask: "核对票号 A1、A1、B2。",
+  output: "files",
+};
+
+test("clarify, revise and confirm an editable Bot before sending its first private assignment", async ({
+  page,
+}) => {
+  const { creator, db, s, worker, url, close } = await start();
+  try {
+    const prompts: string[] = [];
+    creator.generate = async (prompt, meter, validate) => {
+      prompts.push(prompt);
+      expect(meter.provider).toBe("codex");
+      if (prompts.length === 1)
+        return validate({
+          reply: "需要核对什么？",
+          choices: ["差旅票据", "车辆记录"],
+          draft: null,
+        });
+      const revised = prompts.length === 3;
+      return validate({
+        reply: revised ? "增加金额核对。" : "建议按票号去重。",
+        choices: [],
+        draft: revised
+          ? {
+              ...draft,
+              name: "差旅员",
+              skill: {
+                ...draft.skill,
+                instructions: "核对金额，列出重复票号。",
+              },
+            }
+          : draft,
+      });
+    };
+    const runs: string[] = [];
+    s.adapters.claude.start = async (c) => {
+      runs.push(c.instruction);
+      c.reference(c.id, c.id);
+      c.emit({ key: "start", type: "run.started", title: "start" });
+      c.emit({ key: "reply", type: "agent.message", title: "重复的是 A1" });
+      c.emit({ key: "done", type: "run.completed", title: "done" });
+    };
+    await page.goto(url + "/#chat");
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    const link = page.getByRole("link", { name: "Bot 创建助手" });
+    await link.click();
+    const input = page.getByRole("textbox", { name: "告诉创建助手你的需求" });
+    await page.getByRole("button", { name: /核对报销/ }).click();
+    await expect(input).toHaveValue(/报销表/);
+    expect(prompts).toHaveLength(0);
+    await input.fill("做一个核对助手");
+    await button("生成草稿").click();
+    await button("差旅票据").click();
+    await expect(input).toHaveValue("差旅票据");
+    await input.press("Enter");
+    const name = page.getByLabel("Bot 名称");
+    await expect(name).toHaveValue(draft.name);
+    await expect(
+      page.getByText("草稿已就绪。确认后才会创建 Bot。"),
+    ).toBeVisible();
+    expect(prompts[1]).toContain("做一个核对助手");
+    await expect(page.getByText(/如需生成文件/)).toBeVisible();
+    const write = page.getByRole("checkbox", {
+      name: "允许在任务目录中写入文件",
+    });
+    const auto = page.getByRole("checkbox", { name: /允许主会话按职责/ });
+    await expect(write).not.toBeChecked();
+    await expect(auto).not.toBeChecked();
+    await name.fill("差旅员");
+    await auto.check();
+    const executor = page.getByRole("combobox", { name: "执行方式" });
+    await executor.selectOption("claude");
+    await page.getByRole("link", { name: "主对话", exact: true }).click();
+    await link.click();
+    await expect(name).toHaveValue("差旅员");
+    const create = button("创建并打开私聊");
+    await page.getByLabel("补充修改要求").fill("还要核对金额");
+    await expect(create).toBeDisabled();
+    await button("更新草稿").click();
+    await expect(page.getByLabel("技能步骤与验收标准")).toHaveValue(/核对金额/);
+    expect(prompts[2]).toContain("差旅员");
+    await expect(executor).toHaveValue("claude");
+    await expect(auto).toBeChecked();
+    await auto.uncheck();
+    expect(db.all("SELECT * FROM bots")).toHaveLength(1);
+    // A different window takes this name between drafting and confirmation.
+    saveBot(db, { name: "差旅员", role: "other", provider: "codex" });
+    await create.click();
+    await expect(page.getByRole("alert")).toHaveText("这个 Bot 名称已被使用。");
+    await name.fill("票据复核");
+    const task = draft.firstTask + "只回复重复项。";
+    await page.getByLabel("试用任务").fill(task);
+    await create.click();
+    const message = page.getByPlaceholder("发消息给 票据复核");
+    await expect(message).toHaveValue(task);
+    expect(db.all("SELECT * FROM user_messages")).toHaveLength(0);
+    expect(db.all("SELECT * FROM agent_runs")).toHaveLength(0);
+    const { data } = await (
+      await page.request.get(
+        url + "/api/v1/bots/" + page.url().split("/").at(-1),
+      )
+    ).json();
+    expect(data).toMatchObject({
+      provider: "claude",
+      role: draft.role,
+      automatic: false,
+      folders: [],
+      connectors: [],
+      access: { readOnly: true, desktop: false },
+      skills: [
+        {
+          enabled: true,
+          name: draft.skill.name,
+          instructions: "核对金额，列出重复票号。",
+        },
+      ],
+    });
+    await button("发送").click();
+    await expect(message).toHaveValue("");
+    await worker.tick();
+    await expect(page.getByText("重复的是 A1", { exact: true })).toBeVisible();
+    expect(runs).toHaveLength(1);
+    for (const value of [draft.role, "核对金额，列出重复票号。", task])
+      expect(runs[0]).toContain(value);
+    await link.click();
+    await expect(input).toHaveValue("");
+    await expect(create).toHaveCount(0);
+  } finally {
+    await close();
+  }
+});
+
+test("manual creation remains available and a failed draft can be retried at phone width", async ({
+  page,
+}) => {
+  const { creator, db, url, close } = await start();
+  try {
+    let calls = 0;
+    creator.generate = async (_prompt, _meter, validate) =>
+      validate(++calls === 1 ? {} : { reply: "请确认", choices: [], draft });
+    await page.goto(url + "/#chat");
+    await page.getByRole("button", { name: "新建 Bot" }).click();
+    await page.getByRole("link", { name: "用一句话让创建助手起草" }).click();
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.getByRole("button", { name: "手动创建" }).click();
+    await expect(page.getByRole("dialog", { name: "新建 Bot" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    expect(calls).toBe(0);
+    const input = page.getByRole("textbox", { name: "告诉创建助手你的需求" });
+    await input.fill("帮我核对票据");
+    await input.press("Enter");
+    await expect(page.getByRole("alert")).toContainText("没能生成完整配置");
+    await expect(input).toHaveValue("帮我核对票据");
+    await input.press("Enter");
+    await expect(page.getByLabel("Bot 名称")).toHaveValue(draft.name);
+    const consent = page.getByRole("checkbox", {
+      name: "允许在任务目录中写入文件",
+    });
+    await expect(consent).toBeInViewport();
+    await expect(consent).not.toBeChecked();
+    await consent.check();
+    await expect(page.getByText(/如需生成文件/)).toHaveCount(0);
+    expect(
+      await page.evaluate(() => document.body.scrollWidth),
+    ).toBeLessThanOrEqual(375);
+    await page.getByRole("button", { name: "重新开始" }).click();
+    await expect(input).toHaveValue("");
+    expect(calls).toBe(2);
+    expect(db.all("SELECT * FROM bots")).toHaveLength(1);
+  } finally {
+    await close();
+  }
+});
+
+test("a change of Main Bot executor requires resubmission with the new executor visible", async ({
+  page,
+}) => {
+  const { creator, app, token, url, close } = await start();
+  try {
+    const providers: string[] = [];
+    creator.generate = async (_prompt, meter, validate) => {
+      providers.push(meter.provider);
+      return validate({
+        reply: "Ready to review",
+        choices: [],
+        draft: { ...draft, name: "Auditor" },
+      });
+    };
+    await page.addInitScript(() =>
+      localStorage.setItem("continuum-language", "en"),
+    );
+    await page.goto(url + "/#bot-creator");
+    await expect(page.getByText("Uses Main Bot's quota · Codex")).toBeVisible();
+    const r = await app.inject({
+      method: "PATCH",
+      url: "/api/v1/settings",
+      headers: { "x-continuum-token": token },
+      payload: { provider: "claude" },
+    });
+    expect(r.statusCode).toBe(200);
+    const input = page.getByLabel("Message Bot Creator");
+    await input.fill("Review expenses");
+    await input.press("Enter");
+    await expect(page.getByRole("alert")).toContainText("executor changed");
+    await expect(
+      page.getByText("Uses Main Bot's quota · Claude Code"),
+    ).toBeVisible();
+    await expect(input).toHaveValue("Review expenses");
+    expect(providers).toHaveLength(0);
+    await input.press("Enter");
+    await expect(page.getByRole("combobox", { name: "Executor" })).toHaveValue(
+      "claude",
+    );
+    expect(providers).toEqual(["claude"]);
+  } finally {
+    await close();
+  }
+});

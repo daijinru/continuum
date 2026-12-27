@@ -7,6 +7,7 @@
 | 资源 | 主要操作 |
 | --- | --- |
 | 主 Bot | 用 `GET /main-bot` 读取内置身份，向 `PATCH /main-bot` 提交不含 ID 的[配置](../packages/contracts/src/bots.ts)。可选的 `folders` 字段沿用自定义 Bot 的目录格式。`dailyRuns` 和 `dailyTokens` 为 0 表示不限。返回今日总次数 `todayRuns`、其中的对话与筛选次数 `todayChat` 和可为空的 `todayTokens`。超限拦截消息理解时返回 HTTP 429。主 Bot 继续使用 `/conversation/messages`，不走自定义 Bot 私聊接口。 |
+| Bot 创建助手 | `POST /bot-creator/draft` 按[草稿契约](../packages/contracts/src/bot-creator.ts)接收 `{provider,message,context?}`。传入界面显示的主 Bot 执行器，执行器不一致返回 409，额度不足返回 429。首次可能返回选项和空草稿。回答追问时附上 `context: {request,question}`，改稿时附上 `context: {draft}`。成功返回 `{reply,choices,draft}`，不会创建 Bot 或发送消息。确认后另调 `POST /bots`。 |
 | Bot | `GET /bots` 列出 Bot，`POST /bots` 创建，`PATCH /bots/:id` 替换[完整配置](../packages/contracts/src/bots.ts)。`folders` 是按顺序排列的 `{path,writable}` 数组，主目录排在第一位。`GET /bots/:id` 返回最近 80 轮消息、今日运行次数和已上报的 token。用 `?before=seq` 翻旧页，用 `?since=version` 取变化。`more` 为真时分别用首条 seq 或返回的 version 继续。按消息 ID 合并，按 seq 排序。向 `POST /bots/:id/messages` 传入 `{key,text}`，每条消息使用独立的 UUID 作为 key。 |
 | Bot 会话 | `GET /bots/:id/conversations` 列出当前和已归档会话。向同一路径 POST `{}` 创建，PATCH `{id,action}` 归档、恢复或删除（archive、restore、delete），重命名用 `{id,action:"rename",title}`。写入后返回应打开的会话 ID。删除时保留本地运行和用量记录。读取 Bot 详情的查询串和发消息的请求体可传 `conversationId`，默认使用最近活跃的未归档会话。翻页和增量同步时应固定使用返回的 `conversation.id`。 |
 | 手动标记未读 | 向 `/chat-replies/unread` POST `{scope: "bot" 或 "group", id: 消息 UUID}`，仅接受未归档话题中已有答复的消息。重复标记返回同一提醒编号。手动标记的侧栏目标包含 `unread.mark`，消息上有 `manualUnread`。向 `/chat-replies/read` POST `{ids: [提醒编号], manual: true}` 取消。自动已读不会清除手动提醒。答复更新后会得到新编号。 |

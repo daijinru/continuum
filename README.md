@@ -264,9 +264,17 @@ Main Bot handles ordinary assignments and can delegate to custom Bots. New work 
 
 Set working folders in Main Bot settings to give new work a default location. When you select an authorized project outside that list, the assignment uses only that project. Delegated Bots keep their own folders. Changing these defaults does not move earlier assignments. Recreate folder-bound work after changing its access.
 
-Main Bot settings show daily usage for chat and filtering alongside assignment runs. Each interpretation call (including retries), Trending filter call and Main Bot execution counts once. A single request can consume several calls. A limit of zero is unlimited. The token threshold checks only reported usage before new calls. It cannot stop active work or enforce a spending cap. Counts reset at local midnight.
+Main Bot settings show daily usage for chat and filtering alongside assignment runs. Each interpretation call (including Bot Creator drafts and retries), Trending filter call and Main Bot execution counts once. A single request can consume several calls. A limit of zero is unlimited. The token threshold checks only reported usage before new calls. It cannot stop active work or enforce a spending cap. Counts reset at local midnight.
 
 At the limit you can still check progress, pause a selected assignment and send work directly to a custom Bot with `@Name`. Automatic delegation uses Main Bot for interpretation and the selected Bot for execution.
+
+### Create a Bot from a short request
+
+Open **Bot Creator** below Main chat, even in an empty workspace. Describe a recurring job, for example “Compare receipts by ID, flag conflicting amounts and list duplicates.” Choose an example to fill the box, then click **Draft a Bot**. The creator uses Main Bot’s current executor and daily allowance. Leave out credentials and private data. If the job is unclear, it can ask one question before drafting.
+
+Review the proposed responsibilities, skill steps, completion criteria and sample task. Edit any field or describe a change and choose **Update draft**. You can switch pages while drafting. Refreshing clears the unfinished design. Choose Codex or Claude Code for the new Bot. It starts in a separate read-only folder without connected sources or desktop access. File writing and automatic assignment are opt-in.
+
+**Create and open chat** saves a normal custom Bot with its own skill. Check the sample message and send it when ready. Use **+** or **Create manually** to set up a Bot without a model call.
 
 ### Chat directly with a Bot
 

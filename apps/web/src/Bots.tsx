@@ -13,7 +13,7 @@ import { ChatDrafts, draftKey, saveDraft } from "./ChatDrafts.tsx";
 import { LearnedMark } from "./BotLearning.tsx";
 import { BotActions, DailyLimits } from "./BotSettings.tsx";
 import {
-  UsersRound, Plus, Search, Pin, MailOpen, Infinity as MainIcon,
+  UsersRound, Plus, Search, Pin, MailOpen, WandSparkles, Infinity as MainIcon,
   ArrowUp,
   ArrowUpRight,
   FileText,
@@ -56,7 +56,7 @@ import { Markdown } from "./Markdown.tsx";
 
 const provider = (id: string) => (id === "claude" ? "Claude Code" : "Codex");
 
-function NewBot({close}: {close: () => void}) {
+export function NewBot({close}: {close: () => void}) {
   const {data,error}=useData<{provider:string}>("/main-bot");
   return data ? <Editor close={close} initial={data.provider}/> :
     <Modal title={msg("New Bot")} close={close}><Status error={error}/></Modal>;
@@ -220,6 +220,11 @@ function Editor({ bot, close, initial }: { bot?: BotDetail; close: () => void; i
         }}
       >
         <div className="bot-fields">
+          {!bot && !index && !draft.name && !draft.role && (
+            <a className="creator-shortcut" href="#bot-creator" onClick={close}>
+              <WandSparkles size={15} />{msg("Describe the job to Bot Creator")}
+            </a>
+          )}
           <section className="bot-profile">
             <div className="bot-identity">
               <label className="bot-avatar-picker" title={msg("Bot avatar")}>
@@ -402,7 +407,7 @@ function useChatPins() {
   return { pins, togglePin };
 }
 
-export function BotNavigation({ current, main, close }: { current?: string; main:boolean; close: () => void }) {
+export function BotNavigation({ current, main, creator, close }: { current?: string; main:boolean; creator:boolean; close: () => void }) {
   const { data, error } = useData<Bot[]>("/bots");
   const [editing, set] = useState(false);
   const groups=useData<Group[]>("/groups");
@@ -420,6 +425,9 @@ export function BotNavigation({ current, main, close }: { current?: string; main
     <>
       <nav className="main-link">
         <a href="#chat" aria-current={main?"page":undefined}><MainIcon size={21}/>{msg("Main chat")}<Pin size={13}/></a>
+        <a href="#bot-creator" aria-current={creator?"page":undefined} onClick={close}>
+          <WandSparkles size={20} />{msg("Bot Creator")}<Pin size={13}/>
+        </a>
       </nav>
       <MessageBookmarks onSelect={() => { find(undefined); close(); }} />
       <ChatDrafts onSelect={() => { find(undefined); close(); }} />
