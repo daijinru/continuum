@@ -16,6 +16,9 @@ import { uid } from "../apps/api/src/db.ts";
 import { chooseRepos, type TeamStep } from "../apps/api/src/main-model.ts";
 import { execMeter, workspaceUsage } from "../apps/api/src/usage.ts";
 
+const ledgerRequest = "读取 books.csv 和 debt.csv，计算账面金额减去欠款金额的净额，写入 net 字段。提交 net.json。保留其他文件原样。";
+const ledgerRole = "核对台账并计算结余";
+
 async function fixture(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), "continuum-claude-"));
   const marker = join(dir, "codex-started");
@@ -159,6 +162,8 @@ if(input.includes("直接补交一次")) {
   assert.equal(fs.readFileSync("qa.csv","utf8").split(String.fromCharCode(10))[1],"x,3");
 } else if (input.includes("folder-probe")) {
   assert(input.includes("大文件按行分段"));
+  assert(input.includes("只读目录禁止修改"));
+  assert(input.includes(arg("--add-dir")));
   assert.equal(require("node:path").basename(process.cwd()),"source");
   assert.equal(arg("--add-dir"),require("node:path").resolve(process.cwd(),"../extra folder"));
   assert.equal(arg("--tools"),"Read,Glob,Grep");
@@ -173,6 +178,21 @@ const content=JSON.parse(input).message.content;
 const resumed=flags.includes("--resume");
 const session_id=arg(resumed?"--resume":"--session-id");
 send({type:"system",subtype:"init",session_id,model:"claude-test"});
+if(input.includes("books.csv")){
+  const task=${JSON.stringify(ledgerRequest)}, role=${JSON.stringify(ledgerRole)};
+  const text=content[0].text;
+  assert.deepEqual(JSON.parse(input),{type:"user",message:{role:"user",content:[{type:"text",text}]}});
+  assert(!resumed && !flags.includes("--add-dir"));
+  assert.equal(arg("--permission-mode"),"acceptEdits");
+  assert.equal(require("node:path").basename(process.cwd()),"single-ledger");
+  assert(text.startsWith(task));
+  for(const phrase of [task,role]) assert.equal(text.split(phrase).length,2);
+  assert(text.includes("Continuum 执行设置") && text.includes("验收条件"));
+  assert(!text.includes(process.cwd()) && !text.includes("登记步骤已完成"));
+  const amount=name=>Number(fs.readFileSync(name,"utf8").trim().split(String.fromCharCode(10))[1]);
+  fs.writeFileSync("net.json",JSON.stringify({net:amount("books.csv")-amount("debt.csv")}));
+  return send({...result,session_id,result:"已写入 net.json"});
+}
 if(input.includes("archive-probe")){
   const root=process.cwd();
   const writable=arg("--tools").includes("Write");
@@ -652,6 +672,41 @@ test("A linked image resumes its Claude assignment after changing the default", 
   await until(() => s.run(next.id).finished);
   assert.equal(s.run(next.id).status, "succeeded");
   assert.equal(s.run(next.id).thread_id, s.run(first.id).thread_id);
+});
+
+test("Claude receives a first selected-project Bot request once in a single user frame", async (t) => {
+  const { db, send, worker, home, s } = await fixture(t);
+  const path = join(home, "single-ledger");
+  mkdirSync(path);
+  writeFileSync(join(path, "books.csv"), "amount\n61\n");
+  writeFileSync(join(path, "debt.csv"), "amount\n14\n");
+  const bot = await send({
+    name: "Writer",
+    role: ledgerRole,
+    provider: "claude",
+    automatic: true,
+    folders: [{ path, writable: true }],
+  }, "/bots");
+  assert.equal(bot.statusCode, 200, bot.body);
+  const request = await send({
+    key: uid(),
+    workspaceId: db.workspace(path).id,
+    text: "@Writer " + ledgerRequest,
+  }, "/conversation/messages");
+  assert.equal(request.statusCode, 200, request.body);
+  await worker.tick();
+  const run = db.must("SELECT id FROM agent_runs");
+  await until(() => s.run(run.id).finished);
+  assert.equal(s.run(run.id).status, "succeeded");
+  await worker.tick();
+  assert.equal(db.all("SELECT id FROM agent_runs").length, 1);
+  assert.deepEqual(JSON.parse(readFileSync(join(path, "net.json"), "utf8")), { net: 47 });
+  const row = db.must(
+    "SELECT kind,receipt FROM main_messages JOIN delivery_checks USING(origin) WHERE origin=?",
+    "run:" + run.id,
+  );
+  assert.equal(row.kind, "result");
+  assert.deepEqual(JSON.parse(row.receipt).map((file: { path: string }) => file.path), ["net.json"]);
 });
 
 test("Claude launches read-only with a primary and an additional folder on every turn", async (t) => {
