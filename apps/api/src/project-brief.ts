@@ -26,3 +26,23 @@ export function initialProjectBrief(
     stored.slice(prefix.length)
   );
 }
+
+// The plan title can be the first line of the user's request. Omit it
+// only when the complete same line precedes the saved step description.
+export function initialTeamBrief(
+  original: string,
+  settings: string,
+  stored: string,
+  title: string,
+  step: string,
+) {
+  const repeated =
+    title &&
+    !title.includes("\n") &&
+    original.startsWith(title + "\n") &&
+    stored.startsWith(title + "\n" + step + "\n验收条件\n");
+  const assignment = repeated ? stored.slice(title.length + 1) : stored;
+  return (
+    original + "\n\nContinuum 执行设置\n" + settings + "本次分工\n" + assignment
+  );
+}

@@ -1,5 +1,5 @@
 import { projectRequest } from "./project-request.ts";
-import { assignmentIntro, initialProjectBrief } from "./project-brief.ts";
+import { assignmentIntro, initialProjectBrief, initialTeamBrief } from "./project-brief.ts";
 import { repairBlock } from "./delivery-repair.ts";
 import { projectTableEvidence } from "./time-window-evidence.ts";
 import { captureDelivery, deliveryChecklist, reviewDocumentPaths } from "./delivery-checks.ts";
@@ -224,7 +224,7 @@ export class Service {
       );
     return g;
   }
-  context(run: Row, starting = false, projectMessage?: string): Context {
+  context(run: Row, starting = false, projectMessage?: string): Context & { initialReviewer?: boolean } {
     const goal = this.goal(run.goal_id);
     const workspaceId = this.db.runWorkspace(run.id);
     const workspace = this.db.allowed(workspaceId);
@@ -234,8 +234,8 @@ export class Service {
     const settings = profile + executionBrief(this.db,goal.id).instruction;
     const transfer = handoff(this.db, run.key, workspaceId, run.thread_id ? goal.id : undefined,
       starting ? run.id : undefined, projectMessage);
-    const opening = transfer.initialWriter
-      ? projectMessage + "\n\nContinuum 执行设置\n" + settings + "本次分工\n" + run.instruction
+    const opening = projectMessage && (transfer.initialWriter || transfer.initialReviewer)
+      ? initialTeamBrief(projectMessage,settings,run.instruction,goal.title,goal.description)
       : initialProjectBrief(transfer.teamStep ? undefined : projectMessage, goal.description, run.instruction, settings)
         ?? settings + run.instruction;
     const perRun = run.provider === "claude";
@@ -246,6 +246,7 @@ export class Service {
       : 0;
     return {
       id: run.id,
+      initialReviewer: transfer.initialReviewer,
       liveDocument,
       liveInput: liveDocument
         ? (key,status)=>{if(!this.closed)supplementDelivery(this.db,run.id,key,status);}
@@ -507,10 +508,10 @@ export class Service {
         if (briefVersion) db.run("INSERT INTO run_briefs VALUES(?,?)",run.id,briefVersion);
         const original = run.provider === "claude" && !answer && !run.thread_id && goalBot(db,goalId)
           ? projectRequest(db,run) : undefined;
-        const projectMessage = !team || (team.stage === 0 && team.task_key === key &&
+        const projectMessage = !team || (team.task_key === key &&
           original === team.request && !run.instruction.includes(team.request))
           ? original : undefined;
-        const context = this.context(run, true, projectMessage);
+        const { initialReviewer, ...context } = this.context(run, true, projectMessage);
         if (!context.imageUrls?.length && db.one("SELECT 1 FROM image_team_steps WHERE task_key=?",run.key)) {
           db.run("INSERT INTO bot_blocks VALUES(?)",run.id);
           return {run,context,blocked:imageTeamChanged()};
@@ -604,7 +605,11 @@ export class Service {
           if(context.requiredTest) context.instruction+="\n交卷后 Continuum 自动执行项目验收检查，含返修后复测。不要手动重复预设命令。若预设为构建或静态检查，改动后仍须运行相关单测。优先聚焦本次修改，勿修改预设验收断言。注明自动验收待运行。预设参数仅作范围说明："+(context.requiredTest.command ?? "授权已撤销");
         }
         context.instruction += projectTableEvidence(db,run);
-        if (projectMessage && !context.projectDevelopment && context.folders?.length === 1 && context.folders[0].writable &&
+        if (initialReviewer && context.folders?.length === 1 && !context.folders[0].writable &&
+            context.folders[0].path === context.workspace) {
+          context.instruction += "\n当前项目是只读目录。只读目录禁止修改，不能申请额外权限。";
+        } else if (projectMessage && (!team || team.stage === 0) && !context.projectDevelopment &&
+            context.folders?.length === 1 && context.folders[0].writable &&
             context.folders[0].path === context.workspace) {
           context.instruction += "\n工作范围仅限当前项目目录。不能申请额外权限。";
         } else if (context.folders) context.instruction =
