@@ -181,7 +181,7 @@ export class CheckRetries {
           409,
         );
       const workspace = db.allowed(project);
-      const test = projectGrant(db, grantId, project);
+      const test = projectGrant(db, grantId, project, root);
       const validate = () => {
         const folders = runFolders(db, dev.goal_id, project);
         if (

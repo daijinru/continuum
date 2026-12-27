@@ -131,6 +131,8 @@ SQLite 由本机 API 单实例持有写连接。改执行链路时，核对同�
 
 [开发协作实测](../tests/code-team-live.mjs)用两个临时项目调用真实模型，消耗两个账号的额度。执行 `node tests/code-team-live.mjs --user-settings` 使用已配置的 Claude 连接，省略选项则沿用终端设置。可追加 `codex` 或 `claude` 只测试指定的开发方。每组修复一个临界值错误，复核已有测试。程序逐字节核对源码及测试，只在另一目录中执行已知样例，并分别检查代码结果和团队验收状态。两个方向均需记录修改前的失败、修改后的预设测试通过、独立验收通过。合成附件仅含业务规则。[文件对照](../apps/api/src/project-comparison.ts)在开发开工前和派发复核时读取用户点名的文件，双方都要仍有同一项目的读取权限。[迁移 098](../migrations/098_project_comparisons.sql)只保存路径、项目身份和摘要。内存原稿在验收、缓存淘汰或一小时后释放。复核提示仅附带改动范围和短运算符变化。[复核指纹](../migrations/099_comparison_reviews.sql)按复核运行记录派发时的内容，[汇总验收](../apps/api/src/team-verification.ts)在判定通过前再次比对。恢复上下文不会刷新指纹。范围不涵盖其他文件和交付后的编辑。
 
+[测试文件保护](../apps/api/src/test-file-comparison.ts)只用于首次委托的源码修改。用户须明确要求保留测试，并写出与项目沙箱授权完全相同的命令。当前支持项目根目录下不超过 16 KiB 的单个 Node 测试文件，文件名需带 test 或 spec 标记。[对照记录](../apps/api/src/project-comparison.ts)只保存该测试文件的版本和内容摘要，不把正文放入差异缓存。运行预设测试、补测、独立复核和最终验收都须沿用原始版本。即使字节相同，替换文件也会使核验失效。其他脚本和桌面命令仍按原流程检查。
+
 [Claude Code 开发验收](../apps/api/src/claude-check.ts)只接入可写目录的预设沙箱测试。[独立执行器](../apps/api/src/standalone-check.ts)仅使用 Codex 命令通道。启动前检查授权、目录快照和当前权限。等待用户答复时不跑交卷检查，结束检查后才交接，中断要覆盖开工和交卷两个阶段。见[离线测试](../tests/claude.test.ts)。
 
 [时间窗口核对](../apps/api/src/time-window-evidence.ts)只处理用户在选定项目中明确指定的一张 CSV 或 TSV 和一个时限。每位执行或复核成员按当前权限重新读取至多 16 KiB 和 200 条数据。对带时区的时间戳，[本地计算](../apps/api/src/table-intervals.ts)提供最多 12 组行列位置和秒数差。成员仍须核对记录归属和完整结果。附件、链接、多个时限及无权限输入均跳过。
