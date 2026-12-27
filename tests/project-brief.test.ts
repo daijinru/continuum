@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   assignmentIntro,
   initialProjectBrief,
+  initialTeamBrief,
 } from "../apps/api/src/project-brief.ts";
 
 const request = "请读取本地文档。\n验收条件\n按文档整理。";
@@ -40,6 +41,35 @@ test("do not reframe partial, altered or unverified assignments as the original 
     assert.equal(
       initialProjectBrief(request, request, value, profile),
       undefined,
+    );
+  }
+});
+
+test("a reviewer sees the complete request once and loses no independently supplied scope", () => {
+  const assignment = "请只读复核。\n读取原件并对照结果。";
+  const detail = "逐行核实";
+  const stored = "请只读复核。\n" + detail + terms;
+  const value = initialTeamBrief(
+    assignment,
+    profile,
+    stored,
+    "请只读复核。",
+    detail,
+  );
+  assert.ok(value.startsWith(assignment));
+  assert.equal(value.split("请只读复核。").length, 2);
+  assert.ok(value.endsWith(detail + terms));
+  assert.ok(value.includes(profile));
+  for (const title of ["另一范围", "请只读", "请只读复核。\n需要追问"]) {
+    const instruction = title + "\n" + detail + terms;
+    assert.ok(
+      initialTeamBrief(
+        assignment,
+        profile,
+        instruction,
+        title,
+        detail,
+      ).endsWith(instruction),
     );
   }
 });
