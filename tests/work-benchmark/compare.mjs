@@ -16,6 +16,8 @@ const call = z.object({
   effort: label,
   fallback: z.boolean().nullish(),
   retry: z.boolean().nullish(),
+  providerRetries: count.nullish(),
+  longestRetryGapMs: count.nullish(),
   purpose:label,
   attempt:count.positive().nullish(),
   input: count.nullish(),
@@ -46,6 +48,19 @@ const run = z.object({
 // Never turn unreported usage into free tokens, even for failed attempts.
 function sum(rows, key) {
   return rows.length && rows.every((r) => r[key] != null) ? rows.reduce((n, r) => n + Number(r[key]), 0) : null;
+}
+
+// Preserve uninstrumented and pre-telemetry rows as unknown. An observed
+// gap can only be aggregated when all retries have duration data.
+function retryEvents(group) {
+  if (group.every((c) => c.providerRetries == null)) return {};
+  const providerRetries = sum(group, "providerRetries");
+  const retried = group.filter((c) => c.providerRetries > 0);
+  const longestRetryGapMs =
+    providerRetries && retried.every((c) => c.longestRetryGapMs != null)
+      ? retried.reduce((max, c) => Math.max(max, c.longestRetryGapMs), 0)
+      : null;
+  return { providerRetries, longestRetryGapMs };
 }
 
 function summarize(rows, slots) {
@@ -81,6 +96,7 @@ function summarize(rows, slots) {
         tokens: sum(g, "total"),
         ms: sum(g, "ms"),
         retries: sum(g, "retry"),
+        ...retryEvents(g),
         fallbacks: sum(g, "fallback"),
       };
     }),
