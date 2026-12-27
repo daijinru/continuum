@@ -1,0 +1,151 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { writeFileSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { compare } from "./compare.mjs";
+
+const writer = {
+  role: "writer",
+  provider: "codex",
+  actor: "bot",
+  model: "fixture-code",
+  effort: "high",
+  input: 9,
+  cachedInput: 3,
+  output: 1,
+  total: 10,
+  ms: 12,
+  fallback: false,
+  retry: false,
+};
+const reader = {
+  ...writer,
+  actor: undefined,
+  role: "reviewer",
+  provider: "claude",
+  model: "fixture-review",
+  effort: null,
+};
+const d = {
+  id: "01-fixture",
+  lane: "team",
+  trial: 1,
+  route: "team",
+  revision: "rev",
+  fingerprint: "inputs",
+  artifactPass: true,
+  pass: true,
+  ms: 39,
+  tokens: 20,
+  usage: [writer, reader],
+};
+const e = { ...d, lane: "auto", route: "single", ms: 21, tokens: 10, usage: [writer] };
+
+test("pair by task and trial and keep failures in the measured sample", () => {
+  const retry = { ...writer, retry: true };
+  const row = {
+    ...e,
+    trial: 2,
+    usage: [writer, retry],
+    pass: false,
+    status: "error",
+    reason: "Member failed",
+    tokens: 20,
+    ms: 48,
+  };
+  const report = compare([row, d, e, { ...d, trial: 2 }]);
+  assert.deepEqual(report.teamVsAuto, {
+    comparable: 2,
+    unpaired: 0,
+    passDelta: -1,
+    artifactDelta: 0,
+    msDelta: -9,
+    tokenDelta: -10,
+  });
+  const auto = report.lanes.auto;
+  assert.deepEqual([auto.runs, auto.artifactPass, auto.pass, auto.meanMs, auto.tokens], [2, 2, 1, 34.5, 30]);
+  assert.deepEqual(auto.failures, [{ id: d.id, trial: 2, status: "error", reason: "Member failed" }]);
+  assert.deepEqual(auto.routes, { single: 2 });
+  assert.deepEqual(auto.byModel, [
+    {
+      provider: "codex",
+      model: writer.model,
+      effort: "high",
+      role: "writer",
+      input: 27,
+      cachedInput: 9,
+      output: 3,
+      calls: 3,
+      tokens: 30,
+      ms: 36,
+      retries: 1,
+      fallbacks: 0,
+    },
+  ]);
+  assert.equal(report.lanes.team.byModel.length, 2);
+  assert.equal(report.lanes.bot.missing, 2);
+  assert.equal(report.lanes.bot.tokens, null);
+});
+
+test("do not pool mismatched settings, missing models or changes of role", () => {
+  for (const [changes, reason] of [
+    [{ revision: "other" }, "revision"],
+    [{ fingerprint: "new" }, "fingerprint"],
+    [{ usage: [] }, "missing-writer"],
+    [{ usage: [{ ...writer, actor: null }] }, "writer-unknown-actor"],
+    [{ usage: [{ ...writer, model: null }] }, "writer-unknown-model"],
+    [{ usage: [{ ...writer, effort: null }] }, "writer-unknown-effort"],
+    [{ usage: [{ ...writer, provider: "claude" }] }, "writer-provider"],
+    [{ usage: [{ ...writer, model: "new" }] }, "writer-model"],
+    [{ usage: [{ ...writer, effort: "low" }] }, "writer-effort"],
+    [{ usage: [{ ...writer, fallback: true }] }, "writer-fallback"],
+    [{ usage: [{ ...writer, actor: "main" }] }, "writer-actor"],
+    [{ usage: [writer, { ...writer, retry: true, model: "changed" }] }, "writer-model"],
+    [{ usage: [writer, { ...reader, model: "new" }] }, "reviewer-model"],
+  ]) {
+    const report = compare([d, { ...e, ...changes }]);
+    assert.equal(report.teamVsAuto.comparable, 0);
+    assert.equal(report.teamVsAuto.passDelta, null);
+    assert.equal(report.pairs.find((p) => p.left === "team" && p.right === "auto").reason, reason);
+  }
+  assert.equal(compare([d, { ...e, usage: [writer, reader] }]).teamVsAuto.comparable, 1);
+  assert.equal(compare([d,e].map(r=>({...r,revision:"rev-dirty"}))).teamVsAuto.comparable,0);
+  assert.equal(compare([d,e].map((r,i)=>({...r,usage:[...r.usage,{...writer,role:"planner",model:"planner"+i}]}))).teamVsAuto.comparable,0);
+});
+
+test("unknown usage stays unknown and missing slots remain visible", () => {
+  const report = compare([
+    d,
+    { ...e, usage: [{ ...writer, cachedInput: null, total: null }], tokens: null },
+    { ...d, trial: 2 },
+  ]);
+  assert.equal(report.lanes.auto.tokens, null);
+  assert.equal(report.lanes.auto.byModel[0].cachedInput, null);
+  assert.equal(report.lanes.auto.missingTokens, 1);
+  assert.equal(report.lanes.auto.missing, 1);
+  assert.equal(report.teamVsAuto.tokenDelta, null);
+  assert.equal(report.teamVsAuto.unpaired, 1);
+  assert.ok(
+    report.pairs.some((p) => p.trial === 2 && p.left === "team" && p.right === "auto" && p.reason === "missing-run"),
+  );
+  assert.throws(() => compare([d, { ...d, revision: "later" }]), /Duplicate slot/);
+  assert.throws(() => compare([]), /No benchmark rows/);
+});
+
+test("offline CLI merges JSONL files and pairs the matching direct baseline", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "ct-comparison-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const a = join(dir, "a.jsonl"),
+    b = join(dir, "b.jsonl");
+  const direct = { ...e, lane: "codex", route: "direct", usage: [{ ...writer, actor: undefined }] };
+  writeFileSync(a, JSON.stringify(direct) + "\r\n" + JSON.stringify(e) + "\n");
+  writeFileSync(b, JSON.stringify(d) + "\n");
+  const script = fileURLToPath(new URL("./compare.mjs", import.meta.url));
+  const report = JSON.parse(execFileSync(process.execPath, [script, a, b], { encoding: "utf8" }));
+  assert.equal(report.lanes.codex.pass, 1);
+  assert.equal(report.pairs.find((p) => p.left === "codex" && p.right === "team").tokenDelta, 10);
+  assert.equal(report.teamVsAuto.comparable, 1);
+});

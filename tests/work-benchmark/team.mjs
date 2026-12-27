@@ -44,14 +44,83 @@ export function evidence(db, root, rows, check) {
   };
 }
 
-export async function team({ home, path, prompt, timeout, writer, check }) {
-  const { app, db, worker, token } = await createServer({
+// The database is private to one attempt. Keep all invocations, including
+// failed planners and corrections. A follow-up evidence request is a new
+// step, not a retry of the original check.
+function metrics(db, rows, writerId) {
+  const main = db.must(
+    "SELECT b.id,b.provider FROM bots b JOIN main_bot m ON b.id=m.bot_id",
+  );
+  let failedPlan = false;
+  const usage = db
+    .all(
+      `SELECT c.*, r.goal_id, r.provider, g.bot_id,
+    coalesce(r.finished,c.finished) ended, coalesce(r.status,c.outcome) status
+    FROM model_calls c LEFT JOIN agent_runs r ON r.id=c.source
+    LEFT JOIN bot_goals g ON g.goal_id=r.goal_id ORDER BY c.seq`,
+    )
+    .map((c) => {
+      const step = rows.find((r) => r.goal_id === c.goal_id);
+      const planner = c.source.startsWith("exec:");
+      const role = planner
+        ? "planner"
+        : step?.evidence || step?.reportOnly
+          ? "other"
+          : step?.readOnly
+            ? "reviewer"
+            : c.bot_id === writerId || c.bot_id === main.id
+              ? "writer"
+              : "other";
+      const retry = planner
+        ? failedPlan
+        : !!(
+            step?.correction ||
+            step?.retryReview ||
+            (step?.interrupted_run && step.run === c.source)
+          );
+      if (planner) failedPlan = c.status === "failed";
+      return {
+        role,
+        provider: c.provider ?? main.provider,
+        ...(role === "writer" && {
+          actor: c.bot_id === main.id ? "main" : "bot",
+        }),
+        model: modelName(c.model) ? c.model : null,
+        effort: c.effort,
+        input: c.input_tokens,
+        output: c.output_tokens,
+        cachedInput: c.cached_input,
+        total: c.total,
+        ms: c.ended ? Date.parse(c.ended) - Date.parse(c.started) : null,
+        fallback: !!c.fallback,
+        retry,
+        status: c.status,
+      };
+    });
+  return {
+    models: [...new Set(usage.map((c) => c.model).filter(Boolean))],
+    tokens:
+      usage.length && usage.every((c) => c.total != null)
+        ? usage.reduce((n, c) => n + c.total, 0)
+        : null,
+    calls: usage.length,
+    usage,
+  };
+}
+
+export async function team(
+  { home, path, prompt, timeout, writer, check, provider: lane = "team" },
+  open = createServer,
+) {
+  const { app, db, worker, token, s } = await open({
     home,
     seed: false,
     worker: false,
   });
   const start = Date.now();
   const reviewer = writer === "codex" ? "claude" : "codex";
+  const ids = [];
+  let route = "none";
   async function post(url, payload) {
     const res = await app.inject({
       url: "/api/v1" + url,
@@ -63,26 +132,27 @@ export async function team({ home, path, prompt, timeout, writer, check }) {
     return res.json().data;
   }
   function result(status, reason, rows = []) {
-    const calls = db.all("SELECT model,total FROM model_calls");
     return {
       status,
       reason,
+      route,
       writer,
       members: rows.map((r) => [
         r.provider,
         r.status,
         r.readOnly ? "read" : "write",
       ]),
-      models: [...new Set(calls.map((r) => r.model).filter(modelName))],
-      tokens:
-        calls.length && calls.every((c) => c.total != null)
-          ? calls.reduce((n, c) => n + c.total, 0)
-          : null,
-      calls: calls.length,
+      ...metrics(db, rows, ids[0]),
     };
   }
   try {
-    const ids = [];
+    // Keep worker model selection at the same tier as the direct CLIs.
+    // Do not change routing, permissions, budgets or the planner.
+    for (const provider of [writer, reviewer]) {
+      const adapter = s.adapters[provider];
+      const run = adapter.start.bind(adapter);
+      adapter.start = (context) => run({ ...context, workload: "standard" });
+    }
     for (const [name, provider, role, readOnly] of [
       [
         "执行员",
@@ -116,23 +186,64 @@ export async function team({ home, path, prompt, timeout, writer, check }) {
         argv: check,
         once: true,
       });
-    await post("/conversation/messages", {
+    const control =
+      lane === "bot"
+        ? "@执行员 "
+        : lane === "team"
+          ? "请安排团队先后协作。先由执行员" +
+            (check
+              ? "开发修复源码，使用系统预设验收测试。"
+              : "按要求实际写文件。") +
+            "随后由复核员只读打开原始资料和交付文件，独立核实并在回复末行明确写出验收结论。\n"
+          : "";
+    const { id } = await post("/conversation/messages", {
       key: randomUUID(),
       workspaceId,
-      documentTeam: ids,
-      documents: [{ name: "brief.txt", text: prompt }],
-      text:
-        "请安排两人先后协作。先由执行员" +
-        (check
-          ? "开发修复源码，使用系统预设验收测试。"
-          : "按要求实际写文件。") +
-        "随后由复核员只读打开原始资料和交付文件，独立核实并在回复末行明确写出验收结论。\n" +
-        prompt,
+      text: control + prompt,
     });
-    const root = db.one("SELECT root FROM bot_team_briefs")?.root;
-    if (!root) return result("blocked", "no-team");
-    for (;;) {
+    const goals = db.all(
+      `SELECT m.goal_id,g.bot_id,t.root
+      FROM main_refs m LEFT JOIN bot_goals g USING(goal_id)
+      LEFT JOIN bot_tasks t USING(goal_id) WHERE m.message_id=?`,
+      id,
+    );
+    if (goals.length !== 1)
+      return result(
+        "blocked",
+        goals.length ? "multiple-goals" : "no-assignment",
+      );
+    const { root, goal_id: goal, bot_id: bot } = goals[0];
+    route = root ? "team" : "single";
+    if (lane === "team" && !root) return result("blocked", "no-team");
+    if (lane === "bot" && (root || bot !== ids[0]))
+      return result("blocked", "wrong-bot");
+    while (Date.now() - start < timeout) {
       await worker.tick();
+      if (!root) {
+        const run = db.one(
+          `SELECT r.*,m.kind,d.receipt FROM agent_runs r
+          LEFT JOIN main_messages m ON m.origin='run:'||r.id
+          LEFT JOIN delivery_checks d ON d.origin='run:'||r.id
+          WHERE r.goal_id=? ORDER BY r.created DESC LIMIT 1`,
+          goal,
+        );
+        if (run?.status === "waiting_approval" || run?.kind === "question")
+          return result("blocked", "needs-input");
+        if (run?.finished || run?.status === "unknown") {
+          const ok = run.status === "succeeded";
+          return {
+            ...result(
+              ok ? "completed" : "error",
+              ok ? undefined : "member-failed",
+            ),
+            receipt: run.kind,
+            fileChecks: JSON.parse(run.receipt ?? "[]").map((c) => c.state),
+            ...(check && { check: "missing" }),
+          };
+        }
+        await wait(200);
+        continue;
+      }
       const rows = botTasks(db, root);
       const receipt = db.one(
         "SELECT kind FROM main_messages WHERE origin=?",
@@ -162,10 +273,9 @@ export async function team({ home, path, prompt, timeout, writer, check }) {
           ...evidence(db, root, rows, check),
         };
       }
-      if (Date.now() - start >= timeout)
-        return result("timeout", "team-deadline", rows);
-      await wait(400);
+      await wait(200);
     }
+    return result("timeout", "deadline", root ? botTasks(db, root) : []);
   } catch (error) {
     if (/^\/[\w/-]+ \d{3}$/.test(error.message))
       return result("error", error.message);
