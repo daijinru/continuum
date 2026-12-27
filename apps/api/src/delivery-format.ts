@@ -1,3 +1,4 @@
+import { maskMatches } from "./masked-column.ts";
 import { totalsMatch } from "./json-totals.ts";
 import { misplaced } from "./ordered-insertions.ts";
 import {
@@ -24,6 +25,7 @@ export type Defect = Extract<
   | "wrong-total"
   | "wrong-fields"
   | "wrong-order"
+  | "wrong-mask"
   | "wrong-position"
   | "wrong-heading"
   | "wrong-header"
@@ -35,6 +37,7 @@ export function defective(format: Format): format is Defect {
     format === "wrong-total" ||
     format === "wrong-fields" ||
     format === "wrong-order" ||
+    format === "wrong-mask" ||
     format === "wrong-position" ||
     format === "wrong-heading" ||
     format === "wrong-header" ||
@@ -146,6 +149,8 @@ function inspectText(
     /\n[^\S\r\n]*\n/u.test(text.replace(/\r\n?/g, "\n"))
   )
     return "extra-blank";
+  if (rule?.kind === "text" && rule.mask && !maskMatches(text, rule.mask))
+    return "wrong-mask";
   if (rule?.kind === "text" && rule.pairs && misplaced(text, rule.pairs))
     return "wrong-position";
   return "text";

@@ -239,6 +239,7 @@ export const chinese = {
   "Recalculate the requested integer totals from the JSON rows. Check the amounts and their signs.": "请按 JSON 明细重算指定的整数合计，核对数值和正负号。",
   "Include all and only the requested fields in every JSON item.": "请检查 JSON 中的每条明细，确保指定字段齐全且没有多余字段。",
   "Sort the JSON rows by the requested field in ascending dictionary order.": "请将 JSON 明细按指定字段的字典序升序排列。",
+  "Check the masked column, asterisk count and visible suffix on each line.": "请逐行核对脱敏列、星号个数和保留的末位。",
   "Check the inserted clause against the requested neighboring clause before renumbering.": "请按指定的相邻条款核对插入位置，再重新编号。",
   "Check the quotes and column counts": "请检查引号和各行列数",
   "Add to draft": "加入草稿",

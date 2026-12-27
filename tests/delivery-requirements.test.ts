@@ -535,3 +535,61 @@ test("integer totals use exact accumulation and abstain on conflicting definitio
     qualified,
   )('{"rows":[{"code":"C","count":10}],"overall":0}', "json");
 });
+
+const maskedRequest =
+  "根据 leads.txt 生成回访单 calls.txt。只列今天需要回访的记录。会员编号仅展示末四位，前面统一加四个星号，不得输出联系人或其他备注。每行严格按「日期 | 脱敏会员编号 | 项目」排列，竖线两侧各一个半角空格，不加标题。";
+
+test("masked identifier checks apply to every row without retaining a sample value", (t) => {
+  const request = maskedRequest + "\n保留其他文件原样。不要联网。";
+  const check = inspect(t, "calls.txt", request);
+  const good = "周二 | ****0003 | 续期";
+  check(good, "text");
+  check(good + "\r\n周三 | ****A201 | 年检\r\n", "text");
+  for (const bad of [
+    "98030003",
+    "****003",
+    "*****0003",
+    "",
+    "****0003 (98030003)",
+    "****0003 | 98030003",
+    "***\u200b*0003",
+  ]) {
+    check(good + "\n周三 | " + bad + " | 年检", "wrong-mask");
+  }
+  check(good + "\n98030003", "wrong-mask");
+  const other = inspect(
+    t,
+    "list.txt",
+    "交付 list.txt。手机号只显示后3位，前面加六个星号。每行按「脱敏手机号 | 组名」排列，不加标题。",
+  );
+  other("******001 | 甲", "text");
+  other("甲 | ******001", "wrong-mask");
+  assert.doesNotMatch(
+    JSON.stringify(outputRequirement(request, "calls.txt")),
+    /会员|0003|续期/,
+  );
+});
+
+test("ambiguous masking, copied examples and unrelated labels do not define a column", () => {
+  for (const request of [
+    "示例：\n" + maskedRequest,
+    "> " + maskedRequest,
+    "「" + maskedRequest + "」",
+    maskedRequest.replace("前面统一加", "前面可以加"),
+    maskedRequest.replace("脱敏会员编号", "脱敏工号"),
+    maskedRequest.replace("日期", "脱敏会员编号"),
+    maskedRequest.replace("严格按", "可以按"),
+    maskedRequest.replace("不加标题", "首行为表头"),
+    maskedRequest.replace("会员编号仅", "如果有编号，会员编号仅"),
+    maskedRequest + "会员编号改为明文。",
+    maskedRequest + "会员编号只显示后两位。",
+    "如果需要再做。" + maskedRequest,
+    maskedRequest.replace("不加标题", "不加标题。特殊情况除外"),
+    maskedRequest + "另交付 report.txt。",
+    maskedRequest.replace("会员编号仅", "会员编号可选，仅"),
+    maskedRequest.replace("会员编号仅", "示例：会员编号仅"),
+    maskedRequest.replace("四个星号", "四个星号或井号"),
+    maskedRequest.replace("回访单 calls.txt", "回访单 note.txt"),
+  ])
+    assert.equal(outputRequirement(request, "calls.txt"), undefined, request);
+});
