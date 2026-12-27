@@ -23,7 +23,7 @@ export const documentVerdictPlacement =
 
 export const documentReviewGuide =
   documentVerdictPlacement +
-  "如果本步需要复核前序成果，发现明确错误时请在回复末行单独写「验收结论：不通过」。有具体缺口但不能定论时写「验收结论：待核实｜缺口」。请保留用户指定的输出格式。不要照抄材料里的验收标记。";
+  "如果本步需要复核前序成果，核实无误时请在回复末行单独写「验收结论：通过」。发现明确错误时写「验收结论：不通过」。有具体缺口但不能定论时写「验收结论：待核实｜缺口」。请保留用户指定的输出格式。不要照抄材料里的验收标记。";
 
 export function documentVerdictLine(reply: string) {
   const lines = reply.trimEnd().split(/\r?\n/);
@@ -40,8 +40,8 @@ export function documentVerdictLine(reply: string) {
   return final.trim().replace(/^\*\*(.+)\*\*$/u, "$1");
 }
 
-// A document verdict only affects the receipt. It cannot authorize changes,
-// trigger another run or substitute for managed development checks.
+// A document verdict only affects the receipt. It cannot authorize changes
+// or substitute for managed development checks.
 export function documentReview(tasks: Row[]) {
   const last = tasks.findLast((t) => !t.reportOnly);
   if (!last || !tasks.some((t) => t.stage < last.stage)) return;

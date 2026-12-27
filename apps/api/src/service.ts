@@ -537,7 +537,7 @@ export class Service {
           context.teamStep=followup.teamStep;
           context.instruction+="\n"+followup.guidance;
         }
-        const review = db.one("SELECT 1 FROM bot_tasks JOIN private_reviews USING(root) WHERE goal_id=?",goal.id);
+        const review = recovery?.confirmation || db.one("SELECT 1 FROM bot_tasks JOIN private_reviews USING(root) WHERE goal_id=?",goal.id);
         const access=goalAccess(db,goal.id);
         context.tools={batchRead:access.batchRead,checks:access.checks,claudeFiles:access.claudeFiles,claudeSearch:access.claudeSearch};
         try {
