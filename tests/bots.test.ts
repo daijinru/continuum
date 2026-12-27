@@ -9035,8 +9035,10 @@ async function projectTeamGap(t: TestContext, mode = "broken") {
     text:
       "根据 policy.md 生成周报。" +
       (mode === "unprotected" ? "" : "保留其他文件原样。") +
-      "交付两份文件。memo.md 首行为「# 本周」。audit.json 只有 items 数组" +
-      (mode === "fields" ? "，每项只有 ref、total。" : "。"),
+      "交付两份文件。memo.md 首行为「# 本周」。audit.json " +
+      (mode === "totals"
+        ? "包含 items（对象数组，每项只有 ref 字符串和 qty 整数）、count（所有 qty 之和）。"
+        : "只有 items 数组" + (mode === "fields" ? "，每项只有 ref、total。" : "。")),
   });
   for (const i of [0, 1]) {
     await f.api.worker.tick();
@@ -9045,6 +9047,8 @@ async function projectTeamGap(t: TestContext, mode = "broken") {
       writeFileSync(join(path, "memo.md"), "# 本周\n内容");
       if (mode === "fields")
         writeFileSync(audit, '{"items":[{"ref":"PRIVATE-EXAMPLE","extra":42}]}');
+      else if (mode === "totals")
+        writeFileSync(audit, '{"items":[{"ref":"PRIVATE-ROW","qty":17}],"count":16}');
       else if (mode !== "missing") writeFileSync(audit, '{"items":1}');
     }
     if (mode !== "unmetered") {
@@ -9280,4 +9284,31 @@ test("exact item fields survive approval, repair and restarted review", async (t
   );
   assert.equal(next.kind, "result");
   assert.equal(next.fileChecks[1].format, "json");
+});
+
+test("integer totals remain independent of the reviewer's approval through repair", async (t) => {
+  const { f, audit, receipt, url } = await projectTeamGap(t, "totals");
+  assert.equal(receipt.fileChecks[1].format, "wrong-total");
+  assert.equal(receipt.fileChecks[1].downloadable, undefined);
+  assert.match(f.runs[0].instruction, /明细.*重算/);
+  assert.match(f.runs[1].instruction, /明细与合计不符/);
+  assert.doesNotMatch(
+    JSON.stringify(receipt) + f.runs[1].instruction,
+    /PRIVATE-ROW/,
+  );
+  await f.request(url, {});
+  await f.restart();
+  await f.api.worker.tick();
+  assert.match(f.runs[2].instruction, /重算|[Rr]ecalculate/);
+  writeFileSync(audit, '{"items":[{"ref":"PRIVATE-ROW","qty":17}],"count":18}');
+  finish(f.runs[2], "已补件");
+  await f.api.worker.tick();
+  finish(f.runs[3], "验收结论：通过");
+  await f.api.worker.tick();
+  const next = (await f.request("/conversation")).find(
+    (m: { origin: string }) => m.origin === receipt.origin,
+  );
+  assert.equal(next.kind, "problem");
+  assert.equal(next.fileChecks[1].format, "wrong-total");
+  assert.equal(next.fileRepair, undefined);
 });
