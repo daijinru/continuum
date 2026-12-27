@@ -13,6 +13,7 @@ const options = z
     automatic: z.boolean(),
     writable: z.boolean(),
     keepStarter: z.boolean().optional(),
+    keepName: z.boolean().optional(),
   })
   .strict();
 export type Options = z.infer<typeof options>;
