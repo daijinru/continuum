@@ -5287,7 +5287,7 @@ test("automatic teams preserve evidence and reserve report-only mode for a dedic
   finish(report);
 });
 
-async function developmentTeam(t: TestContext, summary=false, testConfig?:object, complexity?:"focused"|"standard"|"complex", compare?:{names:string[],prepare:(path:string)=>void}) {
+async function developmentTeam(t: TestContext, summary=false, testConfig?:object, complexity?:"focused"|"standard"|"complex", compare?:{request?:string,names:string[],prepare:(path:string)=>void}) {
   const f = await fixture(t);
   const path = realpathSync(mkdtempSync(join(f.api.db.home, "delivery-")));
   const ids: string[] = [];
@@ -5304,11 +5304,66 @@ async function developmentTeam(t: TestContext, summary=false, testConfig?:object
     ...s,complexity,development:i===0,readOnly:i!==0,reportOnly:i===2,
   }))}];
   compare?.prepare(path);
-  await f.api.conversation.send({key:uid(),text:"让团队修复导出"+(compare?.names.map(n=>"\n对照文件："+n).join("")??""),
+  await f.api.conversation.send({key:uid(),text:(compare?.request ?? "让团队修复导出")+(compare?.names.map(n=>"\n对照文件："+n).join("")??""),
     ...(compare && {workspaceId:f.api.db.workspace(path).id})});
   await f.api.worker.tick();
   return f;
 }
+
+test("a scoped edit gives the reviewer an operator diff without a comparison label", async t => {
+  const f = await developmentTeam(t,false,undefined,undefined,{
+    names:[],
+    request:"修复重试条件。阅读 rule.mjs 和 rule.test.mjs。只替换 rule.mjs里一个错误的运算符，不要改测试。",
+    prepare(dir){
+      writeFileSync(join(dir,"rule.mjs"),"// ORIGINAL-ONLY\nexport const retry = (a,b) => a && b;\n");
+      writeFileSync(join(dir,"rule.test.mjs"),"// READ-ONLY\n");
+    },
+  });
+  const baseline = f.api.db.must("SELECT files FROM project_comparisons");
+  assert.deepEqual(JSON.parse(baseline.files).map((x:{path:string})=>x.path),["rule.mjs"]);
+  assert.doesNotMatch(baseline.files,/ORIGINAL-ONLY|export const/);
+  const dev=f.runs[0];
+  writeFileSync(join(dev.workspace,"rule.mjs"),"// ORIGINAL-ONLY\nexport const retry = (a,b) => a || b;\n");
+  accountTeam(dev,10000);
+  checkReceipt(dev,"green",0);
+  finish(dev,"done");
+  await f.api.worker.tick();
+  const review=f.runs[1];
+  assert.match(review.instruction,/"fileComparison".*"removed":"&&","added":"\|\|"/);
+  assert.doesNotMatch(review.instruction,/ORIGINAL-ONLY|READ-ONLY/);
+  writeFileSync(join(dev.workspace,"rule.mjs"),"different");
+  accountTeam(review,10000);
+  finish(review,"验收结论：通过");
+  await f.api.worker.tick();
+  assert.equal(f.api.db.must("SELECT state FROM team_verifications").state,"missing");
+});
+
+test("comparison labels take priority over inferred edits and unsafe or ambiguous targets stay out", async t => {
+  for(const [request,names] of [
+    ["阅读 one.ts。不要只修改 one.ts。只修改 one.ts 可以吗？",[]],
+    ["只修改 one.ts。仅修改 two.ts。",[]],
+    ["只修改 one.ts，two.ts。",[]],
+    ["只改 ./one.ts，保留格式。",["two.ts"]],
+    ["只替换 secrets.ts 中的参数。",[]],
+    ["只修改 ../one.ts。",[]],
+    ["只修改 link.ts。",[]],
+    ["只修改 missing.ts。",[]],
+    ["示例：\n只修改 one.ts。\n\n```\n仅修改 two.ts。\n```",[]],
+  ] as [string,string[]][]) {
+    const f=await developmentTeam(t,false,undefined,undefined,{
+      request:"请安排两人修复和验收。\n"+request,names,
+      prepare(dir){
+        for(const name of ["one.ts","two.ts","secrets.ts"])
+          writeFileSync(join(dir,name),"export const x = 1;");
+        symlinkSync(join(dir,"one.ts"),join(dir,"link.ts"));
+      },
+    });
+    const baseline=f.api.db.one("SELECT files FROM project_comparisons");
+    if(names.length)
+      assert.deepEqual(JSON.parse(baseline!.files).map((v:{path:string})=>v.path), names);
+    else assert.equal(baseline, undefined,request);
+  }
+});
 
 test("only the independent reviewer gets a comparison of the selected sources, including after restart",async t=>{
   for(const restart of [false,true]){

@@ -1,3 +1,4 @@
+import { requestLines, uncertainRequest } from "./request-lines.ts";
 import { setTimeout } from "node:timers";
 import { createHash } from "node:crypto";
 import type { Row, Store } from "./db.ts";
@@ -54,17 +55,42 @@ function location(db: Store, goal: string, workspace: string) {
 // In particular, ignore any paths suggested by a planner, Bot or attachment.
 export function captureComparison(db: Store, run: Row, team: Row) {
   if (!team.project_id || team.project_id !== db.runWorkspace(run.id)) return;
-  const names = [
-    ...new Set<string>(
-      String(team.body)
-        .split(/\r?\n/)
-        .flatMap((line) => {
-          const match =
-            /^(?:对照文件|compare file)[ \t]*[:：][ \t]*(.+)$/i.exec(line);
-          return match ? [match[1].trim()] : [];
-        }),
-    ),
-  ];
+  const explicit = new Set<string>();
+  const scoped = new Set<string>();
+  for (const { line, commands } of requestLines(String(team.body))) {
+    const label = /^(?:对照文件|compare file)[ \t]*[:：][ \t]*(.+)$/i.exec(
+      line,
+    );
+    if (label) {
+      explicit.add(label[1].trim());
+      continue;
+    }
+    for (const sentence of commands) {
+      // A restriction on other files does not negate this edit.
+      const edit = sentence.replace(
+        /[，,]\s*(?:不要|请勿|别|不)(?:修改|改动|改|动)(?:其他文件|其它文件|测试文件|测试)\s*$/u,
+        "",
+      );
+      if (uncertainRequest.test(edit)) continue;
+      const match =
+        /^\s*请?(?:只|仅)(?:修改|改动|替换|改)[ \t]+([\p{L}\p{N}_./-]+\.[a-z]+)[ \t]*(?=中|里|内|[，,]|$)/iu.exec(
+          edit,
+        );
+      if (
+        !match ||
+        /^[，,]\s*[\p{L}\p{N}_./-]+\.[a-z]+/iu.test(edit.slice(match[0].length))
+      )
+        continue;
+      const path = match[1];
+      scoped.add(path.replace(/^\.\//u, ""));
+    }
+  }
+  // Named comparisons take priority. Never guess between multiple targets.
+  const names = explicit.size
+    ? [...explicit]
+    : scoped.size === 1
+      ? [...scoped]
+      : [];
   if (!names.length) return;
   const reviewer = db.one(
     "SELECT t.goal_id FROM team_verifications v JOIN bot_tasks t ON t.task_key=v.reviewer WHERE v.root=? AND v.developer=?",
@@ -86,6 +112,9 @@ export function captureComparison(db: Store, run: Row, team: Row) {
     if (initial) memory.set(path, initial.text);
     return { path, digest: initial?.digest };
   });
+  // A new, sensitive or unsupported file has no usable before-image.
+  // Only an explicit label should make an unavailable comparison mandatory.
+  if (!explicit.size && !memory.size) return;
   db.run(
     "INSERT INTO project_comparisons VALUES(?,?,?,?,?)",
     team.root,
