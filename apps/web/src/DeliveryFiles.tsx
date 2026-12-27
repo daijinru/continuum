@@ -43,6 +43,7 @@ const formats = {
   "wrong-heading": "Use the exact first line requested for this file.",
   "wrong-header": "Use the requested header names in the specified order.",
   "wrong-array": "Check the requested JSON array name, type and allowed fields.",
+  "wrong-fields": "Include all and only the requested fields in every JSON item.",
   "wrong-order": "Sort the JSON rows by the requested field in ascending dictionary order.",
   "wrong-position": "Check the inserted clause against the requested neighboring clause before renumbering.",
   "bad-table": "Check the quotes and column counts",

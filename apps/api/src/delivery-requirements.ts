@@ -1,3 +1,4 @@
+import { conflictingItemFields, jsonItemFields } from "./json-item-fields.ts";
 import type { InsertionPair } from "./ordered-insertions.ts";
 import { createHash } from "node:crypto";
 import { requestLines, uncertainRequest } from "./request-lines.ts";
@@ -7,7 +8,13 @@ import { quotedBlocks, quotedPassages } from "./assignment-text.ts";
 export type Requirement =
   | { kind: "header"; digest: string }
   | { kind: "text"; digest?: string; compact: boolean; pairs?: InsertionPair[] }
-  | { kind: "array"; name: string; exclusive: boolean; ascending?: string };
+  | {
+      kind: "array";
+      name: string;
+      exclusive: boolean;
+      ascending?: string;
+      itemDigest?: string;
+    };
 
 // Compare literal headings and headers without saving any text to the receipt.
 export function requirementDigest(value: string | string[]) {
@@ -89,6 +96,19 @@ function parse(
     const ordered =
       !/降序|逆序|倒序|改为|再按|同值|相同时|无需排序/u.test(next) &&
       dictionaryOrder(clause);
+    const items = jsonItemFields(clause);
+    if (
+      items &&
+      (!ordered ||
+        (ordered.name === items.name && items.keys.includes(ordered.ascending)))
+    )
+      return {
+        kind: "array",
+        name: items.name,
+        exclusive: items.exclusive,
+        ...(ordered && { ascending: ordered.ascending }),
+        itemDigest: requirementDigest(items.keys),
+      };
     if (ordered) return { kind: "array", ...ordered };
     const match =
       /^(只有|仅含|包含)\s+([a-zA-Z_][a-zA-Z0-9_]{0,63})\s*数组(?:，|$)/u.exec(
@@ -114,6 +134,13 @@ export function outputRequirement(text: string, path: string) {
     const counted = countedDocuments(commands, previous, line);
     previous += line + "\n";
     for (const [i, command] of commands.entries()) {
+      // A later sentence can qualify an earlier list, even on another line.
+      if (
+        result?.kind === "array" &&
+        result.itemDigest &&
+        conflictingItemFields(command)
+      )
+        delete result.itemDigest;
       const declaration =
         /^(请?另?(?:提交|交付)\s+)?([\p{L}\p{N}_./-]+)(?:\s*[，,]\s*|\s+)(.+)$/u.exec(
           command.trim(),

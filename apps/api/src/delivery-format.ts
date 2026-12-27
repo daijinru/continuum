@@ -20,6 +20,7 @@ export type Defect = Extract<
   | "blank"
   | "extra-blank"
   | "wrong-array"
+  | "wrong-fields"
   | "wrong-order"
   | "wrong-position"
   | "wrong-heading"
@@ -29,6 +30,7 @@ export function defective(format: Format): format is Defect {
   return (
     format === "extra-blank" ||
     format === "wrong-array" ||
+    format === "wrong-fields" ||
     format === "wrong-order" ||
     format === "wrong-position" ||
     format === "wrong-heading" ||
@@ -97,6 +99,18 @@ function inspectText(
           (rule.exclusive && Object.keys(value).length !== 1))
       )
         return "wrong-array";
+      if (rule?.kind === "array" && rule.itemDigest) {
+        for (const row of value[rule.name]) {
+          if (!row || typeof row !== "object" || Array.isArray(row))
+            return "wrong-fields";
+          const keys = Object.keys(row);
+          if (
+            keys.length > 16 ||
+            requirementDigest(keys.sort()) !== rule.itemDigest
+          )
+            return "wrong-fields";
+        }
+      }
       if (
         rule?.kind === "array" &&
         rule.ascending &&

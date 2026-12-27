@@ -10,6 +10,7 @@ export const chinese = {
   "Use the exact first line requested for this file.": "首行与要求不符，请按原要求逐字填写。",
   "Use the requested header names in the specified order.": "表头有误，请核对列名和顺序。",
   "Check the requested JSON array name, type and allowed fields.": "请核对 JSON 数组名、类型和允许的字段。",
+  "Include all and only the requested fields in every JSON item.": "请检查 JSON 中的每条明细，确保指定字段齐全且没有多余字段。",
   "Sort the JSON rows by the requested field in ascending dictionary order.": "请将 JSON 明细按指定字段的字典序升序排列。",
   "Check the inserted clause against the requested neighboring clause before renumbering.": "请按指定的相邻条款核对插入位置，再重新编号。",
   "Fix the JSON syntax.": "请修复 JSON 语法。",
