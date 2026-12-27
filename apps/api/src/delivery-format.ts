@@ -1,3 +1,4 @@
+import { coverageMatches } from "./project-coverage.ts";
 import { adjustedRowsMatch } from "./project-adjustments.ts";
 import { maskMatches } from "./masked-column.ts";
 import { totalsMatch } from "./json-totals.ts";
@@ -24,6 +25,7 @@ export type Defect = Extract<
   | "extra-blank"
   | "wrong-array"
   | "wrong-total"
+  | "wrong-coverage"
   | "wrong-adjustment"
   | "wrong-fields"
   | "wrong-order"
@@ -37,6 +39,7 @@ export function defective(format: Format): format is Defect {
     format === "extra-blank" ||
     format === "wrong-array" ||
     format === "wrong-total" ||
+    format === "wrong-coverage" ||
     format === "wrong-adjustment" ||
     format === "wrong-fields" ||
     format === "wrong-order" ||
@@ -124,6 +127,12 @@ function inspectText(
           (rule.exclusive && Object.keys(value).length !== 1))
       )
         return "wrong-array";
+      if (
+        rule?.kind === "array" &&
+        rule.coverage &&
+        !coverageMatches(value[rule.name], rule.coverage)
+      )
+        return "wrong-coverage";
       if (rule?.kind === "array" && rule.itemDigest) {
         if (!itemFieldsMatch(value[rule.name], rule.itemDigest))
           return "wrong-fields";

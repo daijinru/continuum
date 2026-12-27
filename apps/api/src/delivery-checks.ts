@@ -1,3 +1,4 @@
+import { addCoverageCheck } from "./project-coverage.ts";
 import { addAdjustmentCheck } from "./project-adjustments.ts";
 import { projectRequest, canReadProjectInput } from "./project-request.ts";
 import {
@@ -406,6 +407,7 @@ export function captureDelivery(db: Store, run: Row, request: string) {
     const inputs = original ? protectedNames(original, names) : [];
     if (inputs.length && original) {
       baseline[0].sources = inputs.map((path) => captureInput(root, path));
+      addCoverageCheck(root, original, baseline[0].sources, baseline);
       addPlacementCheck(root, original, baseline[0].sources, baseline);
       addAdjustmentCheck(root, original, baseline[0].sources, baseline);
     }
@@ -553,11 +555,11 @@ export function checkDelivery(db: Store, origin: string) {
         sources,
         reviews.flatMap((r) => (r.protectedInputs ? [r.protectedInputs] : [])),
       );
-      // The old placement rule cannot diagnose a newer original. Keep the
+      // Source-based rules cannot diagnose a newer original. Keep the
       // conflict visible and do not grant a repair or a download.
       if (inputCheck.state !== "unchanged")
         checks = checks.map((check) =>
-          check.format === "wrong-position" || check.format === "wrong-adjustment"
+          check.format === "wrong-position" || check.format === "wrong-adjustment" || check.format === "wrong-coverage"
             ? { path: check.path, state: "unavailable" }
             : check,
         );

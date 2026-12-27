@@ -9604,6 +9604,11 @@ async function verifyRestartedRepair(
   writeFileSync(audit, corrected);
   finish(f.runs[2], "已补件");
   await f.api.worker.tick();
+  assert.equal(f.runs[3].folders?.[0].writable, false);
+  assert.equal(
+    f.api.s.run(f.runs[3].id).goal_id,
+    f.api.s.run(f.runs[1].id).goal_id,
+  );
   finish(f.runs[3], "验收结论：通过");
   await f.api.worker.tick();
   const timeline = await f.request("/conversation");
@@ -9614,9 +9619,70 @@ async function verifyRestartedRepair(
     (m: { origin: string }) => m.origin === receipt.origin,
   );
   assert.equal(next.kind, "result");
-  assert.equal(next.fileChecks[1].format, format);
-  assert.equal(next.fileChecks[1].downloadable, true);
+  const check = next.fileChecks.find(
+    (c: { path: string }) => c.path === basename(audit),
+  );
+  assert.equal(check.format, format);
+  assert.equal(check.downloadable, true);
 }
+
+test("full store coverage blocks missing or duplicate IDs until reviewed repair and expires on input changes", async (t) => {
+  const first = { store: "A8741", status: "开放" };
+  const second = { store: "B2784", status: "暂停" };
+  const source = "store,region\nA8741,PRIVATE-EAST\nB2784,PRIVATE-WEST\n";
+  for (const mode of ["missing", "duplicate", "changed"]) {
+    const { f, path, workspaceId, meter } = await projectReviewFixture(t);
+    const input = join(path, "stores.csv");
+    const audit = join(path, "report.json");
+    writeFileSync(input, source);
+    await f.request("/conversation/messages", {
+      key: uid(),
+      workspaceId,
+      text: "读取 stores.csv。保留其他文件原样。提交 report.json，只有 stores 数组，按 store 升序列全门店。每项只有 store、status。",
+    });
+    await f.api.worker.tick();
+    const stores = mode === "duplicate" ? [first, first, second] : [first];
+    writeFileSync(audit, JSON.stringify({ stores }));
+    meter(f.runs[0]);
+    finish(f.runs[0]);
+    await f.api.worker.tick();
+    const hint = deliveryChecklist(f.api.db, f.runs[1].id);
+    if (mode === "changed")
+      writeFileSync(input, source + "C3891,PRIVATE-NORTH\n");
+    meter(f.runs[1]);
+    finish(f.runs[1], "验收结论：通过");
+    await f.api.worker.tick();
+    const saved = f.api.db.must("SELECT * FROM delivery_checks");
+    assert.doesNotMatch(
+      saved.baseline + saved.receipt + f.runs[1].instruction,
+      /A8741|B2784|C3891|PRIVATE-/,
+    );
+    const receipt = (await f.request("/conversation")).find(
+      (m: { origin: string }) => m.origin === saved.origin,
+    );
+    assert.equal(receipt.kind, "problem");
+    const check = receipt.fileChecks[0];
+    const url = repairPath(receipt.id);
+    if (mode === "changed") {
+      assert.equal(check.protectedInputs.state, "changed");
+      assert.notEqual(check.format, "wrong-coverage");
+      assert.equal(receipt.fileRepair, undefined);
+      await f.request(url, {}, undefined, 409);
+      continue;
+    }
+    assert.equal(check.format, "wrong-coverage");
+    assert.match(hint, /编号/);
+    assert.ok(f.runs[1].instruction.includes(hint));
+    assert.equal(check.downloadable, undefined);
+    await assert.rejects(downloadDelivery(f.api.db, receipt.id, 0));
+    assert.equal(receipt.fileRepair, "available");
+    await verifyRestartedRepair(
+      { f, path, audit, receipt, url },
+      JSON.stringify({ stores: [first, second] }),
+      "json",
+    );
+  }
+});
 
 test("ordered CSV headers survive approval, repair and restarted review", async (t) => {
   const gap = await projectTeamGap(t, {

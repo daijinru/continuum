@@ -13,6 +13,7 @@ const issue: Record<Defect, string> = {
   "wrong-array": "数组名、类型或顶层字段不符",
   "wrong-mask": "指定列的编号脱敏格式不符",
   "wrong-position": "条款插入位置不符",
+  "wrong-coverage": "编号遗漏、重复或与原表不符",
   "wrong-adjustment": "调整后数值与原表不符",
   "wrong-total": "明细与合计不符",
   "wrong-fields": "明细字段不符",
@@ -39,6 +40,7 @@ export function checklistRule(rule: Requirement) {
   return (
     (rule.exclusive ? "顶层仅含数组 " : "顶层包含数组 ") +
     rule.name +
+    (rule.coverage ? "，核对原表中的每个编号是否恰好出现一次" : "") +
     (rule.adjustment
       ? "，按相同编号核对符合状态和截止日的批次，重算调整后数值"
       : "") +
