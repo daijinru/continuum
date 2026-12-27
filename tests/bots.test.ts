@@ -7692,3 +7692,61 @@ test("ordinary project deliveries plan against actual file access and recheck it
   assert.equal(f.api.db.all("SELECT * FROM goals").length, 3);
   assert.equal(f.runs.length, 0);
 });
+
+test("project time boundaries use original user input with a separate read on each worker", async (t) => {
+  for (const mode of ["team", "solo", "inline", "attachment", "link"]) {
+    const f = await fixture(t);
+    const path = realpathSync(mkdtempSync(join(f.api.db.home, "window-")));
+    const workspaceId = f.api.db.workspace(path).id;
+    const data =
+      "person,at\nconfidential-row-A,2026-03-05T08:00Z\nconfidential-row-A,2026-03-06T08:01Z\n";
+    if (mode === "link") {
+      writeFileSync(join(path, "outside.csv"), data);
+      symlinkSync(join(path, "outside.csv"), join(path, "audit.csv"));
+    } else writeFileSync(join(path, "audit.csv"), data);
+    const ids: string[] = [];
+    for (const name of ["Maker", "Reader"])
+      ids.push(
+        await f.request("/bots", {
+          ...profile,
+          name,
+          automatic: true,
+          folders: [{ path, writable: name === "Maker" }],
+          access: {
+            readOnly: name === "Reader",
+            claudeFiles: mode !== "inline",
+          },
+        }),
+      );
+    f.api.conversation.route = async () => {
+      const { team, ...work } = teamWork(ids);
+      return [
+        mode === "team"
+          ? { ...work, team: [team[0], { ...team[1], readOnly: true }] }
+          : { ...work, botId: ids[0] },
+      ];
+    };
+    await f.request("/conversation/messages", {
+      key: uid(),
+      workspaceId,
+      text: "请根据 audit.csv 统计起始后 24 小时内的回访，简短回复。",
+      ...(mode === "attachment"
+        ? { documents: [{ name: "audit.csv", text: "a,b\n0,1" }] }
+        : {}),
+    });
+    await f.api.worker.tick();
+    const first = f.runs[0].instruction;
+    if (mode === "team" || mode === "solo")
+      assert.match(first, /86460 秒.*\+60 秒/);
+    else assert.doesNotMatch(first, /时间边界参考/);
+    assert.doesNotMatch(first, /confidential-row/);
+    if (mode === "team") {
+      writeFileSync(join(path, "audit.csv"), data.replace("08:01Z", "08:00Z"));
+      finish(f.runs[0], "已核算。");
+      await f.api.worker.tick();
+      assert.match(f.runs[1].instruction, /相差 86400 秒/);
+      assert.doesNotMatch(f.runs[1].instruction, /86460 秒|confidential-row/);
+      assert.equal(f.runs[1].folders?.[0].writable, false);
+    }
+  }
+});

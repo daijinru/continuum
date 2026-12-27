@@ -72,3 +72,18 @@ export function writeTable(rows: string[][], separator: "," | "\t") {
     )
     .join("\r\n");
 }
+
+// Only an explicit UTC offset can establish elapsed time across time zones.
+export function instant(value: string) {
+  const match =
+    /^([1-9]\d{3})-(\d\d)-(\d\d)[T ]([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?(Z|[+-](?:0\d|1[0-3]):[0-5]\d|[+-]14:00)$/.exec(
+      value,
+    );
+  if (!match || match[7] === "-00:00") return;
+  const [, year, month, day] = match;
+  const date = new Date(Date.UTC(+year, +month - 1, +day));
+  if (date.toISOString().slice(0, 10) !== value.slice(0, 10)) return;
+  const millis = Date.parse(value.replace(" ", "T"));
+  if (Number.isFinite(millis) && new Date(millis).getUTCFullYear() <= 9999)
+    return millis;
+}
