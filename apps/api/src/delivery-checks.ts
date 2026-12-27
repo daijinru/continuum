@@ -14,6 +14,7 @@ import {
   type Requirement,
 } from "./delivery-requirements.ts";
 import { checklistRule, pinnedFinding } from "./delivery-checklist.ts";
+import { addPlacementCheck } from "./project-insertions.ts";
 import { captureComparison } from "./project-comparison.ts";
 import { emptyTaskFolder, producedDocuments } from "./produced-documents.ts";
 import { deliveryFormat, defective } from "./delivery-format.ts";
@@ -212,7 +213,20 @@ export function deliveryChecklist(db: Store, run: string) {
     !canReadProjectInput(db, snapshot.run_id)
   )
     return "";
-  const versions = snapshot.versions && readReview(snapshot.versions).versions;
+  const review = snapshot.versions && readReview(snapshot.versions);
+  if (
+    targets[0]?.sources &&
+    targets.some(
+      (t) => t.requirement?.kind === "text" && t.requirement.pairs,
+    ) &&
+    compareInputs(
+      root,
+      targets[0].sources,
+      review?.protectedInputs ? [review.protectedInputs] : [],
+    ).state !== "unchanged"
+  )
+    return "";
+  const versions = review?.versions;
   const items = targets.flatMap((target, i) => {
     if (!target.requirement) return [];
     const finding = versions
@@ -388,8 +402,10 @@ export function captureDelivery(db: Store, run: Row, request: string) {
       for (const target of baseline)
         target.requirement = outputRequirement(original, target.path);
     const inputs = original ? protectedNames(original, names) : [];
-    if (inputs.length)
+    if (inputs.length && original) {
       baseline[0].sources = inputs.map((path) => captureInput(root, path));
+      addPlacementCheck(root, original, baseline[0].sources, baseline);
+    }
   }
   if (names.length > 8) baseline.push({ path: "", invalid: true });
   db.run(
@@ -529,11 +545,20 @@ export function checkDelivery(db: Store, origin: string) {
     });
     const sources = targets[0]?.sources;
     if (sources) {
-      checks[0].protectedInputs = compareInputs(
+      const inputCheck = compareInputs(
         root && canReadProjectInput(db, input.run_id) ? root : undefined,
         sources,
         reviews.flatMap((r) => (r.protectedInputs ? [r.protectedInputs] : [])),
       );
+      // The old placement rule cannot diagnose a newer original. Keep the
+      // conflict visible and do not grant a repair or a download.
+      if (inputCheck.state !== "unchanged")
+        checks = checks.map((check) =>
+          check.format === "wrong-position"
+            ? { path: check.path, state: "unavailable" }
+            : check,
+        );
+      checks[0].protectedInputs = inputCheck;
     }
     // Keep successful earlier files out of the repair list. Only surface a
     // discrepancy, without granting a download or a further repair shortcut.

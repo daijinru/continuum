@@ -8748,3 +8748,125 @@ test("project checklists guide the current writer and report only pinned issues 
     assert.equal(deliveryChecklist(db, reader.id), "");
   }
 });
+
+test("approved insertions use pinned inputs at review and scoped repair without saving paragraphs", async (t) => {
+  for (const mode of [
+    "clean",
+    "misplaced",
+    "repair",
+    "late",
+    "optional",
+    "omitted",
+    "different",
+  ]) {
+    const f = await fixture(t);
+    const db = f.api.db;
+    const path = realpathSync(mkdtempSync(join(db.home, "insertion-")));
+    const workspaceId = db.workspace(path).id;
+    const ids: string[] = [];
+    for (const name of ["Write", "Verify"])
+      ids.push(
+        await f.request("/bots", {
+          ...profile,
+          name,
+          automatic: true,
+          folders: [{ path, writable: name === "Write" }],
+          access: { readOnly: name === "Verify" },
+        }),
+      );
+    const solo = mode === "repair";
+    f.api.conversation.route = async () => {
+      const { team, ...work } = teamWork(ids);
+      return [
+        solo
+          ? { ...work, botId: ids[0] }
+          : { ...work, team: [team[0], { ...team[1], readOnly: true }] },
+      ];
+    };
+    const base = join(path, "handbook.md"),
+      changes = join(path, "proposals.txt"),
+      output = join(path, "guide.md");
+    writeFileSync(base, "# 指南\n[X3] 原始条款。\n[Y2] 留存条款。\n");
+    writeFileSync(
+      changes,
+      "批次 7 已批准。在 X3 后插入 U8「新增条款。」\n批次 3 已批准。将 X3 替换为「修订条款。」\n批次 9 已撤回。删除 Y2。",
+    );
+    const direct =
+      "将 proposals.txt 中已批准的修改按批次号升序应用到 handbook.md。";
+    const request =
+      (mode === "optional" ? "建议" + direct : direct) +
+      "\n交付 guide.md，按合并后的顺序编号，每条独占一行，不加空行。" +
+      (mode === "omitted" ? "" : "保留其他文件原样。");
+    await f.request("/conversation/messages", {
+      key: uid(),
+      workspaceId,
+      text: request,
+    });
+    await f.api.worker.tick();
+    const pinned = !["optional", "omitted"].includes(mode);
+    const writer = f.runs[0];
+    assert.equal(
+      deliveryChecklist(db, writer.id).includes("插入位置"),
+      pinned,
+      mode,
+    );
+    const correct = "# 指南\n1. 修订条款。\n2. 新增条款。\n3. 留存条款。\n";
+    const wrong = "# 指南\n1. 修订条款。\n2. 留存条款。\n3. 新增条款。\n";
+    writeFileSync(
+      output,
+      mode === "clean"
+        ? correct
+        : mode === "different"
+          ? wrong.replace("新增条款", "另有文字")
+          : wrong,
+    );
+    finish(writer);
+    await f.api.worker.tick();
+    if (!solo) {
+      const reader = f.runs[1];
+      const hint = deliveryChecklist(db, reader.id);
+      assert.doesNotMatch(hint, /新增条款|修订条款|留存条款|[a-f0-9]{64}/);
+      if (mode === "misplaced") assert.match(hint, /发现.*插入位置/);
+      if (mode === "late") replaceWithCopy(changes);
+      finish(reader, "验收结论：通过");
+      await f.api.worker.tick();
+    }
+    const { baseline, receipt, origin } = db.must(
+      "SELECT * FROM delivery_checks",
+    );
+    assert.doesNotMatch(
+      baseline + receipt,
+      /新增条款|修订条款|留存条款|原始条款/,
+    );
+    const row = (await f.request("/conversation")).find(
+      (r: { origin: string }) => r.origin === origin,
+    );
+    const discrepancy = mode === "misplaced" || solo;
+    assert.equal(
+      row.kind,
+      discrepancy || mode === "late" ? "problem" : "result",
+      mode,
+    );
+    if (mode === "late") {
+      assert.equal(row.fileChecks[0].protectedInputs.state, "changed");
+      assert.equal(row.fileRepair, undefined);
+      assert.notEqual(row.fileChecks[0].format, "wrong-position");
+    }
+    if (discrepancy)
+      assert.equal(row.fileChecks[0].format, "wrong-position", mode);
+    if (solo) {
+      await f.request(repairPath(row.id), {});
+      await f.restart();
+      await f.api.worker.tick();
+      assert.match(f.runs[1].instruction, /插入位置/);
+      writeFileSync(output, correct);
+      finish(f.runs[1]);
+      await f.api.worker.tick();
+      assert.equal(
+        checkDelivery(f.api.db, "run:" + f.runs[1].id)?.missing,
+        false,
+      );
+      assert.deepEqual(checkDelivery(f.api.db, origin)?.checks, row.fileChecks);
+    }
+  }
+});

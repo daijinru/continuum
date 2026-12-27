@@ -11,13 +11,18 @@ const issue: Record<Defect, string> = {
   "wrong-heading": "首行不符",
   "wrong-header": "列名或列顺序不符",
   "wrong-array": "数组名、类型或顶层字段不符",
+  "wrong-position": "条款插入位置不符",
   "wrong-order": "明细顺序不符",
 };
 
 export function checklistRule(rule: Requirement) {
   if (rule.kind === "header") return "逐列核对用户指定的列名和顺序";
   if (rule.kind === "text")
-    return [rule.digest && "首行逐字一致", rule.compact && "行间不留空行"]
+    return [
+      rule.digest && "首行逐字一致",
+      rule.compact && "行间不留空行",
+      rule.pairs && "核对插入位置、相邻条款和最终编号",
+    ]
       .filter(Boolean)
       .join("，");
   return (

@@ -29,6 +29,7 @@ const fix = {
   "wrong-header": "Use the requested header names in the specified order.",
   "wrong-array": "Check the requested JSON array name, type and allowed fields.",
   "wrong-order": "Sort the JSON rows by the requested field in ascending dictionary order.",
+  "wrong-position": "Check the inserted clause against the requested neighboring clause before renumbering.",
   "bad-table": "Check quoting and make the column counts consistent.",
   "bad-text": "Write readable UTF-8 text.",
 } as const;
