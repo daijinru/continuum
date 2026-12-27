@@ -1,4 +1,5 @@
 import { quotedBlocks, quotedPassages } from "./assignment-text.ts";
+import { requestsTableAdjustment } from "./table-subtotals.ts";
 import { taskFileAccess } from "./bot-capabilities.ts";
 import {
   botFolders,
@@ -140,9 +141,10 @@ export function officeRequest(
     !outputs.length ||
     software.test(text) ||
     db.one("SELECT 1 FROM project_checks WHERE workspace_id=?", project) ||
-    !/条款|正文|标题|段落|标点|编号|清单|纪要|明细|报表|表格|统计|汇总|分组|人数|\b(?:clauses?|paragraphs?|headings?|spreadsheet|meeting minutes)\b/iu.test(
+    (!/条款|正文|标题|段落|标点|编号|清单|纪要|明细|报表|表格|统计|汇总|分组|人数|\b(?:clauses?|paragraphs?|headings?|spreadsheet|meeting minutes)\b/iu.test(
       text,
-    )
+    ) &&
+      !requestsTableAdjustment(text))
   )
     return false;
   const files = Array.from(
