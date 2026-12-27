@@ -4,6 +4,7 @@ import {
   assignmentIntro,
   initialProjectBrief,
   initialTeamBrief,
+  projectReadHint,
 } from "../apps/api/src/project-brief.ts";
 
 const request = "请读取本地文档。\n验收条件\n按文档整理。";
@@ -72,4 +73,47 @@ test("a reviewer sees the complete request once and loses no independently suppl
       ).endsWith(instruction),
     );
   }
+});
+
+test("initial project reading guidance follows the assigned directory and enabled file tools", () => {
+  const message =
+    "读取 source.csv，汇总数量。提交 total.json。保留其他文件原样。";
+  const tools = {
+    claudeFiles: true,
+    claudeSearch: true,
+    batchRead: false,
+    checks: false,
+  };
+  const workspace = "/private/example";
+  const folders = [{ path: workspace, writable: true }];
+  const ctx = { workspace, folders, tools };
+  const hint = projectReadHint(message, ctx);
+  assert.match(hint, /按运行环境提供的当前项目目录定位点名文件/);
+  assert.match(hint, /按完整文件名精确查找/);
+  assert.doesNotMatch(hint, /private|source\.csv|total\.json/);
+  const limited = projectReadHint(message, {
+    ...ctx,
+    tools: { ...tools, claudeSearch: false },
+  });
+  assert.match(limited, /Read/);
+  assert.doesNotMatch(limited, /查找|搜索|Glob|Grep/);
+  assert.equal(projectReadHint(message + "禁止搜索目录。", ctx), limited);
+  for (const change of [
+    { tools: { ...tools, claudeFiles: false } },
+    { tools: undefined },
+    { folders: [] },
+    { folders: [...folders, { path: "/other", writable: true }] },
+    { workspace: "/other" },
+    { thread: "resume" },
+    { projectDevelopment: true },
+  ])
+    assert.equal(projectReadHint(message, { ...ctx, ...change }), "");
+  for (const text of [
+    undefined,
+    "打个招呼",
+    "生成 summary.md。",
+    "示例：" + message,
+    "请勿读取 source.csv。" + message,
+  ])
+    assert.equal(projectReadHint(text, ctx), "");
 });

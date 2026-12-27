@@ -9814,6 +9814,17 @@ test("adjusted balances block mistaken approval until a reviewed repair and stop
   }
 });
 
+function checkProjectLookup(run: Context, expected: boolean) {
+  assert.equal(
+    run.instruction.includes("按运行环境提供的当前项目目录定位点名文件"),
+    expected,
+  );
+  assert.equal(
+    run.instruction.includes("按完整文件名精确查找"),
+    expected && run.tools?.claudeSearch === true,
+  );
+}
+
 for (const mismatch of [false, true]) {
   test(
     "initial Claude team brief " +
@@ -9839,6 +9850,7 @@ for (const mismatch of [false, true]) {
       await f.api.worker.tick();
       const writer = f.runs[0];
       assert.equal(f.api.s.run(writer.id).provider, "claude");
+      checkProjectLookup(writer, !mismatch);
       if (mismatch) {
         assert.ok(!writer.instruction.startsWith(text));
         assert.ok(!writer.instruction.startsWith(changed));
@@ -9864,6 +9876,7 @@ for (const mismatch of [false, true]) {
       await f.api.worker.tick();
       const reader = f.runs[1];
       assert.equal(f.api.s.run(reader.id).provider, "codex");
+      checkProjectLookup(reader, false);
       assert.deepEqual(reader.folders, [{ path, writable: false }]);
       assert.match(reader.instruction, /只读目录禁止修改/);
       const handoff = teamInput(reader);
@@ -9906,6 +9919,7 @@ for (const mismatch of [false, true]) {
       await f.api.worker.tick();
       const writer = f.runs[0];
       assert.equal(f.api.s.run(writer.id).provider, "codex");
+      checkProjectLookup(writer, false);
       writeFileSync(join(path, "count.txt"), "7\n");
       const changed = "以替换后的说明为准，修改原表。";
       if (mismatch)
@@ -9920,6 +9934,7 @@ for (const mismatch of [false, true]) {
       const reader = f.runs[1];
       const { instruction } = reader;
       assert.equal(f.api.s.run(reader.id).provider, "claude");
+      checkProjectLookup(reader, !mismatch);
       assert.equal(reader.workspace, path);
       assert.deepEqual(reader.folders, [{ path, writable: false }]);
       if (mismatch) {
