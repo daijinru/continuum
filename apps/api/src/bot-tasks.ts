@@ -393,7 +393,9 @@ export function handoff(db: Store, key: string, workspace: string, resumedGoal?:
       db.one("SELECT 1 FROM check_retries WHERE root=? AND review=?",task.root,key)) ?
       projectComparison(db,gate,task.goal_id,workspace,startingRun) : undefined;
     const requiredCheck = gate && !projectDevelopment ? requiredCheckProgress(db,gate,tasks) : undefined;
-    if (key===gate?.recheck) inspection="gap";
+    // A small evidence allocation may otherwise allow a read but no reply.
+    // Only the reserved supply step gets this scope, never a marker in text.
+    if (key===gate?.recheck || (supply && task.readOnly && !task.reportOnly)) inspection="gap";
     // Only move an exact original into the first writing step. Never
     // discard a previous result, follow-up, peer note or check receipt.
     const initialWriter = !!startingRun && projectMessage === task.request &&
