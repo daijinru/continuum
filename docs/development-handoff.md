@@ -90,6 +90,8 @@ The [dispatcher](../apps/api/src/service.ts) removes exact brief duplicates from
 
 For a JSON array with sibling totals, an exhaustive list of 2–16 parenthesized fields can pin the top-level keys and declared array types. [JSON field parsing](../apps/api/src/json-item-fields.ts) ignores optional, repeated and nested declarations. Store a digest of the sorted keys and numeric positions of explicitly marked arrays. Preserve any recognized row checks without requiring a lone array. This structural check does not validate the totals.
 
+Two named string arrays may share their type in one exhaustive declaration alongside an integer, as in “交付 book.json，只有 kept、lost 两个编号字符串数组和 count（剩余数，整数）。” The receipt pins a key digest and positions in sorted key order. The checks require both arrays, string elements and a safe integer, including zero. They do not prove that a list is complete, correctly ordered or consistent with the count.
+
 A single JSON output can also introduce its row fields in the next sentence on the same line, as in “提交 book.json。rows 数组每项只有 code、name。” This checks the named array and each row’s exact field set. Other top-level fields stay open. Date and ordering hints in that sentence do not establish value or ordering checks. Do not cross an example, a line break or another output. Conflicting or optional fields cancel this check.
 
 A CSV or TSV header may be followed by a Chinese comma and a row selection or sorting instruction. Only the header is checked. Changing the column list or making columns optional prevents the exact comparison.

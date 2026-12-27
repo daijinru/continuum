@@ -26,6 +26,9 @@ export function checklistRule(rule: Requirement) {
   if (rule.kind === "report")
     return (
       "顶层字段必须与要求完全一致，指定数组须为数组" +
+      (rule.pairedIntegerAt != null
+        ? "，两个数组的元素都是字符串，另一字段为整数"
+        : "") +
       (rule.items ? "，每项必须包含且仅包含全部指定字段" : "")
     );
   if (rule.kind === "header") return "逐列核对用户指定的列名和顺序";
