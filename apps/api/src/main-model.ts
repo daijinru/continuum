@@ -2,6 +2,7 @@ import { filePlan } from "./file-plan.ts";
 import type { ExecDetails } from "./usage.ts";
 import { documentVerdictPlacement } from "./team-verification.ts";
 import { namedHeading, quotedBlocks, quotedPassages, separateHeading } from "./assignment-source.ts";
+import { protectedNames } from "./protected-inputs.ts";
 import { requestedOutputs } from "./delivery-checks.ts";
 import { couldAskForStatus, type StatusReading } from "./progress-request.ts";
 import { directNamedResume, lifecycleOperations } from "./assignment-controls.ts";
@@ -550,15 +551,28 @@ const responseToQuestion = z
   })
   .strict();
 
-// Only remove a status word when it is the field of a grouping or a
-// literal filter. Keep the rest of the request available for mixed inquiries.
-function businessStatusField(text: string) {
+// Discount only a recognized business field or scheduling condition. Keep
+// all other progress language visible, including in mixed requests.
+function businessConstraint(text: string) {
+  const outputs = requestedOutputs(text);
+  if (!outputs.length) return false;
   if (
     /[?？]|委托|任务|是否|等我|先别|不要执行|示例|例如|假设|(?:查|查询|告诉我|看看|查看)(?:一下)?(?:当前|最新)?状态|\b(?:assignment|task|wait|hold|do not)\b/iu.test(
       text,
     )
   )
     return false;
+  if (text.includes("做完")) {
+    if (
+      /暂不|不执行|确认后|批准后|等到|先问|暂停|能否|如果|请问|问一下|询问|只给方案/u.test(text)
+    ) return false;
+    const constraint =
+      /(?:^|[。；;，,\n])\s*(?:只|仅|优先)?选(?:择|出)?能(?:够)?(?:完整|独立|按时|在班次内|在工时内)做完(?:且(?:开工|开始|完工)最早)?的(?:技师|人选|员工|人员|工人|工程师|工位|设备)(?=[。；;，,\n]|$)/u;
+    if (!constraint.test(text) || couldAskForStatus(text.replace(constraint, " ")))
+      return false;
+    // Source recognition is local and cannot authorize work or open a file.
+    return protectedNames(text, outputs).length >= 2;
+  }
   if (
     /按[^，,。；;\n]{0,30}状态(?:进行)?(?:统计|分组|汇总|分类|排序)|\bby (?:[\w-]+ )?status\b/iu.test(
       text,
@@ -596,8 +610,7 @@ async function readStatus(
       !input.followup && !input.replyText && !input.targetQuestion && !input.recentFocus &&
       !(Array.isArray(input.replyTargets) && input.replyTargets.length) &&
       !(Array.isArray(input.recent) && input.recent.length) &&
-      businessStatusField(text) &&
-      requestedOutputs(text).length) return;
+      businessConstraint(text)) return;
   const namedTitles = (input.goals ?? [])
     .filter((goal) => text.toLowerCase().includes(goal.title.toLowerCase()))
     .map((goal) => goal.title);
