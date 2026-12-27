@@ -382,7 +382,7 @@ When a read-only editor or reviewer needs a specific source, Main Bot can send o
 
 Long automatic team reports keep up to 32,000 characters after masking. Short fields such as references and open questions are retained before longer text shares the remaining space. Excerpts are marked. A focused evidence request uses the contributor’s previous work, with separate allowances for gathering and independently checking it.
 
-If a team step stops, the main conversation can show its latest public update as unverified progress. It does not count as a final reply. Claude Code can explicitly publish a short progress line while working.
+If a team step stops, the main conversation can show its latest public update as unverified progress. It does not count as a final reply. Claude Code can explicitly publish a short progress line while working. A read or search can show completion or failure once its tool responds. A completed search may have no matches. The activity omits paths, search terms and file contents.
 
 Budgeted readers get a limited exploration phase. Codex asks for a final answer before exhaustion. Claude Code limits read-only tool rounds. Required acceptance still runs separately after a successful hand-in.
 

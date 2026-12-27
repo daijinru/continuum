@@ -193,6 +193,39 @@ if(input.includes("books.csv")){
   fs.writeFileSync("net.json",JSON.stringify({net:amount("books.csv")-amount("debt.csv")}));
   return send({...result,session_id,result:"已写入 net.json"});
 }
+if(input.includes("lookup-probe")){
+  const start=(id,name="Read",opts={})=>send({type:"assistant",session_id,...opts,
+    message:{id:"PRIVATE-LOOKUP-message",usage:result.usage,content:[{
+      type:"tool_use",id:"PRIVATE-LOOKUP-"+id,name,
+      input:{file_path:"PRIVATE-LOOKUP-path",pattern:"PRIVATE-LOOKUP-query"}
+    }]}});
+  const finish=(id,is_error,opts={})=>send({type:"user",session_id,...opts,
+    message:{content:[{type:"tool_result",tool_use_id:"PRIVATE-LOOKUP-"+id,is_error,
+      content:is_error?"PRIVATE-LOOKUP-error":"PRIVATE-LOOKUP-content"}]}});
+  finish("unmatched",false);
+  for(const name of ["Read","Glob","Grep"]){
+    start(name,name);
+    finish(name,name==="Read"?undefined:false);
+    finish(name,true);
+    start(name,name);
+    finish(name,true);
+    start(name+"-failure",name);
+    finish(name+"-failure",true);
+  }
+  for(const [i,opts] of [{isReplay:true},{parent_tool_use_id:"nested"},{agent_id:"child"},{session_id:"foreign"}].entries()){
+    start("ignored-start-"+i,"Glob",opts);
+    finish("ignored-start-"+i,false);
+    start("ignored-end-"+i,"Read");
+    finish("ignored-end-"+i,true,opts);
+  }
+  for(const invalid of [null,"false",1]){
+    start("invalid-"+invalid,"Grep");
+    finish("invalid-"+invalid,invalid);
+  }
+  start("late");
+  send({...result,session_id,result:"查找完成"});
+  return finish("late",false);
+}
 if(input.includes("archive-probe")){
   const root=process.cwd();
   const writable=arg("--tools").includes("Write");
@@ -734,6 +767,42 @@ test("Claude launches read-only with a primary and an additional folder on every
         i + 1,
     );
   }
+});
+
+test("Claude records only matched top-level lookup outcomes without private tool data", async (t) => {
+  const { send, worker, db, home, s } = await fixture(t);
+  const path = join(home, "lookup");
+  mkdirSync(path);
+  const bot = await send({
+    name: "Analyst", role: "lookup-probe", provider: "claude",
+    folders: [{ path, writable: true }],
+  }, "/bots");
+  assert.equal(bot.statusCode, 200, bot.body);
+  const request = await send(
+    { key: uid(), text: "核对文件" },
+    "/bots/" + bot.json().data + "/messages",
+  );
+  assert.equal(request.statusCode, 200, request.body);
+  await worker.tick();
+  const run = db.must("SELECT id FROM agent_runs");
+  await until(() => s.run(run.id).finished);
+  assert.equal(s.run(run.id).status, "succeeded");
+  const events = db.all("SELECT * FROM raw_events ORDER BY seq");
+  assert.doesNotMatch(JSON.stringify(events), /PRIVATE-LOOKUP/);
+  assert.ok(!events.some((e) => e.type === "file.changed"));
+  const activities = events
+    .filter((e) => e.type === "team.activity")
+    .map((e) => JSON.parse(e.payload));
+  assert.deepEqual(
+    activities.filter((a) => a?.lookup || a?.outcome),
+    ["Read", "Glob", "Grep"].flatMap((lookup) => [
+      { lookup, outcome: "completed" },
+      { lookup, outcome: "failed" },
+    ]),
+  );
+  const previews = activities.filter((a) => a?.total != null);
+  assert.ok(previews.length >= 6 && previews.every((a) => a.total === 14));
+  assert.equal(db.must("SELECT sum(total) n FROM token_usage").n, 14);
 });
 
 test("Claude hands off confirmed writes and edits without a filename in the reply", async (t) => {

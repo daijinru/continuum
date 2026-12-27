@@ -1,3 +1,4 @@
+import { LookupOutcomes } from "./lookup-outcomes.ts";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { LiveInput } from "./live-input.ts";
 import { randomUUID } from "node:crypto";
@@ -409,6 +410,7 @@ export class ClaudeAdapter implements AgentAdapter {
     let warned = false;
     const seen = new Set<string>();
     const reportedTools = new Set<string>();
+    const lookups = new LookupOutcomes(fileTools);
     const pendingWrites = new Map<string, string>();
     let writes = 0;
     let preview: TokenCounts = { input: 0, output: 0, total: 0, cachedInput: 0 };
@@ -453,6 +455,15 @@ export class ClaudeAdapter implements AgentAdapter {
       // this session, then keep only the verified workspace-relative path.
       const direct = !event.isReplay && !event.parent_tool_use_id && !event.agent_id;
       if (direct && event.type === "user" && Array.isArray(event.message?.content)) {
+        for (const data of lookups.finish(event.message.content)) {
+          const operation = { Read: "读取文件", Glob: "查找文件", Grep: "搜索内容" }[data.lookup];
+          c.emit({
+            key: "activity:" + ++activity,
+            type: "team.activity",
+            title: operation + (data.outcome === "failed" ? "失败" : "完成"),
+            data,
+          });
+        }
         for (const part of event.message.content) {
           if (part?.type !== "tool_result" || !pendingWrites.has(part.tool_use_id)) continue;
           const candidate = pendingWrites.get(part.tool_use_id)!;
@@ -511,8 +522,12 @@ export class ClaudeAdapter implements AgentAdapter {
           const key = typeof tool.id === "string" && tool.id
             ? "call:" + tool.id
             : messageId ? JSON.stringify([messageId, tool.name, index]) : undefined;
-          if (key && reportedTools.has(key)) continue;
+          if (key && reportedTools.has(key)) {
+            if (direct) lookups.repeated(tool.id, tool.name);
+            continue;
+          }
           if (key) reportedTools.add(key);
+          if (direct && (!result || live)) lookups.record(tool.id, tool.name);
           if (direct && !readOnly && c.verifiedWrite && typeof tool.id === "string" && tool.id &&
               (tool.name === "Write" || tool.name === "Edit") &&
               typeof tool.input?.file_path === "string" && tool.input.file_path.length <= 1024)
@@ -532,6 +547,7 @@ export class ClaudeAdapter implements AgentAdapter {
         }
       }
       if (event.type === "result" && (!live || acceptResult)) {
+        lookups.clear();
         pendingWrites.clear();
         // Streamed results report usage per turn. Retain the initial answer,
         // with each continuation displayed on its own supplement.
