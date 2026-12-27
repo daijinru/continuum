@@ -204,6 +204,7 @@ function Editor({ bot, close, initial }: { bot?: BotDetail; close: () => void; i
             folders,
             automatic: f.has("automatic"),
             noteVersion: bot?.noteVersion,
+            privateStarter: field(f,"privateStarter") === (bot?.privateStarter ?? "") ? undefined : field(f,"privateStarter"),
             follow: f.has("follow"),
             contextual: f.has("contextual"),
             topics: field(f,"topics").split(/[,，\n]/).map(t=>t.trim()).filter(Boolean),
@@ -357,6 +358,11 @@ function Editor({ bot, close, initial }: { bot?: BotDetail; close: () => void; i
                 />
               </label>
               <small>{msg("Existing Bot memory is shared across private chats, groups and assignments. Accepted assignments keep their copy.")}</small>
+              <label>
+                {msg("Private chat example")}
+                <textarea name="privateStarter" rows={3} maxLength={1000} defaultValue={bot?.privateStarter}/>
+              </label>
+              <small>{msg("Offer this task in empty private chats. Clear it to remove the suggestion. It is never sent automatically.")}</small>
               <label>
                 {msg("Private Bot notes")}
                 <textarea name="privateNote" rows={3} maxLength={4000} defaultValue={bot?.privateNote} />
@@ -545,7 +551,9 @@ export function BotChat({
       </>
     );
   const messageRoute = "bots/" + id + "/" + bot.conversation.id;
-  const suggestions = bot.folders.length
+  const suggestions = bot.privateStarter
+    ? [[msg("Try the saved example"), bot.privateStarter]]
+    : bot.folders.length
     ? [
         [
           msg("Explore the folders"),
@@ -606,13 +614,13 @@ export function BotChat({
                 ))}
               </ul>
             )}
-            <div className="bot-starters">
+            <div className={bot.privateStarter ? "bot-starters bot-example" : "bot-starters"}>
               {suggestions.map(([title, text], index) => (
                 <button
                   type="button"
                   key={title}
                   title={text}
-                  disabled={current?.archived || !!draft.trim()}
+                  disabled={current?.archived || !!draft}
                   onClick={() => {
                     write(text);
                     composer.current?.focus();
@@ -623,7 +631,7 @@ export function BotChat({
                   ) : (
                     <ListChecks size={18} aria-hidden="true" />
                   )}
-                  {title}
+                  {bot.privateStarter ? <span>{title}<small>{text}</small></span> : title}
                   <ArrowUpRight size={15} aria-hidden="true" />
                 </button>
               ))}

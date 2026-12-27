@@ -54,6 +54,19 @@
 .bot-starters button { text-align: start; padding: 16px; border-radius: 13px; gap: 10px; font-weight: 550; box-shadow: var(--surface-shadow); }
 .bot-starters button:hover:not(:disabled) { background: var(--bg); }
 .bot-starters svg:last-child { margin-left: auto; color: var(--muted); }
+.bot-starters.bot-example { grid-template-columns: minmax(0, 1fr); }
+.bot-example span { min-width: 0; }
+.bot-example small {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin-top: 4px;
+  font-weight: 400;
+  color: var(--muted);
+}
 .bot-log article { padding: 12px 0 24px; }
 .bot-user { display: grid; justify-items: end; gap: 6px; margin-bottom: 26px; }
 .bot-request { max-width: 86%; white-space: pre-wrap; border-radius: 16px 16px 4px 16px; padding: 10px 15px; color: var(--ink); background: var(--side); }

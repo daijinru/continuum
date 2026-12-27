@@ -125,10 +125,15 @@ test("clarify, revise and confirm an editable Bot before sending its first priva
     await expect(page.getByRole("alert")).toHaveText("这个 Bot 名称已被使用。");
     await name.fill("票据复核");
     const task = draft.firstTask + "只回复重复项。";
-    await page.getByLabel("试用任务").fill(task);
+    await page
+      .getByRole("textbox", { name: "试用任务", exact: true })
+      .fill(task);
     await create.click();
     const message = page.getByPlaceholder("发消息给 票据复核");
     await expect(message).toHaveValue(task);
+    await expect(
+      page.getByRole("button", { name: /试用专属示例/ }),
+    ).toHaveCount(0);
     await page.reload();
     await expect(message).toHaveValue(task);
     expect(db.all("SELECT * FROM user_messages")).toHaveLength(0);
@@ -248,7 +253,9 @@ test("refresh keeps unfinished edits and permissions without replaying a request
     await page
       .getByRole("textbox", { name: "技能步骤与验收标准", exact: true })
       .fill("核对票号\n");
-    await page.getByLabel("试用任务").fill("试试 A2");
+    await page
+      .getByRole("textbox", { name: "试用任务", exact: true })
+      .fill("试试 A2");
     const provider = page.getByRole("combobox", { name: "执行方式" });
     const auto = page.getByRole("checkbox", { name: /按职责自动分派/ });
     const write = page.getByRole("checkbox", { name: /写入文件/ });
@@ -261,7 +268,9 @@ test("refresh keeps unfinished edits and permissions without replaying a request
     await expect(
       page.getByRole("textbox", { name: "技能步骤与验收标准", exact: true }),
     ).toHaveValue("核对票号\n");
-    await expect(page.getByLabel("试用任务")).toHaveValue("试试 A2");
+    await expect(
+      page.getByRole("textbox", { name: "试用任务", exact: true }),
+    ).toHaveValue("试试 A2");
     await expect(page.getByLabel("补充修改要求")).toHaveValue("按时间排序");
     await expect(provider).toHaveValue("claude");
     await expect(auto).toBeChecked();
@@ -509,6 +518,61 @@ test("only the last five pre-revision drafts survive, and a failed request leave
     await expect(role).toHaveValue("职责第2稿");
     await expect(page.getByLabel("补充修改要求")).toHaveValue("版本8");
     expect(prompts).toHaveLength(8);
+  } finally {
+    await close();
+  }
+});
+
+test("an optional role example refills empty conversations, never replaces pending input and can be removed", async ({
+  page,
+}) => {
+  const { creator, db, url, close } = await start();
+  try {
+    creator.generate = async (_prompt, _meter, validate) =>
+      validate({ reply: "draft", choices: [], draft });
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    await page.goto(url + "/#bot-creator");
+    await page.getByLabel("告诉创建助手你的需求").fill("生成票据核对员");
+    await button("生成草稿").click();
+    const keep = page.getByRole("checkbox", {
+      name: "将试用任务保留为私聊示例",
+    });
+    await expect(keep).not.toBeChecked();
+    await keep.check();
+    await page.reload();
+    await expect(keep).toBeChecked();
+    await button("创建并打开私聊").click();
+    const input = page.getByPlaceholder("发消息给 " + draft.name);
+    await expect(input).toHaveValue(draft.firstTask);
+    const example = page.getByRole("button", { name: /试用专属示例/ });
+    await expect(example).toBeDisabled();
+    await input.fill("未发送的消息");
+    await expect(example).toBeDisabled();
+    await button("新建会话").click();
+    await expect(input).toHaveValue("");
+    await expect(example).toBeEnabled();
+    await page.setViewportSize({ width: 375, height: 812 });
+    await example.click();
+    await expect(input).toHaveValue(draft.firstTask);
+    expect(await page.evaluate(() => document.body.scrollWidth)).toBe(375);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await input.fill("这份草稿不能丢");
+    const change = async (text: string) => {
+      await button("编辑 Bot").click();
+      await page.getByText("高级设置", { exact: true }).click();
+      await page.getByRole("textbox", { name: "私聊示例" }).fill(text);
+      await button("保存设置").click();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+    };
+    await change("试用新票据");
+    await expect(example).toContainText("试用新票据");
+    await expect(input).toHaveValue("这份草稿不能丢");
+    await change("");
+    await expect(example).toHaveCount(0);
+    await expect(input).toHaveValue("这份草稿不能丢");
+    expect(db.all("SELECT * FROM agent_runs")).toHaveLength(0);
+    expect(db.all("SELECT * FROM user_messages")).toHaveLength(0);
   } finally {
     await close();
   }
