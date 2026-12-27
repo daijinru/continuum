@@ -144,6 +144,8 @@ You can also let the Bot choose names. With no output paths specified, an initia
 
 Give each requested output its own line, for example “Deliverable: reports/sales.csv”. You can also end a request with “Save as reports/sales.csv”. Quote names containing spaces. Use project-relative paths and select a shared project for team work. Up to eight paths are compared with the baseline taken before execution. The receipt above the reply distinguishes new or modified nonempty files from empty, unchanged or unavailable outputs. Links, executable files, hidden paths and paths outside the project do not qualify.
 
+In Chinese you can also start a sentence with a direct command such as `提交 report.json，包含逐项金额。另交付 summary.md。` Keep a space before each relative document path. For ambiguous instructions, lists or names with spaces, use a separate labeled line per file. Naming a report this way preserves any software checks required by the team plan.
+
 If a Codex writer replies only “Done” and no edit or reply identifies the output, the final read-only reviewer can also receive simple relative document names from successful commands in that new shared folder. Continuum passes up to eight existing paths. Commands and file contents stay out of that list. Files introduced after handoff are excluded from the receipt.
 
 For both named and automatically collected documents in a shared folder, Continuum checks that the version available to the final read-only reviewers is still there at delivery. A file replaced during review needs a new review and has no download link on that receipt. Other unchanged outputs keep their own download links.

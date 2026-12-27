@@ -2,7 +2,7 @@ import { taskFileAccess } from "./bot-capabilities.ts";
 import { Problem, type Store } from "./db.ts";
 import { botFolders, canUseProject } from "./bot-folders.ts";
 import { say } from "./language.ts";
-import { requestedOutputs } from "./delivery-checks.ts";
+import { deliveryRequests } from "./delivery-checks.ts";
 import { execMeter } from "./usage.ts";
 import type { Interpret } from "./main-model.ts";
 
@@ -29,7 +29,7 @@ export async function planDocuments(
 ) {
   // Sending the file or its name to the intent model is unnecessary. Only
   // members whose IDs were visible when opting in can receive the packet.
-  const outputs = requestedOutputs(caption);
+  const { outputs, prose } = deliveryRequests(caption);
   const checkFiles = sharedTaskFolder && outputs.length > 0;
   const roster = () =>
     db
@@ -125,6 +125,8 @@ export async function planDocuments(
     // Preserve all access flags and all project and mixed-source checks.
     if (
       !project &&
+      // Prose may name only a report from a larger software task.
+      !prose &&
       outputs.length > 0 &&
       outputs.every((path) =>
         /\.(?:csv|tsv|txt|md|markdown|docx|xlsx|pdf)$/i.test(path),
