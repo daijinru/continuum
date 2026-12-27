@@ -42,7 +42,7 @@ export function protectedTestPath(text: string, argv: string[]) {
   let keep = false;
   const prose = text.replace(quotedBlocks, " ").replace(quotedPassages, " ");
   if (
-    /[?？]|(?:禁止|不要|不许|不可|请勿|不能|别)(?:读|访问|打开|查看)|\b(?:never|don't|do not) (?:read|open|access)\b/iu.test(
+    /[?？]|(?:禁止|不得|不要|不许|不可|请勿|不能|别)(?:读|访问|打开|查看)|\b(?:never|don't|do not) (?:read|open|access)\b/iu.test(
       prose,
     )
   )
@@ -50,7 +50,7 @@ export function protectedTestPath(text: string, argv: string[]) {
   for (const line of requestLines(prose))
     for (const sentence of line.commands) {
       if (
-        /(?:^|[，,])\s*(?:请?(?:不|不要|请勿|禁止)(?:改|修改|改动)测试(?:文件)?|保持测试(?:文件)?不变|keep (?:the )?tests?(?: files?)? unchanged)\.?\s*$/iu.test(
+        /(?:^|[，,])\s*(?:请?(?:不|不得|不要|请勿|禁止)(?:改|修改|改动)测试(?:文件)?|保持测试(?:文件)?不变|keep (?:the )?tests?(?: files?)? unchanged)\.?\s*$/iu.test(
           sentence,
         )
       )

@@ -1,5 +1,10 @@
 import { projectRequest } from "./project-request.ts";
-import { authorizedTest, protectedTestPath } from "./test-file-comparison.ts";
+import { quotedBlocks, quotedPassages } from "./assignment-text.ts";
+import {
+  authorizedTest,
+  declaredCheck,
+  protectedTestPath,
+} from "./test-file-comparison.ts";
 import { requestLines, uncertainRequest } from "./request-lines.ts";
 import { setTimeout } from "node:timers";
 import { createHash } from "node:crypto";
@@ -25,11 +30,13 @@ export function forgetOriginals(db: Store, root: string) {
 }
 const sourceFile =
   /\.(?:[cm]?[jt]sx?|py|rb|rs|go|java|kt|swift|cs|cpp|c|h|vue|css|html|sql)$/i;
+const sensitivePath =
+  /(?:secrets?|token|credentials?|password|private[_.-]?key)/i;
 function inspect(dir: string, path: string) {
   if (
     productPath(dir, path) !== path ||
     !sourceFile.test(path) ||
-    /(?:secrets?|token|credentials?|password|private[_.-]?key)/i.test(path)
+    sensitivePath.test(path)
   )
     return;
   const item = inspectProduct(dir, path, true);
@@ -98,9 +105,57 @@ function comparisonTargets(text: string) {
   return { explicit, scoped };
 }
 
+// A counted edit can refer back to an adjacent list. Only the literal test
+// operand can be excluded from the count. This parses names, not permissions.
+function repairSources(text: string) {
+  const prose = text.replace(quotedBlocks, "…").replace(quotedPassages, "…");
+  const command = declaredCheck(prose);
+  if (
+    !command ||
+    /示例|举例|例如|假设|如果|仅讨论|建议|考虑|先别|等我|不执行|只读|仅分析|只给方案|确认后|批准后|不得读取|暂停|引用|原文/u.test(
+      prose,
+    )
+  )
+    return;
+  const test = protectedTestPath(prose, command.split(" "));
+  if (!test) return;
+  let result: string[] | undefined;
+  for (const { commands } of requestLines(prose)) {
+    for (const [i, sentence] of commands.entries()) {
+      const edit =
+        /^请?(?:修复|修正|修改)这([两二三23])个(?:源码|源代码)文件(?:$|，每个文件(?:只|仅)(?:修改|替换)[^。；;]{1,100}$)/u.exec(
+          sentence.trim(),
+        );
+      if (!edit || !i) continue;
+      const list = /^请?(?:阅读|读取)[ \t]+(.+)$/u.exec(commands[i - 1].trim());
+      if (!list || result || uncertainRequest.test(sentence)) return;
+      const paths = list[1].split(/\s*、\s*|[ \t]+[和与][ \t]+/u);
+      const sources = paths.filter((path) => path !== test);
+      if (
+        paths.length !== sources.length + 1 ||
+        sources.length !== (/[三3]/u.test(edit[1]) ? 3 : 2) ||
+        new Set(paths.map((p) => p.normalize().toLowerCase())).size !==
+          paths.length ||
+        sources.some(
+          (p) =>
+            !sourceFile.test(p) ||
+            sensitivePath.test(p) ||
+            !/^[\p{L}\d_./-]+$/u.test(p) ||
+            productPath(".", p) !== p ||
+            /\.(?:spec|test)\./iu.test(p),
+        )
+      )
+        return;
+      result = sources;
+    }
+  }
+  return result;
+}
+
 export function requestsSourceEdit(text: string) {
   const { scoped } = comparisonTargets(text);
-  if ([...scoped].some((path) => sourceFile.test(path))) return true;
+  if ([...scoped].some((path) => sourceFile.test(path)) || repairSources(text))
+    return true;
   for (const { commands } of requestLines(text))
     for (const sentence of commands) {
       if (uncertainRequest.test(sentence)) continue;

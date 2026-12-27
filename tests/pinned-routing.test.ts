@@ -14,6 +14,8 @@ import { createServer } from "../apps/api/src/server.ts";
 
 const request =
   "修复金额计算。只修改 sample.mjs 里的运算符，保留排版。验收命令是 node --test sample.test.mjs 。";
+const linked =
+  "阅读 policy.mjs、service.mjs 和 sample.test.mjs。修复这两个源码文件，每个文件只替换一个错误的运算符或函数名，保留其余字符和排版。不得修改测试。验收命令是 node --test sample.test.mjs 。";
 const work = {
   type: "work",
   text: "修复计算",
@@ -63,23 +65,26 @@ async function fixture(t: TestContext) {
   return { db, conversation, team, send, workspaceId, id };
 }
 
-test("a pinned fix repairs a solo plan once and preserves the exact request and check", async (t) => {
+async function verifySoloCorrection(t: TestContext, text: string) {
   const { db, conversation, send, team, id } = await fixture(t);
   let calls = 0;
   conversation.route = async (input) => {
     assert.equal(input.requireProjectReview, true);
-    assert.equal(input.text, request);
+    assert.equal(input.text, text);
     assert.equal(db.one("SELECT 1 FROM goals"), undefined);
-    if (++calls === 1) return [work];
+    if (++calls === 1) {
+      assert.ok(!input.repairTeam);
+      return [text === linked ? { ...work, botId: team[0].botId } : work];
+    }
     assert.equal(input.repairTeam, true);
     return [{ ...work, text: "改成别的任务", team }];
   };
-  await send();
+  await send(text);
   assert.equal(calls, 2);
   const gate = db.must(
     "SELECT * FROM team_verifications JOIN team_checks USING(root) JOIN bot_team_briefs USING(root)",
   );
-  assert.equal(gate.request, request);
+  assert.equal(gate.request, text);
   assert.equal(gate.check_id, id);
   assert.deepEqual(
     botTasks(db, gate.root).map((r) => [
@@ -94,6 +99,26 @@ test("a pinned fix repairs a solo plan once and preserves the exact request and 
       [gate.reviewer, "复核", 1, 1, 0],
     ],
   );
+}
+
+test("a pinned fix repairs a solo plan once and preserves the exact request and check", (t) =>
+  verifySoloCorrection(t, request));
+
+test("a linked source repair keeps the selected developer and adds a real reviewer", (t) =>
+  verifySoloCorrection(t, linked));
+
+test("a linked source repair never starts after two solo plans", async (t) => {
+  const { db, conversation, send, team } = await fixture(t);
+  const corrections: boolean[] = [];
+  conversation.route = async (input) => {
+    assert.equal(input.text, linked);
+    corrections.push(!!input.repairTeam);
+    return [{ ...work, botId: team[0].botId }];
+  };
+  await assert.rejects(send(linked), { statusCode: 409 });
+  assert.deepEqual(corrections, [false, true]);
+  assert.equal(db.one("SELECT 1 FROM goals"), undefined);
+  assert.equal(db.one("SELECT 1 FROM team_checks"), undefined);
 });
 
 for (const mode of ["report only", "revoked check"]) {
@@ -153,6 +178,22 @@ test("only a matching sandbox command with an actionable source change requests 
     id,
   );
   for (const text of [
+    linked.replace("node --test sample.test.mjs", "node --test other.test.mjs"),
+    "只读咨询，下述要求如何实现？" + linked,
+    "以下是示例：\n" + linked,
+    "请由开发单人完成。" + linked,
+    "等我确认。" + linked,
+    "仅讨论。" + linked,
+    "“" + linked + "”",
+    linked.replace("service.mjs", "policy.mjs"),
+    linked.replace("service.mjs", "other.test.mjs"),
+    linked.replace("service.mjs", "../service.mjs"),
+    linked.replace("service.mjs", "secrets.mjs"),
+    linked.replace("service.mjs", "service.csv"),
+    linked.replace("sample.test.mjs", "wrong.test.mjs"),
+    linked.replace("不得修改测试", "同步修改测试"),
+    linked.replace("service.mjs", "service.mjs、helper.mjs"),
+    linked.replace("这两个源码文件", "这三个源码文件"),
     request.replace("sample.mjs", "table.csv"),
     request.replace("sample.test.mjs", "other.test.mjs"),
     request.replace("sample.test.mjs", "sample.test.mjs && echo 1"),
