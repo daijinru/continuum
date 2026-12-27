@@ -8345,3 +8345,131 @@ test("an unconfirmed project review can finish once in the same read-only thread
       );
   }
 });
+
+test("one assigned project writer is suggested only for routine new file work and revalidated", async (t) => {
+  for (const mode of [
+    "delegate",
+    "main",
+    "override",
+    "review",
+    "unsuitable",
+    "multiple",
+    "readonly",
+    "unset",
+    "other",
+    "disabled",
+    "inline",
+    "changed",
+    "role",
+    "code",
+    "grant",
+    "quoted",
+  ]) {
+    const f = await fixture(t);
+    const folder = () =>
+      realpathSync(mkdtempSync(join(f.api.db.home, "writer-")));
+    const path = folder();
+    const workspaceId = f.api.db.workspace(path).id;
+    const agent = (name: string) => ({
+      ...profile,
+      name,
+      automatic: mode !== "disabled",
+      role:
+        mode === "unsuitable" ? "只负责预约会议室" : "分析销售数据并写入报表",
+      memory: "private-note",
+      folders:
+        mode === "unset"
+          ? []
+          : [
+              {
+                path: mode === "other" ? folder() : path,
+                writable: mode !== "readonly",
+              },
+            ],
+      access: { claudeFiles: mode !== "inline" },
+    });
+    const writer = await f.request("/bots", agent("Sales"));
+    if (mode === "multiple") await f.request("/bots", agent("Another"));
+    const reader = await f.request("/bots", {
+      ...profile,
+      name: "Audit",
+      role: "只读复核报表",
+      automatic: true,
+      folders: [{ path, writable: false }],
+      access: { readOnly: true },
+    });
+    if (mode === "grant")
+      await f.request("/workspaces/" + workspaceId + "/check", {
+        argv: ["node", "--test", "local.mjs"],
+        once: true,
+      });
+    const direct =
+      "根据 orders.csv 统计销售额。交付 report.json，只有 rows 数组。";
+    const prompt =
+      mode === "override"
+        ? "主 Bot 自己处理，不要转交。" + direct
+        : mode === "review"
+          ? "请安排团队独立复核。" + direct
+          : mode === "quoted"
+            ? "例如「交付 report.json」是什么意思？"
+            : mode === "code"
+              ? "修改 app.ts 并编译。交付 status.json。"
+              : direct;
+    let calls = 0;
+    f.api.conversation.route = async (input) => {
+      calls++;
+      const expected = [
+        "delegate",
+        "main",
+        "unsuitable",
+        "changed",
+        "role",
+      ].includes(mode);
+      assert.equal(input.projectWriter, expected ? writer : undefined, mode);
+      assert.doesNotMatch(JSON.stringify(input), /private-note|\/writer-/);
+      const { team, ...work } = teamWork([writer, reader]);
+      if (mode === "changed")
+        f.api.db.run("DELETE FROM bot_folders WHERE bot_id=?", writer);
+      if (mode === "role")
+        await f.request(
+          "/bots/" + writer,
+          { ...agent("Sales"), role: "行程规划" },
+          "PATCH",
+        );
+      if (mode === "review")
+        return [{ ...work, team: [team[0], { ...team[1], readOnly: true }] }];
+      if (mode === "quoted")
+        return [
+          { ...work, type: "talk", text: "交付文件是指输出指定的文件。" },
+        ];
+      return [
+        {
+          ...work,
+          botId: ["changed", "role", "delegate"].includes(mode) ? writer : "",
+        },
+      ];
+    };
+    const stale = ["changed", "role"].includes(mode);
+
+    await f.request(
+      "/conversation/messages",
+      { key: uid(), workspaceId, text: prompt },
+      undefined,
+      stale ? 409 : 200,
+    );
+    assert.equal(calls, 1, mode);
+    const db = f.api.db;
+    if (stale || mode === "quoted")
+      assert.equal(db.all("SELECT * FROM goals").length, 0, mode);
+    else if (mode === "review")
+      assert.equal(db.all("SELECT * FROM bot_tasks").length, 2);
+    else {
+      assert.equal(db.all("SELECT * FROM bot_tasks").length, 0, mode);
+      assert.equal(
+        db.must("SELECT bot_id FROM bot_goals").bot_id === writer,
+        mode === "delegate",
+        mode,
+      );
+    }
+  }
+});
