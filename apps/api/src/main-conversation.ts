@@ -318,7 +318,7 @@ export function reportRun(db: Store, r: Row, type: string, title: string) {
       db,
       "assistant",
       question ? "question" : type === "succeeded" && last && !check?.missing ? "result" : "problem",
-      check?.missing ? say("File delivery is incomplete. Check the output paths before accepting the reply.") + "\n\n" + body :
+      check?.missing ? (check.sourceIssue ?? say("File delivery is incomplete. Check the output paths before accepting the reply.")) + "\n\n" + body :
       question && !body.includes(question) ? body + "\n\n" + question : body,
       [r.goal_id],
       "run:" + r.id,

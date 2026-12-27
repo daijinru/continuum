@@ -5,6 +5,39 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "../../apps/api/src/server.ts";
 
+test("protected sources gate delivery success and repair actions", async ({
+  page,
+}) => {
+  const data = ["unchanged", "changed", "unavailable"].map((state, i) => ({
+    id: crypto.randomUUID(),
+    seq: i + 1,
+    role: "assistant",
+    kind: "result",
+    created: new Date().toISOString(),
+    refs: [],
+    body: "核查报告",
+    fileRepair: "available",
+    fileChecks: [
+      {
+        path: "report.csv",
+        state: state === "unavailable" ? "empty" : "updated",
+        protectedInputs: { count: 2, state },
+      },
+    ],
+  }));
+  await page.route("**/api/v1/conversation", (route) =>
+    route.fulfill({ json: { data } }),
+  );
+  await page.goto("/#chat");
+  const checks = page.getByRole("region", { name: "交付文件核查" });
+  await expect(checks).toContainText([
+    /已找到本次交付文件.*2 份受保护的原始文件均未改动.*report\.csv/s,
+    /文件内容待复核.*原始文件有改动.*核对原件.*report\.csv/s,
+    /文件内容待复核.*无法核实.*核对原件.*report\.csv/s,
+  ]);
+  await expect(checks.getByRole("button", { name: /补交/ })).toHaveCount(0);
+});
+
 for (const width of [1280, 375])
   test(
     "send data files with a task at " + width + "px",

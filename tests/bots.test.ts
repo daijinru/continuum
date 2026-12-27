@@ -7865,3 +7865,131 @@ test("a project report can correct a software label without changing assignments
     );
   }
 });
+
+test("protected project inputs are verified at handoff and on final delivery, apart from the output", async (t) => {
+  for (const mode of [
+    "solo",
+    "same",
+    "missing",
+    "late",
+    "revoked",
+    "changed",
+    "copy",
+    "declined",
+    "link",
+    "disabled",
+    "attachment",
+    "ordinary",
+    "repair",
+  ]) {
+    const f = await fixture(t);
+    const path = realpathSync(mkdtempSync(join(f.api.db.home, "source-")));
+    const workspaceId = f.api.db.workspace(path).id;
+    const input = join(path, "changes.txt");
+    const data = "private row, do not echo";
+    writeFileSync(join(path, "policy.md"), "# v1");
+    if (mode === "link") symlinkSync(join(path, "policy.md"), input);
+    else writeFileSync(input, data);
+    const ids: string[] = [];
+    for (const name of ["Editor", "Reader"])
+      ids.push(
+        await f.request("/bots", {
+          ...profile,
+          name,
+          automatic: true,
+          folders: [{ path, writable: name === "Editor" }],
+          access: {
+            readOnly: name === "Reader",
+            claudeFiles: mode !== "disabled",
+          },
+        }),
+      );
+    f.api.conversation.route = async () => {
+      const { team, ...work } = teamWork(ids);
+      return [
+        ["solo", "disabled", "attachment", "repair"].includes(mode)
+          ? { ...work, botId: ids[0] }
+          : { ...work, team: [team[0], { ...team[1], readOnly: true }] },
+      ];
+    };
+    await f.request(
+      "/conversation/messages",
+      {
+        key: uid(),
+        workspaceId,
+        text:
+          "把 changes.txt 中的条款应用到 policy.md。交付 report.md。" +
+          (mode === "ordinary" ? "" : "保留其他文件原样。"),
+        ...(mode === "attachment"
+          ? { documents: [{ name: "changes.txt", text: "attached" }] }
+          : {}),
+      },
+      undefined,
+      mode === "disabled" ? 409 : 200,
+    );
+    if (mode === "disabled") {
+      assert.equal(f.api.db.all("SELECT * FROM delivery_checks").length, 0);
+      continue;
+    }
+    await f.api.worker.tick();
+    const db = f.api.db;
+    const { baseline, origin } = db.must("SELECT * FROM delivery_checks");
+    assert.doesNotMatch(baseline, /private row/);
+    if (mode !== "repair") writeFileSync(join(path, "report.md"), "# result");
+    if (mode === "missing") rmSync(input);
+    if (mode === "copy") {
+      renameSync(input, join(path, "old.txt"));
+      writeFileSync(input, data);
+    }
+    if (mode === "changed" || mode === "solo" || mode === "repair")
+      writeFileSync(input, "NEW");
+    finish(f.runs[0]);
+    await f.api.worker.tick();
+    if (f.runs[1]) {
+      const prompt = f.runs[1].instruction;
+      assert.doesNotMatch(prompt, /private row/);
+      if (mode === "same" || mode === "late")
+        assert.match(prompt, /2 份.*原件.*一致/);
+      if (mode === "changed" || mode === "copy")
+        assert.match(prompt, /原件.*变化/);
+      if (mode === "late") writeFileSync(input, "newer");
+      if (mode === "revoked")
+        db.run("UPDATE workspaces SET enabled=0 WHERE id=?", workspaceId);
+      finish(
+        f.runs[1],
+        mode === "declined" ? "验收结论：不通过" : "验收结论：通过",
+      );
+      await f.api.worker.tick();
+    }
+    const info = checkDelivery(db, origin)!;
+    const row = db.must(
+      "SELECT kind,body FROM main_messages WHERE origin=?",
+      origin,
+    );
+    if (["ordinary", "attachment"].includes(mode)) {
+      assert.equal(info.checks[0].protectedInputs, undefined, mode);
+      continue;
+    }
+    const intact = mode === "same" || mode === "declined";
+    assert.equal(info.checks.length, 1);
+    assert.deepEqual(
+      info.checks[0].protectedInputs,
+      {
+        count: 2,
+        state: intact
+          ? "unchanged"
+          : ["missing", "revoked", "link"].includes(mode)
+            ? "unavailable"
+            : "changed",
+      },
+      mode,
+    );
+    assert.equal(row.kind, mode === "same" ? "result" : "problem", mode);
+    if (!intact) assert.match(row.body, /原件|source/i);
+    assert.equal(db.all("SELECT * FROM file_repairs").length, 0);
+    assert.equal(info.missing, !intact);
+    writeFileSync(join(path, "policy.md"), "post receipt");
+    if (mode === "same" || mode === "late") await f.restart();
+    assert.deepEqual(checkDelivery(f.api.db, origin), info);
+  }
+});
