@@ -1,4 +1,4 @@
-import {documentConfirmation} from "./document-confirmation.ts";
+import {documentAccepted,documentConfirmation} from "./document-confirmation.ts";
 import { evidenceGuide, evidenceRequest, reserveEvidence } from "./team-evidence.ts";
 import { recheckFilesIntact } from "./reviewed-repairs.ts";
 import { checkDelivery, manualDeliveryPaths } from "./delivery-checks.ts";
@@ -11,6 +11,7 @@ import { observedFiles, repairContext } from "./repair-context.ts";
 import { reserveRecovery } from "./team-recovery.ts";
 import { reserveCorrection } from "./team-correction.ts";
 import { acceptedSupplements } from "./document-supplements.ts";
+import { offerProjectRevision } from "./delivery-repair.ts";
 import { offerRevision } from "./document-revision.ts";
 import { comparisonGuide, projectComparison } from "./project-comparison.ts";
 import { assess, documentReviewGuide, documentReview, documentVerdictLine, checkEvidence, requiredCheckProgress, reviewDecision, reviewGuide, saveVerdict } from "./team-verification.ts";
@@ -813,7 +814,7 @@ function advance(db: Store, root: string): void {
     : !!evidenceRequest(tasks.at(-1)));
   if (unresolved) sections.unshift(say("Evidence remains unverified."));
   const needsConfirmation = !failed && fileReview &&
-    (reviewDecision(documentVerdictLine(tasks.at(-1)?.reply ?? "")).decision !== "通过" || !recheckFilesIntact(db,fileReview));
+    (!documentAccepted(tasks.at(-1)?.reply ?? "") || !recheckFilesIntact(db,fileReview));
   const review = !failed && !gate && !round ? documentReview(tasks) : undefined;
   const revised = !failed && !gate && !round && db.one(
     "SELECT 1 FROM (SELECT revision FROM document_revisions UNION ALL SELECT revision FROM image_revisions) x JOIN assignment_documents a ON a.message_id=x.revision WHERE a.goal_id=?",root);
@@ -847,8 +848,11 @@ function advance(db: Store, root: string): void {
     question ? "question" : failed || (fileCheck && fileCheck.missing) || unresolved || reviewIssue || (verdict && verdict.state!=="passed") ? "problem" : "result",
     sections.join("\n\n"),
   );
-  if (message && review?.rejected && !unresolved && fileCheck && !fileCheck.missing)
+  if (message && review?.rejected && !unresolved && fileCheck && !fileCheck.missing) {
     offerRevision(db, message, root, fileCheck.checks);
+    if (!fileReview && fileCheck.checks[0]?.protectedInputs?.state === "unchanged")
+      offerProjectRevision(db, "plan:" + root, fileCheck.checks);
+  }
   if (question && message)
     db.run(
       "INSERT OR IGNORE INTO followup_questions(message_id,run_id,question) VALUES(?,?,?)",

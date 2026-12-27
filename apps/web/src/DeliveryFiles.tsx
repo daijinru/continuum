@@ -12,7 +12,8 @@ import {
 import { DocumentRevision } from "./DocumentRevision.tsx";
 import type { DeliveryCheck, FileRevision } from "../../../packages/contracts/src/outputs.ts";
 import { msg, locale } from "./i18n.ts";
-import { Action, api } from "./lib.tsx";
+import { Action, api, Modal, useApp } from "./lib.tsx";
+import { useRowState } from "./chat-row-state.ts";
 import { PowerPointExport } from "./PowerPointExport.tsx";
 import { CalendarExport } from "./CalendarExport.tsx";
 import { TableReview } from "./TableReview.tsx";
@@ -69,7 +70,7 @@ export function DeliveryFiles({
   repair?: "available" | "requested";
   needsReview?: boolean;
   revision?: FileRevision;
-  repairTeam?: { writer: string; reviewer: string };
+  repairTeam?: { writer: string; reviewer: string; revise?: string };
 }) {
   const add = React.useContext(AddToDraft);
   const discovered = !!files[0]?.discovered;
@@ -226,7 +227,18 @@ export function DeliveryFiles({
       {!checkSources && revision && (
         <DocumentRevision id={id} file={files[0].path} revision={revision} />
       )}
-      {!checkSources && !ok && !discovered && (
+      {!checkSources && !discovered && repair && repairTeam?.revise &&
+        files.some((f) => f.path === repairTeam.revise && f.state === "updated") && (
+          <ProjectRevision
+            key={id + ":" + repairTeam.revise}
+            id={id}
+            revise={repairTeam.revise}
+            writer={repairTeam.writer}
+            reviewer={repairTeam.reviewer}
+            requested={repair === "requested"}
+          />
+        )}
+      {!checkSources && !ok && !discovered && repairTeam?.revise === undefined && (
         <div className="delivery-repair">
           {repair === "available" ? (
             <Action
@@ -254,5 +266,84 @@ export function DeliveryFiles({
         </div>
       )}
     </section>
+  );
+}
+
+function ProjectRevision({
+  id,
+  revise,
+  writer,
+  reviewer,
+  requested,
+}: {
+  id: string;
+  revise: string;
+  writer: string;
+  reviewer: string;
+  requested: boolean;
+}) {
+  const { update, notice } = useApp();
+  const [sent, setSent] = useRowState("revision:" + revise, false);
+  const [state, setState] = React.useState<"idle" | "confirm" | "sending">("idle");
+  const cancel = () => setState("idle");
+  async function send() {
+    if (state !== "confirm") return;
+    setState("sending");
+    try {
+      await api("/conversation/messages/" + id + "/repair-files", { revise });
+      setSent(true);
+      update();
+    } catch (error) {
+      cancel();
+      notice((error as Error).message);
+    }
+  }
+  return (
+    <div className="delivery-repair">
+      {requested || sent ? (
+        <small role="status">
+          {msg("Revision requested. See the follow-up for the latest result.")}
+        </small>
+      ) : (
+        <>
+          <button
+            type="button"
+            disabled={state === "sending"}
+            onClick={() => setState("confirm")}
+          >
+            {msg(state === "sending" ? "Sending…" : "Return for revision")}
+          </button>
+          {state === "confirm" && (
+            <Modal
+              className="file-revision"
+              title={msg("Revise the project file in place?")}
+              close={cancel}
+            >
+              <p>
+                {msg(
+                  "This will update {0} in place. Download a copy first to keep the current version.",
+                  revise,
+                )}
+              </p>
+              <p>
+                {msg(
+                  "The original author @{0} will revise it once. @{1} will review it once with read-only access. Both runs use model quota.",
+                  writer,
+                  reviewer,
+                )}
+              </p>
+              <div className="actions">
+                <button type="button" onClick={cancel}>
+                  {msg("Cancel")}
+                </button>
+                <button type="button" className="primary" onClick={send}>
+                  {msg("Send for revision and review")}
+                </button>
+              </div>
+            </Modal>
+          )}
+        </>
+      )}
+    </div>
   );
 }

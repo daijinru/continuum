@@ -1,3 +1,4 @@
+import { revisionDigest } from "./project-revision.ts";
 import { addCoverageCheck } from "./project-coverage.ts";
 import { addAdjustmentCheck } from "./project-adjustments.ts";
 import { projectRequest, canReadProjectInput } from "./project-request.ts";
@@ -50,6 +51,7 @@ export function canDownload(path: string, bytes: number) {
 type Target = {
   path: string;
   stamp?: string;
+  priorDigest?: string;
   invalid?: boolean;
   sources?: Source[];
   retained?: RetainedDocument[];
@@ -521,6 +523,11 @@ export function checkDelivery(db: Store, origin: string) {
         return { path, state: "replaced" };
       if (requirement && !canReadProjectInput(db, input.run_id))
         return { path, state: "unavailable" };
+      if (target.priorDigest) {
+        const digest = revisionDigest(root, path, bytes, version);
+        if (!digest) return { path, state: "unavailable" };
+        if (digest === target.priorDigest) return { path, bytes, state: "unchanged" };
+      }
       const checked = deliveryFormat(root, path, bytes, version, requirement);
       if (!checked) return { path, state: "unavailable" };
       const format = checked === "schedule" ? "table" : checked;

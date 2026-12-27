@@ -9656,6 +9656,204 @@ test("exact item fields survive approval, repair and restarted review", async (t
   assert.equal(next.fileChecks[1].format, "json");
 });
 
+const revisionFinding = "J6 应由 A 在 10:15 开始。\n验收结论：不通过";
+
+async function reviewedSchedule(
+  t: TestContext,
+  answer = revisionFinding,
+  extra = "",
+) {
+  const { f, path, workspaceId, meter } = await projectReviewFixture(t);
+  const input = join(path, "jobs.csv");
+  const output = join(path, "schedule.json");
+  const draft = '{"jobs":[{"id":"J6","owner":"B","start":"10:00"}]}';
+  writeFileSync(input, "id,owner,start\nJ6,A,10:15\n");
+  await f.request("/conversation/messages", {
+    key: uid(),
+    workspaceId,
+    text:
+      "读取 jobs.csv，" +
+      extra +
+      "按原表安排工单。保留其他文件原样。提交 schedule.json，只有 jobs 数组，每项只有 id、owner、start。",
+  });
+  await f.api.worker.tick();
+  writeFileSync(output, draft);
+  meter(f.runs[0]);
+  finish(f.runs[0]);
+  await f.api.worker.tick();
+  meter(f.runs[1]);
+  finish(f.runs[1], answer);
+  await f.api.worker.tick();
+  const receipt = (await f.request("/conversation")).find(
+    (m: { kind: string }) => m.kind === "problem",
+  );
+  assert.ok(receipt);
+  assert.equal(receipt.fileChecks[0].format, "json");
+  assert.equal(receipt.fileChecks[0].protectedInputs.state, "unchanged");
+  assert.equal(
+    (await downloadDelivery(f.api.db, receipt.id, 0)).data.toString(),
+    draft,
+  );
+  const url = repairPath(receipt.id);
+  const revise = { revise: "schedule.json" };
+  return { f, path, input, output, receipt, url, revise };
+}
+
+for (const mode of [
+  "approved",
+  "unchanged",
+  "identical copy",
+  "conflicting recheck",
+  "extra write",
+  "rejected again",
+  "stale original",
+]) {
+  test(
+    "project review revision requires explicit consent and rechecks once - " +
+      mode,
+    async (t) => {
+      const { f, path, input, output, receipt, url, revise } =
+        await reviewedSchedule(t);
+      assert.equal(receipt.fileRepair, "available");
+      assert.deepEqual(receipt.repairTeam, {
+        writer: "Writer",
+        reviewer: "Reader",
+        ...revise,
+      });
+      await f.request(url, {}, undefined, 409);
+      await f.request(url, { revise: "jobs.csv" }, undefined, 409);
+      await f.api.worker.tick();
+      assert.equal(f.runs.length, 2);
+      await Promise.all([f.request(url, revise), f.request(url, revise)]);
+      const fixed = '{"jobs":[{"id":"J6","owner":"A","start":"10:15"}]}';
+      for (const i of [0, 1]) {
+        await f.restart();
+        await f.api.worker.tick();
+        const run = f.runs[2 + i];
+        if (
+          i &&
+          !run &&
+          [
+            "stale original",
+            "unchanged",
+            "identical copy",
+            "extra write",
+          ].includes(mode)
+        )
+          break;
+        assert.equal(f.runs.length, 3 + i);
+        assert.equal(
+          f.api.s.run(run.id).goal_id,
+          f.api.s.run(f.runs[i].id).goal_id,
+        );
+        assert.deepEqual(run.folders, [{ path, writable: !i }]);
+        assert.match(run.instruction, /schedule\.json/);
+        assert.equal(
+          f.api.db.one("SELECT 1 FROM main_messages WHERE kind='result'"),
+          undefined,
+        );
+        if (!i) {
+          assert.match(run.instruction, /J6 应由 A 在 10:15 开始/);
+          if (mode === "identical copy") replaceWithCopy(output);
+          else if (mode !== "unchanged") writeFileSync(output, fixed);
+          if (mode === "stale original") replaceWithCopy(input);
+          if (mode === "extra write" || mode === "approved") {
+            const other = join(path, "extra.txt");
+            if (mode === "extra write") writeFileSync(other, "unexpected");
+            run.emit({
+              key: "patch",
+              type: "file.changed",
+              title: "changed",
+              data: {
+                status: "completed",
+                path: mode === "extra write" ? other : output,
+              },
+            });
+          }
+          finish(run, "已修订");
+        } else {
+          finish(
+            run,
+            mode === "rejected again"
+              ? revisionFinding
+              : mode === "conflicting recheck"
+                ? "验收结论：不通过\n验收结论：通过"
+                : "验收结论：通过",
+          );
+        }
+      }
+      await f.api.worker.tick();
+      const timeline = await f.request("/conversation");
+      const old = timeline.find((m: { id: string }) => m.id === receipt.id);
+      assert.equal(old.kind, "problem");
+      assert.deepEqual(old.fileChecks, receipt.fileChecks);
+      const next = timeline.find(
+        (m: { origin: string }) => m.origin === receipt.origin,
+      );
+      assert.equal(next.kind, mode === "approved" ? "result" : "problem");
+      assert.equal(next.fileRepair, undefined);
+      if (mode === "approved")
+        assert.equal(
+          (await downloadDelivery(f.api.db, next.id, 0)).data.toString(),
+          fixed,
+        );
+      else await f.request(repairPath(next.id), revise, undefined, 409);
+      const attempts = f.runs.length;
+      await f.api.worker.tick();
+      assert.equal(f.runs.length, attempts);
+    },
+  );
+}
+
+for (const file of ["input", "output"] as const) {
+  for (const phase of ["click", "queue"]) {
+    test(
+      "project review revision guards " + file + " at " + phase,
+      async (t) => {
+        const gap = await reviewedSchedule(t);
+        const { f, receipt, url, revise } = gap;
+        assert.equal(receipt.fileRepair, "available");
+        if (phase === "click") replaceWithCopy(gap[file]);
+        await f.request(url, revise, undefined, phase === "click" ? 409 : 200);
+        if (phase === "queue") replaceWithCopy(gap[file]);
+        await f.restart();
+        await f.api.worker.tick();
+        assert.equal(f.runs.length, 2);
+        assert.equal(
+          f.api.db.one("SELECT 1 FROM main_messages WHERE kind='result'"),
+          undefined,
+        );
+      },
+    );
+  }
+}
+
+for (const [mode, answer] of [
+  ["no details", "验收结论：不通过"],
+  ["conflicting verdicts", "验收结论：通过\nJ6 时间有误。\n验收结论：不通过"],
+  ["inconclusive", "需要再确认排班。\n验收结论：待核实"],
+]) {
+  test(
+    "project review revision needs an explicit rejection with details - " +
+      mode,
+    async (t) => {
+      const { f, receipt, url, revise } = await reviewedSchedule(t, answer);
+      assert.equal(receipt.fileRepair, undefined);
+      await f.request(url, revise, undefined, 409);
+    },
+  );
+}
+
+test("project review revision cannot assume that every mentioned input was pinned", async (t) => {
+  const { f, receipt, url, revise } = await reviewedSchedule(
+    t,
+    revisionFinding,
+    "另按 staff.csv 核实排班。",
+  );
+  assert.equal(receipt.fileRepair, undefined);
+  await f.request(url, revise, undefined, 409);
+});
+
 async function verifyRestartedRepair(
   { f, audit, receipt, url }: Awaited<ReturnType<typeof projectTeamGap>>,
   corrected: string,

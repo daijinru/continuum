@@ -198,6 +198,8 @@ Use “Request missing or incomplete files” on a receipt to queue a follow-up 
 
 In a selected project, a reviewer may approve a delivery while the file check still finds a missing or malformed document. You can request one repair if both members have access only to that project, the reviewer has read-only folder access and both have enough budget left. The original request must identify protected inputs and new text, Markdown, CSV, TSV or JSON outputs. The repair checks the originals and earlier valid files again. If an original changed, the reviewer withheld approval or an output already existed before the assignment, inspect the receipt before deciding how to proceed.
 
+If the reviewer rejects one newly created project document with a specific finding, use **Return for revision** when offered. Check the filename and both members. Download a copy first to keep the current version. Confirming authorizes the original writer to update that file in place and the same read-only reviewer to check it once more. Both runs use model quota. The original receipt remains visible. A rejection alone never starts a revision.
+
 File identity, modification time and size are evidence of a change. Review content, formulas and conclusions separately. The receipt records the delivery-time check. Opening a supported output rechecks project access and availability.
 
 ### How assignments start

@@ -497,6 +497,80 @@ test("a rejected review stays visible above lengthy reports and still offers the
   }
 });
 
+test("returning a project file for revision requires explicit confirmation on a phone", async ({
+  page,
+}) => {
+  const id = crypto.randomUUID();
+  const path = "reports/weekly-inventory-reconciliation.json";
+  const original = '{"total":280}';
+  const requests: unknown[] = [];
+  const message = {
+    id,
+    seq: 1,
+    role: "assistant",
+    kind: "problem",
+    created: new Date().toISOString(),
+    refs: [],
+    body: "合计多记 10 元，复核未通过。",
+    fileRepair: "available",
+    repairTeam: { writer: "录入", reviewer: "核价", revise: path },
+    fileChecks: [
+      {
+        path,
+        state: "updated",
+        format: "json",
+        bytes: original.length,
+        downloadable: true,
+        protectedInputs: { count: 1, state: "unchanged" },
+      },
+    ],
+  };
+  await page.route("**/api/v1/conversation", (r) =>
+    r.fulfill({ json: { data: [message] } }),
+  );
+  await page.route(`**/api/v1/conversation/messages/${id}/download-file`, (r) =>
+    r.fulfill({ contentType: "application/octet-stream", body: original }),
+  );
+  await page.route(`**/api/v1/conversation/messages/${id}/repair-files`, (r) => {
+    requests.push([r.request().method(), r.request().postDataJSON()]);
+    return r.fulfill({ json: { data: true } });
+  });
+  await page.setViewportSize({ width: 375, height: 780 });
+  await page.goto("/#chat");
+  const files = page.getByRole("region", { name: "交付文件核查" });
+  const revise = files.getByRole("button", { name: "退回修订" });
+  const copy = files.getByRole("button", { name: `下载 ${path} 的副本` });
+  await expect(revise).toBeVisible();
+  await expect(files.getByRole("button", { name: /补交/ })).toHaveCount(0);
+  expect(await files.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await revise.click();
+  const dialog = page.getByRole("dialog", { name: "原地修订项目文件？" });
+  await expect(dialog).toContainText("原地更新 " + path);
+  await expect(dialog).toContainText("先下载副本");
+  await expect(dialog).toContainText("@录入 将修订一次，@核价 将只读复核一次");
+  await expect(dialog).toContainText("模型额度");
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await dialog.getByRole("button", { name: "取消" }).click();
+  await expect(dialog).toHaveCount(0);
+  const pending = page.waitForEvent("download");
+  await copy.click();
+  const saved = await pending;
+  expect(readFileSync(await saved.path(), "utf8")).toBe(original);
+  await revise.click();
+  expect(requests).toEqual([]);
+  await dialog.getByRole("button", { name: "提交修订并复核" }).click();
+  await expect(dialog).toHaveCount(0);
+  // A delayed conversation refresh must not re-enable the confirmed action.
+  await expect(files).toContainText("已请求修订");
+  await expect(revise).toHaveCount(0);
+  await expect(copy).toBeVisible();
+  message.fileRepair = "requested";
+  await page.reload();
+  await expect(files).toContainText("已请求修订");
+  await expect(revise).toHaveCount(0);
+  expect(requests).toEqual([["POST", { revise: path }]]);
+});
+
 test("request just the missing file from the writer and recheck both documents", async ({
   page,
 }) => {

@@ -7,6 +7,15 @@ import {
   reviewDecision,
 } from "./team-verification.ts";
 
+export function documentAccepted(reply: string) {
+  return (
+    reviewDecision(documentVerdictLine(reply)).decision === "通过" &&
+    !/(?:验收|复核)结论[：:]\s*(?:不通过|未通过|待核实|返修|受阻)|^Review verdict:\s*(?:failed|rejected|blocked|unverified|needs changes)/imu.test(
+      reply,
+    )
+  );
+}
+
 const ask =
   "只确认上一次独立复核的结论，不重新调查、调用工具或执行操作。依据已核实的事实，仅回复一行「验收结论：通过」「验收结论：不通过」或「验收结论：待核实｜缺口」。缺少依据时必须保留待核实，不得把格式补充当成通过理由。";
 
@@ -55,13 +64,7 @@ export function documentConfirmation(db: Store, root: string, tasks: Row[]) {
       reader.reply ?? "",
     );
   if (documentReview(tasks)) return { prior };
-  if (
-    decision === "通过" &&
-    !/(?:验收|复核)结论[：:]\s*(?:不通过|未通过|待核实|返修|受阻)|^Review verdict:\s*(?:failed|rejected|blocked|unverified|needs changes)/imu.test(
-      reader.reply,
-    )
-  )
-    return { prior };
+  if (documentAccepted(reader.reply ?? "")) return { prior };
   if (
     resumed ||
     contradiction ||

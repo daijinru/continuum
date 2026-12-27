@@ -5,6 +5,7 @@ import { projectRequest, canReadProjectInput } from "./project-request.ts";
 import { documentVerdictLine, reviewDecision } from "./team-verification.ts";
 import { remainingAllocation } from "./team-budget.ts";
 import { repairEvidence, repairEvidenceIntact } from "./repair-evidence.ts";
+import { revisionFinding, revisionSourcesPinned } from "./project-revision.ts";
 import { projectMemberIntact } from "./delivery-participants.ts";
 import { say } from "./language.ts";
 
@@ -58,12 +59,14 @@ export function projectRepairPair(
   workspace: string,
   owner: string,
   root: string,
+  revision = false,
 ) {
   const pair = solePair(db, origin);
+  const request = pair && projectRequest(db, { id: owner });
   if (
     !pair ||
     owner !== pair.owner ||
-    !projectRequest(db, { id: owner }) ||
+    !request ||
     !projectRequest(db, { id: pair.reviewer }) ||
     !canReadProjectInput(db, pair.reviewer)
   )
@@ -81,12 +84,28 @@ export function projectRepairPair(
     pair.root,
   );
   if (
-    reviewDecision(documentVerdictLine(reader?.title ?? "")).decision !== "通过"
+    revision
+      ? !revisionFinding(reader?.title ?? "")
+      : reviewDecision(documentVerdictLine(reader?.title ?? "")).decision !==
+        "通过"
   )
     return;
   const evidence = repairEvidence(db, origin, workspace);
   if (
     !evidence?.sources?.length ||
+    (revision &&
+      (evidence.original.length !== 1 ||
+        evidence.retained.length !== 1 ||
+        !evidence.original[0].requirement ||
+        !revisionSourcesPinned(
+          request,
+          evidence.original[0].path,
+          evidence.sources,
+        ) ||
+        db.one(
+          "SELECT 1 FROM bot_tasks t JOIN review_answers a USING(task_key) WHERE t.root=?",
+          pair.root,
+        ))) ||
     !evidence.original.every(
       (t) =>
         t.stamp === "absent" &&
@@ -199,6 +218,16 @@ export function queueRecheck(
     repair.origin,
   );
 
+  // A revision must change the rejected file, even though the assignment
+  // originally created it from scratch. The archived receipt stays intact.
+  const [gap] = JSON.parse(repair.gaps);
+  if (gap.priorDigest)
+    db.run(
+      "UPDATE delivery_checks SET baseline=json_set(baseline,'$[0].stamp',?,'$[0].priorDigest',?) WHERE origin=?",
+      gap.stamp,
+      gap.priorDigest,
+      repair.origin,
+    );
   const old = db.must(
     "SELECT receipt FROM delivery_checks WHERE origin=?",
     archive,

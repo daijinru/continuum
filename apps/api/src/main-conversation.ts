@@ -187,7 +187,8 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
        JOIN bot_profiles p ON p.goal_id=a.goal_id JOIN bot_profiles q ON q.goal_id=b.goal_id
        WHERE x.receipt=m.id) fileRevision,
       (SELECT CASE WHEN message IS NULL THEN 'available' ELSE 'requested' END FROM file_repairs WHERE origin=m.origin) fileRepair,
-      (SELECT json_object('writer',p.name,'reviewer',q.name) FROM file_repairs f
+      (SELECT json_patch(json_object('writer',p.name,'reviewer',q.name),
+          json_object('revise',CASE WHEN json_extract(f.gaps,'$[0].priorDigest') IS NOT NULL THEN json_extract(f.gaps,'$[0].path') END)) FROM file_repairs f
        JOIN reviewed_repairs x USING(owner) JOIN agent_runs a ON a.id=f.owner
        JOIN bot_profiles p ON p.goal_id=a.goal_id JOIN bot_profiles q ON q.goal_id=x.root WHERE f.origin=m.origin) repairTeam,
       (SELECT json_group_array(json_extract(j.value,'$.name')) FROM assignment_documents d, json_each(d.payload) j WHERE d.message_id=m.id) documents,

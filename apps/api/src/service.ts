@@ -1,5 +1,6 @@
 import { projectRequest } from "./project-request.ts";
 import { assignmentIntro, initialProjectBrief, initialTeamBrief, projectReadHint } from "./project-brief.ts";
+import { revisionNotes } from "./project-revision.ts";
 import { repairBlock } from "./delivery-repair.ts";
 import { projectTableEvidence } from "./time-window-evidence.ts";
 import { captureDelivery, deliveryChecklist, reviewDocumentPaths } from "./delivery-checks.ts";
@@ -512,6 +513,7 @@ export class Service {
           original === team.request && !run.instruction.includes(team.request))
           ? original : undefined;
         const { initialReviewer, ...context } = this.context(run, true, projectMessage);
+        if (answer?.repair) context.instruction += revisionNotes(db, key);
         if (!context.imageUrls?.length && db.one("SELECT 1 FROM image_team_steps WHERE task_key=?",run.key)) {
           db.run("INSERT INTO bot_blocks VALUES(?)",run.id);
           return {run,context,blocked:imageTeamChanged()};

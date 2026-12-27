@@ -12,6 +12,8 @@ export const chinese = {
   "Check the requested JSON array name, type and allowed fields.": "请核对 JSON 数组名、类型和允许的字段。",
   "Include each item below its safety stock exactly once. Remove duplicates and items that need no purchase.": "请逐项核对采购明细。低于安全库存的编号应各列一次，删去重复或无需采购的项目。",
   "Include each identifier from the original table exactly once. Remove duplicates and unknown identifiers.": "请逐一核对原表编号。每个编号应恰好出现一次，删去重复项和原表中没有的编号。",
+  "The writer reported changes outside the confirmed file. Check the project before continuing.": "作者报告改动了确认范围以外的文件。请先核对项目。",
+  "Revise only the rejected file in place, then have the original reviewer check it again. Keep all other files unchanged. Do not repeat external actions.": "请原作者就地修订这份未通过复核的文件，再交给原复核员复验。其他文件保持原样，不要重复外部操作。",
   "Check the matching rows in both source tables and recalculate the adjusted amounts using the requested status and cutoff.": "请按编号核对两份原表，依照指定状态和截止日重算调整后的数值。",
   "Recalculate the requested integer totals from the JSON rows. Check the amounts and their signs.": "请按 JSON 明细重算指定的整数合计，核对数值和正负号。",
   "Include all and only the requested fields in every JSON item.": "请检查 JSON 中的每条明细，确保指定字段齐全且没有多余字段。",
