@@ -9276,7 +9276,10 @@ async function projectReviewFixture(
   return { f, path, workspaceId, meter };
 }
 
-async function projectTeamGap(t: TestContext, mode = "broken") {
+async function projectTeamGap(
+  t: TestContext,
+  mode: string | { request: string; content: string } = "broken",
+) {
   const { f, path, workspaceId, meter } = await projectReviewFixture(
     t,
     mode === "writable reader",
@@ -9290,18 +9293,21 @@ async function projectTeamGap(t: TestContext, mode = "broken") {
     text:
       "根据 policy.md 生成周报。" +
       (mode === "unprotected" ? "" : "保留其他文件原样。") +
-      "交付两份文件。memo.md 首行为「# 本周」。audit.json " +
-      (mode === "totals"
-        ? "包含 items（对象数组，每项只有 ref 字符串和 qty 整数）、count（所有 qty 之和）。"
-        : "只有 items 数组" +
-          (mode === "fields" ? "，每项只有 ref、total。" : "。")),
+      "交付两份文件。memo.md 首行为「# 本周」。" +
+      (typeof mode === "object"
+        ? mode.request
+        : mode === "totals"
+          ? "audit.json 包含 items（对象数组，每项只有 ref 字符串和 qty 整数）、count（所有 qty 之和）。"
+          : "audit.json 只有 items 数组" +
+            (mode === "fields" ? "，每项只有 ref、total。" : "。")),
   });
   for (const i of [0, 1]) {
     await f.api.worker.tick();
     const run = f.runs[i];
     if (i === 0) {
       writeFileSync(join(path, "memo.md"), "# 本周\n内容");
-      if (mode === "fields")
+      if (typeof mode === "object") writeFileSync(audit, mode.content);
+      else if (mode === "fields")
         writeFileSync(
           audit,
           '{"items":[{"ref":"PRIVATE-EXAMPLE","extra":42}]}',
@@ -9539,6 +9545,49 @@ test("exact item fields survive approval, repair and restarted review", async (t
   );
   assert.equal(next.kind, "result");
   assert.equal(next.fileChecks[1].format, "json");
+});
+
+test("exact top-level JSON keys survive approval, repair and restarted review", async (t) => {
+  const request =
+    "audit.json 只有 rows（每个编号一项的数组，每项只有 id、amount）、grandTotal（全部金额合计）。";
+  const rows = [{ id: "PRIVATE-ROW", amount: 786521 }];
+  const corrected = { grandTotal: 786521, rows };
+  for (const wrong of [{ rows }, { ...corrected, privateNote: "omit" }]) {
+    const { f, audit, receipt, url } = await projectTeamGap(t, {
+      request,
+      content: JSON.stringify(wrong),
+    });
+    assert.ok(f.runs[0].instruction.includes(request));
+    assert.equal(receipt.fileChecks[1].format, "wrong-array");
+    assert.equal(receipt.fileChecks[1].downloadable, undefined);
+    assert.equal(receipt.fileRepair, "available");
+    assert.match(f.runs[1].instruction, /顶层字段/);
+    const { baseline } = f.api.db.must("SELECT baseline FROM delivery_checks");
+    const rule = JSON.stringify(JSON.parse(baseline)[1].requirement);
+    assert.match(rule, /"[a-f0-9]{64}"/);
+    assert.doesNotMatch(
+      rule,
+      /"rows"|grandTotal|"id"|amount|privateNote|PRIVATE-ROW|\b786521\b/,
+    );
+    await f.request(url, {});
+    await f.restart();
+    await f.api.worker.tick();
+    writeFileSync(audit, JSON.stringify(corrected));
+    finish(f.runs[2], "已补件");
+    await f.api.worker.tick();
+    finish(f.runs[3], "验收结论：通过");
+    await f.api.worker.tick();
+    const timeline = await f.request("/conversation");
+    const old = timeline.find((m: { id: string }) => m.id === receipt.id);
+    assert.equal(old.kind, "problem");
+    assert.deepEqual(old.fileChecks, receipt.fileChecks);
+    const next = timeline.find(
+      (m: { origin: string }) => m.origin === receipt.origin,
+    );
+    assert.equal(next.kind, "result");
+    assert.equal(next.fileChecks[1].format, "json");
+    assert.equal(next.fileChecks[1].downloadable, true);
+  }
 });
 
 test("integer totals remain independent of the reviewer's approval through repair", async (t) => {

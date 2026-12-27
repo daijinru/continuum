@@ -119,6 +119,53 @@ test("inclusive arrays reject two missing or mistyped fields and accept two cont
   check('{"fees":false}', "wrong-array");
 });
 
+const sellerReport =
+  "提交 report.json，只有 sellers（按 seller 升序列出所有商户的数组，每项只有 seller、net、fee、payable）、totalPayable（全部应付合计）。";
+const billReport =
+  "交付 report.json，仅含 billCount（处理单数）、totalCents（净额总和）和 teams（按 team 字典序升序的数组，每项只有 team 和金额 cents）。";
+
+test("parenthesized JSON keys pin the exact unordered set and the declared array", (t) => {
+  for (const [request, field, totals] of [
+    [sellerReport, "sellers", { totalPayable: 0 }],
+    [billReport, "teams", { billCount: 0, totalCents: 0 }],
+  ] as const) {
+    const check = inspect(t, "report.json", request);
+    const valid: Record<string, unknown> = { ...totals, [field]: [] };
+    check(JSON.stringify(valid), "json");
+    const reversed = Object.fromEntries(Object.entries(valid).reverse());
+    check(JSON.stringify(reversed), "json");
+    for (const key of Object.keys(valid)) {
+      const changed = { ...valid };
+      delete changed[key];
+      check(JSON.stringify(changed), "wrong-array");
+      check(JSON.stringify({ ...changed, renamed: valid[key] }), "wrong-array");
+    }
+    check(JSON.stringify({ ...valid, extra: 1 }), "wrong-array");
+    for (const value of [null, {}, "[]"])
+      check(JSON.stringify({ ...totals, [field]: value }), "wrong-array");
+    assert.doesNotMatch(
+      JSON.stringify(outputRequirement(request, "report.json")),
+      /seller|totalPayable|billCount|totalCents|teams|商户|处理单数|净额/,
+    );
+  }
+});
+
+test("ambiguous or quoted parenthesized JSON keys grant no rule", () => {
+  for (const request of [
+    "“" + sellerReport + "”",
+    "示例：\n" + billReport,
+    sellerReport.replace("全部应付合计", "可选，全部应付合计"),
+    sellerReport.replace("totalPayable", "sellers"),
+    sellerReport.replace("、totalPayable", "或 totalPayable"),
+    billReport.replace("处理单数", "处理单数（整数）"),
+    billReport.replace("净额总和）", "净额总和"),
+    sellerReport + billReport,
+    sellerReport + "允许增加字段。",
+    sellerReport + "总额可选。",
+  ])
+    assert.equal(outputRequirement(request, "report.json"), undefined, request);
+});
+
 test("examples, conflicting directions and unrelated documents grant no rule", () => {
   for (const [path, request] of [
     ["rows.csv", "不要交付 rows.csv，表头为 a,b,c。"],
@@ -592,4 +639,41 @@ test("ambiguous masking, copied examples and unrelated labels do not define a co
     maskedRequest.replace("回访单 calls.txt", "回访单 note.txt"),
   ])
     assert.equal(outputRequirement(request, "calls.txt"), undefined, request);
+});
+
+test("report keys do not relax row contracts or accept scalars in a second array", (t) => {
+  const check = inspect(t, "report.json", sellerReport);
+  check(
+    '{"sellers":[{"seller":"X","net":12,"fee":2,"payable":10}],"totalPayable":10}',
+    "json",
+  );
+  check(
+    '{"sellers":[{"seller":"X","net":12,"fee":2}],"totalPayable":10}',
+    "wrong-fields",
+  );
+  const basic = inspect(
+    t,
+    "report.json",
+    "提交 report.json，只有 rows（明细数组）、total（合计）。",
+  );
+  basic('{"rows":[],"total":0}', "json");
+  basic('{"rows":null,"total":0}', "wrong-array");
+  const lists = inspect(
+    t,
+    "jobs.json",
+    "提交 jobs.json，只有 kept（入选编号字符串数组）、lost（落选编号字符串数组）、count（入选数），各数组按字典序升序。",
+  );
+  lists('{"count":1,"kept":["x"],"lost":[]}', "json");
+  lists('{"count":1,"kept":["x"],"lost":false}', "wrong-array");
+});
+
+test("parenthetical row descriptions cannot create a second top-level field", (t) => {
+  const check = inspect(
+    t,
+    "bills.json",
+    "提交 bills.json，只有 bills 数组，每项只有 code、usage（合计用量）、charge（费用分），按 code 升序列出。",
+  );
+  check('{"bills":[]}', "json");
+  check('{"bills":[],"charge":1}', "wrong-array");
+  check('{"rows":[]}', "wrong-array");
 });

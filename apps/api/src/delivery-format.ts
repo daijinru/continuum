@@ -98,6 +98,22 @@ function inspectText(
   if (ext === ".json") {
     try {
       const value = JSON.parse(text);
+      if (rule?.kind === "report") {
+        if (!value || typeof value !== "object" || Array.isArray(value))
+          return "wrong-array";
+        const keys = Object.keys(value);
+        if (
+          keys.length > 16 ||
+          requirementDigest(keys.sort()) !== rule.digest ||
+          rule.arrays.some((i) => !Array.isArray(value[keys[i]]))
+        )
+          return "wrong-array";
+        if (
+          rule.items &&
+          !itemFieldsMatch(value[keys[rule.items.at]], rule.items.digest)
+        )
+          return "wrong-fields";
+      }
       if (
         rule?.kind === "array" &&
         (!value ||
@@ -109,16 +125,8 @@ function inspectText(
       )
         return "wrong-array";
       if (rule?.kind === "array" && rule.itemDigest) {
-        for (const row of value[rule.name]) {
-          if (!row || typeof row !== "object" || Array.isArray(row))
-            return "wrong-fields";
-          const keys = Object.keys(row);
-          if (
-            keys.length > 16 ||
-            requirementDigest(keys.sort()) !== rule.itemDigest
-          )
-            return "wrong-fields";
-        }
+        if (!itemFieldsMatch(value[rule.name], rule.itemDigest))
+          return "wrong-fields";
         if (rule.totals && !totalsMatch(value, value[rule.name], rule.totals))
           return "wrong-total";
         if (
@@ -225,4 +233,14 @@ export function readVersion(
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
+}
+
+function itemFieldsMatch(rows: unknown[], digest: string) {
+  for (const row of rows) {
+    if (!row || typeof row !== "object" || Array.isArray(row)) return false;
+    const keys = Object.keys(row);
+    if (keys.length > 16 || requirementDigest(keys.sort()) !== digest)
+      return false;
+  }
+  return true;
 }
