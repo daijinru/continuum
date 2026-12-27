@@ -1,17 +1,22 @@
 import { quotedBlocks, quotedPassages } from "./assignment-text.ts";
+import { requirementDigest } from "./delivery-requirements.ts";
 import { identifierCoverage } from "./project-coverage.ts";
 import { requestLines } from "./request-lines.ts";
 import { integerCell } from "./table-adjustments.ts";
 import type { tableCalculation } from "./table-subtotals.ts";
 
+type Positions = { boxes: number; units: number };
+export type PackRule = Positions & { digest: string };
+
 // Use the same protected snapshot and exact arithmetic as the balance
 // check. Never infer membership merely from the rows a writer submitted.
-export function replenishmentSelection(
+export function replenishmentCheck(
   request: string,
   calculation: NonNullable<ReturnType<typeof tableCalculation>>,
   field: string,
   array: string,
   key: number,
+  quantities?: Positions,
 ) {
   const { head, input, totals, rows } = calculation;
   const prose = request.replace(quotedBlocks, " ").replace(quotedPassages, " ");
@@ -35,30 +40,38 @@ export function replenishmentSelection(
     );
   const output = commands.filter((c) => c.includes(input.outputs[0]));
   if (output.length !== 1) return;
-  const selection =
+  const list =
     /(?:包含|包括)\s+(\w+)[（(](?:只列|仅列)需要采购的\s+(\w+)，(?:按\s+\w+\s*(?:字典序)?升序，)?每项只有\s+/u.exec(
       output[0],
     );
   if (
     !rule ||
-    !selection ||
-    selection[1] !== array ||
-    selection[2].toLowerCase() !== field.toLowerCase()
+    !list ||
+    list[1] !== array ||
+    list[2].toLowerCase() !== field.toLowerCase()
   )
     return;
   const threshold = head.indexOf(rule[1]),
-    pack = head.indexOf(rule[2]);
+    packSize = head.indexOf(rule[2]);
   if (
     threshold < 0 ||
-    pack < 0 ||
-    new Set([threshold, pack, key, ...calculation.positions]).size !==
+    packSize < 0 ||
+    new Set([threshold, packSize, key, ...calculation.positions]).size !==
       calculation.positions.length + 3
   )
     return;
   const required: string[] = [];
+  const packs: string[] = [];
+  // Minimum pack counts are not defined by this rule if another term
+  // can change the quantity, even when membership is still unambiguous.
+  const exact =
+    quantities &&
+    !/赠|促销|优惠|折扣|多买|加购|额外采购|额外购买|额外补|多购|增购|备货|额外一箱|再买|散买|拆箱|另购|替代|整倍数|若|如果|除非/u.test(
+      prose,
+    );
   for (const [i, row] of rows.entries()) {
     const minimum = integerCell(row[threshold]),
-      size = integerCell(row[pack]);
+      size = integerCell(row[packSize]);
     if (
       minimum === undefined ||
       minimum < 0n ||
@@ -66,7 +79,44 @@ export function replenishmentSelection(
       size <= 0n
     )
       return;
-    if (totals[i] < minimum) required.push(row[key]);
+    if (totals[i] >= minimum) continue;
+    required.push(row[key]);
+    if (exact) {
+      const boxes = (minimum - totals[i] + size - 1n) / size;
+      const units = boxes * size;
+      if (Number.isSafeInteger(Number(units)))
+        packs.push(requirementDigest([row[key], String(boxes), String(units)]));
+    }
   }
-  return identifierCoverage(field, required);
+  const selection = identifierCoverage(field, required);
+  if (!selection) return;
+  const pack =
+    exact && packs.length === required.length
+      ? { ...quantities, digest: requirementDigest(packs.sort()) }
+      : undefined;
+  return { selection, pack };
+}
+
+// Compare the complete set of per-item quantities without saving any raw
+// identifier, stock quantity or expected answer in the delivery receipt.
+export function packsMatch(
+  rows: Record<string, unknown>[],
+  key: number,
+  rule: PackRule,
+) {
+  const digests: string[] = [];
+  for (const row of rows) {
+    const fields = Object.keys(row).sort();
+    const id = row[fields[key]],
+      boxes = row[fields[rule.boxes]],
+      units = row[fields[rule.units]];
+    if (
+      typeof id !== "string" ||
+      !Number.isSafeInteger(boxes) ||
+      !Number.isSafeInteger(units)
+    )
+      return false;
+    digests.push(requirementDigest([id, String(boxes), String(units)]));
+  }
+  return requirementDigest(digests.sort()) === rule.digest;
 }

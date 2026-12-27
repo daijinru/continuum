@@ -6,7 +6,7 @@ import {
 import { jsonItemFields } from "./json-item-fields.ts";
 import { readSource, type Source } from "./protected-inputs.ts";
 import { requestLines } from "./request-lines.ts";
-import { replenishmentSelection } from "./replenishment.ts";
+import { replenishmentCheck, type PackRule } from "./replenishment.ts";
 import type { Coverage } from "./project-coverage.ts";
 import { tableCalculation } from "./table-subtotals.ts";
 
@@ -17,6 +17,7 @@ export type Adjustment = {
   value: number;
   pairs: [string, string][];
   selection?: Coverage;
+  pack?: PackRule;
 };
 
 function linkedFields(
@@ -78,7 +79,19 @@ function linkedFields(
       : [];
   });
   if (matching.length !== 1 || !items.keys.includes(matching[0])) return;
+  const position = (label: string) => {
+    const explicit = fields.filter((s) => s.endsWith(" 即" + label));
+    return explicit.length === 1
+      ? items.keys.indexOf(explicit[0].split(" ")[0])
+      : -1;
+  };
+  const boxes = position("采购箱数"),
+    units = position("采购件数");
   return {
+    quantities:
+      fields.length === 4 && boxes >= 0 && units >= 0
+        ? { boxes, units }
+        : undefined,
     identifier: identifiers[0],
     key: items.keys.indexOf(identifiers[0]),
     value: items.keys.indexOf(matching[0]),
@@ -116,18 +129,19 @@ export function addAdjustmentCheck(
     requirementDigest([r[pos], String(totals[i])]),
   ]);
   const { identifier, key, value } = fields;
-  const selection = replenishmentSelection(
+  const purchase = replenishmentCheck(
     request,
     calculation,
     identifier,
     requirement.name,
     pos,
+    fields.quantities,
   );
   requirement.adjustment = {
     key,
     value,
     pairs,
-    ...(selection && { selection }),
+    ...purchase,
   };
 }
 

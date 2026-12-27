@@ -1,3 +1,4 @@
+import { packsMatch } from "./replenishment.ts";
 import { coverageMatches } from "./project-coverage.ts";
 import { adjustedRowsMatch } from "./project-adjustments.ts";
 import { maskMatches } from "./masked-column.ts";
@@ -26,6 +27,7 @@ export type Defect = Extract<
   | "wrong-array"
   | "wrong-total"
   | "wrong-selection"
+  | "wrong-pack"
   | "wrong-coverage"
   | "wrong-adjustment"
   | "wrong-fields"
@@ -42,6 +44,7 @@ export function defective(format: Format): format is Defect {
     format === "wrong-array" ||
     format === "wrong-total" ||
     format === "wrong-selection" ||
+    format === "wrong-pack" ||
     format === "wrong-coverage" ||
     format === "wrong-adjustment" ||
     format === "wrong-fields" ||
@@ -160,6 +163,9 @@ function inspectText(
           !adjustedRowsMatch(value[rule.name], rule.adjustment)
         )
           return "wrong-adjustment";
+        if (rule.adjustment?.pack &&
+          !packsMatch(value[rule.name], rule.adjustment.key, rule.adjustment.pack))
+          return "wrong-pack";
       }
       if (
         rule?.kind === "array" &&

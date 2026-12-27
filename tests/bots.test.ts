@@ -10196,12 +10196,17 @@ test("a project subtotal requires current input access and an ordinary nonlinked
   }
 });
 
-test("a balanced purchase total cannot hide a missing SKU across review and repair", async (t) => {
+test("a balanced purchase total cannot hide a missing SKU or an extra box across review and repair", async (t) => {
   const first = { sku: "R921", balance: -2, boxes: 2, units: 8 };
   const second = { sku: "R932", balance: 3, boxes: 1, units: 3 };
   const batches =
     "sku,eta,qty,state\nR921,2027-06-08,2,confirmed\nR932,2027-06-07,2,confirmed\n";
-  for (const changed of [false, true]) {
+  for (const [defect, changed] of [
+    ["wrong-selection", false],
+    ["wrong-selection", true],
+    ["wrong-pack", false],
+    ["wrong-pack", true],
+  ] as const) {
     const { f, path, workspaceId, meter } = await projectReviewFixture(t);
     const inbound = join(path, "arrivals.csv");
     const audit = join(path, "purchase.json");
@@ -10218,7 +10223,10 @@ test("a balanced purchase total cannot hide a missing SKU across review and repa
         "提交 purchase.json，包含 lines（只列需要采购的 SKU，按 sku 字典序升序，每项只有 sku、balance 即补货前预计结余、boxes 即采购箱数、units 即采购件数）、totalUnits（合计采购件数）。数量均为整数。保留其他文件原样。",
     });
     await f.api.worker.tick();
-    writeFileSync(audit, JSON.stringify({ lines: [first], totalUnits: 8 }));
+    const report = defect === "wrong-selection"
+      ? { lines: [first], totalUnits: 8 }
+      : { lines: [first, { ...second, boxes: 2, units: 6 }], totalUnits: 14 };
+    writeFileSync(audit, JSON.stringify(report));
     meter(f.runs[0]);
     finish(f.runs[0]);
     await f.api.worker.tick();
@@ -10241,12 +10249,13 @@ test("a balanced purchase total cannot hide a missing SKU across review and repa
     const url = repairPath(receipt.id);
     if (changed) {
       assert.equal(check.protectedInputs.state, "changed");
-      assert.notEqual(check.format, "wrong-selection");
+      assert.notEqual(check.format, defect);
       assert.equal(receipt.fileRepair, undefined);
       await f.request(url, {}, undefined, 409);
       continue;
     }
-    assert.equal(check.format, "wrong-selection");
+    assert.equal(check.format, defect);
+    if (defect === "wrong-pack") assert.match(hint, /采购箱数或件数/);
     assert.equal(check.downloadable, undefined);
     assert.match(hint, /采购/);
     assert.ok(f.runs[1].instruction.includes(hint));

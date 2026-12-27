@@ -78,6 +78,43 @@ test("replenishment requires exactly the SKUs below safety after eligible receip
   check([a, { ...b, balance: 4 }], "wrong-adjustment");
 });
 
+test("a matching total cannot hide wrong box counts, units or an extra full pack", (t) => {
+  const check = setup(t).checkFor(2);
+  check([{ ...a, boxes: 2 }, b], "wrong-pack");
+  check([a, { ...b, units: 1 }], "wrong-pack");
+  check([{ ...a, boxes: 4, units: 16 }, b], "wrong-pack");
+});
+
+test("exact pack multiples are checked per SKU even when swapped quantities cancel out", (t) => {
+  const check = setup(
+    t,
+    stock.replace("BOXA,2,3,4,6,4", "BOXA,2,3,4,6,5"),
+  ).checkFor(2);
+  check([{ ...a, boxes: 2, units: 10 }, b], "json");
+  check(
+    [
+      { ...a, boxes: 1, units: 5 },
+      { ...b, boxes: 2, units: 10 },
+    ],
+    "wrong-pack",
+  );
+});
+
+test("unclear pack fields and additional purchase rules do not pin quantities", (t) => {
+  const { ruleFor } = setup(t);
+  for (const text of [
+    request.replace(" 即采购箱数", ""),
+    request.replace(" 即采购件数", ""),
+    request + "每买两箱赠送一箱。",
+    request + "促销期间第二箱免费。",
+    request + "每种商品额外采购一箱。",
+  ]) {
+    const rule = ruleFor(text);
+    if (rule?.kind === "array")
+      assert.equal(rule.adjustment?.pack, undefined, text);
+  }
+});
+
 test("a fully stocked table requires an empty purchase list", (t) => {
   const full = stock
     .replace("BOXA,2,", "BOXA,12,")
