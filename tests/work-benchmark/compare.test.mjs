@@ -226,3 +226,109 @@ test("each task has its own stable fingerprint and all lanes belong to the same 
     null,
   );
 });
+
+test("matched cost denominators include failures and split solo dispatch from retained review", () => {
+  const code = {
+    ...d,
+    trial: 2,
+    ms: 61,
+    requiresCheck: true,
+    check: "passed",
+    review: "passed",
+  };
+  const failed = {
+    ...code,
+    lane: "auto",
+    ms: 79,
+    pass: false,
+    review: "missing",
+    status: "error",
+  };
+  const unequal = { ...e, trial: 3, usage: [{ ...writer, actor: "main" }] };
+  const { matched, teamVsAuto } = compare([
+    d,
+    e,
+    code,
+    failed,
+    { ...d, trial: 3 },
+    unequal,
+  ]);
+  assert.equal(matched.all.pairs, teamVsAuto.comparable);
+  assert.equal(matched.all.pairs, 2);
+  assert.equal(matched.single.pairs, 1);
+  assert.equal(matched.team.pairs, 1);
+  assert.equal(matched.team.auto.pass, 0);
+  assert.equal(matched.all.team.pass, 2);
+  assert.equal(matched.all.auto.artifactPass, 2);
+  assert.equal(matched.all.auto.pass, 1);
+  assert.equal(matched.all.team.meanMs, 50);
+  assert.equal(matched.all.auto.meanMs, 50);
+  assert.equal(matched.all.timeReductionPct, 0);
+  assert.equal(matched.all.team.tokens, 40);
+  assert.equal(matched.all.auto.tokens, 30);
+  assert.equal(matched.all.tokenReductionPct, 25);
+  assert.equal(matched.single.tokenReductionPct, 50);
+  assert.equal(matched.team.timeReductionPct < 0, true);
+  assert.equal(matched.slots[1].auto.check, "passed");
+  assert.equal(matched.slots[1].auto.review, "missing");
+  assert.equal(matched.slots[1].requiresCheck, true);
+  assert.equal(matched.slots[2].excluded, "writer-actor");
+  assert.equal(matched.slots[0].requiresCheck, null);
+});
+
+test("timeouts cannot contribute phantom savings from incomplete usage", () => {
+  const timeout = {
+    ...d,
+    trial: 2,
+    pass: false,
+    ms: 240000,
+    status: "timeout",
+    tokens: null,
+    usage: [{ ...writer, total: null }],
+  };
+  const { matched } = compare([d, e, timeout, { ...e, trial: 2 }]);
+  assert.equal(matched.single.pairs, 2);
+  assert.equal(matched.all.team.pass, 1);
+  assert.equal(matched.all.team.meanMs, (240000 + 39) / 2);
+  assert.equal(matched.all.team.missingTokens, 1);
+  assert.equal(matched.all.team.tokens, null);
+  assert.equal(matched.all.tokenReductionPct, null);
+  assert.equal(matched.team.tokenReductionPct, null);
+  assert.equal(matched.team.auto.meanMs, null);
+  assert.ok(matched.slots[1].team.unobserved.includes("reviewer"));
+  assert.equal(matched.slots[1].team.status, "timeout");
+  const incomplete = compare([{ ...d, ms: null }, e]).matched;
+  assert.equal(incomplete.all.timeReductionPct, null);
+  assert.equal(incomplete.all.tokenReductionPct, 50);
+  const zero = compare([
+    { ...d, ms: 0, tokens: 0, usage: [{ ...writer, total: 0 }] },
+    e,
+  ]).matched;
+  assert.equal(zero.all.tokenReductionPct, null);
+  assert.equal(zero.all.timeReductionPct, null);
+  assert.equal(compare([d, { ...e, revision: "other" }]).matched, null);
+  assert.equal(compare([e]).matched.all.pairs, 0);
+  assert.equal(
+    compare([d, { ...e, tokens: 1 }]).matched.all.tokenReductionPct,
+    null,
+  );
+});
+
+test("invalid dispatch routes and inconsistent verification requirements remain inspectable", () => {
+  for (const [a, b, reason] of [
+    [{ ...d, route: "single" }, e, "invalid-route"],
+    [d, { ...e, route: "none" }, "invalid-route"],
+    [
+      { ...d, requiresCheck: true },
+      { ...e, requiresCheck: false },
+      "check-requirement",
+    ],
+  ]) {
+    const report = compare([a, b]);
+    assert.equal(report.matched.all.pairs, 0);
+    assert.equal(report.matched.slots[0].excluded, reason);
+    assert.equal(report.teamVsAuto.comparable, 0);
+    assert.equal(report.lanes.team.runs, 1);
+    assert.equal(report.lanes.auto.runs, 1);
+  }
+});

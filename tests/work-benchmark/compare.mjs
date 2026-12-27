@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { z } from "zod";
+import { matchedWork } from "./matched.mjs";
 
 const providers = ["codex", "claude"];
 const lanes = [...providers, "bot", "team", "auto"];
@@ -30,6 +31,9 @@ const run = z.object({
   route: z.enum(["single", "team", "direct", "none"]),
   status: label,
   reason: label,
+  check: label,
+  review: label,
+  requiresCheck: z.boolean().nullish(),
   pass: z.boolean(),
   artifactPass: z.boolean(),
   ms: count.nullish(),
@@ -85,6 +89,10 @@ function mismatch(a, b) {
   if (!a || !b) return "missing-run";
   for (const key of ["revision", "fingerprint"]) if (!a[key] || a[key] !== b[key]) return key;
   if (a.revision.endsWith("-dirty")) return "dirty-revision";
+  if (a.lane === "team" && b.lane === "auto") {
+    if (a.route !== "team" || !["team", "single"].includes(b.route)) return "invalid-route";
+    if (a.requiresCheck != null && b.requiresCheck != null && a.requiresCheck !== b.requiresCheck) return "check-requirement";
+  }
   for (const role of ["writer", "reviewer", "planner"]) {
     const left = a.usage.filter((c) => c.role === role);
     const right = b.usage.filter((c) => c.role === role);
@@ -170,6 +178,7 @@ export function compare(rows) {
     return {
       conflicts,
       lanes: null,
+      matched: null,
       pairs: pairs.map(p => p.reason ? p : {
         id: p.id, trial: p.trial, left: p.left, right: p.right,
         revision: p.revision, fingerprint: p.fingerprint, reason: "mixed-scope",
@@ -183,6 +192,7 @@ export function compare(rows) {
   const de = pairs.filter((p) => p.left === "team" && p.right === "auto" && !p.reason);
   return {
     conflicts,
+    matched: matchedWork(slots, pairs),
     lanes: Object.fromEntries(
       lanes.map((l) => [
         l,
