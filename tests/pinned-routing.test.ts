@@ -179,3 +179,45 @@ test("a pinned edit does not reuse a consumed grant", async (t) => {
   await send();
   assert.equal(db.all("SELECT * FROM team_checks").length, 1);
 });
+
+for (const sourceEdit of [false, true]) {
+  test(
+    "ordinary work rules go directly to planning with project checks intact " +
+      sourceEdit,
+    async (t) => {
+      const { db, conversation, send, team, id } = await fixture(t);
+      const instruction = sourceEdit
+        ? "每次会话先减去免费秒数，再按分钟计费。" +
+          request.replace("只修改", "只替换")
+        : "根据 jobs.csv 分派工单。只能依次往后排，不回填空档。提交 roster.json。";
+      let memoryCalls = 0,
+        plans = 0;
+      conversation.parseMemory = async () => {
+        memoryCalls++;
+        return {
+          op: "ordinary",
+          kind: "project",
+          subject: "",
+          cue: "",
+          value: "",
+        };
+      };
+      conversation.route = async (input) => {
+        plans++;
+        assert.equal(input.text, instruction);
+        assert.equal(!!input.requireProjectReview, sourceEdit);
+        return sourceEdit
+          ? [{ ...work, team }]
+          : [{ ...work, text: instruction, botId: team[0].botId }];
+      };
+      await send(instruction);
+      assert.equal(memoryCalls, 0);
+      assert.equal(plans, 1);
+      assert.equal(
+        db.one("SELECT check_id FROM team_checks")?.check_id,
+        sourceEdit ? id : undefined,
+      );
+      assert.equal(db.all("SELECT * FROM chat_memory_requests").length, 0);
+    },
+  );
+}
