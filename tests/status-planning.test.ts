@@ -47,7 +47,13 @@ console.log(JSON.stringify({type:"turn.completed",usage:{input_tokens:status?1:2
   );
   const filter =
     "核对 bills.csv 和 history.csv，金额按分计算。只计算状态为成功的流水，按编号去重。提交 report.json。";
+  const dispatch =
+    "请把 jobs.csv 的维修工单分配给 staff.csv 的技师。选能完整做完且开工最早的技师，同一时刻优先编号小的。提交 work.json。保留其他文件原样。";
   for (const request of [
+    dispatch,
+    "请安排团队先后协作。先由执行员按要求实际写文件。随后由复核员独立验收。\n" +
+      dispatch,
+    "根据 slots.csv 和 roster.csv 排班，只选能按时做完的员工。交付 schedule.csv。保留原件原样。",
     filter,
     "请安排团队先后协作。撰写员填写，复核员核实。\n" + filter,
     "读取 cases.tsv。只保留状态为 closed 的工单。交付 cases.json。",
@@ -59,6 +65,29 @@ console.log(JSON.stringify({type:"turn.completed",usage:{input_tokens:status?1:2
       request,
     );
   for (const input of [
+    { ...fresh, text: dispatch, replyText: "previous" },
+    { ...fresh, text: dispatch, recentFocus: "earlier" },
+    { ...fresh, text: dispatch, limitedGoalCatalog: true },
+    {
+      ...fresh,
+      text: dispatch,
+      goals: [{ id: "a", title: "old", state: "active" }],
+    },
+    { ...fresh, text: "上次的做完了吗？" + dispatch },
+    { ...fresh, text: dispatch + "汇报上周进度。" },
+    { ...fresh, text: dispatch + "确认后再开始。" },
+    { ...fresh, text: "先别执行。" + dispatch },
+    { ...fresh, text: "等我确认。" + dispatch },
+    { ...fresh, text: "示例：" + dispatch },
+    { ...fresh, text: "选能按时做完的员工。交付 schedule.csv。" },
+    { ...fresh, text: dispatch.split("提交")[0] },
+    {
+      ...fresh,
+      text: dispatch.replace(
+        "选能完整做完且开工最早的技师",
+        "问下技师何时做完",
+      ),
+    },
     { ...fresh, text: filter, replyText: "previous" },
     {
       ...fresh,
