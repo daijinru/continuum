@@ -1,5 +1,7 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "Keep this name for revisions and new answers": "改稿和重新回答时保留名称",
+  "The new draft will keep the name {0}.": "新草稿会保留名称「{0}」。",
   "Examples by type of work": "按工作类型选示例",
   "Undo example": "撤回示例",
   "Choose another example to switch, or edit the text to keep it.": "可以直接换一条示例，改写后会保留你编辑的内容。",

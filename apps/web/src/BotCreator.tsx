@@ -87,6 +87,10 @@ export function BotCreator({ active }: { active: boolean }) {
         context,
         provider: using,
       });
+      // Apply this after generation. A replacement answer never needs to
+      // include the old draft or its name in the model request.
+      if (options.keepName && snapshot && answer.draft)
+        answer.draft.name = snapshot.draft.name;
       const clarification =
         shown?.answer.draft === null
           ? { request: shown.message, question: shown.answer, answer: message }
@@ -175,6 +179,14 @@ export function BotCreator({ active }: { active: boolean }) {
                     "Only the original request, question and new answer go to the model. You can restore this draft and keep your unsent changes.",
                   )}
                 </p>
+                {options.keepName && snapshot?.draft.name && (
+                  <p>
+                    {msg(
+                      "The new draft will keep the name {0}.",
+                      snapshot.draft.name,
+                    )}
+                  </p>
+                )}
                 <button
                   type="button"
                   disabled={!!busy}
@@ -542,6 +554,16 @@ function Proposal({
           </select>
         </label>
       </div>
+      <label className="creator-keep-name">
+        <input
+          type="checkbox"
+          checked={!!options.keepName}
+          onChange={(e) =>
+            setOptions({ ...options, keepName: e.target.checked })
+          }
+        />
+        {msg("Keep this name for revisions and new answers")}
+      </label>
       <label>
         {msg("Responsibilities")}
         <textarea

@@ -230,6 +230,7 @@ main.creator {
   overflow-wrap: anywhere;
 }
 .creator-brief p {
+  overflow-wrap: anywhere;
   margin: 0 0 10px;
   line-height: 1.55;
 }
@@ -310,6 +311,7 @@ main.creator {
   padding-top: 7px;
   border-top: 1px solid var(--rule);
 }
+.creator-keep-name,
 .creator-access label,
 .creator-confirm label {
   display: flex;
@@ -324,6 +326,13 @@ main.creator {
 .creator-confirm > div {
   flex: 1 1 280px;
 }
+.creator-proposal .creator-keep-name {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 400;
+}
+.creator-keep-name input,
 .creator-access input,
 .creator-confirm input {
   flex: none;
