@@ -1,0 +1,56 @@
+import type { Requirement } from "./delivery-requirements.ts";
+import { defective, deliveryFormat, type Defect } from "./delivery-format.ts";
+import { inspectProduct } from "./work-products.ts";
+
+const issue: Record<Defect, string> = {
+  "bad-json": "JSON 语法错误",
+  "bad-table": "表格结构不一致",
+  "bad-text": "文本编码异常",
+  blank: "空白文本",
+  "extra-blank": "多余空行",
+  "wrong-heading": "首行不符",
+  "wrong-header": "列名或列顺序不符",
+  "wrong-array": "数组名、类型或顶层字段不符",
+  "wrong-order": "明细顺序不符",
+};
+
+export function checklistRule(rule: Requirement) {
+  if (rule.kind === "header") return "逐列核对用户指定的列名和顺序";
+  if (rule.kind === "text")
+    return [rule.digest && "首行逐字一致", rule.compact && "行间不留空行"]
+      .filter(Boolean)
+      .join("，");
+  return (
+    (rule.exclusive ? "顶层仅含数组 " : "顶层包含数组 ") +
+    rule.name +
+    (rule.ascending ? "，按 " + rule.ascending + " 字典序升序" : "")
+  );
+}
+
+// Never interpret a missing observation as a match. A reviewer needs to
+// examine the actual file independently even when no discrepancy is found.
+export function pinnedFinding(
+  root: string,
+  target: {
+    path: string;
+    invalid?: boolean;
+    stamp?: string;
+    requirement?: Requirement;
+  },
+  version: string | null,
+) {
+  const unknown = "无法核实交接版本，请检查文件";
+  if (!version || target.invalid || !target.stamp) return unknown;
+  const file = inspectProduct(root, target.path, true);
+  if (file.state !== "available" || file.version !== version) return unknown;
+  if (file.stamp === target.stamp) return "发现文件未更新";
+  const format = deliveryFormat(
+    root,
+    target.path,
+    file.bytes,
+    version,
+    target.requirement,
+  );
+  if (!format) return unknown;
+  if (format !== "schedule" && defective(format)) return "发现" + issue[format];
+}
