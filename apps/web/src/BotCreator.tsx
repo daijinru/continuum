@@ -16,7 +16,13 @@ import {
 } from "../../../packages/contracts/src/bot-creator.ts";
 import { api, useApp, useData } from "./lib.tsx";
 import { draftKey, saveDraft } from "./ChatDrafts.tsx";
-import { emptyDesign, useCreatorDraft, type Options } from "./creator-draft.ts";
+import { CreatorRevisions } from "./CreatorRevisions.tsx";
+import {
+  emptyDesign,
+  remember,
+  useCreatorDraft,
+  type Options,
+} from "./creator-draft.ts";
 import { TemplatePicker } from "./CreatorTemplate.tsx";
 import { NewBot } from "./Bots.tsx";
 import { useSendShortcut } from "./SendShortcut.tsx";
@@ -46,7 +52,7 @@ const examples = [
 
 export function BotCreator({ active }: { active: boolean }) {
   const { value, set, unsaved } = useCreatorDraft();
-  const { turn, text, options } = value;
+  const { turn, text, options, history = [] } = value;
   const write = (text: string) => set({ ...value, text });
   const setOptions = (options: Options) => set({ ...value, options });
   const [busy, setBusy] = useState<"design" | "save">();
@@ -54,6 +60,18 @@ export function BotCreator({ active }: { active: boolean }) {
   const { update, notice } = useApp();
   const draft = turn?.answer.draft;
   const valid = !draft || botProposal.safeParse(draft).success;
+
+  function change(patch: Partial<BotProposal>) {
+    if (!turn || !draft || busy) return;
+    fail("");
+    set({
+      ...value,
+      turn: {
+        ...turn,
+        answer: { ...turn.answer, draft: { ...draft, ...patch }, choices: [] },
+      },
+    });
+  }
 
   function reset() {
     set(emptyDesign);
@@ -79,6 +97,10 @@ export function BotCreator({ active }: { active: boolean }) {
       set({
         text: "",
         turn: { message, answer },
+        history:
+          draft && turn
+            ? remember({ message: turn.message, draft }, history)
+            : undefined,
         options: draft ? options : { ...emptyDesign.options, provider: using },
       });
       if (location.hash === "#bot-creator") window.scrollTo(0, 0);
@@ -153,26 +175,41 @@ export function BotCreator({ active }: { active: boolean }) {
             <WandSparkles size={18} />
             {turn.answer.reply}
           </div>
+          {draft && history.length > 0 && (
+            <CreatorRevisions
+              current={draft}
+              versions={history}
+              disabled={!!busy}
+              change={change}
+              restore={(version) => {
+                fail("");
+                set({
+                  ...value,
+                  turn: {
+                    message: version.message,
+                    answer: {
+                      choices: [],
+                      draft: version.draft,
+                      reply: msg(
+                        "Earlier draft restored. The version you replaced is in the history.",
+                      ),
+                    },
+                  },
+                  history: remember(
+                    { message: turn.message, draft },
+                    history.filter((v) => v !== version),
+                  ),
+                });
+              }}
+            />
+          )}
           {draft ? (
             <Proposal
               draft={draft}
               disabled={!!busy}
               options={options}
               setOptions={setOptions}
-              change={(patch) => {
-                fail("");
-                set({
-                  ...value,
-                  turn: {
-                    ...turn,
-                    answer: {
-                      ...turn.answer,
-                      draft: { ...draft, ...patch },
-                      choices: [],
-                    },
-                  },
-                });
-              }}
+              change={change}
             />
           ) : (
             <div className="creator-choices">

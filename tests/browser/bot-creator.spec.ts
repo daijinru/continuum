@@ -111,7 +111,9 @@ test("clarify, revise and confirm an editable Bot before sending its first priva
     await page.getByLabel("补充修改要求").fill("还要核对金额");
     await expect(create).toBeDisabled();
     await button("更新草稿").click();
-    await expect(page.getByLabel("技能步骤与验收标准")).toHaveValue(/核对金额/);
+    await expect(
+      page.getByRole("textbox", { name: "技能步骤与验收标准", exact: true }),
+    ).toHaveValue(/核对金额/);
     expect(prompts[2]).toContain("差旅员");
     await expect(executor).toHaveValue("claude");
     await expect(auto).toBeChecked();
@@ -180,15 +182,21 @@ test("manual creation remains available and a failed draft can be retried at pho
     await page.getByRole("link", { name: "用一句话让创建助手起草" }).click();
     await page.setViewportSize({ width: 375, height: 812 });
     await page.getByRole("button", { name: "手动创建" }).click();
-    await expect(page.getByRole("dialog", { name: "新建 Bot" })).toBeVisible();
+    // Wait for the editor to replace its loading dialog before dismissing it.
+    const editor = page.getByRole("dialog", { name: "新建 Bot" });
+    await expect(editor.getByLabel("Bot 名称")).toBeVisible();
     await page.keyboard.press("Escape");
+    await expect(editor).toHaveCount(0);
     expect(calls).toBe(0);
     const input = page.getByRole("textbox", { name: "告诉创建助手你的需求" });
+    const generate = page.getByRole("button", { name: "生成草稿" });
     await input.fill("帮我核对票据");
+    await expect(generate).toBeEnabled();
     await input.press("Enter");
     await expect(page.getByRole("alert")).toContainText("没能生成完整配置");
     await page.reload();
     await expect(input).toHaveValue("帮我核对票据");
+    await expect(generate).toBeEnabled();
     await input.press("Enter");
     await expect(page.getByLabel("Bot 名称")).toHaveValue(draft.name);
     const consent = page.getByRole("checkbox", {
@@ -237,7 +245,9 @@ test("refresh keeps unfinished edits and permissions without replaying a request
     await page.getByRole("button", { name: "生成草稿" }).click();
     const name = page.getByLabel("Bot 名称");
     await name.fill("");
-    await page.getByLabel("技能步骤与验收标准").fill("核对票号\n");
+    await page
+      .getByRole("textbox", { name: "技能步骤与验收标准", exact: true })
+      .fill("核对票号\n");
     await page.getByLabel("试用任务").fill("试试 A2");
     const provider = page.getByRole("combobox", { name: "执行方式" });
     const auto = page.getByRole("checkbox", { name: /按职责自动分派/ });
@@ -248,9 +258,9 @@ test("refresh keeps unfinished edits and permissions without replaying a request
     await page.getByLabel("补充修改要求").fill("按时间排序");
     await page.reload();
     await expect(name).toHaveValue("");
-    await expect(page.getByLabel("技能步骤与验收标准")).toHaveValue(
-      "核对票号\n",
-    );
+    await expect(
+      page.getByRole("textbox", { name: "技能步骤与验收标准", exact: true }),
+    ).toHaveValue("核对票号\n");
     await expect(page.getByLabel("试用任务")).toHaveValue("试试 A2");
     await expect(page.getByLabel("补充修改要求")).toHaveValue("按时间排序");
     await expect(provider).toHaveValue("claude");
@@ -352,9 +362,9 @@ test("reuse only the selected skill as a local draft and keep the source separat
       page.getByRole("textbox", { name: "职责", exact: true }),
     ).toHaveValue(draft.role);
     await expect(page.getByLabel("技能名称")).toHaveValue(selected.name);
-    await expect(page.getByLabel("技能步骤与验收标准")).toHaveValue(
-      selected.instructions,
-    );
+    await expect(
+      page.getByRole("textbox", { name: "技能步骤与验收标准", exact: true }),
+    ).toHaveValue(selected.instructions);
     expect(db.all("SELECT * FROM bots")).toHaveLength(3);
     await page.getByLabel("补充修改要求").fill("");
     await button("创建并打开私聊").click();
@@ -383,6 +393,122 @@ test("reuse only the selected skill as a local draft and keep the source separat
     });
     expect(calls).toBe(0);
     expect(db.all("SELECT * FROM agent_runs")).toHaveLength(0);
+  } finally {
+    await close();
+  }
+});
+
+test("compare revisions after reload, restore a single skill field or swap complete versions locally", async ({
+  page,
+}) => {
+  const { creator, url, db, close } = await start();
+  try {
+    let calls = 0;
+    creator.generate = async (_prompt, _meter, validate) => {
+      calls++;
+      const next =
+        calls === 1
+          ? draft
+          : {
+              ...draft,
+              role: "更新后职责",
+              firstTask: "更新后试用任务",
+              skill: { name: "更新后技能", instructions: "按日期排序。" },
+            };
+      return validate({ reply: "draft", choices: [], draft: next });
+    };
+    await page.goto(url + "/#bot-creator");
+    const box = (name: string) =>
+      page.getByRole("textbox", { name, exact: true });
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    await box("告诉创建助手你的需求").fill("核对发票");
+    await button("生成草稿").click();
+    await box("职责").fill("手动拟的职责");
+    await box("技能步骤与验收标准").fill("按金额排序。");
+    await box("补充修改要求").fill("按日期排序");
+    await button("更新草稿").click();
+    await expect(box("职责")).toHaveValue("更新后职责");
+    await page.reload();
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.getByText("对比版本 · 4 项不同").click();
+    const compare = page.locator(".creator-versions");
+    await expect(compare).toContainText("手动拟的职责");
+    await expect(compare).toContainText("更新后职责");
+    await button("恢复技能步骤与验收标准").click();
+    await expect(box("技能名称")).toHaveValue("更新后技能");
+    await expect(box("技能步骤与验收标准")).toHaveValue("按金额排序。");
+    await expect(compare).toContainText("3 项不同");
+    expect(await page.evaluate(() => document.body.scrollWidth)).toBe(375);
+    const provider = page.getByRole("combobox", { name: "执行方式" });
+    await provider.selectOption("claude");
+    const auto = page.getByRole("checkbox", { name: /自动分派/ });
+    await auto.check();
+    await box("试用任务").fill("手动改的试用题");
+    await box("补充修改要求").fill("这段要求还没发");
+    await button("恢复整版").click();
+    await expect(box("职责")).toHaveValue("手动拟的职责");
+    await expect(box("试用任务")).toHaveValue(draft.firstTask);
+    await expect(box("补充修改要求")).toHaveValue("这段要求还没发");
+    await expect(provider).toHaveValue("claude");
+    await expect(auto).toBeChecked();
+    await button("恢复整版").click();
+    await expect(box("试用任务")).toHaveValue("手动改的试用题");
+    expect(calls).toBe(2);
+    expect(db.all("SELECT * FROM bots")).toHaveLength(1);
+    await button("重新开始").click();
+    await page.reload();
+    await expect(compare).toHaveCount(0);
+    await expect(box("告诉创建助手你的需求")).toHaveValue("");
+  } finally {
+    await close();
+  }
+});
+
+test("only the last five pre-revision drafts survive, and a failed request leaves them in place", async ({
+  page,
+}) => {
+  const { creator, url, close } = await start();
+  try {
+    const prompts: string[] = [];
+    creator.generate = async (prompt, _meter, validate) => {
+      prompts.push(prompt);
+      return validate(
+        prompts.length === 8
+          ? {}
+          : {
+              reply: "draft",
+              choices: [],
+              draft: { ...draft, role: "职责第" + prompts.length + "稿" },
+            },
+      );
+    };
+    await page.goto(url + "/#bot-creator");
+    const role = page.getByRole("textbox", { name: "职责", exact: true });
+    for (let i = 1; i <= 8; i++) {
+      const input = page.getByLabel(
+        i === 1 ? "告诉创建助手你的需求" : "补充修改要求",
+      );
+      await input.fill("版本" + i);
+      await page
+        .getByRole("button", { name: i === 1 ? "生成草稿" : "更新草稿" })
+        .click();
+      if (i < 8) await expect(role).toHaveValue("职责第" + i + "稿");
+    }
+    await expect(page.getByRole("alert")).toContainText("没能生成完整配置");
+    await page.reload();
+    await page.getByText(/对比版本/).click();
+    const versions = page.getByLabel("历史草稿");
+    await expect(versions.locator("option")).toHaveCount(5);
+    await versions.selectOption("4");
+    await expect(page.locator(".creator-diff")).toContainText("职责第2稿");
+    await expect(role).toHaveValue("职责第7稿");
+    expect(prompts[7]).toContain("职责第7稿");
+    expect(prompts[7]).not.toContain("职责第2稿");
+    await page.getByRole("button", { name: "恢复整版" }).click();
+    await expect(role).toHaveValue("职责第2稿");
+    await expect(page.getByLabel("补充修改要求")).toHaveValue("版本8");
+    expect(prompts).toHaveLength(8);
   } finally {
     await close();
   }
