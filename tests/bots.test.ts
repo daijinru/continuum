@@ -400,6 +400,32 @@ test("Chinese delivery clauses name documents without claiming sources or exampl
   ].join("\n")), []);
 });
 
+test("generated reports and fully specified file sets exclude source names", () => {
+  assert.deepEqual(requestedOutputs(
+    "根据 tickets.txt 和 routing.txt 生成夜班交接单 handoff.txt。只列待处理工单。"
+  ), ["handoff.txt"]);
+  assert.deepEqual(requestedOutputs(
+    "请生成月度报告 reports/六月.md。\n交付两份文件。notes.md 首行为标题。按日期排序。audit.json 只有 ids 数组。"
+  ), ["reports/六月.md", "notes.md", "audit.json"]);
+  assert.deepEqual(requestedOutputs(
+    "交付 2 份文件。北区.csv 包含在库数。南区.csv 包含价格。"
+  ), ["北区.csv", "南区.csv"]);
+  for (const text of [
+    "根据 info.txt 生成报告 out.md 吗？",
+    "根据 info.txt 不要生成报告 out.md。",
+    "读取生成报告时使用的参考文件 old.md。",
+    "根据 source.csv 生成报告 source.csv。",
+    "生成报告 ../file.md。", "生成报告 .hidden.md。", "请生成测试程序 test.js。",
+    "读取 input.csv。\n交付两份文件。input.csv 包含金额。notes.md 首行为标题。",
+    "交付两份文件。查看 input.csv 的第一行。notes.md 首行为日期。",
+    "交付两份文件。one.csv 包含客户。one.csv 包含金额。",
+    "交付两份文件。one.csv 包含客户。two.csv 包含金额。extra.md 首行为标题。",
+    "交付两份文件。one.csv 包含客户。two.csv 包含金额吗？",
+    "交付两份文件。one.csv 包含客户。../two.csv 包含金额。",
+    "请核对以下模板。demo.md 首行为日期。demo.json 只有 ids 数组。",
+  ]) assert.deepEqual(requestedOutputs(text),[],text);
+});
+
 test("ordinary delivery requests detect missing, stale and malformed files in an existing project", async (t) => {
   const f = await fixture(t);
   const root = realpathSync(mkdtempSync(join(f.api.db.home, "document-")));
