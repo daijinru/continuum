@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { Store } from "../apps/api/src/db.ts";
 import { structured } from "../apps/api/src/main-model.ts";
-import { execMeter, workspaceUsage } from "../apps/api/src/usage.ts";
+import { execMeter, execTrace, workspaceUsage } from "../apps/api/src/usage.ts";
 
 function fixture(t: TestContext) {
   const home = mkdtempSync(join(tmpdir(), "ct-plan-usage-"));
@@ -40,7 +40,19 @@ echo '{"type":"turn.completed","usage":{"input_tokens":23,"cached_input_tokens":
   const env = process.env;
   process.env = { ...env, PATH: db.home };
   try {
-    await structured("plan", {}, meter, (raw) => raw);
+    const details = new Map();
+    await execTrace.run(details, () =>
+      structured(
+        "private assignment",
+        {},
+        meter,
+        (raw) => raw,
+        "light",
+        "plan",
+      ),
+    );
+    assert.deepEqual([...details.values()], [{ purpose: "plan", attempt: 1 }]);
+    assert.equal(execTrace.getStore(), undefined);
   } finally {
     process.env = env;
   }

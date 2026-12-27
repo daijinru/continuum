@@ -80,6 +80,8 @@ export async function solo({
   started = performance.now();
   call = {
     role: "writer",
+    purpose: "write",
+    attempt: 1,
     retry: false,
     provider,
     model: null,

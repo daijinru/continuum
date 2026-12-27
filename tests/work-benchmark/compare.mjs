@@ -13,6 +13,8 @@ const call = z.object({
   effort: label,
   fallback: z.boolean().nullish(),
   retry: z.boolean().nullish(),
+  purpose:label,
+  attempt:count.positive().nullish(),
   input: count.nullish(),
   output: count.nullish(),
   cachedInput: count.nullish(),
@@ -56,6 +58,9 @@ function summarize(rows, slots) {
     tokens: sum(rows, "tokens"),
     missingTokens: rows.filter((r) => r.tokens == null).length,
     routes: Object.fromEntries([...Map.groupBy(rows, (r) => r.route)].map(([k, v]) => [k, v.length])),
+    byPurpose: [...Map.groupBy(calls,c=>c.purpose??"unknown")].map(([purpose,g])=>({
+      purpose,calls:g.length,retries:sum(g,"retry"),tokens:sum(g,"total"),ms:sum(g,"ms"),
+    })),
     byModel: [...groups.values()].map((g) => {
       const { provider, model, effort, role } = g[0];
       return {
