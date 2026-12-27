@@ -116,6 +116,14 @@ function inspectText(
         )
           return "wrong-array";
         if (
+          rule.pairedIntegerAt != null &&
+          (!Number.isSafeInteger(value[keys[rule.pairedIntegerAt]]) ||
+            rule.arrays.some((i) =>
+              value[keys[i]].some((v: unknown) => typeof v !== "string"),
+            ))
+        )
+          return "wrong-array";
+        if (
           rule.items &&
           !itemFieldsMatch(value[keys[rule.items.at]], rule.items.digest)
         )

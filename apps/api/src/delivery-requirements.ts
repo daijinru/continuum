@@ -12,6 +12,7 @@ import {
   conflictingItemFields,
   jsonItemFields,
   jsonReportFields,
+  pairedReportFields,
 } from "./json-item-fields.ts";
 import type { InsertionPair } from "./ordered-insertions.ts";
 import { createHash } from "node:crypto";
@@ -25,6 +26,7 @@ export type Requirement =
       kind: "report";
       digest: string;
       arrays: number[];
+      pairedIntegerAt?: number;
       items?: { at: number; digest: string };
     }
   | {
@@ -150,6 +152,14 @@ function parse(
     const ordered =
       !/降序|逆序|倒序|改为|再按|同值|相同时|无需排序/u.test(next) &&
       dictionaryOrder(clause);
+    const paired = pairedReportFields(clause);
+    if (paired)
+      return {
+        kind: "report",
+        digest: requirementDigest(paired.keys),
+        arrays: paired.arrays,
+        pairedIntegerAt: paired.integerAt,
+      };
     const items = jsonItemFields(clause);
     // A second explicitly declared key makes the first array nonexclusive.
     // Do not fall back to a single-array rule on a malformed sibling list.
@@ -220,6 +230,8 @@ export function outputRequirement(text: string, path: string) {
             command,
           )
         )
+          return;
+        if (result.pairedIntegerAt != null && conflictingItemFields(command))
           return;
         if (conflictingItemFields(command)) delete result.items;
       }

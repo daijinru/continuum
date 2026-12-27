@@ -107,9 +107,9 @@ for (const task of documents)
     for (const { path, requirement: rule } of targets) {
       if (path.endsWith(".csv")) assert.equal(rule?.kind, "header", path);
       else if (!path.endsWith(".json")) assert.equal(rule?.kind, "text", path);
-      else if ([21, 24, 25, 34].includes(id))
+      else if ([16, 21, 24, 25, 34].includes(id))
         assert.equal(rule?.kind, "report", path);
-      else if (![1, 16].includes(id)) assert.equal(rule?.kind, "array", path);
+      else if (id !== 1) assert.equal(rule?.kind, "array", path);
       if (id === 13) assert.ok(rule.mask, path);
       if (id === 14 && path.endsWith(".md")) {
         assert.ok(rule.pairs?.length, path);
@@ -184,6 +184,33 @@ for (const [id, name, change, reason] of [
       v.archive[1].version = 10;
       return v;
     },
+  ],
+  [
+    "16",
+    "result.json",
+    (v) => {
+      delete v.waiting;
+      return v;
+    },
+    "omitted list",
+  ],
+  [
+    "16",
+    "result.json",
+    (v) => {
+      v.remaining = String(v.remaining);
+      return v;
+    },
+    "string instead of integer",
+  ],
+  [
+    "16",
+    "result.json",
+    (v) => {
+      v.admitted[0] = 123;
+      return v;
+    },
+    "number instead of string",
   ],
   [
     "21",

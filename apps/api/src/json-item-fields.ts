@@ -127,3 +127,24 @@ export function jsonReportFields(clause: string) {
     arrays: keys.flatMap((key, i) => (arrays.has(key) ? [i] : [])),
   };
 }
+
+// Two explicitly named string arrays share one type description. Bind the
+// integer to the remaining key, never to the order used in the submitted file.
+export function pairedReportFields(clause: string) {
+  if (
+    clause.length > 1024 ||
+    ambiguous.test(clause) ||
+    /非|不是|不一定|空值|改成|可省|可缺|可用|可为|任选|字段|两个[^（）]{0,12}[和及与][^（）]{0,12}字符串数组|数组.*数组|不填|没有时|默认为空/u.test(
+      clause,
+    )
+  )
+    return;
+  const found =
+    /^(?:只有|仅含)\s+([A-Za-z_][A-Za-z_0-9]{0,63})\s*、\s*([A-Za-z_][A-Za-z_0-9]{0,63})\s+两个[\p{Script=Han}]{0,12}字符串数组(?:（分别[^（）]{1,120}）)?\s*和\s*([A-Za-z_][A-Za-z_0-9]{0,63})\s*（(?:[^，、（）]{1,64}，)?整数）$/u.exec(
+      clause,
+    );
+  if (!found || new Set(found.slice(1)).size !== 3) return;
+  const keys = found.slice(1).sort();
+  const integerAt = keys.indexOf(found[3]);
+  return { keys, integerAt, arrays: [0, 1, 2].filter((i) => i !== integerAt) };
+}

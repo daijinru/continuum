@@ -824,3 +824,57 @@ test("a separate sentence never bridges examples, files or uncertain row keys", 
   ])
     assert.equal(outputRequirement(text, "book.json"), undefined, text);
 });
+
+test("paired string lists pin their types and the separate integer by key position", (t) => {
+  const request =
+    "交付 report.json，只有 kept、lost 两个编号字符串数组（分别列出确认、取消的编号）和 count（剩余数，整数）。";
+  const rule = outputRequirement(request, "report.json");
+  assert.ok(rule?.kind === "report");
+  assert.deepEqual(rule.arrays, [1, 2]);
+  assert.doesNotMatch(JSON.stringify(rule), /kept|lost|剩余|取消/);
+  const check = inspect(t, "report.json", request);
+  check('{"lost":["B"],"kept":[],"count":0}', "json");
+  check('{"count":-1,"kept":["x","x"],"lost":[]}', "json");
+  for (const change of [
+    { lost: 1 },
+    { kept: [1] },
+    { lost: [null] },
+    { count: "0" },
+    { count: 1.3 },
+    { count: null },
+    { extra: 0 },
+  ])
+    check(
+      JSON.stringify({ kept: [], count: 0, lost: [], ...change }),
+      "wrong-array",
+    );
+  const last = inspect(
+    t,
+    "book.json",
+    "提交 book.json，仅含 a、b 两个字符串数组和 z（整数）。",
+  );
+  last('{"a":[],"b":[],"z":3}', "json");
+  last('{"a":[],"b":[],"z":"3"}', "wrong-array");
+});
+
+test("paired list descriptions are ignored if the grouping or types are uncertain", () => {
+  const text =
+    "交付 book.json，只有 a、b 两个编号字符串数组和 total（数量，整数）。";
+  for (const request of [
+    text.replace("只有", "包含"),
+    text.replace("两个", "三个"),
+    text.replace("a、b", "a、a"),
+    text.replace("total", "a"),
+    text.replace("编号", "可选"),
+    text.replace("编号", "非"),
+    text.replace("编号", "整数或"),
+    text.replace("编号", "整数和"),
+    text.replace("整数", "整数或空"),
+    text.replace("和 total", "和可选 total"),
+    text + "b 可选。",
+    text + "total 改为字符串。",
+    text + "a 可以省略。",
+    text + "允许另加字段。",
+  ])
+    assert.equal(outputRequirement(request, "book.json"), undefined, request);
+});
