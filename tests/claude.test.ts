@@ -162,6 +162,7 @@ if(input.includes("直接补交一次")) {
   assert.equal(fs.readFileSync("qa.csv","utf8").split(String.fromCharCode(10))[1],"x,3");
 } else if (input.includes("folder-probe")) {
   assert(input.includes("大文件按行分段"));
+  assert(!input.includes("按运行环境提供的当前项目目录定位点名文件"));
   assert(input.includes("只读目录禁止修改"));
   assert(input.includes(arg("--add-dir")));
   assert.equal(require("node:path").basename(process.cwd()),"source");
@@ -186,6 +187,8 @@ if(input.includes("books.csv")){
   assert.equal(arg("--permission-mode"),"acceptEdits");
   assert.equal(require("node:path").basename(process.cwd()),"single-ledger");
   assert(text.startsWith(task));
+  assert(text.includes("按运行环境提供的当前项目目录定位点名文件"));
+  assert(text.includes("按完整文件名精确查找"));
   for(const phrase of [task,role]) assert.equal(text.split(phrase).length,2);
   assert(text.includes("Continuum 执行设置") && text.includes("验收条件"));
   assert(!text.includes(process.cwd()) && !text.includes("登记步骤已完成"));

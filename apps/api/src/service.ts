@@ -1,5 +1,5 @@
 import { projectRequest } from "./project-request.ts";
-import { assignmentIntro, initialProjectBrief, initialTeamBrief } from "./project-brief.ts";
+import { assignmentIntro, initialProjectBrief, initialTeamBrief, projectReadHint } from "./project-brief.ts";
 import { repairBlock } from "./delivery-repair.ts";
 import { projectTableEvidence } from "./time-window-evidence.ts";
 import { captureDelivery, deliveryChecklist, reviewDocumentPaths } from "./delivery-checks.ts";
@@ -607,11 +607,11 @@ export class Service {
         context.instruction += projectTableEvidence(db,run);
         if (initialReviewer && context.folders?.length === 1 && !context.folders[0].writable &&
             context.folders[0].path === context.workspace) {
-          context.instruction += "\n当前项目是只读目录。只读目录禁止修改，不能申请额外权限。";
+          context.instruction += "\n当前项目是只读目录。只读目录禁止修改，不能申请额外权限。" + projectReadHint(projectMessage, context);
         } else if (projectMessage && (!team || team.stage === 0) && !context.projectDevelopment &&
             context.folders?.length === 1 && context.folders[0].writable &&
             context.folders[0].path === context.workspace) {
-          context.instruction += "\n工作范围仅限当前项目目录。不能申请额外权限。";
+          context.instruction += "\n工作范围仅限当前项目目录。不能申请额外权限。" + projectReadHint(projectMessage, context);
         } else if (context.folders) context.instruction =
           "工作目录（只读目录禁止修改，不能申请额外权限）：" + JSON.stringify(context.folders) + "\n" + context.instruction;
         return { run, context, blocked: checkBotLimit(db,goal.id,run.id) };
