@@ -29,6 +29,14 @@ For 36–40, change a single operator or method name in each of two source files
 
 [Receipt replays](replay.test.mjs) send each non-code business prompt through the named Bot route in a fresh local project. Both provider adapters are replaced with offline writers. The checks compare the product receipt with the external file grader for correct references and selected corruptions, including a misplaced clause. A valid receipt alone cannot establish business correctness. File names listed only inside the archive manifest do not become protected sources. Run this without model quota using `node --test tests/work-benchmark/replay.test.mjs`.
 
+### Controlled recovery
+
+Run a separate exercise only with `node tests/work-benchmark/live.mjs --live --user-settings --lane team --tasks 08 --revision-drill`. This consumes model quota. It asks the writer to transcribe a [synthetic dispatch draft](revision.mjs) containing one wrong assignment. The original business rules still apply to the review. Only an exact reproduction, an independent rejection and a matching project revision offer allow one confirmation for `result.json` in the disposable workspace. A correct first file or an unavailable revision does not demonstrate recovery.
+
+The first attempt retains its own grade, receipt, time, call count and tokens in `first`. The outer measurements include the whole exercise. Count each invocation in `usage` once. A successful drill requires an actual repair, a recheck, a correct final file and an approved receipt. These follow-ups have their own purpose and do not count as transport retries. Keep the drill in its own JSONL file. Comparisons reject mixed ordinary and drill samples. The original five lanes never request a revision.
+
+### Live measurements
+
 Live runs send generated material to the signed-in CLIs and use model quota. Start with one ID per command. Remove `--tasks 01` for all twenty or use a comma-separated list such as `--tasks 05,17`. Each command emits one JSON line per case and exits nonzero if any case fails.
 
 ```sh

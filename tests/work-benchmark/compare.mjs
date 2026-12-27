@@ -144,6 +144,8 @@ function pair(group, left, right) {
 function scopeConflicts(rows) {
   const conflicts = [];
   const distinct = (group, key) => [...new Set(group.map(row => row[key] || null))];
+  if (new Set(rows.map((r) => r.id.endsWith("-revision-drill"))).size > 1)
+    conflicts.push({ reason: "revision-drill", values: ["ordinary", "drill"] });
   const revisions = distinct(rows, "revision");
   if (revisions.length > 1) conflicts.push({ reason: "revision", values: revisions });
   for (const [id, group] of Map.groupBy(rows, row => row.id)) {

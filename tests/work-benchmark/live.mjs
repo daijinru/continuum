@@ -14,11 +14,13 @@ import { tmpdir } from "node:os";
 import { parseArgs } from "node:util";
 import { businessPrompt, selectTasks } from "./catalog.mjs";
 import { gradeAttempt } from "./attempt.mjs";
+import { dispatchDrill, drillOutcome } from "./revision.mjs";
 import { team } from "./team.mjs";
 
 const { values: options } = parseArgs({
   options: {
     live: { type: "boolean" },
+    "revision-drill": { type: "boolean" },
     "user-settings": { type: "boolean" },
     keep: { type: "boolean" },
     lane: { type: "string" },
@@ -28,7 +30,10 @@ const { values: options } = parseArgs({
 });
 const lanes = ["codex", "claude", "bot", "team", "auto"];
 const trial = Number(options.trial);
-const selected = selectTasks(options.tasks);
+const drill = options["revision-drill"];
+if (drill && (options.lane !== "team" || options.tasks !== "08"))
+  throw Error("Use --revision-drill only with --lane team --tasks 08");
+const selected = drill ? [dispatchDrill()] : selectTasks(options.tasks);
 if (
   !options.live ||
   !Number.isSafeInteger(trial) ||
@@ -106,8 +111,11 @@ for (const task of selected) {
       prompt,
       timeout: 240000,
       check: task.check,
+      ...(drill && { drill: task }),
     });
-    const attempt = gradeAttempt(lane, task, path, result);
+    const attempt = drill
+      ? drillOutcome(task, path, result)
+      : gradeAttempt(lane, task, path, result);
     console.log(
       JSON.stringify({
         ...meta,

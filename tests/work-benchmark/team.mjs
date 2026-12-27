@@ -1,3 +1,4 @@
+import { firstDelivery } from "./revision.mjs";
 import { finalUsage } from "./usage.mjs";
 import { execTrace } from "../../apps/api/src/usage.ts";
 import { randomUUID } from "node:crypto";
@@ -59,7 +60,9 @@ export function invocation(c, step, rows) {
     };
   }
   let purpose = "write";
-  if (step?.interrupted_run && step.run === c.source)
+  if (c.file_repair) purpose = "repair";
+  else if (c.file_recheck) purpose = "recheck";
+  else if (step?.interrupted_run && step.run === c.source)
     purpose =
       c.previous_status === "succeeded" ? "verdict-confirmation" : "recovery";
   else if (step?.evidence)
@@ -82,6 +85,8 @@ export function metrics(db, rows, writerId, observedAt) {
   const usage = db
     .all(
       `SELECT c.*, r.goal_id, r.provider, g.bot_id,prev.status previous_status,
+    EXISTS(SELECT 1 FROM file_repairs WHERE message=r.key) file_repair,
+    EXISTS(SELECT 1 FROM reviewed_repairs WHERE recheck=r.key) file_recheck,
     coalesce(r.finished,c.finished) ended, coalesce(r.status,c.outcome) status
     FROM model_calls c LEFT JOIN agent_runs r ON r.id=c.source
     LEFT JOIN team_recoveries x ON x.recovery=r.key LEFT JOIN agent_runs prev ON prev.id=x.source_run
@@ -114,7 +119,9 @@ export function metrics(db, rows, writerId, observedAt) {
         total: c.total,
         ms: c.ended
           ? Date.parse(c.ended) - Date.parse(c.started)
-          : observedAt == null ? null : observedAt - Date.parse(c.started),
+          : observedAt == null
+            ? null
+            : observedAt - Date.parse(c.started),
         fallback: !!c.fallback,
         ...detail,
         status: c.status,
@@ -143,9 +150,25 @@ export function team(input, open = createServer) {
 }
 
 async function runTeam(
-  { home, path, prompt, timeout, writer, check, provider: lane = "team" },
+  {
+    home,
+    path,
+    prompt,
+    timeout,
+    writer,
+    check,
+    provider: lane = "team",
+    drill,
+  },
   open = createServer,
 ) {
+  if (
+    drill &&
+    (lane !== "team" || check || drill.id !== "08-dispatch-revision-drill")
+  )
+    throw Error("The revision drill requires the synthetic dispatch team");
+  let first,
+    revisionRequested = false;
   const { app, db, worker, token, s } = await open({
     home,
     seed: false,
@@ -154,6 +177,7 @@ async function runTeam(
   const start = Date.now();
   const reviewer = writer === "codex" ? "claude" : "codex";
   const ids = [];
+  let lastRows = [];
   let route = "none";
   async function post(url, payload) {
     const res = await app.inject({
@@ -171,6 +195,7 @@ async function runTeam(
       reason,
       route,
       configuredWriter: writer,
+      ...(drill && { first, revisionRequested }),
       members: rows.map((r) => [
         r.provider,
         r.status,
@@ -279,8 +304,9 @@ async function runTeam(
         continue;
       }
       const rows = botTasks(db, root);
+      lastRows = rows;
       const receipt = db.one(
-        "SELECT kind FROM main_messages WHERE origin=?",
+        "SELECT id,kind FROM main_messages WHERE origin=?",
         "plan:" + root,
       );
       if (rows.some((r) => r.question || r.status === "waiting_approval"))
@@ -301,18 +327,42 @@ async function runTeam(
           )
         )
           return result("blocked", "missing-handoff", rows);
-        return {
+        const completed = {
           ...result("completed", undefined, rows),
           receipt: receipt.kind,
           ...evidence(db, root, rows, check),
         };
+        if (drill && !first) {
+          first = firstDelivery(drill, path, completed, Date.now() - start);
+          const offer = db.one(
+            "SELECT json_extract(f.gaps,'$[0].path') path FROM file_repairs f JOIN main_messages m USING(origin) " +
+              "WHERE m.id=? AND f.message IS NULL AND json_extract(f.gaps,'$[0].priorDigest') IS NOT NULL",
+            receipt.id,
+          );
+          if (
+            first.reproduced &&
+            !first.artifactPass &&
+            first.receipt === "problem" &&
+            first.review === "flagged" &&
+            offer?.path === "result.json"
+          ) {
+            await post(
+              "/conversation/messages/" + receipt.id + "/repair-files",
+              { revise: offer.path },
+            );
+            revisionRequested = true;
+            continue;
+          }
+          return { ...completed, first };
+        }
+        return completed;
       }
       await wait(200);
     }
     return result("timeout", "deadline", root ? botTasks(db, root) : []);
   } catch (error) {
     if (/^\/[\w/-]+ \d{3}$/.test(error.message))
-      return result("error", error.message);
+      return result("error", error.message, lastRows);
     throw error;
   } finally {
     await app.close();
