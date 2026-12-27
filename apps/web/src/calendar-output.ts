@@ -1,5 +1,5 @@
 import { scheduleColumns } from "../../../packages/contracts/src/schedule-table.ts";
-import { readTable } from "../../../packages/contracts/src/table-data.ts";
+import { instant, readTable } from "../../../packages/contracts/src/table-data.ts";
 
 export type Appointment = {
   title: string;
@@ -10,20 +10,6 @@ export type Appointment = {
   from: number;
   until: number;
 };
-
-function instant(value: string) {
-  const match =
-    /^([1-9]\d{3})-(\d\d)-(\d\d)[T ]([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?(Z|[+-](?:0\d|1[0-3]):[0-5]\d|[+-]14:00)$/.exec(
-      value,
-    );
-  if (!match || match[7] === "-00:00") return;
-  const [, year, month, day] = match;
-  const date = new Date(Date.UTC(+year, +month - 1, +day));
-  if (date.toISOString().slice(0, 10) !== value.slice(0, 10)) return;
-  const millis = Date.parse(value.replace(" ", "T"));
-  if (Number.isFinite(millis) && new Date(millis).getUTCFullYear() <= 9999)
-    return millis;
-}
 
 export function parseSchedule(
   text: string,
