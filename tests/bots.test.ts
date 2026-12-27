@@ -7993,3 +7993,110 @@ test("protected project inputs are verified at handoff and on final delivery, ap
     assert.deepEqual(checkDelivery(f.api.db, origin), info);
   }
 });
+
+test("file requirements survive handoff, approval, redelivery and replay", async (t) => {
+  for (const mode of [
+    "valid",
+    "mismatch",
+    "negative",
+    "solo",
+    "large",
+    "repair",
+    "changed",
+  ]) {
+    const f = await fixture(t);
+    const path = realpathSync(mkdtempSync(join(f.api.db.home, "structure-")));
+    const workspaceId = f.api.db.workspace(path).id;
+    const ids: string[] = [];
+    for (const name of ["Author", "Reader"])
+      ids.push(
+        await f.request("/bots", {
+          ...profile,
+          name,
+          automatic: true,
+          folders: [{ path, writable: name === "Author" }],
+          access: { readOnly: name === "Reader" },
+        }),
+      );
+    const solo = ["solo", "repair"].includes(mode);
+    f.api.conversation.route = async () => {
+      const { team, ...work } = teamWork(ids);
+      return [
+        solo
+          ? { ...work, botId: ids[0] }
+          : { ...work, team: [team[0], { ...team[1], readOnly: true }] },
+      ];
+    };
+    await f.request("/conversation/messages", {
+      key: uid(),
+      workspaceId,
+      text: "交付两份文件。policy.md 首行为「# 本季说明」。audit.json 只有 changes 数组。",
+    });
+    await f.api.worker.tick();
+    const bad = ["mismatch", "repair", "solo"].includes(mode);
+    writeFileSync(
+      join(path, "policy.md"),
+      (bad ? "# WRONG" : "# 本季说明") +
+        "\n" +
+        (mode === "large" ? "x".repeat(270000) : "私人材料-123"),
+    );
+    writeFileSync(
+      join(path, "audit.json"),
+      bad ? '{"changes":[],"other":0}' : '{"changes":[]}',
+    );
+    finish(f.runs[0]);
+    await f.api.worker.tick();
+    if (!solo) {
+      if (mode === "changed")
+        writeFileSync(join(path, "audit.json"), '{"changes":1}');
+      finish(
+        f.runs[1],
+        mode === "negative" ? "验收结论：不通过" : "验收结论：通过",
+      );
+      await f.api.worker.tick();
+    }
+    const db = f.api.db;
+    const { origin, baseline, receipt } = db.must(
+      "SELECT * FROM delivery_checks",
+    );
+    assert.doesNotMatch(baseline + receipt, /私人材料|本季说明|WRONG/);
+    const row = (await f.request("/conversation")).find(
+      (r: { origin: string }) => r.origin === origin,
+    );
+    assert.equal(row.kind, mode === "valid" ? "result" : "problem", mode);
+    const checks = row.fileChecks;
+    if (bad) {
+      assert.deepEqual(
+        checks.map((c: { format: string }) => c.format),
+        ["wrong-heading", "wrong-array"],
+      );
+      assert.ok(
+        checks.every(
+          (c: { state: string; downloadable?: boolean }) =>
+            c.state === "broken" && !c.downloadable,
+        ),
+      );
+    }
+    if (mode === "changed") assert.equal(checks[1].state, "replaced");
+    if (mode === "large") assert.equal(checks[0].state, "unavailable");
+    if (mode === "repair") {
+      assert.equal(row.fileRepair, "available");
+      await f.request(repairPath(row.id), {});
+      await f.api.worker.tick();
+      assert.match(f.runs[1].instruction, /首行/);
+      writeFileSync(join(path, "policy.md"), "# 仍有问题");
+      writeFileSync(join(path, "audit.json"), '{"changes":[2]}');
+      finish(f.runs[1]);
+      await f.api.worker.tick();
+      const next = checkDelivery(db, "run:" + f.runs[1].id)!;
+      assert.equal(next.missing, true);
+      assert.deepEqual(
+        next.checks.map((c) => c.format),
+        ["wrong-heading", "json"],
+      );
+      await f.restart();
+    }
+    writeFileSync(join(path, "policy.md"), "# 本季说明");
+    assert.deepEqual(checkDelivery(f.api.db, origin)?.checks, checks);
+  }
+});

@@ -1,3 +1,7 @@
+import {
+  requirementDigest,
+  type Requirement,
+} from "./delivery-requirements.ts";
 import { openSync, constants, readSync, fstatSync, closeSync } from "node:fs";
 import { join, extname } from "node:path";
 import { scheduleColumns } from "../../../packages/contracts/src/schedule-table.ts";
@@ -9,10 +13,21 @@ import type { DeliveryCheck } from "../../../packages/contracts/src/outputs.ts";
 export type Format = NonNullable<DeliveryCheck["format"]>;
 export type Defect = Extract<
   Format,
-  "bad-json" | "bad-table" | "bad-text" | "blank"
+  | "bad-json"
+  | "bad-table"
+  | "bad-text"
+  | "blank"
+  | "extra-blank"
+  | "wrong-array"
+  | "wrong-heading"
+  | "wrong-header"
 >;
 export function defective(format: Format): format is Defect {
   return (
+    format === "extra-blank" ||
+    format === "wrong-array" ||
+    format === "wrong-heading" ||
+    format === "wrong-header" ||
     format === "blank" ||
     format === "bad-json" ||
     format === "bad-table" ||
@@ -21,7 +36,11 @@ export function defective(format: Format): format is Defect {
 }
 
 type Inspection = Format | "schedule";
-function inspectText(ext: string, data: Buffer): Inspection {
+function inspectText(
+  ext: string,
+  data: Buffer,
+  rule?: Requirement,
+): Inspection {
   let text: string;
   try {
     text = new TextDecoder("utf-8", { fatal: true }).decode(data);
@@ -32,7 +51,17 @@ function inspectText(ext: string, data: Buffer): Inspection {
   if (!usableText(text)) return "bad-text";
   if (ext === ".json") {
     try {
-      JSON.parse(text);
+      const value = JSON.parse(text);
+      if (
+        rule?.kind === "array" &&
+        (!value ||
+          typeof value !== "object" ||
+          Array.isArray(value) ||
+          !Object.hasOwn(value, rule.name) ||
+          !Array.isArray(value[rule.name]) ||
+          (rule.exclusive && Object.keys(value).length !== 1))
+      )
+        return "wrong-array";
       return "json";
     } catch {
       return "bad-json";
@@ -41,8 +70,22 @@ function inspectText(ext: string, data: Buffer): Inspection {
   if (ext === ".csv" || ext === ".tsv") {
     const rows = readTable(text, ext === ".csv" ? "," : "\t");
     if (!rows) return "bad-table";
+    if (rule?.kind === "header" && requirementDigest(rows[0]) !== rule.digest)
+      return "wrong-header";
     return scheduleColumns(rows[0]) ? "schedule" : "table";
   }
+  if (
+    rule?.kind === "text" &&
+    rule.digest &&
+    requirementDigest(text.split(/[\r\n]/, 1)[0]) !== rule.digest
+  )
+    return "wrong-heading";
+  if (
+    rule?.kind === "text" &&
+    rule.compact &&
+    /\n[^\S\r\n]*\n/u.test(text.replace(/\r\n?/g, "\n"))
+  )
+    return "extra-blank";
   return "text";
 }
 
@@ -53,6 +96,7 @@ export function deliveryFormat(
   path: string,
   bytes: number,
   version: string,
+  requirement?: Requirement,
 ): Inspection | undefined {
   const ext = extname(path).toLowerCase();
   if (
@@ -61,9 +105,9 @@ export function deliveryFormat(
     ) ||
     bytes > 256 * 1024
   )
-    return "metadata";
+    return requirement ? undefined : "metadata";
   const data = readVersion(root, path, bytes, version);
-  if (data) return inspectText(ext, data);
+  if (data) return inspectText(ext, data, requirement);
 }
 
 export function readVersion(

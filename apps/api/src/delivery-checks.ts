@@ -7,7 +7,12 @@ import {
   type InputCheck,
 } from "./protected-inputs.ts";
 import { say } from "./language.ts";
-import { requestLines, uncertainRequest } from "./request-lines.ts";
+import { requestedOutputs } from "./delivery-requests.ts";
+export { requestedOutputs, deliveryRequests } from "./delivery-requests.ts";
+import {
+  outputRequirement,
+  type Requirement,
+} from "./delivery-requirements.ts";
 import { captureComparison } from "./project-comparison.ts";
 import { emptyTaskFolder, producedDocuments } from "./produced-documents.ts";
 import { deliveryFormat, defective } from "./delivery-format.ts";
@@ -33,123 +38,12 @@ export function canDownload(path: string, bytes: number) {
   );
 }
 
-// Only relative document names reach normalization. No filesystem access.
-function documentName(name: string | undefined) {
-  if (!name || isAbsolute(name) || !documentFile.test(name)) return;
-  return productPath(".", name);
-}
-
-function generatedReport(sentence: string) {
-  const match =
-    /^\s*请?(?:(?:根据|基于|用|按)[ \t]+([^，,：:]{1,180}?)[ \t]+)?生成(?:[\p{Script=Han}]{0,12}(?:单|表|报告|清单|文档|说明|摘要|报表|纪要))?[ \t]+([\p{L}\p{N}_./-]+)\s*(?=[，,]|$)/u.exec(
-      sentence,
-    );
-  if (!match) return;
-  const path = documentName(match[2]);
-  // Accept a list of input paths, never a narrative about generating a file.
-  if (match[1]) {
-    const inputs = match[1].split(/、|[ \t]+和[ \t]+/u);
-    for (const input of inputs) {
-      const name = input.trim();
-      if (!/^[\p{L}\p{N}_./-]+$/u.test(name)) return;
-      const source = documentName(name);
-      if (!source || source === path) return;
-    }
-  }
-  return path;
-}
-
-// A count introduces format clauses on this line only. Do not turn an
-// incomplete list or arbitrary mentions in the body into required outputs.
-function countedDocuments(commands: string[], previous: string) {
-  const count =
-    /^\s*请?交付\s*([1-8一二两三四五六七八])\s*[份个]文件\s*$/u.exec(
-      commands[0] ?? "",
-    )?.[1];
-  if (!count) return [];
-  const size =
-    Number(count) || "一二三四五六七八".indexOf(count.replace("两", "二")) + 1;
-  const paths = new Set<string>();
-  for (const sentence of commands.slice(1)) {
-    const name =
-      /^\s*([\p{L}\p{N}_./-]+)[ \t]+(?:首行|标题|包含|只有|仅含|列出|记录)/u.exec(
-        sentence,
-      )?.[1];
-    if (!name) continue;
-    const path = documentName(name);
-    if (
-      !path ||
-      previous.includes(path) ||
-      uncertainRequest.test(sentence) ||
-      paths.has(path)
-    )
-      return [];
-    paths.add(path);
-  }
-  return paths.size === size ? [...paths] : [];
-}
-
-// A direct command can introduce a named document before its format rules.
-// Keep ambiguous lists, code and paths with spaces on the explicit-label path.
-function requestedDocuments(commands: string[], names: Set<string>) {
-  for (const sentence of commands) {
-    if (uncertainRequest.test(sentence)) continue;
-    const name =
-      /^\s*请?另?(?:提交|交付)[ \t]+([\p{L}\p{N}_./-]+)\s*(?=[，,]|$)/u.exec(
-        sentence,
-      )?.[1];
-    const path = name ? documentName(name) : generatedReport(sentence);
-    if (path) names.add(path);
-  }
-}
-
-// Only a user-specified output counts. A file mentioned as source material or
-// in the model's final answer must not quietly become a required deliverable.
-export function requestedOutputs(text: string) {
-  return deliveryRequests(text).outputs;
-}
-
-export function deliveryRequests(text: string) {
-  const names = new Set<string>();
-  let prose = false;
-  let previous = "";
-  for (const { line, commands } of requestLines(text)) {
-    const explicit =
-      /^\s*(?:交付文件|输出文件|deliverable|output file)\s*[:：]\s*(.+)$/iu.exec(
-        line,
-      );
-    if (!explicit) {
-      const count = names.size;
-      for (const path of countedDocuments(commands, previous)) names.add(path);
-      requestedDocuments(commands, names);
-      if (names.size > count) prose = true;
-    }
-    previous += line + "\n";
-    if (!explicit && uncertainRequest.test(line)) continue;
-    const match =
-      explicit ??
-      /(?:保存为|另存为|导出为|另存到|导出到|\bsave (?:it )?as\b|\bexport (?:it )?to\b)\s*([^,，。；;\n]+)[。.]?\s*$/iu.exec(
-        line,
-      );
-    if (!match) continue;
-    const raw = match[1].trim().replace(/[。.]+$/u, "");
-    const quoted = /^(?:["“\x60「])(.+)(?:["”\x60」])$/u.exec(raw);
-    const name = (quoted?.[1] ?? raw).trim();
-    if (
-      !explicit &&
-      ((!quoted && /\s/u.test(name)) || !/\.[a-z0-9]{1,10}$/iu.test(name))
-    )
-      continue;
-    names.add(name);
-  }
-  return { outputs: [...names], prose };
-}
-
 type Target = {
   path: string;
   stamp?: string;
   invalid?: boolean;
   sources?: Source[];
+  requirement?: Requirement;
 };
 
 export function deliveryWorkspace(db: Store, run: string) {
@@ -376,7 +270,12 @@ export function captureDelivery(db: Store, run: Row, request: string) {
       "SELECT baseline FROM delivery_checks WHERE origin=?",
       repair.origin,
     );
-    const sources = previous && JSON.parse(previous.baseline)[0]?.sources;
+    const targets: Target[] = previous ? JSON.parse(previous.baseline) : [];
+    for (const target of baseline)
+      target.requirement = targets.find(
+        (t) => t.path === target.path,
+      )?.requirement;
+    const sources = targets[0]?.sources;
     if (sources && baseline[0]) baseline[0].sources = sources;
   } else if (
     root &&
@@ -384,6 +283,9 @@ export function captureDelivery(db: Store, run: Row, request: string) {
     baseline.every((t) => !t.invalid)
   ) {
     const original = projectRequest(db, run);
+    if (original)
+      for (const target of baseline)
+        target.requirement = outputRequirement(original, target.path);
     const inputs = original ? protectedNames(original, names) : [];
     if (inputs.length)
       baseline[0].sources = inputs.map((path) => captureInput(root, path));
@@ -466,7 +368,8 @@ export function checkDelivery(db: Store, origin: string) {
             )
           : [];
     const gaps: Gap[] = [];
-    checks = targets.map(({ path, stamp, invalid }, i): DeliveryCheck => {
+    checks = targets.map((target, i): DeliveryCheck => {
+      const { path, stamp, invalid, requirement } = target;
       if (i === 8) return { path: "", state: "limit" };
       if (invalid) return { path, state: "invalid" };
       if (!root || !stamp) return { path, state: "unavailable" };
@@ -494,7 +397,9 @@ export function checkDelivery(db: Store, origin: string) {
         )
       )
         return { path, state: "replaced" };
-      const checked = deliveryFormat(root, path, bytes, version);
+      if (requirement && !canReadProjectInput(db, input.run_id))
+        return { path, state: "unavailable" };
+      const checked = deliveryFormat(root, path, bytes, version, requirement);
       if (!checked) return { path, state: "unavailable" };
       const format = checked === "schedule" ? "table" : checked;
       if (defective(format)) {
