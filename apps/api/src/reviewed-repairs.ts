@@ -1,11 +1,16 @@
 import { type Row, type Store, now, uid } from "./db.ts";
 import { type DeliveryCheck } from "../../../packages/contracts/src/outputs.ts";
 import { folderStamp, inspectProduct } from "./work-products.ts";
+import { projectRequest, canReadProjectInput } from "./project-request.ts";
+import { documentVerdictLine, reviewDecision } from "./team-verification.ts";
+import { remainingAllocation } from "./team-budget.ts";
+import { repairEvidence, repairEvidenceIntact } from "./repair-evidence.ts";
+import { projectMemberIntact } from "./delivery-participants.ts";
 import { say } from "./language.ts";
 
-// Hidden team goals are never a general fallback. Only a one-off shared
-// document directory with exactly one author and a later reader qualifies.
-export function reviewPair(db: Store, origin: string, workspace: string, images = false) {
+// A hidden team goal is never a general fallback. Each caller also needs
+// either a one-off shared directory or an original selected-project receipt.
+function solePair(db: Store, origin: string) {
   if (!origin.startsWith("plan:")) return;
   return db.one(
     `SELECT a.root,writer.id owner,reader.id reviewer
@@ -17,17 +22,115 @@ export function reviewPair(db: Store, origin: string, workspace: string, images 
    JOIN agent_runs reader ON reader.goal_id=b.goal_id AND reader.key=b.dispatch_key
    JOIN bot_task_reads ro ON ro.task_key=b.task_key
    WHERE a.root=? AND (SELECT count(*) FROM bot_tasks WHERE root=a.root)=2
-   AND EXISTS(SELECT 1 FROM shared_output_folders s WHERE s.root=a.root AND s.workspace=?
-     AND EXISTS(SELECT 1 FROM image_workspaces i WHERE i.message=s.message)=?)
    AND NOT EXISTS(SELECT 1 FROM team_verifications WHERE root=a.root)
    AND NOT EXISTS(SELECT 1 FROM team_recoveries WHERE root=a.root)
    AND NOT EXISTS(SELECT 1 FROM reviewed_repairs WHERE root=a.root)
    AND NOT EXISTS(SELECT 1 FROM bot_task_reads WHERE task_key=a.task_key)`,
     origin.slice(5),
-    workspace,
-    Number(images),
   );
 }
+
+export function reviewPair(
+  db: Store,
+  origin: string,
+  workspace: string,
+  images = false,
+) {
+  const pair = solePair(db, origin);
+  if (
+    pair &&
+    db.one(
+      `SELECT 1 FROM shared_output_folders s WHERE s.root=? AND s.workspace=?
+     AND EXISTS(SELECT 1 FROM image_workspaces i WHERE i.message=s.message)=?`,
+      pair.root,
+      workspace,
+      Number(images),
+    )
+  )
+    return pair;
+}
+
+// Only for user-requested file repairs. Do not widen revision or image access.
+// A reviewer approval cannot override a deterministic finding about a file.
+export function projectRepairPair(
+  db: Store,
+  origin: string,
+  workspace: string,
+  owner: string,
+  root: string,
+) {
+  const pair = solePair(db, origin);
+  if (
+    !pair ||
+    owner !== pair.owner ||
+    !projectRequest(db, { id: owner }) ||
+    !projectRequest(db, { id: pair.reviewer }) ||
+    !canReadProjectInput(db, pair.reviewer)
+  )
+    return;
+  const reader = db.one(
+    `SELECT e.title FROM delivery_reviews v JOIN raw_events e ON e.run_id=v.run_id
+     WHERE v.origin=? AND v.run_id=? AND e.type='agent.message'
+     AND coalesce(json_extract(e.payload,'$.phase'),'')!='commentary'
+     AND NOT EXISTS(SELECT 1 FROM shared_output_folders WHERE root=?)
+     AND NOT EXISTS(SELECT 1 FROM document_supplements WHERE root=?)
+     ORDER BY e.seq DESC LIMIT 1`,
+    origin,
+    pair.reviewer,
+    pair.root,
+    pair.root,
+  );
+  if (
+    reviewDecision(documentVerdictLine(reader?.title ?? "")).decision !== "通过"
+  )
+    return;
+  const evidence = repairEvidence(db, origin, workspace);
+  if (
+    !evidence?.sources?.length ||
+    !evidence.original.every(
+      (t) =>
+        t.stamp === "absent" &&
+        /\.(?:md|markdown|txt|csv|tsv|json)$/i.test(t.path),
+    ) ||
+    !repairEvidenceIntact(db, origin, workspace, owner, root)
+  )
+    return;
+  if (!reviewScopeIntact(db, pair, workspace)) return;
+  for (const run of [owner, pair.reviewer]) {
+    const goal = db.must(
+      "SELECT goal_id FROM agent_runs WHERE id=?",
+      run,
+    ).goal_id;
+    if (remainingAllocation(db, goal)?.remaining == null) return;
+  }
+  return pair;
+}
+
+// Once a continuation starts, the original run is no longer the latest one.
+// Validate both members against the frozen grants, without dispatching either.
+export function reviewScopeIntact(db: Store, pair: Row, workspace: string) {
+  if (
+    db.one(
+      "SELECT 1 FROM shared_output_folders WHERE root=? AND workspace=?",
+      pair.root,
+      workspace,
+    )
+  )
+    return true;
+  const requests = db.all(
+    `SELECT m.project_id FROM main_refs ref JOIN main_messages m ON m.id=ref.message_id
+     WHERE ref.goal_id=? AND m.role='user' AND m.id IS NOT ?`,
+    pair.root,
+    pair.message ?? null,
+  );
+  if (requests.length !== 1 || requests[0].project_id !== workspace)
+    return false;
+  return (
+    projectMemberIntact(db, pair, workspace, "author") &&
+    projectMemberIntact(db, pair, workspace, "reader")
+  );
+}
+
 export function retainedOutputs(db: Store, origin: string, root: string) {
   const checks: DeliveryCheck[] = JSON.parse(
     db.must("SELECT receipt FROM delivery_checks WHERE origin=?", origin)
@@ -56,7 +159,9 @@ export function recheckFilesIntact(db: Store, row: Row) {
   try {
     const path = db.allowed(row.workspace);
     return (
-      row.folder === folderStamp(path) && retainedIntact(path, row.retained)
+      row.folder === folderStamp(path) &&
+      reviewScopeIntact(db, row, row.workspace) &&
+      retainedIntact(path, row.retained)
     );
   } catch {
     return false;

@@ -11,6 +11,7 @@ import type { Requirement } from "./delivery-requirements.ts";
 
 export type RetainedDocument = { path: string; version: string };
 type PriorTarget = {
+  stamp?: string;
   path: string;
   sources?: Source[];
   retained?: RetainedDocument[];

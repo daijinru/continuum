@@ -1,14 +1,13 @@
 import { Problem, now, uid, type Row, type Store } from "./db.ts";
-import { goalAccess, goalBot } from "./bot-capabilities.ts";
-import { runFolders } from "./bot-folders.ts";
-import { executionBrief } from "./task-briefs.ts";
+import { deliveryParticipant } from "./delivery-participants.ts";
 import { post } from "./main-messages.ts";
 import { folderStamp, inspectProduct } from "./work-products.ts";
 import { say } from "./language.ts";
 
-import { remainingAllocation } from "./team-budget.ts";
 import {
   reviewPair,
+  projectRepairPair,
+  reviewScopeIntact,
   retainedOutputs,
   retainedIntact,
   queueRecheck,
@@ -46,74 +45,6 @@ function ownerRun(db: Store, origin: string, run: string) {
   )?.id;
 }
 
-export function deliveryParticipant(
-  db: Store,
-  run: string,
-  workspace: string,
-  role: "public" | "author" | "reader",
-  mode: "resume" | "fresh" = "resume",
-) {
-  const owner = db.one(
-    `SELECT r.goal_id,r.provider,r.key,w.workspace_id,w.project_id,
- coalesce(c.revision,0) revision,coalesce(b.version,0) version
- FROM agent_runs r JOIN run_workspaces w ON w.run_id=r.id JOIN goals g ON g.id=r.goal_id
- JOIN dispatchable_goals a ON a.id=r.goal_id JOIN main_run_scope s ON s.run_id=r.id
- LEFT JOIN run_capabilities c ON c.run_id=r.id LEFT JOIN run_briefs b ON b.run_id=r.id
- WHERE r.id=? AND r.status='succeeded' AND r.provider=g.provider AND s.constraints_json=g.constraints_json
- AND (w.project_id IS NOT NULL OR g.workspace_id=w.workspace_id)
- AND (? OR EXISTS(SELECT 1 FROM public_goals WHERE id=g.id))
- AND (?=0 OR length(r.thread_id)>0)
- AND ?=EXISTS(SELECT 1 FROM bot_tasks t JOIN bot_task_reads ro USING(task_key) WHERE t.goal_id=g.id)
- AND NOT EXISTS(SELECT 1 FROM bot_tasks t JOIN bot_task_reports rp USING(task_key) WHERE t.goal_id=g.id)
- AND NOT EXISTS(SELECT 1 FROM agent_runs later WHERE later.goal_id=g.id AND later.rowid>r.rowid)`,
-    run,
-    Number(role !== "public"),
-    Number(role !== "public" && mode === "resume"),
-    Number(role === "reader"),
-  );
-  if (!owner || owner.workspace_id !== workspace) return;
-  const goal = owner.goal_id;
-  const access = goalAccess(db, goal);
-  if (
-    (role !== "reader" && access.readOnly) ||
-    (owner.provider === "claude" && !access.claudeFiles) ||
-    (goalBot(db, goal)?.revision ?? 0) !== owner.revision ||
-    executionBrief(db, goal).version !== owner.version
-  )
-    return;
-  try {
-    const root = db.allowed(workspace);
-    const folders = runFolders(db, goal, workspace);
-    if (
-      role !== "public" &&
-      (!folders || folders.length !== 1 || folders[0].path !== root)
-    )
-      return;
-    if (
-      role !== "reader" &&
-      folders &&
-      !folders.some((f) => f.path === root && f.writable)
-    )
-      return;
-    if (role !== "public" && mode === "resume") {
-      const allocation = remainingAllocation(db, goal);
-      if (
-        allocation &&
-        (allocation.remaining == null ||
-          allocation.remaining < (role === "reader" ? 48000 : 120000))
-      )
-        return;
-    }
-    return {
-      goal_id: goal as string,
-      project_id: owner.project_id as string | null,
-      root,
-    };
-  } catch {
-    return;
-  }
-}
-
 // Snapshot only genuine holes at delivery. An inaccessible file or a link
 // never has a stamp. The visible receipt remains immutable.
 export function offerRepair(
@@ -124,7 +55,8 @@ export function offerRepair(
   gaps: Gap[],
 ) {
   const workspace = db.runWorkspace(run);
-  const pair = reviewPair(db, origin, workspace);
+  const pair = reviewPair(db, origin, workspace) ??
+    projectRepairPair(db, origin, workspace, run, root);
   const owner = pair?.owner ?? ownerRun(db, origin, run);
   const stamp = folderStamp(root);
   if (
@@ -179,6 +111,7 @@ function current(db: Store, repair: Row) {
     (!owner ||
       deliveryParticipant(db, review.reviewer, repair.workspace, "reader")?.root !==
         owner.root ||
+      !reviewScopeIntact(db, {...review, message:repair.message}, repair.workspace) ||
       !retainedIntact(owner.root, review.retained) ||
       db.one(
         "SELECT 1 FROM user_messages WHERE goal_id=? AND status IN ('queued','dispatching')",
@@ -282,7 +215,7 @@ export function repairBlock(
   source?: string,
 ) {
   const recheck = db.one(
-    `SELECT r.*,f.workspace,f.folder,f.gaps FROM reviewed_repairs r JOIN file_repairs f USING(owner)
+    `SELECT r.*,f.origin,f.message,f.workspace,f.folder,f.gaps FROM reviewed_repairs r JOIN file_repairs f USING(owner)
     WHERE r.recheck=?`,
     key,
   );
@@ -299,7 +232,9 @@ export function repairBlock(
       source !== recheck.reviewer ||
       workspace !== recheck.workspace ||
       folderStamp(reader.root) !== recheck.folder ||
-      !retainedIntact(reader.root, recheck.retained)
+      !reviewScopeIntact(db,recheck,workspace) ||
+      !retainedIntact(reader.root, recheck.retained) ||
+      !repairEvidenceIntact(db, recheck.origin, workspace, recheck.owner, reader.root)
     )
       return stale();
     // Freeze the replacements too. A later edit cannot be certified by

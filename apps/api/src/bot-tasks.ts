@@ -664,7 +664,7 @@ function advance(db: Store, root: string): void {
   const gate=db.one("SELECT * FROM team_verifications LEFT JOIN team_corrections USING(root) WHERE root=?",root);
   const round = db.one("SELECT * FROM team_evidence WHERE root=?",root);
   const ready = !pending || (pending.reportOnly && pending.status==="waiting");
-  const fileReview = ready && db.one(`SELECT x.retained,f.workspace,f.folder FROM reviewed_repairs x
+  const fileReview = ready && db.one(`SELECT x.*,f.workspace,f.folder,f.message FROM reviewed_repairs x
     JOIN file_repairs f USING(owner) WHERE x.root=? AND x.recheck IS NOT NULL`, root);
   if (!round && !fileReview && ready && reserveEvidence(db,root,tasks,gate,pending)) return advance(db,root);
   // Correct before any dedicated summary. The worker commits both new steps
@@ -800,7 +800,7 @@ function advance(db: Store, root: string): void {
     : !!evidenceRequest(tasks.at(-1)));
   if (unresolved) sections.unshift(say("Evidence remains unverified."));
   const needsConfirmation = !failed && fileReview &&
-    (reviewDecision(tasks.at(-1)?.reply ?? "").decision !== "通过" || !recheckFilesIntact(db,fileReview));
+    (reviewDecision(documentVerdictLine(tasks.at(-1)?.reply ?? "")).decision !== "通过" || !recheckFilesIntact(db,fileReview));
   const review = !failed && !gate && !round ? documentReview(tasks) : undefined;
   const revised = !failed && !gate && !round && db.one(
     "SELECT 1 FROM (SELECT revision FROM document_revisions UNION ALL SELECT revision FROM image_revisions) x JOIN assignment_documents a ON a.message_id=x.revision WHERE a.goal_id=?",root);

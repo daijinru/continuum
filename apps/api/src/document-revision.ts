@@ -22,7 +22,7 @@ import { botTasks, queuePlan } from "./bot-tasks.ts";
 import { Problem, type Store } from "./db.ts";
 import { requestedOutputs } from "./delivery-checks.ts";
 import { downloadDelivery, verifyDownloads } from "./delivery-download.ts";
-import { deliveryParticipant } from "./delivery-repair.ts";
+import { deliveryParticipant } from "./delivery-participants.ts";
 import { say } from "./language.ts";
 import { post } from "./main-messages.ts";
 import { reviewPair } from "./reviewed-repairs.ts";
