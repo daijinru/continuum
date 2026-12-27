@@ -9712,8 +9712,28 @@ for (const mode of [
     "project review revision requires explicit consent and rechecks once - " +
       mode,
     async (t) => {
+      const guidance = [
+        "本轮已确认退回修订",
+        "核实后直接修改指定文件",
+        "不能修改时如实报告缺口",
+      ];
+      const checkGuidance = (run: Context, expected: boolean) => {
+        for (const phrase of guidance)
+          assert.equal(run.instruction.includes(phrase), expected, phrase);
+      };
+      const copiedPrompt =
+        mode === "rejected again"
+          ? "请原作者就地修订这份未通过复核的文件，再交给原复核员复验。"
+          : "";
       const { f, path, input, output, receipt, url, revise } =
-        await reviewedSchedule(t);
+        await reviewedSchedule(t, revisionFinding, copiedPrompt);
+      for (const original of f.runs) checkGuidance(original, false);
+      if (mode === "approved") {
+        const gap = await projectTeamGap(t);
+        await gap.f.request(gap.url, {});
+        await gap.f.api.worker.tick();
+        checkGuidance(gap.f.runs[2], false);
+      }
       assert.equal(receipt.fileRepair, "available");
       assert.deepEqual(receipt.repairTeam, {
         writer: "Writer",
@@ -9748,11 +9768,16 @@ for (const mode of [
         );
         assert.deepEqual(run.folders, [{ path, writable: !i }]);
         assert.match(run.instruction, /schedule\.json/);
+        checkGuidance(run, !i);
         assert.equal(
           f.api.db.one("SELECT 1 FROM main_messages WHERE kind='result'"),
           undefined,
         );
         if (!i) {
+          assert.doesNotMatch(
+            run.instruction,
+            /长任务在取得关键依据后|阶段成果：/,
+          );
           assert.match(run.instruction, /J6 应由 A 在 10:15 开始/);
           if (mode === "identical copy") replaceWithCopy(output);
           else if (mode !== "unchanged") writeFileSync(output, fixed);

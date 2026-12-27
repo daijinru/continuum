@@ -225,7 +225,7 @@ export class Service {
       );
     return g;
   }
-  context(run: Row, starting = false, projectMessage?: string): Context & { initialReviewer?: boolean } {
+  context(run: Row, starting = false, projectMessage?: string, confirmedRevision = false): Context & { initialReviewer?: boolean } {
     const goal = this.goal(run.goal_id);
     const workspaceId = this.db.runWorkspace(run.id);
     const workspace = this.db.allowed(workspaceId);
@@ -234,7 +234,7 @@ export class Service {
     const profile = botInstruction(this.db,goal.id,run.key)+(owner?skillInstructions(this.db,owner.bot_id):"");
     const settings = profile + executionBrief(this.db,goal.id).instruction;
     const transfer = handoff(this.db, run.key, workspaceId, run.thread_id ? goal.id : undefined,
-      starting ? run.id : undefined, projectMessage);
+      starting ? run.id : undefined, projectMessage, confirmedRevision);
     const opening = projectMessage && (transfer.initialWriter || transfer.initialReviewer)
       ? initialTeamBrief(projectMessage,settings,run.instruction,goal.title,goal.description)
       : initialProjectBrief(transfer.teamStep ? undefined : projectMessage, goal.description, run.instruction, settings)
@@ -512,8 +512,10 @@ export class Service {
         const projectMessage = !team || (team.task_key === key &&
           original === team.request && !run.instruction.includes(team.request))
           ? original : undefined;
-        const { initialReviewer, ...context } = this.context(run, true, projectMessage);
-        if (answer?.repair) context.instruction += revisionNotes(db, key);
+        // Only the confirmed repair record can change the writer's instructions.
+        const revision = answer?.repair ? revisionNotes(db, key) : "";
+        const { initialReviewer, ...context } = this.context(run, true, projectMessage, !!revision);
+        if (revision) context.instruction += revision;
         if (!context.imageUrls?.length && db.one("SELECT 1 FROM image_team_steps WHERE task_key=?",run.key)) {
           db.run("INSERT INTO bot_blocks VALUES(?)",run.id);
           return {run,context,blocked:imageTeamChanged()};
