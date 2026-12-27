@@ -1,3 +1,4 @@
+import {documentConfirmation} from "./document-confirmation.ts";
 import { evidenceGuide, evidenceRequest, reserveEvidence } from "./team-evidence.ts";
 import { recheckFilesIntact } from "./reviewed-repairs.ts";
 import { checkDelivery, manualDeliveryPaths } from "./delivery-checks.ts";
@@ -764,14 +765,17 @@ function advance(db: Store, root: string): void {
     failed?.goal_id === root &&
     failed.status === "succeeded" &&
     failed.question;
+  const confirmation=!gate && !round && !fileReview ? documentConfirmation(db,root,tasks):undefined;
+  if(confirmation?.queued)return;
   const sections = tasks
-    .filter((t) => t.reply)
+    .filter((t) => t.reply || (t.goal_id===root && confirmation?.prior))
     .map(
       (t) =>
         "**@" +
         t.name +
         "**\n\n" +
-        t.reply +
+        (t.goal_id===root && confirmation?.prior?confirmation.prior+"\n\n":"") +
+        (t.reply??"") +
         (t.question && !t.reply.includes(t.question)
           ? "\n\n" + t.question
           : ""),
@@ -802,6 +806,7 @@ function advance(db: Store, root: string): void {
     "SELECT 1 FROM (SELECT revision FROM document_revisions UNION ALL SELECT revision FROM image_revisions) x JOIN assignment_documents a ON a.message_id=x.revision WHERE a.goal_id=?",root);
   const uncertain = db.one("SELECT 1 FROM document_supplements WHERE root=? AND state IN ('queued','received','unconfirmed','unlinked','rejected')",root);
   const reviewIssue = review?.message ||
+    (confirmation?.pending && say("The independent reviewer has not confirmed this delivery. Check the findings before use.")) ||
     (uncertain && say("A correction has no confirmed delivery. Check the file against your latest request.")) ||
     (!failed && acceptedSupplements(db,root).length>0 &&
       reviewDecision(documentVerdictLine(tasks.at(-1)?.reply ?? "")).decision !== "通过" &&

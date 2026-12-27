@@ -40,6 +40,11 @@ export function reserveEvidence(
   const request = evidenceRequest(recipient);
   if (!recipient || !request || gate?.repair || recipient.retryReview)
     return false;
+  // A verdict-only continuation is terminal. A second evidence request
+  // cannot create additional worker or reviewer runs.
+  if(recipient.interrupted_run && db.one(
+    "SELECT 1 FROM agent_runs WHERE id=? AND status='succeeded'",recipient.interrupted_run,
+  )) return false;
   const source = tasks.find(
     (t) => t.position + 1 === request.step && t.stage < recipient.stage,
   );

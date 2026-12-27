@@ -1,4 +1,5 @@
 export const chinese = {
+  "The independent reviewer has not confirmed this delivery. Check the findings before use.": "独立复核员尚未确认本次交付，请先核对复核意见。",
   "Draft updated. Your executor and permission choices are unchanged.": "已更新草稿。你选择的执行器和权限保持不变。",
   "Your draft is ready. Review it before creating the Bot.": "草稿已就绪。确认后才会创建 Bot。",
   "Main Bot's executor changed. Check the executor and try again.": "主 Bot 执行器已更改，请核对后重试。",

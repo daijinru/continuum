@@ -8198,3 +8198,150 @@ test("a pinned test file must survive development and independent review intact"
     assert.doesNotMatch(receipt.body, hidden);
   }
 });
+
+test("an unconfirmed project review can finish once in the same read-only thread", async (t) => {
+  for (const mode of [
+    "confirm",
+    "claude",
+    "ask-again",
+    "again",
+    "stale",
+    "revoked",
+    "short",
+    "no-usage",
+    "explicit",
+    "negative",
+    "uncertain",
+    "replaced",
+    "solo",
+    "contradiction",
+    "tool-request",
+  ]) {
+    const f = await fixture(t);
+    const path = realpathSync(mkdtempSync(join(f.api.db.home, "confirm-")));
+    const workspaceId = f.api.db.workspace(path).id;
+    const ids: string[] = [];
+    for (const name of ["Writer", "Checker"])
+      ids.push(
+        await f.request("/bots", {
+          ...profile,
+          provider:
+            (name === "Checker") !== (mode === "claude") ? "codex" : "claude",
+          name,
+          automatic: true,
+          folders: [{ path, writable: name === "Writer" }],
+        }),
+      );
+    f.api.conversation.route = async () => {
+      const { team, ...work } = teamWork(ids);
+      return [
+        mode === "solo"
+          ? { ...work, botId: ids[0] }
+          : {
+              ...work,
+              team: [
+                team[0],
+                { ...team[1], task: "独立复核交付文件", readOnly: true },
+              ],
+            },
+      ];
+    };
+    const file = join(path, "open.json");
+    await f.request("/conversation/messages", {
+      workspaceId,
+      key: uid(),
+      text: "根据 meeting.md 汇总任务。交付 open.json，只有 items 数组。",
+    });
+    await f.api.worker.tick();
+    writeFileSync(file, '{"items":[1]}');
+    accountTeam(f.runs[0], 17000);
+    finish(f.runs[0], "完成交付。");
+    await f.api.worker.tick();
+    if (mode === "solo") {
+      assert.equal(f.runs.length, 1);
+      continue;
+    }
+    const qa = f.runs[1];
+    assert.match(qa.instruction, /验收结论：通过/);
+    qa.reference(qa.id, qa.id);
+    if (mode !== "no-usage") accountTeam(qa, mode === "short" ? 235000 : 24000);
+    const original =
+      "已经逐条核对。\n" +
+      (mode === "explicit"
+        ? "验收结论：通过"
+        : mode === "negative"
+          ? "验收结论：不通过"
+          : mode === "uncertain"
+            ? "验收结论：待核实｜未读"
+            : mode === "tool-request"
+              ? "请执行命令。\n验收结论：受阻｜权限"
+              : mode === "contradiction"
+                ? "验收结论：不通过\n复核结论：通过"
+                : "复核结论：通过，无风险缺口。");
+    if (mode === "replaced") writeFileSync(file, '{"items":[2]}');
+    finish(qa, original);
+    const { advancePlans } = await import("../apps/api/src/bot-tasks.ts");
+    advancePlans(f.api.db);
+    advancePlans(f.api.db);
+    if (mode === "revoked") f.api.db.run("DELETE FROM bot_folders");
+    await f.restart();
+    await f.api.worker.tick();
+    const resume = [
+      "confirm",
+      "claude",
+      "ask-again",
+      "again",
+      "stale",
+    ].includes(mode);
+    if (resume) {
+      assert.equal(f.runs.length, 3, mode);
+      const follow = f.runs[2];
+      assert.equal(follow.thread, qa.id);
+      assert.equal(follow.teamStep, "report");
+      assert.equal(follow.teamRecovery, true);
+      assert.ok(follow.folders?.every((f) => !f.writable));
+      assert.equal(follow.tools?.checks, false);
+      assert.equal(follow.tools?.batchRead, false);
+      assert.equal(follow.threadBaseline, mode === "claude" ? 0 : 24000);
+      assert.match(follow.instruction, /验收结论：待核实/);
+      assert.doesNotMatch(follow.instruction, /完成交付/);
+      if (mode === "stale") writeFileSync(file, '{"items":[9]}');
+      follow.selection?.({});
+      const total = mode === "claude" ? 5000 : 29000;
+      follow.threadUsage?.(follow.thread!, {
+        total,
+        input: total - 2,
+        output: 2,
+      });
+      finish(
+        follow,
+        mode === "ask-again"
+          ? "补证请求：1｜重新读取资料\n验收结论：待核实｜缺资料"
+          : mode === "again"
+            ? "同意。"
+            : "验收结论：通过",
+      );
+    }
+    await f.api.worker.tick();
+    await f.api.worker.tick();
+    assert.equal(f.runs.length, resume ? 3 : 2, mode);
+    const receipts = f.api.db.all(
+      "SELECT kind,body FROM main_messages WHERE origin LIKE 'plan:%'",
+    );
+    assert.equal(receipts.length, 1, mode);
+    assert.equal(
+      receipts[0].kind,
+      mode === "confirm" || mode === "claude" || mode === "explicit"
+        ? "result"
+        : "problem",
+      mode,
+    );
+    assert.ok(receipts[0].body.includes("已经逐条核对"), mode);
+    if (resume)
+      assert.equal(
+        (await f.request("/conversation")).find((m: any) => m.team).team[1]
+          .usage.total,
+        29000,
+      );
+  }
+});

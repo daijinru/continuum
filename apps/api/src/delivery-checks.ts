@@ -141,6 +141,54 @@ function readReview(value: string): Review {
   return Array.isArray(data) ? { versions: data } : data;
 }
 
+// Only a still-current named delivery qualifies for a verdict-only turn.
+export function currentDocumentReview(db: Store, run: string) {
+  const snapshot = db.one(
+    `SELECT d.run_id,d.baseline,r.versions FROM delivery_reviews r
+    JOIN delivery_checks d USING(origin) WHERE r.run_id=? AND d.receipt IS NULL`,
+    run,
+  );
+  if (!snapshot) return false;
+  const root = deliveryWorkspace(db, run);
+  if (
+    !root ||
+    root !== deliveryWorkspace(db, snapshot.run_id) ||
+    !canReadProjectInput(db, run) ||
+    !canReadProjectInput(db, snapshot.run_id)
+  )
+    return false;
+  const targets: Target[] = JSON.parse(snapshot.baseline);
+  const { versions, protectedInputs } = readReview(snapshot.versions);
+  if (
+    !Array.isArray(targets) ||
+    !targets.length ||
+    targets.length !== versions.length ||
+    (protectedInputs && protectedInputs.state !== "unchanged") ||
+    (targets[0].sources &&
+      compareInputs(root, targets[0].sources).state !== "unchanged")
+  )
+    return false;
+  return targets.every(({ path, invalid, stamp, requirement }, i) => {
+    if (invalid || !versions[i]) return false;
+    const file = inspectProduct(root, path, true);
+    if (
+      file.state !== "available" ||
+      file.stamp === stamp ||
+      !file.version ||
+      file.version !== versions[i]
+    )
+      return false;
+    const format = deliveryFormat(
+      root,
+      path,
+      file.bytes,
+      file.version,
+      requirement,
+    );
+    return format && (format === "schedule" || !defective(format));
+  });
+}
+
 export function reviewDocumentPaths(db: Store, run: string) {
   const review = db.one(
     "SELECT versions FROM delivery_reviews WHERE run_id=?",
@@ -177,7 +225,8 @@ function reviewVersions(db: Store, origin: string, root?: string) {
   return db
     .all(
       `SELECT r.run_id,r.versions FROM delivery_reviews r JOIN agent_runs a ON a.id=r.run_id
-     JOIN team_dispatch t ON t.dispatch_key=a.key WHERE r.origin=? AND a.status='succeeded'
+     JOIN team_dispatch t ON t.dispatch_key=a.key OR t.interrupted_run=r.run_id
+     WHERE r.origin=? AND a.status='succeeded'
      ORDER BY r.rowid`,
       origin,
     )
@@ -214,6 +263,14 @@ export function captureDelivery(db: Store, run: Row, request: string) {
   const prior =
     team && db.one("SELECT * FROM delivery_checks WHERE origin=?", origin);
   if (prior) {
+    // A verdict-only continuation must retain the first reviewer's versions.
+    if (
+      db.one(
+        "SELECT 1 FROM team_recoveries x JOIN agent_runs a ON a.id=x.source_run WHERE x.recovery=? AND a.status='succeeded'",
+        run.key,
+      )
+    )
+      return;
     startDocumentReview(db, run, prior);
     return;
   }
