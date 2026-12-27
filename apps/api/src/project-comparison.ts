@@ -112,7 +112,7 @@ function repairSources(text: string) {
   const command = declaredCheck(prose);
   if (
     !command ||
-    /示例|举例|例如|假设|如果|仅讨论|建议|考虑|先别|等我|不执行|只读|仅分析|只给方案|确认后|批准后|不得读取|暂停|引用|原文/u.test(
+    /示例|举例|例如|假设|如果|仅讨论|建议|考虑|先别|等我|不执行|(?<!复核员|审查员|验收员)只读|仅分析|只给方案|确认后|批准后|不得读取|暂停|引用|原文/u.test(
       prose,
     )
   )
@@ -204,6 +204,12 @@ export function captureComparison(db: Store, run: Row, team: Row) {
       reviewer.goal_id,
     );
   const test = argv && request ? protectedTestPath(request, argv) : undefined;
+  // Only a fresh request and the eligible, reserved project check can add a
+  // linked set. Explicit labels and single-file scope still take precedence.
+  if (test && request && !explicit.size && !scoped.size) {
+    const sources = repairSources(request);
+    if (sources) names.push(...sources);
+  }
   if (test && !names.includes(test)) names.push(test);
   const memory = new Map<string, string>();
   const files = names.slice(0, 4).map((path) => {
