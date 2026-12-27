@@ -9278,13 +9278,13 @@ async function projectReviewFixture(
 
 async function projectTeamGap(
   t: TestContext,
-  mode: string | { request: string; content: string } = "broken",
+  mode: string | { file: string; request: string; content: string } = "broken",
 ) {
   const { f, path, workspaceId, meter } = await projectReviewFixture(
     t,
     mode === "writable reader",
   );
-  const audit = join(path, "audit.json");
+  const audit = join(path, typeof mode === "object" ? mode.file : "audit.json");
   writeFileSync(join(path, "policy.md"), "# 规则");
   if (mode === "existing") writeFileSync(audit, '{"old":true}');
   await f.request("/conversation/messages", {
@@ -9335,6 +9335,7 @@ async function projectTeamGap(
   const receipt = (await f.request("/conversation")).find(
     (m: { kind: string }) => m.kind === "problem",
   );
+  assert.ok(receipt, "invalid delivery must remain blocked after review");
   assert.deepEqual(
     receipt.fileChecks.map((c: { state: string }) => c.state),
     ["updated", mode === "missing" ? "unavailable" : "broken"],
@@ -9547,16 +9548,59 @@ test("exact item fields survive approval, repair and restarted review", async (t
   assert.equal(next.fileChecks[1].format, "json");
 });
 
+async function verifyRestartedRepair(
+  { f, audit, receipt, url }: Awaited<ReturnType<typeof projectTeamGap>>,
+  corrected: string,
+  format: "json" | "table",
+) {
+  await f.request(url, {});
+  await f.restart();
+  await f.api.worker.tick();
+  writeFileSync(audit, corrected);
+  finish(f.runs[2], "已补件");
+  await f.api.worker.tick();
+  finish(f.runs[3], "验收结论：通过");
+  await f.api.worker.tick();
+  const timeline = await f.request("/conversation");
+  const old = timeline.find((m: { id: string }) => m.id === receipt.id);
+  assert.equal(old.kind, "problem");
+  assert.deepEqual(old.fileChecks, receipt.fileChecks);
+  const next = timeline.find(
+    (m: { origin: string }) => m.origin === receipt.origin,
+  );
+  assert.equal(next.kind, "result");
+  assert.equal(next.fileChecks[1].format, format);
+  assert.equal(next.fileChecks[1].downloadable, true);
+}
+
+test("ordered CSV headers survive approval, repair and restarted review", async (t) => {
+  const gap = await projectTeamGap(t, {
+    file: "stock.csv",
+    request:
+      "另交付 stock.csv，首行为 lot,left，按 lot 字典序升序逐行列出全部批次的剩余实物数量，保留冻结、过期和零库存批次。",
+    content: "left,lot\n8,A01\n0,B02\n",
+  });
+  const { f, receipt } = gap;
+  assert.equal(receipt.fileChecks[1].path, "stock.csv");
+  assert.equal(receipt.fileChecks[1].format, "wrong-header");
+  assert.equal(receipt.fileChecks[1].downloadable, undefined);
+  assert.equal(receipt.fileRepair, "available");
+  assert.match(f.runs[1].instruction, /列名或列顺序不符/);
+  await verifyRestartedRepair(gap, "lot,left\nA01,8\nB02,0\n", "table");
+});
+
 test("exact top-level JSON keys survive approval, repair and restarted review", async (t) => {
   const request =
     "另交付 audit.json，只有 rows（每个编号一项的数组，每项只有 id、amount）、grandTotal（全部金额合计）。";
   const rows = [{ id: "PRIVATE-ROW", amount: 786521 }];
   const corrected = { grandTotal: 786521, rows };
   for (const wrong of [{ rows }, { ...corrected, privateNote: "omit" }]) {
-    const { f, audit, receipt, url } = await projectTeamGap(t, {
+    const gap = await projectTeamGap(t, {
+      file: "audit.json",
       request,
       content: JSON.stringify(wrong),
     });
+    const { f, receipt } = gap;
     assert.ok(f.runs[0].instruction.includes(request));
     assert.equal(receipt.fileChecks[1].format, "wrong-array");
     assert.equal(receipt.fileChecks[1].downloadable, undefined);
@@ -9569,24 +9613,7 @@ test("exact top-level JSON keys survive approval, repair and restarted review", 
       rule,
       /"rows"|grandTotal|"id"|amount|privateNote|PRIVATE-ROW|\b786521\b/,
     );
-    await f.request(url, {});
-    await f.restart();
-    await f.api.worker.tick();
-    writeFileSync(audit, JSON.stringify(corrected));
-    finish(f.runs[2], "已补件");
-    await f.api.worker.tick();
-    finish(f.runs[3], "验收结论：通过");
-    await f.api.worker.tick();
-    const timeline = await f.request("/conversation");
-    const old = timeline.find((m: { id: string }) => m.id === receipt.id);
-    assert.equal(old.kind, "problem");
-    assert.deepEqual(old.fileChecks, receipt.fileChecks);
-    const next = timeline.find(
-      (m: { origin: string }) => m.origin === receipt.origin,
-    );
-    assert.equal(next.kind, "result");
-    assert.equal(next.fileChecks[1].format, "json");
-    assert.equal(next.fileChecks[1].downloadable, true);
+    await verifyRestartedRepair(gap, JSON.stringify(corrected), "json");
   }
 });
 

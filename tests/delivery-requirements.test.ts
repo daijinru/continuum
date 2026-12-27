@@ -715,3 +715,67 @@ test("parenthetical row descriptions cannot create a second top-level field", (t
   check('{"bills":[],"charge":1}', "wrong-array");
   check('{"rows":[]}', "wrong-array");
 });
+
+test("row filters and sort clauses preserve the exact table header", (t) => {
+  for (const [name, header, tail] of [
+    [
+      "stock.csv",
+      "lot,left",
+      "按 lot 字典序升序逐行列出全部批次的剩余实物数量，保留冻结、过期和零库存批次",
+    ],
+    [
+      "schedule.csv",
+      "room,start,end,free,id",
+      "只列已排课程，按 room 字典序升序、同房间上课时间升序",
+    ],
+    ["steps.csv", "start,end,id", "只列成功步骤，按开始时间升序"],
+    ["labels.tsv", "编号\t用量", "只列生效记录"],
+    ["sales.csv", "id,amount", "按 amount 降序"],
+  ]) {
+    const check = inspect(
+      t,
+      name,
+      `另交付 ${name}，首行为 ${header}，${tail}。`,
+    );
+    const sep = name.endsWith(".tsv") ? "\t" : ",";
+    const columns = header.split(sep);
+    const body = (keys: string[]) =>
+      keys.join(sep) + "\n" + keys.map(() => "1").join(sep);
+    check(body(columns), "table");
+    for (const wrong of [
+      columns.toReversed(),
+      columns.slice(1),
+      [...columns, "extra"],
+    ])
+      check(body(wrong), "wrong-header");
+  }
+});
+test("row instructions cannot mask a changed or ambiguous column list", () => {
+  const request = "交付 orders.csv，首行为 id,amount，";
+  const pair =
+    "交付两份文件。orders.csv 首行为 id,amount，按金额升序。notes.md 首行为「# 本月」。";
+  assert.deepEqual(
+    outputRequirement(pair, "orders.csv"),
+    outputRequirement(request + "按金额升序。", "orders.csv"),
+  );
+  assert.equal(outputRequirement(pair, "orders.csv")?.kind, "header");
+  for (const tail of [
+    "只列有效记录，另加一列 note。",
+    "按金额升序，最后一列可省略。",
+    "只列 id 和 amount 两列或三列。",
+    "只列生效记录，表头为 id,total。",
+    "按金额升序，改为 amount,id。",
+    "只列有效记录，按金额升序。表头改为 id,total。",
+    "按日期降序。\n允许增加备注列。",
+    "按日期升序。交付 orders.csv，首行为 amount,id。",
+    "按列名升序。",
+    "只列新字段。",
+    "只列生效记录，可以吗？",
+    "另加备注。",
+  ])
+    assert.equal(
+      outputRequirement(request + tail, "orders.csv"),
+      undefined,
+      tail,
+    );
+});
