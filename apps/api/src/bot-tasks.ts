@@ -1,6 +1,7 @@
 import {documentAccepted,documentConfirmation} from "./document-confirmation.ts";
 import { evidenceGuide, evidenceRequest, reserveEvidence } from "./team-evidence.ts";
 import { recheckFilesIntact } from "./reviewed-repairs.ts";
+import { requestedOutputs } from "./delivery-requests.ts";
 import { checkDelivery, manualDeliveryPaths } from "./delivery-checks.ts";
 import { productGuide, productHandoff } from "./work-products.ts";
 import { fitReports, handoffGuide, memberResult } from "./team-handoff.ts";
@@ -402,6 +403,11 @@ export function handoff(db: Store, key: string, workspace: string, resumedGoal?:
     const initialWriter = !!startingRun && projectMessage === task.request &&
       task.stage === 0 && !task.readOnly && !task.reportOnly && !recipient &&
       !gate && !reply && !round && !results.length && !peerNotes.length;
+    // One selected-project document, then an independent read-only check.
+    // A progress message is not another deliverable or a reason to use tools.
+    const directHandoff = initialWriter && tasks.length === 2 &&
+      tasks.some(t => t.stage > 0 && t.readOnly && !t.reportOnly) &&
+      requestedOutputs(task.request).length === 1;
     const initialReviewer = !!startingRun && projectMessage === task.request &&
       task.stage > 0 && !!task.readOnly && !task.reportOnly && recipient &&
       !gate && !reply && !round && results.length > 0 && !peerNotes.length;
@@ -414,7 +420,9 @@ export function handoff(db: Store, key: string, workspace: string, resumedGoal?:
       (task.goal_id === task.root
         ? "你是最后一位成员，请综合 previousResults 直接交付最终成果。结论冲突时优先采用可复核的一手证据，无法确认的注明限制。"
         : "直接交付你的成果供后续成员使用。" + handoffGuide) +
-      (task.reportOnly ? "" : "长任务在取得关键依据后，随下一次工具操作用独立单行公开「阶段成果：已核实的事实、依据位置和剩余缺口」。不写草稿、敏感信息或推理过程，不为简报单独调用工具。每次取得依据后对照原需求，只补具体缺口，满足要求就交付。") +
+      (task.reportOnly ? "" : directHandoff ?
+        "按原要求写入文件，完成必要核对后直接交接，不要为进度重复读写或单独汇报。只有用户要求或有具体疑点才再查。未验证的内容注明缺口，不公开草稿、敏感信息或推理过程。" :
+        "长任务在取得关键依据后，随下一次工具操作用独立单行公开「阶段成果：已核实的事实、依据位置和剩余缺口」。不写草稿、敏感信息或推理过程，不为简报单独调用工具。每次取得依据后对照原需求，只补具体缺口，满足要求就交付。") +
       stepGuidance(task,projectDevelopment) + retryHandoff(db,key) +
       (!gate && !round && task.readOnly && !task.reportOnly && task.stage > 0 ? documentReviewGuide : "") +
       (recipient && !round && task.readOnly && !task.reportOnly && !correction ? evidenceGuide : "") +
