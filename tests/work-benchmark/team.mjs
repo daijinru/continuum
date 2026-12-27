@@ -1,17 +1,44 @@
 import { firstDelivery } from "./revision.mjs";
 import { finalUsage } from "./usage.mjs";
 import { execTrace } from "../../apps/api/src/usage.ts";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { createServer } from "../../apps/api/src/server.ts";
 import { botTasks } from "../../apps/api/src/bot-tasks.ts";
 import { modelName } from "./solo.mjs";
 import {
+  checkEvidence,
   requiredCheckProgress,
   documentReview,
   documentVerdictLine,
   reviewDecision,
 } from "../../apps/api/src/team-verification.ts";
+
+// A single Bot may run the requested test in the sandbox. This observation
+// is never a substitute for a reserved owner check or an independent verdict.
+export function singleCheck(db, run, argv) {
+  const id = createHash("sha256").update(JSON.stringify(argv)).digest("hex");
+  const { lastChange, checks } = checkEvidence(db, run);
+  const latest = checks.find((c) => c.run === run && c.checkId === id);
+  if (
+    !latest ||
+    latest.seq <= lastChange ||
+    latest.managedCheck !== true ||
+    latest.diagnostic ||
+    latest.checkType !== "test"
+  )
+    return "missing";
+  if (latest.blocked) return "blocked";
+  if (
+    !lastChange ||
+    latest.environment !== "sandbox" ||
+    !Number.isInteger(latest.exitCode)
+  )
+    return "missing";
+  return latest.passed === true && latest.exitCode === 0
+    ? "observed-pass"
+    : "failed";
+}
 
 // Also usable on a retained run. This reads the persisted receipt and never
 // asks a model to judge its own answer again.
@@ -308,7 +335,7 @@ async function runTeam(
             ),
             receipt: run.kind,
             fileChecks: JSON.parse(run.receipt ?? "[]").map((c) => c.state),
-            ...(check && { check: "missing" }),
+            ...(check && { check: singleCheck(db, run.id, check) }),
           };
         }
         await wait(200);
