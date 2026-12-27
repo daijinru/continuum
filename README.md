@@ -270,7 +270,7 @@ At the limit you can still check progress, pause a selected assignment and send 
 
 ### Create a Bot from a short request
 
-Open **Bot Creator** below Main chat, even in an empty workspace. Describe a recurring job, for example “Compare receipts by ID, flag conflicting amounts and list duplicates.” Choose an example to fill the box, then click **Draft a Bot**. The creator uses Main Bot’s current executor and daily allowance. Leave out credentials and private data. If the job is unclear, it can ask one question before drafting.
+Open **Bot Creator** below Main chat, even in an empty workspace. Describe a recurring job, for example “Compare receipts by ID, flag conflicting amounts and list duplicates.” Browse examples by type of work, such as ticket triage or inventory checks. Selecting one adds it after any text you wrote. Before editing or reloading you can switch examples or choose **Undo example**. Review the result, then click **Draft a Bot**. The creator uses Main Bot’s current executor and daily allowance. Leave out credentials and private data. If the job is unclear, it can ask one question before drafting.
 
 Review the proposed responsibilities, skill steps, completion criteria and sample task. Edit any field or describe a change and choose **Update draft**. The design, pending text and permission choices survive a refresh in this tab when session storage is available. Restoring it makes no model call. **Start over** or successful creation clears the saved design. Choose Codex or Claude Code for the new Bot. It starts in a separate read-only folder without connected sources or desktop access. File writing and automatic assignment are opt-in.
 

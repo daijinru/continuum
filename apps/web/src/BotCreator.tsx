@@ -1,12 +1,5 @@
 import React, { useRef, useState } from "react";
-import {
-  ArrowRight,
-  CalendarRange,
-  ClipboardCheck,
-  FileSpreadsheet,
-  RotateCcw,
-  WandSparkles,
-} from "lucide-react";
+import { ArrowRight, RotateCcw, WandSparkles } from "lucide-react";
 import { avatars } from "../../../packages/contracts/src/bot-avatars.ts";
 import { defaultAccess } from "../../../packages/contracts/src/bots.ts";
 import {
@@ -16,6 +9,7 @@ import {
 } from "../../../packages/contracts/src/bot-creator.ts";
 import { api, useApp, useData } from "./lib.tsx";
 import { draftKey, saveDraft } from "./ChatDrafts.tsx";
+import { CreatorExamples } from "./CreatorExamples.tsx";
 import { CreatorRevisions } from "./CreatorRevisions.tsx";
 import {
   emptyDesign,
@@ -32,23 +26,7 @@ import "./bot-creator.css";
 type Provider = Options["provider"];
 const executor = (id: Provider) => (id === "codex" ? "Codex" : "Claude Code");
 
-const examples = [
-  [
-    FileSpreadsheet,
-    "Check expenses",
-    "Check expense tables for duplicate receipts and incorrect totals. Give me a list of exceptions.",
-  ],
-  [
-    ClipboardCheck,
-    "Review changes",
-    "Review code changes without editing. Rank issues by impact and cite the relevant files and tests.",
-  ],
-  [
-    CalendarRange,
-    "Plan events",
-    "Turn notes from teams in different time zones into a CSV schedule and call out overlaps.",
-  ],
-] as const;
+const requestLimit = 2000;
 
 export function BotCreator({ active }: { active: boolean }) {
   const { value, set, unsaved } = useCreatorDraft();
@@ -419,7 +397,7 @@ function Composer({
           autoFocus={first}
           rows={first ? 4 : 2}
           disabled={busy}
-          maxLength={2000}
+          maxLength={requestLimit}
           aria-label={msg(
             reanswering
               ? "New answer"
@@ -466,23 +444,15 @@ function Composer({
       </form>
       {first && (
         <>
-          <div className="creator-examples">
-            {examples.map(([Icon, title, value]) => (
-              <button
-                type="button"
-                key={title}
-                disabled={busy}
-                onClick={() => {
-                  write(msg(value));
-                  input.current?.focus();
-                }}
-              >
-                <Icon size={18} />
-                <b>{msg(title)}</b>
-                <span>{msg(value)}</span>
-              </button>
-            ))}
-          </div>
+          <CreatorExamples
+            text={text}
+            limit={requestLimit}
+            disabled={busy}
+            fill={(next) => {
+              write(next);
+              input.current?.focus();
+            }}
+          />
           <div className="creator-manual">
             <small>
               {msg(

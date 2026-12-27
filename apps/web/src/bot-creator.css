@@ -102,10 +102,44 @@ main.creator {
 .creator button {
   margin: 0;
 }
+.creator-groups,
+.creator-example-note {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 18px 0 12px;
+}
+.creator-groups button,
+.creator-example-note button {
+  padding: 6px 10px;
+  font-size: 0.85rem;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  box-shadow: none;
+}
+.creator-groups button:is(:hover, [aria-pressed="true"]),
+.creator-example-note button:hover {
+  color: var(--ink);
+  background: var(--soft);
+}
+.creator-groups button[aria-pressed="true"] {
+  border-color: var(--rule);
+  font-weight: 600;
+}
+.creator-example-note {
+  justify-content: space-between;
+  margin: 0 0 10px;
+}
+.creator-example-note button {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .creator-examples {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin: 20px 0;
+  margin-bottom: 18px;
   gap: 12px;
 }
 .creator-examples button {
