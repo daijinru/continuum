@@ -2,10 +2,17 @@ import { operations } from "./operations.mjs";
 import { office } from "./office.mjs";
 import { development } from "./development.mjs";
 import { settlements } from "./settlements.mjs";
+import { decisions } from "./decisions.mjs";
+import { publications } from "./publications.mjs";
 import { allocations } from "./allocations.mjs";
 
 export const original = [...operations, ...office, ...development];
-export const extended = [...settlements, ...allocations];
+export const extended = [
+  ...settlements,
+  ...allocations,
+  ...decisions,
+  ...publications,
+];
 
 // Never expand a live run's cost just because the catalog grew. Validate
 // the entire selection, including duplicates, before invoking any CLI.

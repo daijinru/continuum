@@ -9,12 +9,16 @@ Use the same generated project and business request for each run. All customers,
 | [17–20](development.mjs) | Contract prices, reservations, rounding, retries | A prescribed single-token fix with unchanged tests and surrounding bytes |
 | [21–23](settlements.mjs) | Merchant settlement, metered billing, expense conversion | Eligible refunds, corrected readings, price tiers and signed half-cent conversions |
 | [24–25](allocations.mjs) | Shared charges and stock recalls | Largest remainders, merged weights, revised lot dates and warehouse balances |
+| [26–28](decisions.mjs) | Store eligibility, release readiness and meeting actions | Conflicting records, effective dates, withdrawals and replacement decisions |
+| [29–30](publications.mjs) | Customer bulletin and event invitations | Current approvals, seat priorities, source records and disclosure limits |
 
 ## Run locally
 
 Run `node --test tests/work-benchmark/*.test.mjs` to check grading and reproduce the four failing programs and their known fixes offline. These tests also run under `pnpm test`.
 
-The original twenty remain the default. Additional assignments require explicit IDs such as `--tasks 21` or `--tasks 24,25` on each lane. Selection follows catalog order. Unknown and repeated IDs are rejected before launch. Each reconciliation uses three synthetic sources and needs both a JSON report and a CSV detail file. [Reference tests](reconciliation.test.mjs) recompute all five answers from the inputs. [Grading tests](catalog.test.mjs) reject missing or incorrect files, changed sources and extra output, including after approval. Keep results for these tasks separate from the six-task pilot.
+The original twenty remain the default. Additional assignments require explicit IDs such as `--tasks 21` or `--tasks 24,25` on each lane. Selection follows catalog order. Unknown and repeated IDs are rejected before launch. Each reconciliation (21–25) uses three synthetic sources and needs both a JSON report and a CSV detail file. [Reference tests](reconciliation.test.mjs) recompute all five answers from the inputs. [Grading tests](catalog.test.mjs) reject missing or incorrect files, changed sources and extra output, including after approval. Keep results for these tasks separate from the six-task pilot.
+
+Assignments 26–30 pair an internal JSON decision record with a text for a specific audience. [Evidence tests](evidence.test.mjs) derive both files directly from the three inputs for each case. [Negative controls](decisions.test.mjs) replace citations, drop rows, disclose private text and vary the ordering to check that approval cannot hide mistakes.
 
 Live runs send generated material to the signed-in CLIs and use model quota. Start with one ID per command. Remove `--tasks 01` for all twenty or use a comma-separated list such as `--tasks 05,17`. Each command emits one JSON line per case and exits nonzero if any case fails.
 
