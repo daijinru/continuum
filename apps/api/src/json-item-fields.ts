@@ -46,6 +46,12 @@ export function jsonItemFields(clause: string) {
     )
   )
     return;
+  const keys = itemKeys(items);
+  if (keys)
+    return { name: declaration[2], exclusive: declaration[1] !== "包含", keys };
+}
+
+function itemKeys(items: string) {
   const fields = items.split(/\s*[、和]\s*/u);
   if (fields.length < 2 || fields.length > 16) return;
   const keys: string[] = [];
@@ -57,11 +63,33 @@ export function jsonItemFields(clause: string) {
     if (!key || keys.includes(key)) return;
     keys.push(key);
   }
-  return {
-    name: declaration[2],
-    exclusive: declaration[1] !== "包含",
-    keys: keys.sort(),
-  };
+  return keys.sort();
+}
+
+// A separate sentence can name a required array without declaring every
+// sibling. Ordering and date hints must not become additional field names.
+export function adjacentItemFields(sentence: string) {
+  if (
+    sentence.length > 1024 ||
+    ambiguous.test(sentence) ||
+    /或|不必|省去|不要求|另增|改成|还可|增加字段|每项.*每项/u.test(sentence)
+  )
+    return;
+  const match =
+    /^([a-zA-Z_][a-zA-Z0-9_]{0,63})\s+数组(?:按\s+([a-zA-Z_][a-zA-Z0-9_]{0,63})\s+升序，|，?)\s*每项只有\s+(.+)$/u.exec(
+      sentence,
+    );
+  if (!match) return;
+  const [, name, order, list] = match;
+  const clean = list.replace(/（[^（）、]{1,120}）(?=、|和|，|$)/gu, "");
+  const parts =
+    /^([^，]+)(?:，(?:日期用 YYYY-MM-DD|按\s+([a-zA-Z_][a-zA-Z0-9_]{0,63})\s+字典序升序))?$/u.exec(
+      clean,
+    );
+  if (!parts || (order && parts[2])) return;
+  const keys = itemKeys(parts[1]);
+  const sort = order ?? parts[2];
+  if (keys && (!sort || keys.includes(sort))) return { name, keys };
 }
 
 // Descriptions can contain their own comma-separated row fields. Split
