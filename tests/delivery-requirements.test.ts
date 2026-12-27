@@ -878,3 +878,31 @@ test("paired list descriptions are ignored if the grouping or types are uncertai
   ])
     assert.equal(outputRequirement(request, "book.json"), undefined, request);
 });
+
+test("an inclusive report requires the named counters and array while accepting extra fields", (t) => {
+  const path = "report.json";
+  const request =
+    "提交 report.json，包含 received（收件数）、archived（归档数）、alerts（提示编号字符串数组，按字典序升序）。";
+  const rule = outputRequirement(request, path);
+  assert.ok(rule?.kind === "report");
+  assert.doesNotMatch(JSON.stringify(rule), /received|archived|alerts|归档/);
+  const check = inspect(t, path, request);
+  check('{"archived":0,"received":1,"alerts":[]}', "json");
+  check('{"aa":[],"archived":0,"received":1,"alerts":[],"z":{}}', "json");
+  check('{"received":1,"alerts":[],"a":[]}', "wrong-array");
+  check('{"archived":0,"received":1,"alerts":null,"extra":[]}', "wrong-array");
+  check('{"archived":0,"received":1,"meta":{"alerts":[]}}', "wrong-array");
+  check('{"archived":0,"received":1,"Alerts":[]}', "wrong-array");
+  const exclusive = inspect(t, path, request.replace("包含", "仅含"));
+  exclusive('{"archived":0,"received":1,"alerts":[],"meta":{}}', "wrong-array");
+  for (const text of [
+    request + "alerts 可选。",
+    request.replace("归档数", "归档数，可省略"),
+    request.replace("归档数", "归档数（估算）"),
+    request.replace("archived", "received"),
+    request.replace("包含", "建议包含"),
+    request.replace("提示编号字符串数组", "提示编号字符串或数组"),
+    "示例：\n" + request,
+  ])
+    assert.equal(outputRequirement(text, path), undefined, text);
+});

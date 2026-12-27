@@ -111,7 +111,15 @@ function inspectText(
       if (rule?.kind === "report") {
         if (!value || typeof value !== "object" || Array.isArray(value))
           return "wrong-array";
-        const keys = Object.keys(value);
+        // Filter metadata before indexing the sorted declared fields. The
+        // full digest still proves every required key is present.
+        const required = rule.requiredKeys && new Set(rule.requiredKeys);
+        const keys = Object.keys(value).filter(
+          (key) =>
+            !required ||
+            (/^[a-zA-Z_]\w{0,63}$/u.test(key) &&
+              required.has(requirementDigest(key))),
+        );
         if (
           keys.length > 16 ||
           requirementDigest(keys.sort()) !== rule.digest ||

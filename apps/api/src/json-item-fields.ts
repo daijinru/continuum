@@ -101,7 +101,13 @@ export function jsonReportFields(clause: string) {
     /非数组|不是数组|可省|是否|按需|不一定|…|[()]/u.test(clause)
   )
     return;
-  const list = clause.replace(/^(?:只有|仅含)\s+/u, "");
+  const inclusive = /^包含\s/u.test(clause);
+  if (
+    inclusive &&
+    /每项|改成|可不|不填|可缺|为空时|可留空|任选|等字段/u.test(clause)
+  )
+    return;
+  const list = clause.replace(/^(?:只有|仅含|包含)\s+/u, "");
   if (list === clause) return;
   const parts = list
     .replace(
@@ -118,9 +124,13 @@ export function jsonReportFields(clause: string) {
     if (!match || !match[2].trim() || keys.includes(match[1])) return;
     keys.push(match[1]);
     const first = match[2].split("，", 1)[0].trim();
-    if (/(?:^|的|字符串|对象|明细|整数|数字)数组$/u.test(first)) arrays.add(match[1]);
+    if (/(?:^|的|字符串|对象|明细|整数|数字)数组$/u.test(first))
+      arrays.add(match[1]);
   }
   if (!arrays.size) return;
+  // Keep array-led reports on their existing row, order and total checks.
+  if (inclusive && (arrays.size !== 1 || !arrays.has(keys[keys.length - 1])))
+    return;
   keys.sort();
   return {
     keys,
