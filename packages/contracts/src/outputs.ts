@@ -1,4 +1,4 @@
-import { creatorResponse } from "./bot-creator.ts";
+import { creatorResponse, creatorTemplate } from "./bot-creator.ts";
 import { routine } from "./routines.ts";
 import { toolRecord } from "./tool-library.ts";
 import { groupSummary,groupDetail,groupPage } from "./groups.ts";
@@ -261,6 +261,7 @@ export const outputs: Record<string, ZodTypeAny> = {
   "POST /group-threads/:id/messages": id,
   "GET /bots": z.array(botSummary),
   "GET /bots/:id/schedules": z.array(botSchedule),
+  "GET /bot-creator/templates/:id": creatorTemplate,
   "POST /bot-creator/draft": creatorResponse,
   "POST /bots": id,
   "GET /bots/:id": botDetail,

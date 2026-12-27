@@ -17,6 +17,7 @@ import {
 import { api, useApp, useData } from "./lib.tsx";
 import { draftKey, saveDraft } from "./ChatDrafts.tsx";
 import { emptyDesign, useCreatorDraft, type Options } from "./creator-draft.ts";
+import { TemplatePicker } from "./CreatorTemplate.tsx";
 import { NewBot } from "./Bots.tsx";
 import { useSendShortcut } from "./SendShortcut.tsx";
 import { msg } from "./i18n.ts";
@@ -202,6 +203,24 @@ export function BotCreator({ active }: { active: boolean }) {
         text={text}
         write={write}
         send={design}
+        reuse={(source, draft, provider) => {
+          set({
+            text,
+            options: { ...emptyDesign.options, provider },
+            turn: {
+              message: msg("Start from {0}", source),
+              answer: {
+                draft,
+                choices: [],
+                reply: msg(
+                  "Independent draft. Review the text before asking the model for changes.",
+                ),
+              },
+            },
+          });
+          fail("");
+          window.scrollTo(0, 0);
+        }}
         first={!turn}
         revising={!!draft}
         busy={!!busy}
@@ -263,6 +282,7 @@ function Composer({
   text,
   write,
   send,
+  reuse,
   first,
   revising,
   busy,
@@ -271,6 +291,7 @@ function Composer({
   text: string;
   write: (s: string) => void;
   send: (provider: Provider) => void;
+  reuse: (source: string, draft: BotProposal, provider: Provider) => void;
   first: boolean;
   revising: boolean;
   busy: boolean;
@@ -355,6 +376,12 @@ function Composer({
                 "Leave out credentials and private data. Nothing is created until you confirm.",
               )}
             </small>
+            <TemplatePicker
+              disabled={busy || !data}
+              choose={(source, draft) =>
+                data && reuse(source, draft, data.provider)
+              }
+            />
             <button type="button" disabled={busy} onClick={() => open(true)}>
               {msg("Create manually")}
             </button>

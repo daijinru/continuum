@@ -14,6 +14,30 @@
   background: var(--side);
   border-radius: 9px;
 }
+.creator-template {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  overflow-wrap: anywhere;
+}
+.creator-template p {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+  max-height: 20vh;
+  overflow: auto;
+}
+.creator-template label {
+  min-width: 0;
+}
+.creator-template select {
+  max-width: 100%;
+}
+.creator-template button {
+  justify-self: end;
+}
+.creator-manual > small {
+  flex: 1 1 250px;
+}
 .creator-shortcut:hover {
   text-decoration: underline;
 }
@@ -33,13 +57,13 @@ main.creator {
   font-weight: 620;
 }
 .creator-top button,
-.creator-manual button {
+.creator-manual > button {
   background: none;
   border-color: transparent;
   color: var(--muted);
 }
 .creator-top button:hover,
-.creator-manual button:hover {
+.creator-manual > button:hover {
   background: var(--soft);
   color: var(--ink);
 }
@@ -227,7 +251,7 @@ main.creator {
     padding: 12px;
   }
   .creator-prompt button,
-  .creator-manual button {
+  .creator-manual > button {
     margin-left: auto;
   }
   .creator-confirm button {

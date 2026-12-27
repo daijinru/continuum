@@ -5,6 +5,7 @@ import {
   creatorRequest,
   creatorResponse,
 } from "../../../packages/contracts/src/bot-creator.ts";
+import { botCapabilities } from "./bot-capabilities.ts";
 import { Problem, type Store } from "./db.ts";
 import { language, say } from "./language.ts";
 import { structured } from "./main-model.ts";
@@ -67,6 +68,37 @@ export class BotCreator {
     this.db = db;
   }
 
+  private availableName(name: string) {
+    let candidate = name;
+    let n = 1;
+    while (this.db.one("SELECT 1 FROM bots WHERE name=?", candidate)) {
+      const suffix = "-" + ++n;
+      candidate =
+        Array.from(name)
+          .slice(0, 32 - suffix.length)
+          .join("") + suffix;
+    }
+    return candidate;
+  }
+
+  template(id: string) {
+    const { name, role, avatar } = this.db.must(
+      "SELECT b.name,b.role,a.avatar FROM custom_bots b LEFT JOIN bot_avatars a ON a.bot_id=b.id WHERE b.id=?",
+      id,
+    );
+    // Copy only the displayed text of an enabled skill. A shared skill reference
+    // would let later library edits change the new Bot without its owner's choice.
+    const skills = (botCapabilities(this.db, id).skills ?? [])
+      .filter((s) => s.enabled)
+      .map(({ name, instructions }) => ({ name, instructions }));
+    return {
+      name: this.availableName(name),
+      role,
+      avatar: avatar ?? avatars[0],
+      skills,
+    };
+  }
+
   generate(
     prompt: string,
     meter: ReturnType<typeof execMeter>,
@@ -110,15 +142,7 @@ export class BotCreator {
             )
           : say("Your draft is ready. Review it before creating the Bot.");
       // Resolve collisions locally. Other Bot names never enter the prompt.
-      const name = draft.name;
-      let n = 1;
-      while (this.db.one("SELECT 1 FROM bots WHERE name=?", draft.name)) {
-        const suffix = "-" + ++n;
-        draft.name =
-          Array.from(name)
-            .slice(0, 32 - suffix.length)
-            .join("") + suffix;
-      }
+      draft.name = this.availableName(draft.name);
     }
     return response;
   }

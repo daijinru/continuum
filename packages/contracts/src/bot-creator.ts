@@ -14,6 +14,14 @@ export const botProposal = botProfile
   .strict();
 export type BotProposal = z.infer<typeof botProposal>;
 
+export const creatorTemplate = botProfile
+  .pick({ name: true, avatar: true, role: true })
+  .extend({
+    skills: z.array(skillContent).max(8),
+  })
+  .strict();
+export type CreatorTemplate = z.infer<typeof creatorTemplate>;
+
 const message = z.string().trim().min(1).max(2000);
 const reply = z.string().trim().min(1).max(500);
 export const creatorRequest = z
