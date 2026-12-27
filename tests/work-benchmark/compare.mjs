@@ -1,3 +1,4 @@
+import { finalUsage } from "./usage.mjs";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { matchedWork } from "./matched.mjs";
@@ -7,6 +8,7 @@ const lanes = [...providers, "bot", "team", "auto"];
 const count = z.number().int().nonnegative().safe();
 const label = z.string().trim().nullish();
 const call = z.object({
+  status: label,
   role: z.enum(["writer", "reviewer", "planner", "other"]),
   provider: z.enum(providers),
   actor: z.enum(["main", "bot"]).nullish(),
@@ -154,7 +156,7 @@ function scopeConflicts(rows) {
 export function compare(rows) {
   if (!rows.length) throw Error("No benchmark rows");
   const slots = new Map();
-  const parsed = rows.map((row) => run.parse(row));
+  const parsed = rows.map((row) => finalUsage(run.parse(row)));
   for (const row of parsed) {
     const key = row.id + "/" + row.trial;
     if (!slots.has(key)) slots.set(key, {});

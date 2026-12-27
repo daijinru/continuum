@@ -7,8 +7,13 @@ import { createServer } from "../../apps/api/src/server.ts";
 import { invocation, team } from "./team.mjs";
 
 const prompt = "请汇总本周完成的订单数量。";
+const timeout = 5000;
 
-async function run(t, provider, reportOnly = false, trace = false) {
+async function run(
+  t,
+  provider,
+  { reportOnly = false, trace = false, stall = false } = {},
+) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "ct-lanes-")));
   const env = process.env;
   process.env = { ...env, PATH: root };
@@ -75,6 +80,16 @@ async function run(t, provider, reportOnly = false, trace = false) {
           c.selection({ model: name + "-fixture", effort: "medium" });
           c.reference(c.id, c.id);
           c.emit({ key: "start", type: "run.started", title: name });
+          if (stall) {
+            c.threadUsage(c.id, {
+              input: 175,
+              output: 25,
+              cachedInput: 80,
+              total: 200,
+            });
+            t.mock.timers.setTime(Date.now() + timeout);
+            return;
+          }
           c.threadUsage(c.id, {
             input: 7,
             output: 3,
@@ -98,7 +113,7 @@ async function run(t, provider, reportOnly = false, trace = false) {
       home,
       path,
       prompt,
-      timeout: 5000,
+      timeout,
       writer: trace ? "claude" : "codex",
     },
     open,
@@ -146,15 +161,31 @@ test("a natural-language team request counts planning, writing and independent r
   assert.equal(result.usage[2].provider, "claude");
 });
 
+test("a writer timeout keeps elapsed time and leaves final usage unknown", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const { result } = await run(t, "team", { stall: true });
+  assert.equal(result.status, "timeout");
+  assert.equal(result.calls, 2);
+  const [planner, writer] = result.usage;
+  assert.equal(planner.status, "succeeded");
+  assert.equal(planner.total, 5);
+  assert.equal(writer.role, "writer");
+  assert.equal(writer.model, "codex-fixture");
+  assert.equal(result.tokens, null);
+  for (const key of ["input", "output", "cachedInput", "total"])
+    assert.equal(writer[key], null, key);
+  assert.equal(writer.ms, timeout);
+});
+
 test("a reporter repeating a passing verdict cannot replace an independent reviewer", async (t) => {
-  const { result } = await run(t, "team", true);
+  const { result } = await run(t, "team", { reportOnly: true });
   assert.equal(result.status, "blocked");
   assert.equal(result.reason, "missing-handoff");
   assert.ok(result.usage.every((call) => call.role !== "reviewer"));
 });
 
 test("a configured writer cannot mask a different worker or a planning follow-up", async (t) => {
-  const { result } = await run(t, "auto", false, true);
+  const { result } = await run(t, "auto", { trace: true });
   assert.equal(result.configuredWriter, "claude");
   assert.equal(result.writer, "codex");
   assert.equal(result.writerActor, "main");
