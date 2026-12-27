@@ -584,6 +584,13 @@ test("request just the missing file from the writer and recheck both documents",
 
 for (const [title, path, format, count, hint] of [
   [
+    "an incomplete purchase explains the selection check",
+    "order.json",
+    "wrong-selection",
+    2,
+    "低于安全库存的编号应各列一次",
+  ],
+  [
     "an incomplete roster explains the identifier check",
     "stores.json",
     "wrong-coverage",

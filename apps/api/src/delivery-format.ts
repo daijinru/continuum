@@ -25,6 +25,7 @@ export type Defect = Extract<
   | "extra-blank"
   | "wrong-array"
   | "wrong-total"
+  | "wrong-selection"
   | "wrong-coverage"
   | "wrong-adjustment"
   | "wrong-fields"
@@ -40,6 +41,7 @@ export function defective(format: Format): format is Defect {
     format === "extra-blank" ||
     format === "wrong-array" ||
     format === "wrong-total" ||
+    format === "wrong-selection" ||
     format === "wrong-coverage" ||
     format === "wrong-adjustment" ||
     format === "wrong-fields" ||
@@ -138,6 +140,11 @@ function inspectText(
       if (rule?.kind === "array" && rule.itemDigest) {
         if (!itemFieldsMatch(value[rule.name], rule.itemDigest))
           return "wrong-fields";
+        if (
+          rule.adjustment?.selection &&
+          !coverageMatches(value[rule.name], rule.adjustment.selection)
+        )
+          return "wrong-selection";
         if (rule.totals && !totalsMatch(value, value[rule.name], rule.totals))
           return "wrong-total";
         if (

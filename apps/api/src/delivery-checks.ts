@@ -559,7 +559,7 @@ export function checkDelivery(db: Store, origin: string) {
       // conflict visible and do not grant a repair or a download.
       if (inputCheck.state !== "unchanged")
         checks = checks.map((check) =>
-          check.format === "wrong-clauses" || check.format === "wrong-position" || check.format === "wrong-adjustment" || check.format === "wrong-coverage"
+          check.format === "wrong-clauses" || check.format === "wrong-position" || check.format === "wrong-adjustment" || check.format === "wrong-coverage" || check.format === "wrong-selection"
             ? { path: check.path, state: "unavailable" }
             : check,
         );
