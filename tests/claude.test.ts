@@ -268,16 +268,37 @@ if(input.includes("archive-probe")){
   }
   const start=(id,file_path,name="Write",opts={})=>send({type:"assistant",session_id,message:{id:"same",content:[{type:"tool_use",name,id,input:{file_path,content:"private argument"}}]},...opts});
   const finish=(tool_use_id,is_error=false,opts={})=>send({type:"user",session_id,message:{content:[{type:"tool_result",tool_use_id,is_error,content:"internal result"}]},...opts});
-  for(const name of ["note.md","edit.md","failed.md","late.md","replay.md","other.md",".secret.md","nested.md","read.md","alias.md","../other.md","gone.md"]){
+  for(const [tool,file] of [["Write","note.md"],["Edit","edit.md"]]){
+    const id="PRIVATE-WRITE-"+tool;
+    start(id,file,tool);
+    finish(id,true);
+    finish(id,false);
+    start(id+"-conflict","failed.md",tool);
+    start(id+"-conflict","late.md",tool);
+    finish(id+"-conflict",tool==="Edit");
+    start(id+"-mixed","failed.md",tool);
+    send({type:"user",session_id,message:{content:[tool==="Edit",tool!=="Edit"].map(is_error=>
+      ({type:"tool_result",tool_use_id:id+"-mixed",is_error,content:"internal result"}))}});
+  }
+  for(const [i,opts] of [{isReplay:true},{parent_tool_use_id:"nested"},{agent_id:"child"},{session_id:"foreign"}].entries()){
+    start("ignored-start-"+i,"failed.md","Write",opts);
+    finish("ignored-start-"+i,true);
+    start("ignored-end-"+i,"failed.md","Edit");
+    finish("ignored-end-"+i,true,opts);
+  }
+  start("invalid-error","failed.md");
+  finish("invalid-error","true");
+  start("unconfirmed","failed.md");
+  for(const name of ["note.md","edit.md","late.md","replay.md","other.md",".secret.md","nested.md","read.md","alias.md","../other.md","gone.md"]){
     start(name, name==="note.md"?root+"/"+name:name, name==="edit.md"?"Edit":name==="read.md"?"Read":"Write");
     if(name==="late.md")continue;
-    finish(name,name==="failed.md",name==="replay.md"?{isReplay:true}:name==="nested.md"?{parent_tool_use_id:"sub"}:name==="other.md"?{session_id:"another"}:{});
+    finish(name,false,name==="replay.md"?{isReplay:true}:name==="nested.md"?{parent_tool_use_id:"sub"}:name==="other.md"?{session_id:"another"}:{});
   }
   start("note.md","note.md");
   finish("note.md");
-  finish("failed.md");
-  finish("unknown");
-  return send({...result,session_id,result:writable?"已归档":"已核对"});
+  finish("unknown",true);
+  send({...result,session_id,result:writable?"已归档":"已核对"});
+  return finish("late.md",true);
 }
 if(input.includes("write-csv-probe")&&arg("--tools").includes("Write")){
   fs.writeFileSync("qa.csv","id,items"+String.fromCharCode(10)+"x,3");
@@ -927,6 +948,15 @@ test("Claude hands off confirmed writes and edits without a filename in the repl
   await worker.tick();
   await until(() => !!db.one("SELECT 1 FROM agent_runs WHERE status='succeeded'"));
   const writes = () => db.all("SELECT title,payload FROM raw_events WHERE type='file.changed' ORDER BY seq");
+  const failures = () =>
+    db
+      .all("SELECT payload FROM raw_events WHERE type='team.activity' ORDER BY seq")
+      .map((e) => JSON.parse(e.payload))
+      .filter((p) => p?.write);
+  assert.deepEqual(failures(), [
+    { write: "Write", outcome: "failed" },
+    { write: "Edit", outcome: "failed" },
+  ]);
   assert.deepEqual(writes().map((r) => JSON.parse(r.payload)), [
     { status: "completed", path: "note.md" },
     { status: "completed", path: "edit.md" },
@@ -935,7 +965,8 @@ test("Claude hands off confirmed writes and edits without a filename in the repl
   await until(() => db.all("SELECT * FROM agent_runs WHERE status='succeeded'").length === 2);
   await worker.tick();
   assert.equal(writes().length, 2);
-  assert.doesNotMatch(JSON.stringify(db.all("SELECT title,payload FROM raw_events")), /private argument|internal (result|body)|failed\.md|\.secret\.md|alias\.md/);
+  assert.equal(failures().length, 2);
+  assert.doesNotMatch(JSON.stringify(db.all("SELECT title,payload FROM raw_events")), /PRIVATE-WRITE|private argument|internal (result|body)|failed\.md|late\.md|\.secret\.md|alias\.md/);
   const result = db.must(
     "SELECT kind,body,receipt FROM main_messages JOIN delivery_checks USING(origin) WHERE origin LIKE 'plan:%'",
   );

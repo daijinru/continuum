@@ -1,3 +1,5 @@
+import { fileResults } from "./file-results.ts";
+
 type Operation = "Read" | "Grep" | "Glob";
 type Outcome = { lookup: Operation; outcome: "completed" | "failed" };
 
@@ -27,26 +29,11 @@ export class LookupOutcomes {
       this.pending.delete(id);
   }
 
-  finish(content: unknown[]) {
-    const results = new Map<string, Outcome>();
-    for (const block of content) {
-      if (!block || typeof block !== "object") continue;
-      const {
-        type,
-        tool_use_id: id,
-        is_error: error,
-      } = block as Record<string, unknown>;
-      if (type !== "tool_result" || typeof id !== "string") continue;
-      const lookup = this.pending.get(id);
-      if (!lookup) {
-        results.delete(id);
-        continue;
-      }
-      this.pending.delete(id);
-      if (error === undefined || typeof error === "boolean")
-        results.set(id, { lookup, outcome: error ? "failed" : "completed" });
-    }
-    return [...results.values()];
+  finish(content: unknown[]): Outcome[] {
+    return fileResults(this.pending, content).map(({ request, failed }) => ({
+      lookup: request,
+      outcome: failed ? "failed" : "completed",
+    }));
   }
 
   clear() {
