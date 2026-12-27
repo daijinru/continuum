@@ -75,6 +75,27 @@ function dictionaryOrder(clause: string) {
     return { name: field[1], exclusive: false, ascending: field[2] };
 }
 
+// Only split at a Chinese comma. An ASCII comma belongs to the CSV header.
+// Row instructions do not establish a check on row values or ordering.
+function rowInstructions(tail: string[]) {
+  if (tail.length > 3) return false;
+  return tail.every((part, i) => {
+    const text = part.trim();
+    if (
+      text.length > 180 ||
+      /表头|首行|字段|改为|改成|增加|另加|可选|可省|列名|列数|列顺序|[一二三四五六七八九十\d]列/u.test(
+        text,
+      )
+    )
+      return false;
+    if (/^只列[\p{Script=Han}]{1,32}$/u.test(text)) return true;
+    if (i > 0 && /^保留[\p{Script=Han}、]{1,64}$/u.test(text)) return true;
+    return /^按[\p{L}\d_ -]{1,48}(?:升序|降序)(?:、[\p{L}\d_ -]{1,48}(?:升序|降序)|(?:逐行)?列出[\p{Script=Han}]{1,64})?$/u.test(
+      text,
+    );
+  });
+}
+
 function parse(
   path: string,
   clause: string,
@@ -87,8 +108,10 @@ function parse(
   )
     return;
   if (/\.[ct]sv$/iu.test(path)) {
+    const [first, ...tail] = clause.split("，");
+    if (!rowInstructions(tail)) return;
     const header = /^(?:首行|表头)(?:严格|必须)?为[ ]*([^，。]+)$/u.exec(
-      clause,
+      first.trimEnd(),
     )?.[1];
     if (!header) return;
     const fields = header.split(/\.tsv$/iu.test(path) ? "\t" : ",");
@@ -212,6 +235,18 @@ export function outputRequirement(text: string, path: string) {
         /^(请?另?(?:提交|交付)\s+)?([\p{L}\p{N}_./-]+)(?:\s*[，,]\s*|\s+)(.+)$/u.exec(
           command.trim(),
         );
+      if (
+        result?.kind === "header" &&
+        /(?:首行|表头|列名)(?:应|须|必须|严格)?(?:为|改|换)|(?:增添|增加|添加|删除|去掉|追加|省略|另加|可选|可省)[^。，]{0,24}(?:列|字段)|(?:列|字段)(?:可选|可省|可加|可删|改为)/u.test(
+          command,
+        ) &&
+        !(
+          declaration &&
+          declaration[2] !== path &&
+          (declaration[1] || counted.includes(declaration[2]))
+        )
+      )
+        return;
       if (
         !declaration ||
         declaration[2] !== path ||
