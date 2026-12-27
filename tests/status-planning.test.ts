@@ -47,6 +47,8 @@ console.log(JSON.stringify({type:"turn.completed",usage:{input_tokens:status?1:2
   );
   const filter =
     "核对 bills.csv 和 history.csv，金额按分计算。只计算状态为成功的流水，按编号去重。提交 report.json。";
+  const dated =
+    "读取 ledger.csv、details.csv 和 rates.csv，核对月结。只处理当日或更早状态为 paid 的订单。提交 report.json。";
   const dispatch =
     "请把 jobs.csv 的维修工单分配给 staff.csv 的技师。选能完整做完且开工最早的技师，同一时刻优先编号小的。提交 work.json。保留其他文件原样。";
   for (const request of [
@@ -54,6 +56,9 @@ console.log(JSON.stringify({type:"turn.completed",usage:{input_tokens:status?1:2
     "请安排团队先后协作。先由执行员按要求实际写文件。随后由复核员独立验收。\n" +
       dispatch,
     "根据 slots.csv 和 roster.csv 排班，只选能按时做完的员工。交付 schedule.csv。保留原件原样。",
+    dated,
+    "读取 forms.csv、rules.csv。只取状态为 approved 的单据，负数算冲销。交付 result.csv。",
+    "按 rules.tsv 处理。仅处理状态为成功的订单。交付 fees.json。",
     filter,
     "请安排团队先后协作。撰写员填写，复核员核实。\n" + filter,
     "读取 cases.tsv。只保留状态为 closed 的工单。交付 cases.json。",
@@ -88,6 +93,20 @@ console.log(JSON.stringify({type:"turn.completed",usage:{input_tokens:status?1:2
         "问下技师何时做完",
       ),
     },
+    { ...fresh, text: dated, replyText: "previous" },
+    { ...fresh, text: dated, recentFocus: "pending" },
+    { ...fresh, text: dated + "最近进度如何？" },
+    { ...fresh, text: dated + "再汇报进度。" },
+    { ...fresh, text: dated + "批准后开始。" },
+    { ...fresh, text: "先别执行。" + dated },
+    { ...fresh, text: "只给方案。" + dated },
+    {
+      ...fresh,
+      text: "只处理当日或更早状态为 paid 的订单。交付 report.json。",
+    },
+    { ...fresh, text: dated.replace("订单", "委托") },
+    { ...fresh, text: dated.replace("订单", "其他工作") },
+    { ...fresh, text: dated.replace("paid", "完成了吗") },
     { ...fresh, text: filter, replyText: "previous" },
     {
       ...fresh,
