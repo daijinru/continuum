@@ -274,6 +274,8 @@ Open **Bot Creator** below Main chat, even in an empty workspace. Describe a rec
 
 Review the proposed responsibilities, skill steps, completion criteria and sample task. Edit any field or describe a change and choose **Update draft**. The design, pending text and permission choices survive a refresh in this tab when session storage is available. Restoring it makes no model call. **Start over** or successful creation clears the saved design. Choose Codex or Claude Code for the new Bot. It starts in a separate read-only folder without connected sources or desktop access. File writing and automatic assignment are opt-in.
 
+If the creator asked a question, expand **Original request and answer** on the draft. Choose **Answer again** to try a different suggestion or write your own. **Draft from new answer** sends the original request, question and new answer. The earlier draft stays available for comparison, and any unsent changes stay in the editor.
+
 After a revision, open **Compare versions**. Select one of the last five drafts to see which fields differ. Use **Restore field** for one change or **Restore this version** to swap drafts. You can recover the version you just replaced. This uses no model calls and leaves pending text, executor and permission choices alone.
 
 To adapt a specialist, click **Start from a Bot** on the creator’s first screen. Pick a custom Bot, preview its role and choose an enabled skill or **Role only**. **Use this setup** makes a local draft. The new Bot gets an independent copy of the selected skill or a general checklist you can edit. Chats, memories, access and automatic assignment stay with the source. Any text already in the box becomes a pending change. Check the copied content before asking the model to revise it.

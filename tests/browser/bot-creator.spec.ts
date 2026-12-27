@@ -174,6 +174,111 @@ test("clarify, revise and confirm an editable Bot before sending its first priva
   }
 });
 
+test("re-answer a saved question without disclosing or losing the edited draft", async ({
+  page,
+}) => {
+  const { creator, url, close } = await start();
+  try {
+    const prompts: string[] = [];
+    creator.generate = async (prompt, _meter, validate) => {
+      prompts.push(prompt);
+      if (prompts.length === 1)
+        return validate({
+          reply: "核对哪类内容？",
+          choices: ["车票", "物流"],
+          draft: null,
+        });
+      if (prompts.length === 3) return validate({});
+      return validate({
+        reply: "draft",
+        choices: [],
+        draft:
+          prompts.length === 2
+            ? draft
+            : { ...draft, name: "运单员", role: "按运单核对物流" },
+      });
+    };
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    const input = page.getByLabel("告诉创建助手你的需求");
+    const name = page.getByRole("textbox", { name: "Bot 名称", exact: true });
+    const changes = page.getByLabel("补充修改要求");
+    const executor = page.getByRole("combobox", { name: "执行方式" });
+    const write = page.getByRole("checkbox", {
+      name: "允许在任务目录中写入文件",
+    });
+    const brief = page.locator(".creator-brief");
+    const answer = page.getByLabel("新回答", { exact: true });
+    const submit = button("按新回答起草");
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto(url + "/#bot-creator");
+    await input.fill("我需要核对助手");
+    await button("生成草稿").click();
+    await button("车票").click();
+    await button("生成草稿").click();
+    await name.fill("本地修改");
+    await changes.fill("保留我的待改要求");
+    await executor.selectOption("claude");
+    await write.check();
+    await page.reload();
+    await page.getByText("原始需求与回答").click();
+    await expect(brief.locator("dd")).toHaveText([
+      "我需要核对助手",
+      "核对哪类内容？",
+      "车票",
+    ]);
+    await button("重新回答").click();
+    await expect(answer).toHaveValue("车票");
+    await expect(submit).toBeDisabled();
+    await button("物流").click();
+    await expect(answer).toHaveValue("物流");
+    await button("返回当前草稿").click();
+    await expect(name).toHaveValue("本地修改");
+    await expect(changes).toHaveValue("保留我的待改要求");
+    await page.getByText("原始需求与回答").click();
+    await button("重新回答").click();
+    await answer.fill("物流，按运单号");
+    await page.reload();
+    await expect(answer).toHaveValue("物流，按运单号");
+    expect(prompts).toHaveLength(2);
+    await submit.click();
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(answer).toHaveValue("物流，按运单号");
+    await submit.click();
+    await expect(name).toHaveValue("运单员");
+    expect(JSON.parse(prompts.at(-1)!.split("\n").at(-1)!)).toEqual({
+      message: "物流，按运单号",
+      context: { request: "我需要核对助手", question: "核对哪类内容？" },
+    });
+    await expect(executor).toHaveValue("claude");
+    await expect(write).toBeChecked();
+    await expect(changes).toHaveValue("保留我的待改要求");
+    await page.reload();
+    await page.getByText("原始需求与回答").click();
+    await expect(brief.locator("dd").last()).toHaveText("物流，按运单号");
+    await page.getByText(/对比版本/).click();
+    await button("恢复整版").click();
+    await expect(name).toHaveValue("本地修改");
+    await expect(brief.locator("dd").last()).toHaveText("车票");
+    await expect(changes).toHaveValue("保留我的待改要求");
+    // Even if the fields now match, the two versions have different answers.
+    await name.fill("运单员");
+    await page
+      .getByRole("textbox", { name: "职责", exact: true })
+      .fill("按运单核对物流");
+    await expect(page.getByText("对比版本 · 0 项不同")).toBeVisible();
+    await button("恢复整版").click();
+    await expect(brief.locator("dd").last()).toHaveText("物流，按运单号");
+    await button("重新开始").click();
+    await page.reload();
+    await expect(input).toHaveValue("");
+    await expect(brief).toHaveCount(0);
+    expect(prompts).toHaveLength(4);
+  } finally {
+    await close();
+  }
+});
+
 test("manual creation remains available and a failed draft can be retried at phone width", async ({
   page,
 }) => {
