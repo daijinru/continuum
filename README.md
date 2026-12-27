@@ -148,7 +148,7 @@ Give each requested output its own line, for example “Deliverable: reports/sal
 
 In Chinese you can also start a sentence with a direct command such as `提交 report.json，包含逐项金额。另交付 summary.md。` Keep a space before each relative document path. For ambiguous instructions, lists or names with spaces, use a separate labeled line per file. Naming a report this way preserves any software checks required by the team plan.
 
-For a generated report, you can write `根据 orders.csv 生成月报表 report.csv。` For several documents, specify the count and describe the format of each file on the same line, such as `交付两份文件。summary.md 首行为标题。items.json 包含清单。` Use separate labels for complex lists, duplicate names or paths also mentioned as inputs.
+For a generated report, you can write `根据 orders.csv 生成月报表 report.csv。` For several documents, specify the count and describe the format of each file on the same line, such as `交付两份文件。summary.md 首行为标题。另交付 items.json，只有 rows 数组。` Use separate labels for complex lists, duplicate names or paths also mentioned as inputs.
 
 If a Codex writer replies only “Done” and no edit or reply identifies the output, the final read-only reviewer can also receive simple relative document names from successful commands in that new shared folder. Continuum passes up to eight existing paths. Commands and file contents stay out of that list. Files introduced after handoff are excluded from the receipt.
 
