@@ -37,11 +37,22 @@ export const creatorRequest = z
   })
   .strict();
 
+// Older tab snapshots store only the button text.
+const choice = z.union([
+  z.string().trim().min(1).max(160),
+  z
+    .object({
+      label: z.string().trim().min(1).max(48),
+      description: z.string().trim().min(1).max(160),
+    })
+    .strict(),
+]);
+
 export const creatorResponse = z.union([
   z
     .object({
       reply,
-      choices: z.array(z.string().trim().min(1).max(160)).max(3),
+      choices: z.array(choice).max(3),
       draft: z.null(),
     })
     .strict(),

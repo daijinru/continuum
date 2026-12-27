@@ -254,16 +254,30 @@ export function BotCreator({ active }: { active: boolean }) {
             />
           ) : (
             <div className="creator-choices">
-              {shown.answer.choices.map((c, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  disabled={!!busy}
-                  onClick={() => write(c)}
-                >
-                  {c}
-                </button>
-              ))}
+              {shown.answer.choices.map((choice, i) => {
+                const answer =
+                  typeof choice === "string"
+                    ? choice
+                    : choice.label + "\n" + choice.description;
+                return (
+                  <button
+                    key={i}
+                    type="button"
+                    aria-pressed={text === answer}
+                    disabled={!!busy}
+                    onClick={() => write(answer)}
+                  >
+                    {typeof choice === "string" ? (
+                      choice
+                    ) : (
+                      <>
+                        <b>{choice.label}</b>
+                        <span>{choice.description}</span>
+                      </>
+                    )}
+                  </button>
+                );
+              })}
             </div>
           )}
         </>
