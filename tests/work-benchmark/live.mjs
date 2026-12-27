@@ -99,6 +99,7 @@ for (const task of selected) {
     trial,
     revision,
     fingerprint,
+    requiresCheck: !!task.check,
     route: direct ? "direct" : "none",
   };
   try {
