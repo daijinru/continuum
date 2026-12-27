@@ -84,6 +84,10 @@ export async function solo({
     purpose: "write",
     attempt: 1,
     retry: false,
+    ...(provider === "claude" && {
+      providerRetries: 0,
+      longestRetryGapMs: null,
+    }),
     provider,
     model: null,
     effort: null,
@@ -130,6 +134,19 @@ export async function solo({
               : null;
         },
         emit({ key, type, data }) {
+          if (
+            provider === "claude" &&
+            type === "agent.activity" &&
+            data?.providerRetry === true &&
+            Number.isSafeInteger(data.quietMs) &&
+            data.quietMs >= 0
+          ) {
+            call.providerRetries++;
+            call.longestRetryGapMs = Math.max(
+              call.longestRetryGapMs ?? 0,
+              data.quietMs,
+            );
+          }
           if (
             type === "input.requested" ||
             (type === "agent.message" && data?.followup)

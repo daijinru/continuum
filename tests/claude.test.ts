@@ -213,6 +213,16 @@ if(input.includes("books.csv")){
   fs.writeFileSync("net.json",JSON.stringify({net:amount("books.csv")-amount("debt.csv")}));
   return send({...result,session_id,result:"已写入 net.json"});
 }
+if(input.includes("retry-probe")){
+  const retry = opts => send({type:"system",subtype:"api_retry",session_id,
+    error_status:503,error:"PRIVATE-RETRY-error",headers:{Authorization:token},
+    tool_use_id:"PRIVATE-RETRY-tool",input:{path:"PRIVATE-RETRY-path"},
+    usage:result.usage,...opts});
+  for(const opts of [{isReplay:true},{parent_tool_use_id:"nested"},{agent_id:"child"},{session_id:"foreign"}])
+    retry(opts);
+  retry({});
+  return send({...result,session_id,result:"重试完成"});
+}
 if(input.includes("lookup-probe")){
   const start=(id,name="Read",opts={})=>send({type:"assistant",session_id,...opts,
     message:{id:"PRIVATE-LOOKUP-message",usage:result.usage,content:[{
@@ -788,6 +798,80 @@ test("Claude launches read-only with a primary and an additional folder on every
     );
   }
 });
+
+for (const type of ["agent.activity", "team.activity"]) {
+  test(
+    "Claude records only a sanitized top-level API retry as " + type,
+    async (t) => {
+      const { send, conversation, worker, db, s } = await fixture(t);
+      if (type === "agent.activity") {
+        await send({ provider: "claude" });
+        const goal = s.commission("retry-probe", uid());
+        await s.start(goal.id, uid());
+      } else {
+        const team: TeamStep[] = [];
+        for (const name of ["Draft", "Audit"]) {
+          const bot = await send(
+            { name, role: name, provider: "claude", automatic: true },
+            "/bots",
+          );
+          assert.equal(bot.statusCode, 200, bot.body);
+          team.push({
+            botId: bot.json().data as string,
+            task: name,
+            parallel: false,
+            readOnly: name === "Audit",
+          });
+        }
+        conversation.route = async () => [
+          {
+            type: "work",
+            text: "retry-probe",
+            team,
+            target: "",
+            cadence: "once",
+            at: "",
+            notify: "always",
+          },
+        ];
+        await conversation.send({ key: uid(), text: "请分工完成 retry-probe" });
+        await worker.tick();
+      }
+      const run = db.must("SELECT id FROM agent_runs");
+      await until(() => s.run(run.id).finished);
+      assert.equal(s.run(run.id).status, "succeeded");
+      const events = db.all(
+        "SELECT type,title,payload FROM raw_events WHERE run_id=?",
+        run.id,
+      );
+      assert.doesNotMatch(
+        JSON.stringify(events),
+        /PRIVATE-RETRY|fixture-login|error_status|Authorization/,
+      );
+      assert.ok(
+        events.some(
+          (e) => e.type === "agent.message" && e.title === "重试完成",
+        ),
+      );
+      const retries = events.filter(
+        (e) => e.title === "Claude Code 正在重试请求",
+      );
+      assert.equal(retries.length, 1);
+      assert.equal(retries[0].type, type);
+      const payload = JSON.parse(retries[0].payload);
+      assert.deepEqual(payload, {
+        providerRetry: true,
+        quietMs: payload.quietMs,
+      });
+      assert.ok(Number.isSafeInteger(payload.quietMs) && payload.quietMs >= 0);
+      assert.equal(db.must("SELECT sum(total) n FROM token_usage").n, 14);
+      assert.deepEqual(
+        db.all("SELECT total FROM model_calls").map((c) => c.total),
+        [14],
+      );
+    },
+  );
+}
 
 test("Claude records only matched top-level lookup outcomes without private tool data", async (t) => {
   const { send, worker, db, home, s } = await fixture(t);

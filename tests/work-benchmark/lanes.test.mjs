@@ -80,6 +80,20 @@ async function run(
           c.selection({ model: name + "-fixture", effort: "medium" });
           c.reference(c.id, c.id);
           c.emit({ key: "start", type: "run.started", title: name });
+          if (name === "claude") {
+            for (const quietMs of [172300, 1200])
+              c.emit({
+                key: "retry-" + quietMs,
+                type: "team.activity",
+                title: "test",
+                data: { providerRetry: true, quietMs },
+              });
+            c.emit({
+              key: "unrelated",
+              type: "team.activity",
+              title: "Claude Code 正在重试请求",
+            });
+          }
           if (stall) {
             c.threadUsage(c.id, {
               input: 175,
@@ -159,6 +173,10 @@ test("a natural-language team request counts planning, writing and independent r
   assert.equal(result.usage[1].actor, "bot");
   assert.equal(result.usage[1].provider, "codex");
   assert.equal(result.usage[2].provider, "claude");
+  assert.equal(result.usage[2].providerRetries, 2);
+  assert.equal(result.usage[2].longestRetryGapMs, 172300);
+  assert.equal(result.usage[2].retry, false);
+  assert.equal(result.usage[1].providerRetries, undefined);
 });
 
 test("a writer timeout keeps elapsed time and leaves final usage unknown", async (t) => {

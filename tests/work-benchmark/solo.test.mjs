@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { ClaudeAdapter } from "../../packages/claude-adapter/src/index.ts";
 import { CodexAdapter } from "../../packages/codex-adapter/src/index.ts";
 import { solo } from "./solo.mjs";
 
@@ -63,3 +64,40 @@ for (const [status, event] of [
     },
   );
 }
+
+test("Claude API retries survive timeout without inventing usage or a new call", async (t) => {
+  const path = mkdtempSync(join(tmpdir(), "ct-solo-"));
+  t.after(() => rmSync(path, { recursive: true, force: true }));
+  t.mock.method(ClaudeAdapter.prototype, "start", async (c) => {
+    c.selection({ model: "claude-fixture" });
+    c.threadUsage(c.id, { input: 3, output: 2, cachedInput: 1, total: 5 });
+    for (const quietMs of [141000, 23])
+      c.emit({
+        key: "retry-" + quietMs,
+        type: "agent.activity",
+        title: "test",
+        data: { providerRetry: true, quietMs },
+      });
+    c.emit({
+      key: "unrelated",
+      type: "agent.message",
+      title: "test",
+      data: { providerRetry: true, quietMs: 150000 },
+    });
+  });
+  t.mock.method(ClaudeAdapter.prototype, "interrupt", async () => {});
+  t.mock.method(ClaudeAdapter.prototype, "close", () => {});
+  const result = await solo({
+    provider: "claude",
+    path,
+    prompt: "订单核对",
+    timeout: 30,
+  });
+  assert.equal(result.calls, 1);
+  assert.equal(result.status, "timeout");
+  const [call] = result.usage;
+  assert.equal(call.retry, false);
+  assert.equal(call.providerRetries, 2);
+  assert.equal(call.longestRetryGapMs, 141000);
+  assert.equal(call.total, null);
+});

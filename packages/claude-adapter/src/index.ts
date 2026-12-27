@@ -406,6 +406,7 @@ export class ClaudeAdapter implements AgentAdapter {
     let missing = false;
     let authRejected = false;
     let activity = 0;
+    let lastEvent = performance.now();
     let overBudget = false;
     let warned = false;
     const seen = new Set<string>();
@@ -446,14 +447,24 @@ export class ClaudeAdapter implements AgentAdapter {
         if (typeof event.model === "string")
           c.selection?.({ model: event.model });
       }
-      if (event.type === "system" && event.subtype === "api_retry") {
-        authRejected = event.error_status === 401;
-        if (c.teamStep) c.emit({ key: "activity:" + ++activity, type: "team.activity",
-          title: "Claude Code 正在重试请求" });
+      // Time between observed CLI events is not a measure of network latency.
+      // Never persist an error body, request details or an authentication code.
+      const direct = !event.isReplay && !event.parent_tool_use_id && !event.agent_id;
+      if (direct) {
+        const now = performance.now();
+        if (event.type === "system" && event.subtype === "api_retry") {
+          authRejected = event.error_status === 401;
+          c.emit({
+            key: "activity:" + ++activity,
+            type: c.teamStep ? "team.activity" : "agent.activity",
+            title: "Claude Code 正在重试请求",
+            data: { providerRetry: true, quietMs: Math.max(0, Math.round(now - lastEvent)) },
+          });
+        }
+        lastEvent = now;
       }
       // A tool invocation is only an attempt. Match a top-level success in
       // this session, then keep only the verified workspace-relative path.
-      const direct = !event.isReplay && !event.parent_tool_use_id && !event.agent_id;
       if (direct && event.type === "user" && Array.isArray(event.message?.content)) {
         for (const data of lookups.finish(event.message.content)) {
           const operation = { Read: "读取文件", Glob: "查找文件", Grep: "搜索内容" }[data.lookup];

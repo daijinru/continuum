@@ -96,6 +96,16 @@ export function metrics(db, rows, writerId, observedAt) {
       const step = rows.find((r) => r.goal_id === c.goal_id);
       const planner = c.source.startsWith("exec:");
       const detail = invocation(c, step, rows);
+      // Count provider notifications within this run, not additional calls.
+      const retries = c.provider === "claude" && !planner
+        ? db.one(
+            "SELECT count(*) providerRetries, max(json_extract(payload,'$.quietMs')) longestRetryGapMs " +
+              "FROM raw_events WHERE run_id=? AND type IN ('team.activity','agent.activity') " +
+              "AND json_type(payload,'$.providerRetry')='true' AND json_type(payload,'$.quietMs')='integer' " +
+              "AND json_extract(payload,'$.quietMs')>=0",
+            c.source,
+          )
+        : undefined;
       const role = planner
         ? "planner"
         : step?.evidence || step?.reportOnly || detail.purpose === "research"
@@ -124,6 +134,7 @@ export function metrics(db, rows, writerId, observedAt) {
             : observedAt - Date.parse(c.started),
         fallback: !!c.fallback,
         ...detail,
+        ...retries,
         status: c.status,
       };
     });

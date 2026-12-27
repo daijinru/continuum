@@ -353,3 +353,23 @@ test("a live counter at the deadline is never a saving in a historical compariso
     assert.equal(partial.usage[1].total,2);
   }
 });
+
+test("provider retry events remain distinct from new invocations and legacy unknowns", () => {
+  const first = {
+    ...d,
+    usage: [
+      writer,
+      { ...reader, providerRetries: 2, longestRetryGapMs: 150321 },
+    ],
+  };
+  const byReader = (rows) =>
+    compare(rows).lanes.team.byModel.find((m) => m.role === "reviewer");
+  const measured = byReader([first]);
+  assert.equal(measured.retries, 0);
+  assert.equal(measured.providerRetries, 2);
+  assert.equal(measured.longestRetryGapMs, 150321);
+  assert.equal(measured.calls, 1);
+  const legacy = byReader([first, { ...d, trial: 2 }]);
+  assert.equal(legacy.providerRetries, null);
+  assert.equal(legacy.longestRetryGapMs, null);
+});
