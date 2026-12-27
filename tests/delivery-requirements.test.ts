@@ -434,6 +434,44 @@ test("complete output lists follow context in the same paragraph without turning
   }
 });
 
+test("an independent delivery command remains explicit when the count is incomplete", () => {
+  const request =
+    "交付三份文件。draft.md 首行为标题。另交付 report.csv，首行为 id,label。";
+  assert.deepEqual(requestedOutputs(request), ["report.csv"]);
+  assert.equal(outputRequirement(request, "draft.md"), undefined);
+  assert.equal(outputRequirement(request, "report.csv")?.kind, "header");
+});
+
+for (const prefix of ["另交付 ", ""]) {
+  const list = `交付两份文件。memo.md 首行为「# 本周」。${prefix}audit.json，只有 rows 数组。`;
+  test(`counted lists keep both files and formats with “${prefix}audit.json，”`, (t) => {
+    assert.deepEqual(requestedOutputs(list), ["memo.md", "audit.json"]);
+    const memo = inspect(t, "memo.md", list);
+    memo("# 本周", "text");
+    memo("# 上周", "wrong-heading");
+    const audit = inspect(t, "audit.json", list);
+    audit('{"rows":[]}', "json");
+    audit('{"items":[]}', "wrong-array");
+  });
+
+  test(`invalid counted lists with “${prefix}audit.json” do not infer bare declarations`, () => {
+    for (const request of [
+      list.replace("两份", "三份"),
+      list + "audit.json 只有 rows 数组。",
+      "读取 memo.md。" + list,
+      "读取 AUDIT.json。" + list,
+      "引用「" + list + "」",
+      "示例：\n" + list,
+      list + "先别执行。",
+    ]) {
+      const outputs = requestedOutputs(request);
+      assert.ok(!outputs.includes("memo.md"), request);
+      assert.equal(outputRequirement(request, "memo.md"), undefined, request);
+      if (!prefix) assert.deepEqual(outputs, [], request);
+    }
+  });
+}
+
 const paymentOutput =
   "提交 result.json，包含 differences（对象数组，每项只有 invoice 字符串和 delta 整数，按差额绝对值降序，同值按发票号字典序升序）、shortfall（所有负差额的绝对值之和）、excess（所有正差额之和）。";
 const paymentRequest = `核对 invoices.csv 和 ledger.csv，金额均为整数分。只计算状态为成功的流水，按流水号 tx 去重（重复行完全一致）。收款增加实收，退款减少实收。按发票号汇总，差额 delta = 净实收 - 应收。无流水时实收为零，无发票时应收为零。只列差额不为零的项目。

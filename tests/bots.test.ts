@@ -9549,7 +9549,7 @@ test("exact item fields survive approval, repair and restarted review", async (t
 
 test("exact top-level JSON keys survive approval, repair and restarted review", async (t) => {
   const request =
-    "audit.json 只有 rows（每个编号一项的数组，每项只有 id、amount）、grandTotal（全部金额合计）。";
+    "另交付 audit.json，只有 rows（每个编号一项的数组，每项只有 id、amount）、grandTotal（全部金额合计）。";
   const rows = [{ id: "PRIVATE-ROW", amount: 786521 }];
   const corrected = { grandTotal: 786521, rows };
   for (const wrong of [{ rows }, { ...corrected, privateNote: "omit" }]) {

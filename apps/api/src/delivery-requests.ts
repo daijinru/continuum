@@ -30,6 +30,12 @@ function generatedReport(sentence: string) {
   return path;
 }
 
+function directDocument(sentence: string) {
+  return /^\s*请?另?(?:提交|交付)[ \t]+([\p{L}\p{N}_./-]+)\s*(?=[，,]|$)/u.exec(
+    sentence,
+  )?.[1];
+}
+
 // A count introduces format clauses on this line only. Do not turn an
 // incomplete list or arbitrary mentions in the body into required outputs.
 export function countedDocuments(
@@ -73,7 +79,8 @@ export function countedDocuments(
   const paths = new Set<string>();
   for (const sentence of commands.slice(start + 1)) {
     const name =
-      /^\s*([\p{L}\p{N}_./-]+)[ \t]+(?:首行|标题|包含|只有|仅含|列出|记录)/u.exec(
+      directDocument(sentence) ??
+      /^\s*([\p{L}\p{N}_./-]+)(?:[ \t]*[，,][ \t]*|[ \t]+)(?:首行|标题|包含|只有|仅含|列出|记录)/u.exec(
         sentence,
       )?.[1];
     if (!name) continue;
@@ -95,10 +102,7 @@ export function countedDocuments(
 function requestedDocuments(commands: string[], names: Set<string>) {
   for (const sentence of commands) {
     if (uncertainRequest.test(sentence)) continue;
-    const name =
-      /^\s*请?另?(?:提交|交付)[ \t]+([\p{L}\p{N}_./-]+)\s*(?=[，,]|$)/u.exec(
-        sentence,
-      )?.[1];
+    const name = directDocument(sentence);
     const path = name ? documentName(name) : generatedReport(sentence);
     if (path) names.add(path);
   }
