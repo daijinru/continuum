@@ -39,6 +39,10 @@ const formats = {
   blank: "Blank text",
   "bad-text": "Unreadable UTF-8 text",
   "bad-json": "Invalid JSON syntax",
+  "extra-blank": "Remove blank lines between entries.",
+  "wrong-heading": "Use the exact first line requested for this file.",
+  "wrong-header": "Use the requested header names in the specified order.",
+  "wrong-array": "Check the requested JSON array name, type and allowed fields.",
   "bad-table": "Check the quotes and column counts",
 } as const;
 const checkedCopy = (id: string, index: number): Promise<Blob> =>

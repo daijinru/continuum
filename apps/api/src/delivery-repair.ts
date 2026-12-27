@@ -23,6 +23,10 @@ export type Gap = {
 const fix = {
   blank: "Write non-blank text.",
   "bad-json": "Fix the JSON syntax.",
+  "extra-blank": "Remove blank lines between entries.",
+  "wrong-heading": "Use the exact first line requested for this file.",
+  "wrong-header": "Use the requested header names in the specified order.",
+  "wrong-array": "Check the requested JSON array name, type and allowed fields.",
   "bad-table": "Check quoting and make the column counts consistent.",
   "bad-text": "Write readable UTF-8 text.",
 } as const;
