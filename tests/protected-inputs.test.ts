@@ -144,3 +144,49 @@ test("eligibility decisions retain named sources without inferring access from q
   ])
     assert.deepEqual(decide(text), [], text);
 });
+
+test("explicit resource and field descriptions join adjacent named sources only", () => {
+  const inputs = (text: string) =>
+    protectedNames(text + "。交付 result.json。保留原件原样。", [
+      "result.json",
+    ]);
+  assert.deepEqual(
+    inputs(
+      "请用 order.csv 的需求数量、quotes.csv 的单价和 freight.csv 的运费规则找出最优采购方案",
+    ),
+    ["order.csv", "quotes.csv", "freight.csv"],
+  );
+  assert.deepEqual(inputs("把 jobs.csv 的维修工单分配给 staff.csv 的技师"), [
+    "jobs.csv",
+    "staff.csv",
+  ]);
+  assert.deepEqual(inputs("将 roster.tsv 中的客户指派给 teams.json 中的顾问"), [
+    "roster.tsv",
+    "teams.json",
+  ]);
+  assert.deepEqual(
+    inputs("根据 rates.csv 的价格与 areas.csv 的地区列表计算平均价"),
+    ["rates.csv", "areas.csv"],
+  );
+  for (const extra of [
+    "的工单分配给 agent.txt",
+    "的工单发给 agent.txt 的负责人",
+    "的工单分配给 agent.txt 生成交付",
+    "的工单分配给 ../agent.txt 的负责人",
+    "的工单分配给 secret.txt 的负责人",
+    "的工单分配给 result.json 的负责人",
+    "的工单处理后发送通知和 agent.txt 的内容",
+    "的工单，另附 agent.txt 的说明",
+    "的工单点击链接和 agent.txt 的说明",
+    "的工单分配给 agent.txt 的客户并修改文件",
+  ])
+    assert.deepEqual(inputs("根据 queue.csv " + extra), ["queue.csv"], extra);
+  assert.deepEqual(
+    inputs("用 order.csv 的金额和 data.csv 的费率计算。不要读取 data.csv"),
+    [],
+  );
+  assert.deepEqual(
+    inputs("可以把 jobs.csv 的工单分配给 staff.csv 的员工吗"),
+    [],
+  );
+});

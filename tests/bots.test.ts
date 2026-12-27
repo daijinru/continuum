@@ -8093,15 +8093,18 @@ test("a project report can correct a software label without changing assignments
 });
 
 test("protected project inputs are verified at handoff and on final delivery, apart from the output", async (t) => {
+  const requests: Record<string, string> = {
+    fact: "根据 changes.txt 和 policy.md 核对条款是否一致。",
+    eligibility: "读取 changes.txt 和 policy.md，判断 2028-03-01 各门店能否展示新品。",
+    allocation: "请把 policy.md 的维修工单分配给 changes.txt 的技师。",
+    pricing: "请用 policy.md 的单价和 changes.txt 的运费规则计算总额。",
+  };
   for (const mode of [
     "solo",
     "same",
     "missing",
     "late",
-    "fact-before",
-    "fact-after",
-    "eligibility-before",
-    "eligibility-after",
+    ...Object.keys(requests).flatMap((name) => [name + "-before", name + "-after"]),
     "revoked",
     "changed",
     "copy",
@@ -8148,11 +8151,7 @@ test("protected project inputs are verified at handoff and on final delivery, ap
         key: uid(),
         workspaceId,
         text:
-          (mode.startsWith("eligibility-")
-            ? "读取 changes.txt 和 policy.md，判断 2028-03-01 各门店能否展示新品。"
-            : mode.startsWith("fact-")
-              ? "根据 changes.txt 和 policy.md 核对条款是否一致。"
-              : "把 changes.txt 中的条款应用到 policy.md。") +
+          (requests[mode.split("-")[0]] ?? "把 changes.txt 中的条款应用到 policy.md。") +
           "交付 report.md。" +
           (mode === "ordinary" ? "" : "保留其他文件原样。"),
         ...(mode === "attachment"
@@ -8226,6 +8225,8 @@ test("protected project inputs are verified at handoff and on final delivery, ap
     if (!intact) assert.match(row.body, /原件|source/i);
     assert.equal(db.all("SELECT * FROM file_repairs").length, 0);
     assert.equal(info.missing, !intact);
+    if (before || after)
+      assert.equal(readFileSync(join(path, "policy.md"), "utf8"), "# v1", mode);
     writeFileSync(join(path, "policy.md"), "post receipt");
     if (after || mode === "same" || mode === "late") await f.restart();
     assert.deepEqual(checkDelivery(f.api.db, origin), info);
