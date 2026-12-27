@@ -665,6 +665,13 @@ for (const [title, path, format, count, hint] of [
     "低于安全库存的编号应各列一次",
   ],
   [
+    "an incorrect purchase quantity explains the whole-box check",
+    "order.json",
+    "wrong-pack",
+    2,
+    "按安全库存缺口向上取整计算最少箱数，逐项核对采购件数。",
+  ],
+  [
     "an incomplete roster explains the identifier check",
     "stores.json",
     "wrong-coverage",

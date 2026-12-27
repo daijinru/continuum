@@ -121,7 +121,10 @@ for (const task of documents)
         assert.equal(rule.exclusive, false);
         assert.ok(rule.itemDigest, path);
       }
-      if (id === 4) assert.ok(rule.adjustment?.selection, path);
+      if (id === 4) {
+        assert.ok(rule.adjustment?.selection, path);
+        assert.ok(rule.adjustment.pack, path);
+      }
       if ([2, 4, 5, 6, 7, 8].includes(id)) assert.ok(rule.itemDigest, path);
       if ([2, 4].includes(id)) assert.ok(rule.totals?.length, path);
       if ([4, 5, 7, 35].includes(id)) assert.ok(rule.ascending, path);
@@ -149,6 +152,17 @@ for (const [id, name, change, reason] of [
       return v;
     },
     "omitted purchase with a matching total",
+  ],
+  [
+    "04",
+    "result.json",
+    (v) => {
+      v.lines[0].boxes += 1;
+      v.lines[0].units += 5;
+      v.totalUnits += 5;
+      return v;
+    },
+    "extra full pack with a matching total",
   ],
   [
     "10",

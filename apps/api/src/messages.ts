@@ -10,6 +10,7 @@ export const chinese = {
   "Use the exact first line requested for this file.": "首行与要求不符，请按原要求逐字填写。",
   "Use the requested header names in the specified order.": "表头有误，请核对列名和顺序。",
   "Check the requested JSON array name, type and allowed fields.": "请核对 JSON 数组名、类型和允许的字段。",
+  "Recalculate the fewest whole boxes needed to reach safety stock and check each item’s unit count.": "按安全库存缺口向上取整计算最少箱数，逐项核对采购件数。",
   "Include each item below its safety stock exactly once. Remove duplicates and items that need no purchase.": "请逐项核对采购明细。低于安全库存的编号应各列一次，删去重复或无需采购的项目。",
   "Include each identifier from the original table exactly once. Remove duplicates and unknown identifiers.": "请逐一核对原表编号。每个编号应恰好出现一次，删去重复项和原表中没有的编号。",
   "The writer reported changes outside the confirmed file. Check the project before continuing.": "作者报告改动了确认范围以外的文件。请先核对项目。",

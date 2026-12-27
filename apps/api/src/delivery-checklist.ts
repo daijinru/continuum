@@ -14,6 +14,7 @@ const issue: Record<Defect, string> = {
   "wrong-mask": "指定列的编号脱敏格式不符",
   "wrong-clauses": "条款遗漏、重复或与批准后的文字不符",
   "wrong-position": "条款插入位置不符",
+  "wrong-pack": "采购箱数或件数与原表不符",
   "wrong-selection": "应采购的编号有遗漏、重复或多余项",
   "wrong-coverage": "编号遗漏、重复或与原表不符",
   "wrong-adjustment": "调整后数值与原表不符",
@@ -54,6 +55,7 @@ export function checklistRule(rule: Requirement) {
     (rule.adjustment?.selection
       ? "，回读交付文件，将调整后低于安全库存的编号与采购明细逐一比对，每个应采购编号恰好出现一次"
       : "") +
+    (rule.adjustment?.pack ? "，按缺口和每箱件数重算最少箱数和采购件数" : "") +
     (rule.totals ? "，逐项阅读明细并重算指定的整数合计" : "") +
     (rule.itemDigest ? "，每项必须包含且仅包含全部指定字段" : "") +
     (rule.ascending ? "，按 " + rule.ascending + " 字典序升序" : "")
