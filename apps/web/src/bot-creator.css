@@ -161,12 +161,33 @@ main.creator {
   line-height: 1.6;
 }
 .creator-choices {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 195px), 1fr));
   gap: 10px;
 }
+.creator-choices + .creator-prompt textarea {
+  field-sizing: content;
+  min-height: 3.2em;
+}
 .creator-choices button {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  padding: 12px 14px;
+  gap: 5px;
   text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border-radius: 12px;
+}
+.creator-choices button[aria-pressed="true"] {
+  background: var(--soft);
+  border-color: var(--muted);
+}
+.creator-choices span {
+  font-weight: 400;
+  line-height: 1.6;
+  color: var(--muted);
 }
 .creator-request {
   width: fit-content;

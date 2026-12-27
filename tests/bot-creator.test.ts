@@ -146,6 +146,36 @@ test("one clarification leads to a reusable, editable proposal without access to
   assert.equal(db.must("SELECT sum(total) tokens FROM model_calls").tokens, 45);
 });
 
+test("clarification previews describe deliverables but cannot carry settings or secrets", async (t) => {
+  const { request, db, respond } = await fixture(t);
+  const choice = { label: "Review", description: "List failures by severity." };
+  const question = {
+    reply: "What should it do?",
+    draft: null,
+    choices: [
+      choice,
+      { label: "Summarize", description: "Group notes by topic." },
+    ],
+  };
+  respond(question);
+  assert.deepEqual(await request(input), question);
+  for (const invalid of [
+    { ...choice, label: "a".repeat(49) },
+    { ...choice, description: "x".repeat(161) },
+    { ...choice, description: " " },
+    { ...choice, description: "Bearer test-token-do-not-use" },
+    { ...choice, provider: "codex" },
+  ]) {
+    respond({ ...question, choices: [invalid] });
+    await request(input, 502);
+  }
+  respond({ ...question, choices: Array(4).fill(choice) });
+  await request(input, 502);
+  respond({ ...proposal, choices: [choice] });
+  await request(input, 502);
+  assert.equal(db.all("SELECT * FROM agent_runs").length, 0);
+});
+
 test("invalid input, stale executor or exhausted Main Bot budget cannot start generation", async (t) => {
   const { db, prompts, respond, request } = await fixture(t);
   respond(proposal);
