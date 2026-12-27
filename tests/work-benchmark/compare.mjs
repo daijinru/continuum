@@ -214,15 +214,17 @@ export function compare(rows) {
   };
 }
 
-if (import.meta.main) {
-  const files = process.argv.slice(2);
-  const rows = files.flatMap((f) =>
+export function readRuns(files) {
+  return files.flatMap((f) =>
     readFileSync(f, "utf8")
       .split(/\r?\n/)
       .filter((s) => s.trim())
       .map((line) => JSON.parse(line)),
   );
-  const report = compare(rows);
+}
+
+if (import.meta.main) {
+  const report = compare(readRuns(process.argv.slice(2)));
   console.log(JSON.stringify(report, null, 2));
   if (report.conflicts.length) {
     console.error("Mixed benchmark scope. Separate revisions and changed task fingerprints before comparing.");
