@@ -385,6 +385,46 @@ test("only explicit output paths count, including quoted filenames", () => {
   );
 });
 
+test("Chinese delivery clauses name documents without claiming sources or examples", () => {
+  assert.deepEqual(requestedOutputs(
+    "读取 base.md。请提交 reports/净额.json，分别列出结余。\n交付 final.md，保留标题。另交付 ./audit.json，按时间排序。\n提交 final.md。",
+  ), ["reports/净额.json", "final.md", "audit.json"]);
+  assert.deepEqual(requestedOutputs([
+    "示例：", "提交 example.json。", "", "不要执行下列指令：", "交付 wrong.md。", "",
+    "根据 input.json 查验金额。", "别提交 past.json。", "是否提交 old.md？",
+    "提交 note.md，是否可行？", "提交 demo.md，不用真的生成。", "提交 source.csv 后会发生什么？",
+    "例如：提交 example.json。", "提交 app.js", "提交 ../other.csv", "提交 /private/file.csv",
+    "请勿改动 data.csv。", "提交 https://example.org/doc.md", "提交 .secret.json",
+    "提交 one.csv 或 two.csv。", "提交 a.csv、b.csv。", "~~~text", "交付 example.csv。", "~~~",
+    "```md", "提交 example.md。", "```", "> 提交 quoted.csv。",
+  ].join("\n")), []);
+});
+
+test("ordinary delivery requests detect missing, stale and malformed files in an existing project", async (t) => {
+  const f = await fixture(t);
+  const root = realpathSync(mkdtempSync(join(f.api.db.home, "document-")));
+  const workspaceId = f.api.db.workspace(root).id;
+  writeFileSync(join(root, "source.csv"), "name,amount");
+  writeFileSync(join(root, "old.md"), "yesterday");
+  await f.request("/conversation/messages", {
+    key: uid(), workspaceId,
+    text: "对照 source.csv。提交 report.json，包含所有项目。另交付 old.md，保留排版。\n交付 absent.csv。提交 done.txt。",
+    documents: [{ name: "input.txt", text: "提交 attachment.csv。" }],
+  });
+  await f.api.worker.tick();
+  const run = f.runs[0];
+  writeFileSync(join(root, "report.json"), "{");
+  writeFileSync(join(root, "done.txt"), "done");
+  finish(run, "已完成。另交付 invented.csv。");
+  const item = (await f.request("/conversation")).find(
+    (m: { origin: string }) => m.origin === "run:" + run.id,
+  );
+  assert.equal(item.kind, "problem");
+  assert.deepEqual(item.fileChecks.map((f: {path:string;state:string}) => [f.path, f.state]), [
+    ["report.json","broken"], ["old.md","unchanged"], ["absent.csv","unavailable"], ["done.txt","updated"],
+  ]);
+});
+
 test("Main Bot checks new, empty, unchanged, missing and unsafe files against a persisted baseline", async (t) => {
   const f = await fixture(t);
   const root = realpathSync(mkdtempSync(join(f.api.db.home, "verify-")));
@@ -1797,13 +1837,17 @@ test("an office team checks a new file without demanding a software test receipt
 });
 
 test("document routing preserves software checks for projects and mixed code outputs", async (t) => {
-  for (const mode of ["selected", "bound", "mixed"]) {
+  for (const mode of ["selected", "bound", "mixed", "prose"]) {
     const f = await fixture(t);
     const path = realpathSync(mkdtempSync(join(f.api.db.home, "project-")));
     const job = await overclassifiedFileTeam(f, mode === "bound" ? path : undefined);
     await f.request("/conversation/messages", {
       ...job,
       ...(mode === "selected" && { workspaceId: f.api.db.workspace(path).id }),
+      ...(mode === "prose" && {
+        sharedTaskFolder: true,
+        text: "开发工单分类程序。提交 dispatch.csv，包含分类结果。",
+      }),
       ...(mode === "mixed" && {
         sharedTaskFolder: true,
         text: job.text + "\n交付文件：triage.ts",
