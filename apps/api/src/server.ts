@@ -1,3 +1,4 @@
+import { BotCreator } from "./bot-creator.ts";
 import { CheckRetries } from "./check-retries.ts";
 import { permissions, projectSettings } from "./permissions.ts";
 import { revokeProjectCheck, setProjectCheck } from "./project-checks.ts";
@@ -90,6 +91,7 @@ export async function createServer(
     retries = new CheckRetries(db),
     worker = new Worker(s),
     conversation = new MainConversation(s),
+    creator = new BotCreator(db),
     agenda = new MainAgenda(s),
     connectors = new Connectors(s, options.connectors);
   const stopNotices = options.desktopNotice && watchDesktopNotices(db, options.desktopNotice);
@@ -197,6 +199,7 @@ export async function createServer(
   post("/bot-briefs/:id", ({id,body}) => saveBrief(db,"bot",id,body));
   get("/group-threads/:id/messages",({id,q})=>groupPage(db,id,q));
   post("/group-threads/:id/messages",({id,body})=>sendGroup(s,conversation.route,id,body,conversation.assessGroup));
+  post("/bot-creator/draft", ({body})=>creator.draft(body));
   get("/bots", () => withUnread(db, "bot", listBots(db)));
   get("/bots/:id/schedules", ({ id }) => {
     db.must("SELECT id FROM custom_bots WHERE id=?", id);
@@ -1100,5 +1103,5 @@ export async function createServer(
     await retries.close();
     s.close();
   });
-  return { app, s, db, retries, worker, token, conversation, agenda, connectors };
+  return { app, s, db, retries, worker, token, conversation, creator, agenda, connectors };
 }

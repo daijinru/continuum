@@ -32,6 +32,7 @@ import { MemoryManagerPage } from "./ChatMemory.tsx";
 import { MainBotButton } from "./MainBot.tsx";
 import { DetailsState } from "./ChatDetails.tsx";
 import { GroupChat } from "./GroupChat.tsx";
+import { BotCreator } from "./BotCreator.tsx";
 import { BotNavigation, BotChat } from "./Bots.tsx";
 import { Conversation } from "./Conversation.tsx";
 import { Goal, Goals } from "./Goals.tsx";
@@ -126,7 +127,7 @@ function App() {
   }, [notice]);
   const [page, id, conversationId] = route.split("/"),
     section = page === "goal" ? "goals" : page === "run" ? "activity" : page;
-  const label = page==="groups" ? msg("Group chat") : page==="bots" ? "Bots" : msg(routes.find((r) => r[0] === section)?.[1] || "Local workspace");
+  const label = page==="bot-creator" ? msg("Bot Creator") : page==="groups" ? msg("Group chat") : page==="bots" ? "Bots" : msg(routes.find((r) => r[0] === section)?.[1] || "Local workspace");
   const sidebarLink = ([key, title, Icon]: (typeof routes)[number]) => (
     <a
       key={key}
@@ -169,7 +170,7 @@ function App() {
             <img src="/favicon.png" width="30" height="30" alt="" />
             Continuum
           </a>
-          <BotNavigation current={page==="bots"||page==="groups"?id:undefined} main={page==="chat"} close={() => setMenu(false)} />
+          <BotNavigation current={page==="bots"||page==="groups"?id:undefined} main={page==="chat"} creator={page==="bot-creator"} close={() => setMenu(false)} />
           <div className="aside-bottom">
             <nav>
               {shortcuts.map(sidebarLink)}
@@ -247,7 +248,8 @@ function App() {
           </header>
           {import.meta.env.MODE === "desktop-dev" && <DevUpdateNotice />}
           <DetailsState.Provider value={{ open: details, set: showDetails }}>
-          <main key={page}>
+          <BotCreator active={page==="bot-creator"} />
+          {page!=="bot-creator" && <main key={page}>
             {page === "chat" ? (
               <Conversation route={route} linkVisit={linkVisit} live={!!live} />
             ) : page === "groups" && id ? (
@@ -279,7 +281,7 @@ function App() {
             ) : (
               <a href="#today">{msg("Back to daily briefing")}</a>
             )}
-          </main>
+          </main>}
           </DetailsState.Provider>
         </div>
       </div>

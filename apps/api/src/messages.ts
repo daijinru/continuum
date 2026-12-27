@@ -1,4 +1,8 @@
 export const chinese = {
+  "Draft updated. Your executor and permission choices are unchanged.": "已更新草稿。你选择的执行器和权限保持不变。",
+  "Your draft is ready. Review it before creating the Bot.": "草稿已就绪。确认后才会创建 Bot。",
+  "Main Bot's executor changed. Check the executor and try again.": "主 Bot 执行器已更改，请核对后重试。",
+  "Could not prepare a complete Bot. Try describing a typical assignment.": "没能生成完整配置，请描述一个典型任务后重试。",
   "Documents found in the task folder.": "已在本次任务目录中找到文档。",
   "Write non-blank text.": "请写入非空白的正文。",
   "Fix the JSON syntax.": "请修复 JSON 语法。",

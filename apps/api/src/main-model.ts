@@ -77,7 +77,7 @@ function rejectedExec(stdout: string, stderr: string) {
 
 // The reasoner has no work assignment, repository context, credentials from
 // the user's configured MCP servers, or permission to launch a workflow.
-async function structured<T>(
+export async function structured<T>(
   prompt: string,
   schema: object,
   meter: Meter,
@@ -176,7 +176,7 @@ async function structured<T>(
       return await attempt({ fallback: true });
     }
   } catch (error) {
-    if (error instanceof Problem && error.statusCode===429) throw error;
+    if (error instanceof Problem && (error.statusCode===429 || error.statusCode===502)) throw error;
     if (meter.provider === "claude")
       throw new Problem(say("Could not interpret the message. Check your Claude Code connection and try again."), 503);
     throw new Problem(say("Could not interpret the message. Check your Codex connection and try again."), 503);
