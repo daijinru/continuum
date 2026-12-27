@@ -57,6 +57,8 @@ pnpm harness commit log --issue 42
 pnpm harness commit show HEAD
 ```
 
+`pnpm test` 为每轮离线测试创建[独立临时目录](../scripts/test-suite.ts)。测试通过或报告失败后都会清理该目录和其中的临时数据库。单独执行的命令和主动启用的真实模型评测仍按各自规则保留或清理文件。
+
 `commit create` 不暂存文件。传入的路径集合必须与整个暂存区完全一致，否则退出且不提交；部分暂存文件的未暂存内容不会被带入。路径使用 `status` 返回的仓库相对路径；重命名需同时声明旧、新路径。提交时必须指定本仓库的真实 Issue。harness 在线核对编号后写入 `Refs: #42`；误填 PR 编号会中止提交。
 
 ```sh
