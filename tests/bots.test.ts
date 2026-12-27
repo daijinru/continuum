@@ -8870,3 +8870,132 @@ test("approved insertions use pinned inputs at review and scoped repair without 
     }
   }
 });
+
+test("team edit count shows only the active writer's current verified changes and survives a stop", async (t) => {
+  for (const mode of [
+    "interrupted",
+    "failed",
+    "success",
+    "revoked",
+    "readonly",
+    "limit",
+    "moved",
+  ]) {
+    const f = await fixture(t);
+    const dir = realpathSync(mkdtempSync(join(f.api.db.home, "partial-")));
+    const workspaceId = f.api.db.workspace(dir).id;
+    const ids: string[] = [];
+    for (const name of ["Author", "Verify"])
+      ids.push(
+        await f.request("/bots", {
+          ...profile,
+          name,
+          provider:
+            mode === "failed" || mode === "success" ? "codex" : "claude",
+          automatic: true,
+          folders: [{ path: dir, writable: name === "Author" }],
+          access: { readOnly: name === "Verify" },
+        }),
+      );
+    f.api.conversation.route = async () => {
+      const plan = teamWork(ids);
+      return [
+        { ...plan, team: [plan.team[0], { ...plan.team[1], readOnly: true }] },
+      ];
+    };
+    await f.request("/conversation/messages", {
+      key: uid(),
+      workspaceId,
+      text: "整理资料，交付 report.md。",
+    });
+    await f.api.worker.tick();
+    const writer = f.runs[0];
+    const step = async (index = 0) =>
+      (await f.request("/conversation")).find((m: { team?: unknown }) => m.team)
+        .team[index];
+    const emit = (run: Context, path: string, status = "completed") =>
+      run.emit({
+        key: uid(),
+        type: "file.changed",
+        title: "edit",
+        data: { status, path },
+      });
+    const path = join(dir, "private-draft.txt");
+    writeFileSync(path, "PRIVATE-WORDING-123");
+    symlinkSync(path, join(dir, "symlink.txt"));
+    for (const name of ["symlink.txt", ".hidden", "../out.txt", "absent.txt"])
+      emit(writer, name);
+    emit(writer, "private-draft.txt", "failed");
+    writer.emit({
+      key: "action",
+      type: "team.activity",
+      title: "正在修改项目文件",
+    });
+    assert.equal((await step()).editedFiles, undefined);
+    const current = () =>
+      f.api.db.must("SELECT max(version) version FROM conversation_changes")
+        .version;
+    const previous = current();
+    emit(writer, "private-draft.txt", "failed");
+    assert.equal(current(), previous);
+    emit(writer, "private-draft.txt");
+    const changed = await f.request("/conversation/changes?since=" + previous);
+    assert.equal(
+      changed.rows.find((m: { team?: unknown }) => m.team)?.team[0].editedFiles,
+      1,
+    );
+    emit(writer, path);
+    assert.equal((await step()).editedFiles, 1, mode);
+    assert.doesNotMatch(
+      JSON.stringify(await step()),
+      /private-draft|PRIVATE-WORDING|symlink/,
+    );
+    if (mode === "limit") {
+      for (let i = 0; i < 36; i++) {
+        writeFileSync(join(dir, i + ".txt"), "other");
+        emit(writer, i + ".txt");
+      }
+      assert.equal((await step()).editedFiles, 32);
+    }
+    if (mode === "moved") {
+      renameSync(path, path + ".old");
+      assert.equal((await step()).editedFiles, undefined);
+    }
+    if (mode === "revoked") {
+      f.api.db.run("UPDATE workspaces SET enabled=0 WHERE id=?", workspaceId);
+      assert.equal((await step()).editedFiles, undefined);
+    }
+    if (mode === "readonly") {
+      f.api.db.run("DELETE FROM bot_folders WHERE bot_id=?", ids[0]);
+      assert.equal((await step()).editedFiles, undefined);
+    }
+    if (mode === "success") {
+      finish(writer);
+      await f.api.worker.tick();
+      assert.equal((await step()).editedFiles, undefined);
+      emit(f.runs[1], "private-draft.txt");
+      assert.equal((await step(1)).editedFiles, undefined);
+      finish(f.runs[1], "验收结论：待核实");
+      continue;
+    }
+    writer.emit({
+      key: "stop",
+      type: mode === "failed" ? "run.failed" : "run.interrupted",
+      title: "stopped",
+    });
+    await f.restart();
+    await f.api.worker.tick();
+    assert.equal(f.runs.length, 1);
+    const expected =
+      mode === "limit"
+        ? 32
+        : ["failed", "interrupted"].includes(mode)
+          ? 1
+          : undefined;
+    assert.equal((await step()).editedFiles, expected, mode);
+    assert.equal((await step(1)).editedFiles, undefined);
+    const timeline = await f.request("/conversation");
+    assert.ok(timeline.some((r: { kind: string }) => r.kind === "problem"));
+    assert.ok(!timeline.some((r: { fileChecks: unknown }) => r.fileChecks));
+  }
+});

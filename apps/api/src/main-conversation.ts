@@ -8,6 +8,7 @@ import { projectFileRouting, officeRequest, documentPair } from "./project-file-
 import { documentsInput, packet, storeDocuments } from "./assignment-documents.ts";
 import { recoveryView } from "./check-retries.ts";
 import { basename } from "node:path";
+import { teamEditProgress } from "./work-products.ts";
 import { acceptTeam, queuePlan, botPlan, commissionPlan, pendingPlan, botTasks, teamQuestion, answerTeamQuestion } from "./bot-tasks.ts";
 import {recentEvents} from "./bot-connectors.ts";
 import { skillInstructions } from "./bot-capabilities.ts";
@@ -244,6 +245,7 @@ export function timeline(db: Store, before = Number.MAX_SAFE_INTEGER, changed?: 
       if (teamRoot) row.supplements = supplementView(db, teamRoot, tasks[0]?.status==='running'?tasks[0].run:undefined);
       const team = teamRoot ? tasks.map(t => ({
         name: t.name, stage: t.stage, description: t.description, run: t.run,
+        ...teamEditProgress(db,t),
         ...(t.progress && {progress: t.progress}),
         ...(t.liveCheck && {liveCheck:JSON.parse(t.liveCheck)}),
         ...(t.acceptance && {acceptance:t.acceptance}),
