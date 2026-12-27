@@ -1325,7 +1325,8 @@ export class MainConversation {
         requiredReview = pinnedReview(db,selectedProject.id,text);
       const outputs = selectedProject && canPlanTeam ? requestedOutputs(text) : [];
       if (selectedProject && (requiredReview || outputs.length))
-        fileRouting = projectFileRouting(db, selectedProject, !!b.teamProjectOnly, bots);
+        fileRouting = projectFileRouting(db, selectedProject, !!b.teamProjectOnly, bots,
+          !requiredReview && !needsTeam ? {text,outputs} : undefined);
       const office = selectedProject && !requiredReview && officeRequest(db,selectedProject.id,text,outputs);
       const {id:mainId,role,memory}=mainBot(db);
       const connectorEvents=recentEvents(db,mainId,text);
@@ -1336,6 +1337,7 @@ export class MainConversation {
         ...(requiredReview ? {requireProjectReview:true} : {}),
         ...(office ? {officeDelivery:true} : {}),
         ...(fileRouting ? {mainFileAccess:fileRouting.mainFileAccess} : {}),
+        ...(fileRouting?.projectWriter ? {projectWriter:fileRouting.projectWriter} : {}),
         ...(bots.length ? {bots:bots.map(({id,name,role})=>({id,name,role,
           ...(fileRouting ? {fileAccess:fileRouting.access.get(id)} : {})}))} : {}),
         ...(bots.length >= 2 && canPlanTeam ? {allowTeam:true} : {}),
