@@ -1,3 +1,8 @@
+import {
+  adjustmentRule,
+  adjustmentValues,
+  integerCell,
+} from "./table-adjustments.ts";
 import { readTable } from "../../../packages/contracts/src/table-data.ts";
 import { quotedBlocks, quotedPassages } from "./assignment-text.ts";
 import { requestedOutputs } from "./delivery-requests.ts";
@@ -5,7 +10,7 @@ import { protectedNames } from "./protected-inputs.ts";
 import { requestLines, uncertainRequest } from "./request-lines.ts";
 
 // One literal sum or difference. Parse identifiers, never executable input.
-// An unlabeled external adjustment can only be the final, unresolved term.
+// A final adjustment must have a supported, explicit rule of its own.
 function formula(text: string) {
   if (text.length > 16_384 || !text.includes("=")) return;
   const prose = text.replace(quotedBlocks, " ").replace(quotedPassages, " ");
@@ -61,8 +66,19 @@ function formula(text: string) {
   for (const match of prose.matchAll(/[\p{L}\p{N}_.\/\\-]+\.[ct]sv\b/giu)) {
     if (!sources.includes(match[0]) && !outputs.includes(match[0])) return;
   }
+  const rule = remainder
+    ? adjustmentRule(prose, terms[terms.length - 1])
+    : undefined;
+  if (
+    remainder &&
+    (!rule ||
+      sources.length !== 2 ||
+      columns.some((c) => c.toLowerCase() === rule.key))
+  )
+    return;
   return {
     sources,
+    rule,
     columns,
     remainder,
     minus: columns.map((_, i) => terms[i * 2 - 1] === "-"),
@@ -75,9 +91,9 @@ export function tableSubtotals(
 ) {
   const input = formula(request);
   if (!input) return "";
-  const { sources, columns, remainder, minus } = input;
-  let result = "";
-  for (const [index, name] of sources.entries()) {
+  const { sources, columns, remainder, minus, rule } = input;
+  const tables: string[][][] = [];
+  for (const name of sources) {
     const text = read(name);
     if (!text || text.length > 16384) return "";
     const table = readTable(text, /\.tsv$/iu.test(name) ? "\t" : ",");
@@ -85,38 +101,46 @@ export function tableSubtotals(
       !table ||
       table.length < 2 ||
       table.length > 201 ||
-      table[0].length > 32
+      table[0].length > 32 ||
+      new Set(table[0]).size !== table[0].length
     )
       return "";
-    const [head, ...rows] = table;
-    if (new Set(head).size !== head.length) return "";
-    const positions = columns.map((c) => head.indexOf(c));
-    if (positions.some((col) => col === -1)) continue;
-    if (result) return ""; // More than one matching table.
-    const lines: string[] = [];
-    for (const [i, row] of rows.entries()) {
-      let total = 0n;
-      for (const [j, col] of positions.entries()) {
-        const cell = row[col];
-        if (
-          !/^-?(?:0|[1-9]\d{0,15})$/u.test(cell) ||
-          !Number.isSafeInteger(Number(cell))
-        )
-          return "";
-        total += minus[j] ? -BigInt(cell) : BigInt(cell);
-      }
-      if (i < 12) lines.push(`第 ${i + 2} 行小计 ${total}`);
-    }
-    const operation = positions
-      .map((col, i) => (i ? (minus[i] ? " − " : " + ") : "") + "列" + (col + 1))
-      .join("");
-    result = [
-      `按原文的第 ${index + 1} 张输入表核对整数小计。${operation}。按非空记录计，表头为第 1 行，列从 1 开始。${rows.length > 12 ? "仅列前 12 条。" : ""}`,
-      ...lines,
-      remainder
-        ? `未计入最后的${remainder === "+" ? "加" : "减"}项。请先按原要求逐笔筛选和汇总该项，再与小计合并。逐行逆算核对，勿将小计当作最终值。`
-        : "请按原要求核实每行的适用范围和最终结果。",
-    ].join("\n");
+    tables.push(table);
   }
-  return result;
+  const matches = tables.filter(([header]) =>
+    columns.every((c) => header.includes(c)),
+  );
+  if (matches.length !== 1) return "";
+  const table = matches[0],
+    index = tables.indexOf(table);
+  const adjustments = rule
+    ? adjustmentValues(rule, table, tables[1 - index])
+    : undefined;
+  if (rule && !adjustments) return "";
+  const [head, ...rows] = table;
+  const positions = columns.map((c) => head.indexOf(c));
+  const lines: string[] = [];
+  for (const [i, row] of rows.entries()) {
+    let total = 0n;
+    for (const [j, col] of positions.entries()) {
+      const cell = integerCell(row[col]);
+      if (cell === undefined) return "";
+      total += minus[j] ? -cell : cell;
+    }
+    if (adjustments)
+      total += remainder === "+" ? adjustments[i] : -adjustments[i];
+    if (i < 12)
+      lines.push(`第 ${i + 2} 行${adjustments ? "调整后" : "小计"} ${total}`);
+  }
+  const operation = positions
+    .map((col, i) => (i ? (minus[i] ? " − " : " + ") : "") + "列" + (col + 1))
+    .join("");
+  const step = rule
+    ? `，已${remainder === "+" ? "加上" : "减去"}另一表中同键、符合状态且截至 ${rule.cutoff} 当日的数量合计`
+    : "";
+  return [
+    `按原文的第 ${index + 1} 张输入表核对整数计算。${operation}${step}。按非空记录计，表头为第 1 行，列从 1 开始。${rows.length > 12 ? "仅列前 12 条。" : ""}`,
+    ...lines,
+    "请对照原件核实每行的适用范围、计算和最终文件。",
+  ].join("\n");
 }
