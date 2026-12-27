@@ -1,3 +1,4 @@
+import { filePlan } from "./file-plan.ts";
 import type { ExecDetails } from "./usage.ts";
 import { documentVerdictPlacement } from "./team-verification.ts";
 import { namedHeading, quotedBlocks, quotedPassages, separateHeading } from "./assignment-source.ts";
@@ -1350,6 +1351,24 @@ export const interpret: Interpret = async (input, meter) => {
     if (input.attachedImages && !input.targetQuestion && Array.isArray(input.replyTargets) && input.replyTargets.length) {
       const routed = await routeLinkedImage(input, input.replyTargets, meter);
       if (routed) return routed;
+    }
+    const proposal = filePlan(ordinary);
+    if (proposal) {
+      const work = await structured(
+        proposal.prompt,
+        object({
+          decision: { type: "string", enum: ["writer", "general"] },
+          output: str,
+          workload: { type: "string", enum: ["light", "standard", "deep"] },
+          subject: str,
+          activity: str,
+        }),
+        meter,
+        proposal.validate,
+        "light",
+        "file-plan",
+      );
+      if (work) return [work];
     }
     return interpretActions(ordinary, meter, false, !!input.targetQuestion);
   }
