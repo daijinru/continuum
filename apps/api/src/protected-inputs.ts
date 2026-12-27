@@ -8,6 +8,34 @@ import type { DeliveryCheck } from "../../../packages/contracts/src/outputs.ts";
 export type InputCheck = NonNullable<DeliveryCheck["protectedInputs"]>;
 export type Source = { path: string; version?: string; digest?: string };
 
+// “核实各产品是否支持离线编辑” asks for a finding. A question about
+// opening the source, or about whether to act, remains ineligible.
+function businessClaim(command: string) {
+  if (
+    command.length > 600 ||
+    command.split("是否").length !== 2 ||
+    uncertainRequest.test(command.replace("是否", "")) ||
+    /吗|么|能不能|如果|建议|等我|授权|权限|允许|能否|同意|确认后|读写|打开|访问|读取|使用|删除|你|我|助手|机器人|\bbot\b/iu.test(
+      command,
+    )
+  )
+    return false;
+  const phrase =
+    /^(.{1,480}?)(?:，|\s)\s*(?:核实|检查|验证|核对|判断)([\p{L}\p{N}\s.-]{1,90})是否(?:符合|满足|支持|一致|有效|完整|达标|超时|逾期|正确|重复|超出)[\p{L}\p{N}\s.-]{0,80}$/u.exec(
+      command,
+    );
+  if (!phrase || !phrase[2].trim()) return false;
+  const names = phrase[1].trim().split(/\s+和\s+|、/u);
+  return (
+    names.length <= 8 &&
+    names.every((name) =>
+      /^[\p{L}\p{N}_-][\p{L}\p{N}_.-]{0,115}\.(?:[ct]sv|txt|md|markdown|json)$/iu.test(
+        name.trim(),
+      ),
+    )
+  );
+}
+
 // A request to retain other files is not consent to enumerate a directory.
 // Accept only explicit input clauses with plain project-root document names.
 export function protectedNames(request: string, outputs: string[]) {
@@ -34,14 +62,19 @@ export function protectedNames(request: string, outputs: string[]) {
     outputs.map((name) => name.replace(/^\.\//, "").normalize().toLowerCase()),
   );
   for (const command of commands) {
-    if (uncertainRequest.test(command)) continue;
     const line = command.trim();
     const directive =
       /^(?:请?(?:仅)?(?:根据|基于|按|使用|用|核对|检查|读取|分析|把|将)|(?:please )?(?:use|read|analy[sz]e|using|from))\s+/iu.exec(
         line,
       );
     if (!directive) continue;
-    const first = line.slice(directive[0].length).split(/[，,]/u)[0];
+    const sourceClause = line.slice(directive[0].length);
+    if (
+      uncertainRequest.test(command) &&
+      (!outputs.length || !businessClaim(sourceClause))
+    )
+      continue;
+    const first = sourceClause.split(/[，,]/u)[0];
     const pattern =
       /(?:^|\s|、)([\p{L}\p{N}_-][\p{L}\p{N}_.-]{0,115}\.(?:[ct]sv|txt|md|markdown|json))(?=\s|、|\.$|$)/giu;
     let hasSource = false;

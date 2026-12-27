@@ -7872,6 +7872,8 @@ test("protected project inputs are verified at handoff and on final delivery, ap
     "same",
     "missing",
     "late",
+    "fact-before",
+    "fact-after",
     "revoked",
     "changed",
     "copy",
@@ -7918,7 +7920,9 @@ test("protected project inputs are verified at handoff and on final delivery, ap
         key: uid(),
         workspaceId,
         text:
-          "把 changes.txt 中的条款应用到 policy.md。交付 report.md。" +
+          (mode.startsWith("fact-")
+            ? "根据 changes.txt 和 policy.md 核对条款是否一致。交付 report.md。"
+            : "把 changes.txt 中的条款应用到 policy.md。交付 report.md。") +
           (mode === "ordinary" ? "" : "保留其他文件原样。"),
         ...(mode === "attachment"
           ? { documents: [{ name: "changes.txt", text: "attached" }] }
@@ -7941,18 +7945,18 @@ test("protected project inputs are verified at handoff and on final delivery, ap
       renameSync(input, join(path, "old.txt"));
       writeFileSync(input, data);
     }
-    if (mode === "changed" || mode === "solo" || mode === "repair")
+    if (["changed", "solo", "repair", "fact-before"].includes(mode))
       writeFileSync(input, "NEW");
     finish(f.runs[0]);
     await f.api.worker.tick();
     if (f.runs[1]) {
       const prompt = f.runs[1].instruction;
       assert.doesNotMatch(prompt, /private row/);
-      if (mode === "same" || mode === "late")
+      if (["same", "late", "fact-after"].includes(mode))
         assert.match(prompt, /2 份.*原件.*一致/);
-      if (mode === "changed" || mode === "copy")
+      if (["changed", "copy", "fact-before"].includes(mode))
         assert.match(prompt, /原件.*变化/);
-      if (mode === "late") writeFileSync(input, "newer");
+      if (mode === "late" || mode === "fact-after") writeFileSync(input, "newer");
       if (mode === "revoked")
         db.run("UPDATE workspaces SET enabled=0 WHERE id=?", workspaceId);
       finish(
@@ -7989,7 +7993,7 @@ test("protected project inputs are verified at handoff and on final delivery, ap
     assert.equal(db.all("SELECT * FROM file_repairs").length, 0);
     assert.equal(info.missing, !intact);
     writeFileSync(join(path, "policy.md"), "post receipt");
-    if (mode === "same" || mode === "late") await f.restart();
+    if (["same", "late", "fact-after"].includes(mode)) await f.restart();
     assert.deepEqual(checkDelivery(f.api.db, origin), info);
   }
 });

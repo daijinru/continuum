@@ -156,6 +156,8 @@ By default the reviewer puts the verdict in their chat reply. Specify explicitly
 
 Continuum reads new and modified JSON, CSV, TSV, plain text, Markdown and log outputs up to 256 KiB locally. It checks for blank or unreadable UTF-8 text, invalid JSON syntax, inconsistent table widths and quoting errors. CSV uses commas and TSV uses tabs. Larger files and other formats get metadata checks only. The receipt stores labels, never the file text. Review the actual values and conclusions separately. In a selected project, an explicit request such as “提交 report.json，包含 rows 数组，每项只有 id、total” also checks every row for missing and extra keys. The order of those keys does not matter. An empty array has no rows to check.
 
+For a request such as “根据 orders.csv 检查订单是否逾期。交付 late.json。保留其他文件原样。”, Continuum can also verify that the named source in the selected project stayed unchanged. This does not grant file access.
+
 Choose “Download” on a new receipt to save a copy. This works for supported document and media files up to 32 MiB each. A changed file, a replaced path or revoked access blocks the download. The original stays in its task directory. Opening the filename, finding text and previewing an image also check the recorded file version. Older receipts without version records retain live links to the current file.
 
 Use “Download … files as ZIP” on a receipt with at least two downloadable outputs totaling up to 32 MiB. The archive includes just those files. It keeps base names, removes directories and distinguishes duplicates with a number. The browser checks all versions and permissions again before saving. If any file changes, no partial archive is saved. Individual downloads are still available for larger sets.
