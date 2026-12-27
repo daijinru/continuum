@@ -10,9 +10,30 @@ import "./team-activity.css";
 type Usage = { provisional?: boolean; total: number; input: number | null; output: number | null; cachedInput: number | null };
 const format = (n: number | null) => n == null ? msg("Not reported") : n.toLocaleString(locale());
 type LiveCheck = { environment:string; checkStarted:string };
-type Step = { recovered?:boolean; evidence?:"supply"|"verify"; followupTokens?:number; reserve?:number; validation?:number; liveCheck?:LiveCheck; retryReview?:boolean; acceptance?:string; correction?:boolean; budget?: number; progress?: string; compactions?: number; usage?: Usage | null; name: string; stage: number; description: string; status: string; run: string | null };
+type Step = { editedFiles?:number; recovered?:boolean; evidence?:"supply"|"verify"; followupTokens?:number; reserve?:number; validation?:number; liveCheck?:LiveCheck; retryReview?:boolean; acceptance?:string; correction?:boolean; budget?: number; progress?: string; compactions?: number; usage?: Usage | null; name: string; stage: number; description: string; status: string; run: string | null };
 const active = (s: Step) => s.status === "running" || s.status === "starting";
 const pending = (s: Step) => ["waiting", "queued", "dispatching"].includes(s.status);
+
+function EditProgress({ step }: { step: Step }) {
+  const count = step.editedFiles;
+  const stopped = step.status === "failed" || step.status === "interrupted";
+  if (!stopped && step.status !== "running") return null;
+  if (count == null || !Number.isInteger(count) || count < 1 || count > 32)
+    return null;
+  const summary = msg(
+    count === 32
+      ? "Changes recorded in at least {0} files. Verification pending."
+      : count === 1
+        ? "Changes recorded in 1 file. Verification pending."
+        : "Changes recorded in {0} files. Verification pending.",
+    count,
+  );
+  return (
+    <div className="team-note">
+      {stopped ? msg("{0} Check the project files before retrying.", summary) : summary}
+    </div>
+  );
+}
 
 function CheckProgress({check}:{check:LiveCheck}) {
   const [time,setTime] = React.useState(Date.now);
@@ -106,6 +127,7 @@ export function TeamActivity({ steps, root, verification, supplements }: { suppl
           {!step.acceptance && !step.liveCheck && active(step) && step.progress && <div className="team-note">
             {step.progress}
           </div>}
+          <EditProgress step={step} />
           {details && <div className="team-usage">
             {step.budget && <span>{msg(step.evidence || step.correction || step.retryReview ? "Remaining allocation {0}" : "Step budget {0}", format(step.budget))}</span>}
             {!!step.followupTokens && <span>{msg("Including follow-ups {0}",format(step.followupTokens))}</span>}

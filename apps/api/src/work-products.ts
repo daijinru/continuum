@@ -164,3 +164,61 @@ export function productHandoff(
     };
   };
 }
+
+// Count only this step's completed writes. This hint can never become a
+// handoff or a receipt. Earlier turns, reported paths and draft text are
+// intentionally excluded, even when the step is resuming the same thread.
+export function teamEditProgress(db: Store, step: Row) {
+  if (
+    !step.run ||
+    step.readOnly ||
+    step.reportOnly ||
+    !["running", "interrupted", "failed"].includes(step.status)
+  )
+    return {};
+  const run = db.one(
+    `SELECT w.workspace_id FROM agent_runs a
+   JOIN run_workspaces w ON w.run_id=a.id
+   JOIN bot_goals b ON b.goal_id=a.goal_id
+   JOIN custom_bots p ON p.id=b.bot_id AND p.provider=a.provider
+   LEFT JOIN run_capabilities r ON r.run_id=a.id
+   LEFT JOIN bot_capabilities c ON c.bot_id=b.bot_id
+   WHERE a.id=? AND a.key=? AND a.goal_id=? AND a.provider=?
+   AND coalesce(r.revision,0)=coalesce(c.revision,0)
+   AND NOT EXISTS(SELECT 1 FROM agent_runs later WHERE later.goal_id=a.goal_id AND later.rowid>a.rowid)`,
+    step.run,
+    step.dispatch_key,
+    step.goal_id,
+    step.provider,
+  );
+  if (!run) return {};
+  const access = goalAccess(db, step.goal_id);
+  if (
+    access.readOnly ||
+    (step.provider === "claude" ? !access.claudeFiles : !access.batchRead)
+  )
+    return {};
+  const edits = db.all(
+    `SELECT json_extract(payload,'$.path') path FROM raw_events
+   WHERE run_id=? AND type='file.changed' AND json_extract(payload,'$.status')='completed'
+   GROUP BY path ORDER BY max(seq) DESC LIMIT 33`,
+    step.run,
+  );
+  if (!edits.length) return {};
+  let root: string;
+  try {
+    root = db.allowed(run.workspace_id);
+    const folders = runFolders(db, step.goal_id, run.workspace_id);
+    if (!folders?.some((f) => f.writable && f.path === root)) return {};
+  } catch {
+    return {};
+  }
+  const paths = new Set<string>();
+  for (const row of edits) {
+    const path = productPath(root, row.path);
+    if (path && inspectProduct(root, path).state !== "unavailable")
+      paths.add(path);
+    if (paths.size >= 32) break;
+  }
+  return paths.size ? { editedFiles: paths.size } : {};
+}
