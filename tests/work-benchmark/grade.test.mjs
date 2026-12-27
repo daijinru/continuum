@@ -92,3 +92,13 @@ test("twenty unique assignments reject original inputs alone and accept known de
     assert.deepEqual(grade(item, dir), [], item.id);
   });
 });
+
+test("Main Bot checks exactly the named outputs for all sixteen non-code requests", async () => {
+  const { requestedOutputs } = await import(
+    "../../apps/api/src/delivery-checks.ts"
+  );
+  const { operations } = await import("./operations.mjs");
+  const { office } = await import("./office.mjs");
+  for (const { id, request, expected } of [...operations, ...office])
+    assert.deepEqual(requestedOutputs(request), Object.keys(expected), id);
+});
