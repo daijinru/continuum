@@ -1,5 +1,6 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "Tab storage unavailable. Refreshing may clear this design.": "无法暂存到当前标签页，刷新可能丢失设计。",
   "Review your Bot": "确认 Bot 配置",
   "Describe the job": "描述工作内容",
   "Bot Creator": "Bot 创建助手",
