@@ -4,7 +4,7 @@ import { supplementView } from "./document-supplements.ts";
 import {planDocuments} from "./document-team.ts";
 import { checkDelivery, requestedOutputs } from "./delivery-checks.ts";
 import { pinnedReview, hasReview, reviewRequired, verifyReview } from "./pinned-review.ts";
-import { projectFileRouting } from "./project-file-routing.ts";
+import { projectFileRouting, officeRequest, documentPair } from "./project-file-routing.ts";
 import { documentsInput, packet, storeDocuments } from "./assignment-documents.ts";
 import { recoveryView } from "./check-retries.ts";
 import { basename } from "node:path";
@@ -1221,6 +1221,7 @@ export class MainConversation {
     let needsTeam = canPlanTeam && directTeam;
     let fileRouting: ReturnType<typeof projectFileRouting> | undefined;
     let requiredReview: string | undefined;
+    let confirmedDocument: Intent | undefined;
     const oneTimeChoice = freshRequest && declinesProjectLearning(text);
     const observeChoices = freshRequest && !oneTimeChoice && this.s.config().memoryMode !== "off" &&
       !!db.one("SELECT 1 FROM authorized_projects LIMIT 1");
@@ -1322,8 +1323,10 @@ export class MainConversation {
         !selectedProject || b.teamProjectOnly || canUseProject(db, bot.id, selectedProject.id));
       if (selectedProject && canPlanTeam && bots.length >= 2)
         requiredReview = pinnedReview(db,selectedProject.id,text);
-      if (selectedProject && canPlanTeam && (requiredReview || requestedOutputs(text).length))
+      const outputs = selectedProject && canPlanTeam ? requestedOutputs(text) : [];
+      if (selectedProject && (requiredReview || outputs.length))
         fileRouting = projectFileRouting(db, selectedProject, !!b.teamProjectOnly, bots);
+      const office = selectedProject && !requiredReview && officeRequest(db,selectedProject.id,text,outputs);
       const {id:mainId,role,memory}=mainBot(db);
       const connectorEvents=recentEvents(db,mainId,text);
       const notes=[memory,skillInstructions(db,mainId)].filter(Boolean).join("\n");
@@ -1331,6 +1334,7 @@ export class MainConversation {
         ...(connectorEvents ? {connectorEvents}:{}),
         ...(role || notes ? {mainBot:{role,notes}}:{}),
         ...(requiredReview ? {requireProjectReview:true} : {}),
+        ...(office ? {officeDelivery:true} : {}),
         ...(fileRouting ? {mainFileAccess:fileRouting.mainFileAccess} : {}),
         ...(bots.length ? {bots:bots.map(({id,name,role})=>({id,name,role,
           ...(fileRouting ? {fileAccess:fileRouting.access.get(id)} : {})}))} : {}),
@@ -1375,6 +1379,13 @@ export class MainConversation {
       const planned = actions.length === 1 ? actions[0] : undefined;
       if (canPlanTeam && actions.some(a=>a.type==="work" && a.teamRequested)) needsTeam = true;
       const team = planned?.team ?? [];
+      const pair = office && routing.allowTeam && documentPair(planned,true);
+      if (pair && pair.every(id=>bots.some(bot=>bot.id===id))) {
+        // Ask at most once, never accept new instructions or a new roster.
+        const again = await this.route({...routing,confirmDocumentWork:pair},meter);
+        const checked = again.length===1 && documentPair(again[0],false);
+        if (checked && checked.every((id,i)=>id===pair[i])) confirmedDocument=planned;
+      }
       const missingReview = !!requiredReview && !hasReview(team);
       if (routing.allowTeam && planned?.type === "work" && (team.length || needsTeam || b.teamProjectOnly || missingReview) &&
           planned.cadence === "once" && !planned.target && (!planned.botId || missingReview) && !planned.at &&
@@ -1801,7 +1812,10 @@ export class MainConversation {
           if (immediate && requiredReview && (actions.length !== 1 || !hasReview(a.team ?? [])))
             throw reviewRequired();
           if (immediate && actions.length === 1) fileRouting?.verify(a);
-          const created = this.accept(a, instant, project, imageMessage, brief, undefined, !!b.teamProjectOnly);
+          const confirmed = a === confirmedDocument && project &&
+            !db.one("SELECT 1 FROM project_checks WHERE workspace_id=?",project.id);
+          const plan = confirmed ? {...a,team:a.team?.map(s=>({...s,development:false}))} : a;
+          const created = this.accept(plan, instant, project, imageMessage, brief, undefined, !!b.teamProjectOnly);
           if (immediate && requiredReview) verifyReview(db,created.goal,selectedProject!.id,requiredReview);
           links.push(created.goal);
           if (a.type === "work" && mode === "automatic") rememberAssignmentNotes(db,created.goal,records);

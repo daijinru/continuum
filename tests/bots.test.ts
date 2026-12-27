@@ -7750,3 +7750,118 @@ test("project time boundaries use original user input with a separate read on ea
     }
   }
 });
+
+test("a project report can correct a software label without changing assignments, evidence or review", async (t) => {
+  for (const mode of [
+    "accept",
+    "data",
+    "package",
+    "reject",
+    "software",
+    "mixed",
+    "check",
+    "late-check",
+    "new-author",
+    "changed-review",
+    "unclear",
+    "explicit",
+  ]) {
+    const f = await fixture(t);
+    const path = realpathSync(mkdtempSync(join(f.api.db.home, "report-")));
+    const workspaceId = f.api.db.workspace(path).id;
+    const ids: string[] = [];
+    for (const name of ["Author", "Reader", "Another"])
+      ids.push(
+        await f.request("/bots", {
+          ...profile,
+          name,
+          role: name,
+          automatic: true,
+          folders: [{ path, writable: name !== "Reader" }],
+        }),
+      );
+    let text =
+      "将 changes.txt 批准的条款合并到 notice.md，保留编号和标点。交付 revised.md，保留标题。另交付 record.json，记录批次。";
+    if (mode === "data")
+      text =
+        "请根据 accounts.csv 统计每月签约人数。提交 record.json，按月份升序。";
+    if (mode === "package")
+      text = "请根据 accounts.csv 统计签约记录。提交 package.json。";
+    if (mode === "software") text += "同时修复结算功能，运行单测。";
+    if (mode === "mixed") text += "另交付 lib.ts，保留原格式。";
+    if (mode === "unclear") text = "交付 revised.md。";
+    const authorize = () =>
+      f.request("/workspaces/" + workspaceId + "/check", {
+        argv: ["node", "--test", "suite.mjs"],
+        once: true,
+      });
+    if (mode === "check") await authorize();
+    let count = 0;
+    f.api.conversation.route = async (input) => {
+      count++;
+      assert.equal(input.text, text);
+      const confirm = !!input.confirmDocumentWork;
+      if (confirm && mode === "late-check") await authorize();
+      return [
+        {
+          ...teamWork(ids.slice(0, 2)),
+          team: [
+            {
+              botId: confirm && mode === "new-author" ? ids[2] : ids[0],
+              task: confirm ? "更换任务" : "根据材料撰写文档",
+              parallel: false,
+              development: !confirm || mode === "explicit",
+            },
+            {
+              botId: ids[1],
+              task: "独立核对",
+              parallel: false,
+              readOnly: true,
+              reportOnly: confirm && mode === "changed-review",
+            },
+          ],
+        },
+      ];
+    };
+    await f.request("/conversation/messages", {
+      key: uid(),
+      workspaceId,
+      text,
+    });
+    const correction = ["accept", "reject", "data"].includes(mode);
+    assert.equal(
+      count,
+      ["check", "package", "mixed", "software", "unclear"].includes(mode)
+        ? 1
+        : 2,
+      mode,
+    );
+    assert.equal(
+      !!f.api.db.one("SELECT 1 FROM team_verifications"),
+      !correction,
+      mode,
+    );
+    if (mode.endsWith("check"))
+      assert.ok(f.api.db.one("SELECT 1 FROM team_checks"));
+    assert.equal(f.api.db.must("SELECT count(*) n FROM bot_tasks").n, 2);
+    if (!correction) continue;
+    await f.api.worker.tick();
+    assert.match(f.runs[0].instruction, /根据材料撰写文档/);
+    assert.doesNotMatch(f.runs[0].instruction, /更换任务/);
+    writeFileSync(join(path, "revised.md"), "# 标题\n1. 欢迎");
+    writeFileSync(join(path, "record.json"), '{"changes":[1]}');
+    finish(f.runs[0], "交付完成");
+    await f.api.worker.tick();
+    assert.equal(f.runs[1].folders?.[0].writable, false);
+    finish(
+      f.runs[1],
+      mode === "reject" ? "验收结论：不通过" : "验收结论：通过",
+    );
+    await f.api.worker.tick();
+    assert.equal(
+      f.api.db.must("SELECT kind FROM main_messages WHERE origin LIKE 'plan:%'")
+        .kind,
+      mode === "reject" ? "problem" : "result",
+    );
+  }
+});

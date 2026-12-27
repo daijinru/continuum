@@ -76,3 +76,67 @@ export function projectFileRouting(
     },
   };
 }
+
+// A file editing tool by itself does not make a report a software change.
+// Never infer this from an output extension alone. This predicate can ask
+// for a second opinion but cannot remove any delivery requirement.
+const software =
+  /开发|代码|源码|程序|软件|修复|单测|测试|脚本|构建|编译|命令|依赖|配置|接口|实现功能|新增功能|\b(?:code|develop|program|implement|fix|build|test\w*|script|config\w*|package|tsconfig|jsconfig|api|npm|pnpm|git)\b/iu;
+
+export function officeRequest(
+  db: Store,
+  project: string,
+  text: string,
+  outputs: string[],
+) {
+  if (
+    !outputs.length ||
+    software.test(text) ||
+    db.one("SELECT 1 FROM project_checks WHERE workspace_id=?", project) ||
+    !/条款|正文|标题|段落|标点|编号|清单|纪要|明细|报表|表格|统计|汇总|分组|人数|\b(?:clauses?|paragraphs?|headings?|spreadsheet|meeting minutes)\b/iu.test(
+      text,
+    )
+  )
+    return false;
+  const files = Array.from(
+    text.matchAll(/[\p{L}\p{N}_./-]+\.[a-z][\w-]*\b/giu),
+    (m) => m[0],
+  );
+  return (
+    (outputs.some((p) =>
+      /\.(?:md|markdown|docx|txt|csv|tsv|xlsx|pdf)$/i.test(p),
+    ) ||
+      (files.some((p) => /\.[tc]sv$/i.test(p)) &&
+        outputs.every((p) => /^[\p{L}\p{N}_-]+\.json$/iu.test(p)))) &&
+    files.some(
+      (p) => !outputs.includes(p) && /\.(?:txt|md|markdown|csv|tsv)$/i.test(p),
+    ) &&
+    [...files, ...outputs].every((p) =>
+      /\.(?:txt|md|markdown|docx|csv|tsv|xlsx|pdf|json)$/i.test(p),
+    )
+  );
+}
+
+export function documentPair(action: Intent | undefined, development: boolean) {
+  if (
+    !action ||
+    action.type !== "work" ||
+    action.botId ||
+    action.target ||
+    action.cadence !== "once" ||
+    action.at ||
+    action.team?.length !== 2 ||
+    action.team.some((s) => software.test(s.task) || s.reportOnly)
+  )
+    return;
+  const [writer, reader] = action.team;
+  if (
+    writer.botId !== reader.botId &&
+    !writer.readOnly &&
+    writer.development === development &&
+    reader.readOnly &&
+    !reader.development &&
+    !reader.parallel
+  )
+    return [writer.botId, reader.botId];
+}
