@@ -79,7 +79,7 @@ export function filePlan(input: Input) {
     !/^请?仅?(?:根据|基于|使用|用|核对|检查|读取|分析|按|把|将)\s+/u.test(
       text,
     ) ||
-    text.includes("是否") ||
+    /是否|能否/u.test(text) ||
     coordination.test(text) ||
     input.bots?.some((bot) => bot.name && text.includes(bot.name))
   )

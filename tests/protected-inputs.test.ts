@@ -103,3 +103,44 @@ test("an instruction to verify a business fact still identifies the sources", ()
     [],
   );
 });
+
+test("eligibility decisions retain named sources without inferring access from questions", () => {
+  const decide = (text: string, outputs = ["report.json"]) =>
+    protectedNames(text + "。交付 report.json。保持原件不变。", outputs);
+  const request =
+    "读取 stores.csv、reviews.txt 和 notices.txt，判断 2028-03-01 各门店能否展示新品";
+  assert.deepEqual(decide(request), [
+    "stores.csv",
+    "reviews.txt",
+    "notices.txt",
+  ]);
+  assert.deepEqual(decide("根据 holds.csv 核实各批次能否出库"), ["holds.csv"]);
+  assert.deepEqual(
+    decide("基于 rules.md 和 roster.tsv，核对各供应商能否参加投标"),
+    ["rules.md", "roster.tsv"],
+  );
+  assert.deepEqual(decide(request, []), []);
+  assert.deepEqual(
+    protectedNames(request + "。交付 report.json。", ["report.json"]),
+    [],
+  );
+  for (const text of [
+    request + "？",
+    request + "吗",
+    request + "。禁止读取这些文件",
+    "能否读取 stores.csv，判断门店能否展示新品",
+    "读取 notes.txt，判断能否展示原文",
+    "读取 notes.txt，判断你的门店能否展示新品",
+    "读取 notes.txt，判断商户能否读取档案",
+    "读取 notes.txt，判断助手能否展示新品",
+    "读取 notes.txt，判断门店能否展示文件内容",
+    "读取 notes.txt，判断门店能否展示新品或是否支持退货",
+    "读取 notes.txt，判断门店能否展示新品后发送报告",
+    "读取 notes.txt，判断门店能否展示新品等我确认后再做",
+    "读取 ../notes.txt，判断商户能否参加活动",
+    "示例：" + request,
+    "“" + request + "”",
+    "> " + request,
+  ])
+    assert.deepEqual(decide(text), [], text);
+});
