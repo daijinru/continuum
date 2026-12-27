@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
 import {writeFileSync, readFileSync, readdirSync} from "node:fs";
 import { downloadDelivery } from "../apps/api/src/delivery-download.ts";
-import {checkDelivery,requestedOutputs} from "../apps/api/src/delivery-checks.ts";
+import {checkDelivery,deliveryChecklist,requestedOutputs} from "../apps/api/src/delivery-checks.ts";
 import {availableMessageFiles,messageFile,readFileText,readPreview} from "../apps/api/src/message-files.ts";
 import {checkUpdates} from "../apps/api/src/bot-updates.ts";
 import {acceptEvents} from "../apps/api/src/connectors/intake.ts";
@@ -8628,5 +8628,123 @@ test("a repair needs a version for each earlier document and cannot follow a new
       ).message,
       null,
     );
+  }
+});
+
+test("project checklists guide the current writer and report only pinned issues to the reader", async (t) => {
+  for (const mode of [
+    "clean",
+    "broken",
+    "missing",
+    "replaced",
+    "revoked",
+    "repair",
+    "ordinary",
+  ]) {
+    const f = await fixture(t);
+    const db = f.api.db;
+    const path = realpathSync(mkdtempSync(join(db.home, "checklist-")));
+    const workspaceId = db.workspace(path).id;
+    const ids: string[] = [];
+    for (const name of ["Writer", "Reader"])
+      ids.push(
+        await f.request("/bots", {
+          ...profile,
+          name,
+          automatic: true,
+          folders: [{ path, writable: name === "Writer" }],
+          access: { readOnly: name === "Reader" },
+        }),
+      );
+    const solo = mode === "repair";
+    f.api.conversation.route = async () => {
+      const { team, ...work } = teamWork(ids);
+      return [
+        solo
+          ? { ...work, botId: ids[0] }
+          : { ...work, team: [team[0], { ...team[1], readOnly: true }] },
+      ];
+    };
+    writeFileSync(join(path, "source.txt"), "SECRET-ORIGINAL");
+    const request =
+      mode === "ordinary"
+        ? "交付 memo.md。"
+        : "根据 source.txt 生成周报。保留其他文件原样。\n交付两份文件。memo.md 首行为「# 本周」，不留空行。audit.json 只有 items 数组，按 code 字典序升序。";
+    await f.request("/conversation/messages", {
+      key: uid(),
+      workspaceId,
+      text: request,
+    });
+    await f.api.worker.tick();
+    const first = f.runs[0];
+    const guide = deliveryChecklist(db, first.id);
+    if (mode === "ordinary") assert.equal(guide, "");
+    else {
+      assert.match(guide, /提交前.*核对/);
+      assert.match(guide, /memo.md.*首行.*空行/);
+      assert.match(guide, /audit.json.*items.*code.*字典序/);
+      assert.doesNotMatch(guide, /本周|SECRET|[0-9a-f]{64}/);
+      assert.ok(first.instruction.includes(guide));
+    }
+    writeFileSync(
+      join(path, "memo.md"),
+      "# 本周\n" +
+        (["broken", "repair"].includes(mode) ? "\n" : "") +
+        "SECRET-ROW",
+    );
+    if (mode !== "missing")
+      writeFileSync(
+        join(path, "audit.json"),
+        mode === "broken"
+          ? '{"items":[{"code":"ZZ"},{"code":"AA"}]}'
+          : '{"items":[]}',
+      );
+    finish(first);
+    await f.api.worker.tick();
+    if (solo) {
+      const original = db.must(
+        "SELECT id FROM main_messages WHERE origin=?",
+        "run:" + first.id,
+      );
+      await f.request(repairPath(original.id), {});
+      await f.api.worker.tick();
+      const repair = deliveryChecklist(db, f.runs[1].id);
+      assert.match(repair, /memo.md.*空行/);
+      assert.doesNotMatch(repair, /audit.json/);
+      finish(f.runs[1]);
+      continue;
+    }
+    const reader = f.runs[1];
+    const check = deliveryChecklist(db, reader.id);
+    if (mode === "ordinary") assert.equal(check, "");
+    else {
+      assert.ok(reader.instruction.includes(check));
+      assert.match(check, /独立.*只读|只读.*独立/);
+      assert.doesNotMatch(
+        check,
+        /验收结论|通过|SECRET|[0-9a-f]{64}|# 本周|ZZ|AA/,
+      );
+      assert.match(reader.instruction, /受保护原件/);
+      if (mode === "broken") assert.match(check, /发现.*空行.*发现.*顺序/s);
+      if (mode === "missing") assert.match(check, /无法核实/);
+      if (mode === "clean") assert.doesNotMatch(check, /发现|无法核实/);
+      if (mode === "replaced") {
+        replaceWithCopy(join(path, "memo.md"));
+        assert.match(deliveryChecklist(db, reader.id), /无法核实/);
+      }
+      if (mode === "revoked") {
+        db.run("UPDATE workspaces SET enabled=0 WHERE id=?", workspaceId);
+        assert.equal(deliveryChecklist(db, reader.id), "");
+      }
+    }
+    finish(reader, "验收结论：通过");
+    await f.api.worker.tick();
+    if (["broken", "missing", "replaced"].includes(mode))
+      assert.equal(
+        db.must("SELECT kind FROM main_messages WHERE origin LIKE 'plan:%'")
+          .kind,
+        "problem",
+      );
+    assert.equal(deliveryChecklist(db, reader.id), "");
   }
 });

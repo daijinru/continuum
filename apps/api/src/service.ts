@@ -1,6 +1,6 @@
 import { repairBlock } from "./delivery-repair.ts";
 import { timeWindowEvidence } from "./time-window-evidence.ts";
-import { captureDelivery, reviewDocumentPaths } from "./delivery-checks.ts";
+import { captureDelivery, deliveryChecklist, reviewDocumentPaths } from "./delivery-checks.ts";
 import { documentInstruction } from "./assignment-documents.ts";
 import { checkEvidence, checkProgress } from "./team-verification.ts";
 import { recoveryBudget } from "./team-recovery.ts";
@@ -272,7 +272,7 @@ export class Service {
       teamBudget: transfer.teamBudget,
       threadBaseline: baseline,
       validationBudget: transfer.validationBudget,
-      instruction: profile + executionBrief(this.db,goal.id).instruction + run.instruction + (grant ? teamImageGuide : "") + documentInstruction(this.db,goal.id,run.key) + transfer.text + reviewDocumentPaths(this.db,run.id) + supplementInstruction(this.db,run.key) + followupInstruction(this.db, run.goal_id, run.key, run.thread_id) +
+      instruction: profile + executionBrief(this.db,goal.id).instruction + run.instruction + (grant ? teamImageGuide : "") + documentInstruction(this.db,goal.id,run.key) + transfer.text + reviewDocumentPaths(this.db,run.id) + (starting ? deliveryChecklist(this.db,run.id) : "") + supplementInstruction(this.db,run.key) + followupInstruction(this.db, run.goal_id, run.key, run.thread_id) +
         (!run.thread_id && this.config().memoryMode === "automatic" && (!profile || this.db.one("SELECT 1 FROM bot_goals JOIN main_bot USING(bot_id) WHERE goal_id=?",goal.id)) ? memoryInstruction(this.db,goal.id) : ""),
       thread: run.thread_id,
       turn: run.turn_id,
