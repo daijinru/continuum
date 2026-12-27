@@ -26,6 +26,19 @@ const editing = botProposal.extend({
     .strict(),
   firstTask: z.string().max(1000),
 });
+const version = z
+  .object({
+    message: z.string().min(1).max(2000),
+    draft: editing,
+  })
+  .strict();
+export type Version = z.infer<typeof version>;
+const keep = 5;
+
+export function remember(current: Version, previous: Version[] = []) {
+  return [current, ...previous].slice(0, keep);
+}
+
 const design = z
   .object({
     text: z.string().max(2000),
@@ -39,6 +52,7 @@ const design = z
       })
       .strict()
       .optional(),
+    history: z.array(version).max(keep).optional(),
     options,
   })
   .strict();

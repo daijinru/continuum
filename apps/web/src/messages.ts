@@ -1,5 +1,17 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "Earlier draft restored. The version you replaced is in the history.": "已恢复旧稿。刚替换的版本仍在历史里。",
+  "Produce files": "生成文件",
+  "Reply in chat": "在对话里回复",
+  "Suggested output": "建议的交付方式",
+  "Compare versions · {0} fields changed": "对比版本 · {0} 项不同",
+  "Earlier drafts": "历史草稿",
+  "Restore this version": "恢复整版",
+  "The last five drafts stay in this tab. Restoring text keeps the executor and permissions you chose.": "当前标签页保留最近 5 份旧稿。恢复内容时，执行器和权限选择不变。",
+  "Restore {0}": "恢复{0}",
+  "Restore field": "恢复此项",
+  "Earlier value": "旧稿",
+  "Current value": "当前草稿",
   "Start from a Bot": "沿用已有 Bot",
   "Reuse the role, avatar and one enabled skill locally. No chats, memories, permissions or connections are copied.": "在本机沿用职责、头像和一项已启用的技能。不会复制对话、记忆、权限或外部连接。",
   "Source Bot": "选择已有 Bot",
