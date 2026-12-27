@@ -109,9 +109,14 @@ function mismatch(a, b) {
 function pair(group, left, right) {
   const a = group[left],
     b = group[right];
-  const { id, trial } = a ?? b ?? Object.values(group)[0];
+  const item = a ?? b ?? Object.values(group)[0];
+  const { id, trial } = item;
   const reason = left === "direct" ? "missing-writer" : mismatch(a, b);
-  const key = { id, trial, left, right };
+  const key = {
+    id, trial, left, right,
+    revision: a && b && a.revision !== b.revision ? null : item.revision ?? null,
+    fingerprint: a && b && a.fingerprint !== b.fingerprint ? null : item.fingerprint ?? null,
+  };
   if (reason) return { ...key, reason };
   const delta = (k) => (a[k] == null || b[k] == null ? null : b[k] - a[k]);
   return {
@@ -121,6 +126,21 @@ function pair(group, left, right) {
     msDelta: delta("ms"),
     tokenDelta: delta("tokens"),
   };
+}
+
+// A within-trial match cannot make different builds comparable across trials.
+// Include unknown values in the set so a legacy row cannot silently join a
+// fully identified cohort. Different tasks naturally have different inputs.
+function scopeConflicts(rows) {
+  const conflicts = [];
+  const distinct = (group, key) => [...new Set(group.map(row => row[key] || null))];
+  const revisions = distinct(rows, "revision");
+  if (revisions.length > 1) conflicts.push({ reason: "revision", values: revisions });
+  for (const [id, group] of Map.groupBy(rows, row => row.id)) {
+    const values = distinct(group, "fingerprint");
+    if (values.length > 1) conflicts.push({ reason: "fingerprint", id, values });
+  }
+  return conflicts;
 }
 
 export function compare(rows) {
@@ -145,8 +165,24 @@ export function compare(rows) {
     }
     pairs.push(pair(g, "team", "auto"));
   }
+  const conflicts = scopeConflicts(parsed);
+  if (conflicts.length) {
+    return {
+      conflicts,
+      lanes: null,
+      pairs: pairs.map(p => p.reason ? p : {
+        id: p.id, trial: p.trial, left: p.left, right: p.right,
+        revision: p.revision, fingerprint: p.fingerprint, reason: "mixed-scope",
+      }),
+      teamVsAuto: {
+        comparable: 0, unpaired: slots.size,
+        artifactDelta: null, passDelta: null, msDelta: null, tokenDelta: null,
+      },
+    };
+  }
   const de = pairs.filter((p) => p.left === "team" && p.right === "auto" && !p.reason);
   return {
+    conflicts,
     lanes: Object.fromEntries(
       lanes.map((l) => [
         l,
@@ -176,5 +212,10 @@ if (import.meta.main) {
       .filter((s) => s.trim())
       .map((line) => JSON.parse(line)),
   );
-  console.log(JSON.stringify(compare(rows), null, 2));
+  const report = compare(rows);
+  console.log(JSON.stringify(report, null, 2));
+  if (report.conflicts.length) {
+    console.error("Mixed benchmark scope. Separate revisions and changed task fingerprints before comparing.");
+    process.exitCode = 1;
+  }
 }
