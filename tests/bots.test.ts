@@ -9031,14 +9031,17 @@ async function projectTeamGap(t: TestContext, mode = "broken") {
     text:
       "根据 policy.md 生成周报。" +
       (mode === "unprotected" ? "" : "保留其他文件原样。") +
-      "交付两份文件。memo.md 首行为「# 本周」。audit.json 只有 items 数组。",
+      "交付两份文件。memo.md 首行为「# 本周」。audit.json 只有 items 数组" +
+      (mode === "fields" ? "，每项只有 ref、total。" : "。"),
   });
   for (const i of [0, 1]) {
     await f.api.worker.tick();
     const run = f.runs[i];
     if (i === 0) {
       writeFileSync(join(path, "memo.md"), "# 本周\n内容");
-      if (mode !== "missing") writeFileSync(audit, '{"items":1}');
+      if (mode === "fields")
+        writeFileSync(audit, '{"items":[{"ref":"PRIVATE-EXAMPLE","extra":42}]}');
+      else if (mode !== "missing") writeFileSync(audit, '{"items":1}');
     }
     if (mode !== "unmetered") {
       run.selection?.({});
@@ -9243,3 +9246,34 @@ for (const phase of ["write", "review"]) {
     },
   );
 }
+
+test("exact item fields survive approval, repair and restarted review", async (t) => {
+  const { f, audit, receipt, url } = await projectTeamGap(t, "fields");
+  assert.equal(receipt.fileChecks[1].format, "wrong-fields");
+  assert.equal(receipt.fileChecks[1].downloadable, undefined);
+  assert.match(f.runs[0].instruction, /每项.*指定字段/);
+  assert.match(f.runs[1].instruction, /明细字段不符/);
+  assert.doesNotMatch(JSON.stringify(receipt), /PRIVATE-EXAMPLE/);
+  assert.doesNotMatch(f.runs[1].instruction, /PRIVATE-EXAMPLE/);
+  await f.request(url, {});
+  await f.restart();
+  await f.api.worker.tick();
+  assert.match(f.runs[2].instruction, /指定字段|requested fields/);
+  writeFileSync(audit, '{"items":[{"total":42,"ref":"corrected"}]}');
+  finish(f.runs[2], "已补件");
+  await f.api.worker.tick();
+  assert.doesNotMatch(f.runs[3].instruction, /明细字段不符/);
+  finish(f.runs[3], "验收结论：通过");
+  await f.api.worker.tick();
+  const timeline = await f.request("/conversation");
+  assert.equal(
+    timeline.find((m: { id: string }) => m.id === receipt.id).fileChecks[1]
+      .format,
+    "wrong-fields",
+  );
+  const next = timeline.find(
+    (m: { origin: string }) => m.origin === receipt.origin,
+  );
+  assert.equal(next.kind, "result");
+  assert.equal(next.fileChecks[1].format, "json");
+});
