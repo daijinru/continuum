@@ -9800,3 +9800,72 @@ test("adjusted balances block mistaken approval until a reviewed repair and stop
     });
   }
 });
+
+for (const mismatch of [false, true]) {
+  test(
+    "initial Claude team brief " +
+      (mismatch
+        ? "keeps the JSON handoff when the stored request differs"
+        : "opens with the exact user request and keeps the Codex review independent"),
+    async (t) => {
+      const { f, path, workspaceId, meter } = await projectReviewFixture(t);
+      writeFileSync(join(path, "sample.csv"), "qty\n4\n8\n");
+      const text =
+        "读取 sample.csv，统计两批到货总量。\n提交 total.txt。\n保留其他文件原样。";
+      await f.request("/conversation/messages", {
+        key: uid(),
+        workspaceId,
+        text,
+      });
+      const changed = "改写后的团队说明，另行生成清单。";
+      if (mismatch)
+        assert.equal(
+          f.api.db.run("UPDATE bot_team_briefs SET request=?", changed).changes,
+          1,
+        );
+      await f.api.worker.tick();
+      const writer = f.runs[0];
+      assert.equal(f.api.s.run(writer.id).provider, "claude");
+      if (mismatch) {
+        assert.ok(!writer.instruction.startsWith(text));
+        assert.ok(!writer.instruction.startsWith(changed));
+        assert.equal(teamInput(writer).request, changed);
+        assert.deepEqual(teamInput(writer).previousResults, []);
+        return;
+      }
+      assert.ok(writer.instruction.startsWith(text));
+      assert.equal(writer.instruction.split(text).length, 2);
+      const settings = writer.instruction.slice(text.length);
+      assert.match(settings, /^\s*Continuum 执行设置/);
+      assert.match(settings, /分工 0/);
+      assert.match(settings, /验收条件/);
+      assert.match(settings, /不能扩大授权/);
+      assert.match(settings, /待核实：/);
+      assert.ok(!writer.instruction.includes(path));
+      assert.doesNotMatch(writer.instruction, /"request"\s*:/);
+      assert.deepEqual(writer.folders, [{ path, writable: true }]);
+      writeFileSync(join(path, "total.txt"), "12\n");
+      const reply = "已核算两批，合计 12 件。";
+      meter(writer);
+      finish(writer, reply);
+      await f.api.worker.tick();
+      const reader = f.runs[1];
+      assert.equal(f.api.s.run(reader.id).provider, "codex");
+      assert.deepEqual(reader.folders, [{ path, writable: false }]);
+      assert.match(reader.instruction, /只读目录禁止修改/);
+      const handoff = teamInput(reader);
+      assert.equal(handoff.request, text);
+      assert.equal(handoff.previousResults.length, 1);
+      assert.equal(handoff.previousResults[0].result, reply);
+      meter(reader);
+      finish(reader, "验收结论：通过");
+      await f.api.worker.tick();
+      assert.equal(
+        f.api.db.must(
+          "SELECT kind FROM main_messages WHERE origin LIKE 'plan:%'",
+        ).kind,
+        "result",
+      );
+    },
+  );
+}
