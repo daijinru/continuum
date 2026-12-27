@@ -232,9 +232,12 @@ export class Service {
     const owner=goalBot(this.db,goal.id);
     const profile = botInstruction(this.db,goal.id,run.key)+(owner?skillInstructions(this.db,owner.bot_id):"");
     const settings = profile + executionBrief(this.db,goal.id).instruction;
-    const opening = initialProjectBrief(projectMessage, goal.description, run.instruction, settings)
-      ?? settings + run.instruction;
-    const transfer = handoff(this.db, run.key, workspaceId, run.thread_id ? goal.id : undefined, starting ? run.id : undefined);
+    const transfer = handoff(this.db, run.key, workspaceId, run.thread_id ? goal.id : undefined,
+      starting ? run.id : undefined, projectMessage);
+    const opening = transfer.initialWriter
+      ? projectMessage + "\n\nContinuum 执行设置\n" + settings + "本次分工\n" + run.instruction
+      : initialProjectBrief(transfer.teamStep ? undefined : projectMessage, goal.description, run.instruction, settings)
+        ?? settings + run.instruction;
     const perRun = run.provider === "claude";
     const grant = imageGrant(this.db,run);
     const liveDocument = perRun && !!documentAuthor(this.db,run.id);
@@ -453,7 +456,7 @@ export class Service {
     // continuation use the saved thread for the old assignment, never for
     // current permissions, acceptance criteria or new user instructions.
     const team = db.one(
-      `SELECT t.task_key,b.request FROM bot_tasks t JOIN bot_team_briefs b USING(root)
+      `SELECT t.task_key,t.stage,b.request FROM bot_tasks t JOIN bot_team_briefs b USING(root)
        WHERE t.goal_id=?`,goalId);
     const answer = message?.source_run && db.one(
       `SELECT a.task_key, f.message repair, x.recheck FROM review_answers a
@@ -502,8 +505,11 @@ export class Service {
         }
         captureDelivery(db, run, message?.content ?? request);
         if (briefVersion) db.run("INSERT INTO run_briefs VALUES(?,?)",run.id,briefVersion);
-        const projectMessage = run.provider === "claude" && !team && !answer && !run.thread_id &&
-          goalBot(db,goalId) ? projectRequest(db,run) : undefined;
+        const original = run.provider === "claude" && !answer && !run.thread_id && goalBot(db,goalId)
+          ? projectRequest(db,run) : undefined;
+        const projectMessage = !team || (team.stage === 0 && team.task_key === key &&
+          original === team.request && !run.instruction.includes(team.request))
+          ? original : undefined;
         const context = this.context(run, true, projectMessage);
         if (!context.imageUrls?.length && db.one("SELECT 1 FROM image_team_steps WHERE task_key=?",run.key)) {
           db.run("INSERT INTO bot_blocks VALUES(?)",run.id);
@@ -598,7 +604,7 @@ export class Service {
           if(context.requiredTest) context.instruction+="\n交卷后 Continuum 自动执行项目验收检查，含返修后复测。不要手动重复预设命令。若预设为构建或静态检查，改动后仍须运行相关单测。优先聚焦本次修改，勿修改预设验收断言。注明自动验收待运行。预设参数仅作范围说明："+(context.requiredTest.command ?? "授权已撤销");
         }
         context.instruction += projectTableEvidence(db,run);
-        if (projectMessage && context.folders?.length === 1 && context.folders[0].writable &&
+        if (projectMessage && !context.projectDevelopment && context.folders?.length === 1 && context.folders[0].writable &&
             context.folders[0].path === context.workspace) {
           context.instruction += "\n工作范围仅限当前项目目录。不能申请额外权限。";
         } else if (context.folders) context.instruction =
