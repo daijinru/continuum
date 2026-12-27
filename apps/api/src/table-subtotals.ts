@@ -78,6 +78,8 @@ function formula(text: string) {
     return;
   return {
     sources,
+    outputs,
+    label: equation[0].split("=")[0].trim(),
     rule,
     columns,
     remainder,
@@ -85,17 +87,17 @@ function formula(text: string) {
   };
 }
 
-export function tableSubtotals(
+export function tableCalculation(
   request: string,
   read: (name: string) => string | undefined,
 ) {
   const input = formula(request);
-  if (!input) return "";
+  if (!input) return;
   const { sources, columns, remainder, minus, rule } = input;
   const tables: string[][][] = [];
   for (const name of sources) {
     const text = read(name);
-    if (!text || text.length > 16384) return "";
+    if (!text || text.length > 16384) return;
     const table = readTable(text, /\.tsv$/iu.test(name) ? "\t" : ",");
     if (
       !table ||
@@ -104,34 +106,51 @@ export function tableSubtotals(
       table[0].length > 32 ||
       new Set(table[0]).size !== table[0].length
     )
-      return "";
+      return;
     tables.push(table);
   }
   const matches = tables.filter(([header]) =>
     columns.every((c) => header.includes(c)),
   );
-  if (matches.length !== 1) return "";
+  if (matches.length !== 1) return;
   const table = matches[0],
     index = tables.indexOf(table);
   const adjustments = rule
     ? adjustmentValues(rule, table, tables[1 - index])
     : undefined;
-  if (rule && !adjustments) return "";
+  if (rule && !adjustments) return;
   const [head, ...rows] = table;
   const positions = columns.map((c) => head.indexOf(c));
-  const lines: string[] = [];
+  const totals: bigint[] = [];
   for (const [i, row] of rows.entries()) {
     let total = 0n;
     for (const [j, col] of positions.entries()) {
       const cell = integerCell(row[col]);
-      if (cell === undefined) return "";
+      if (cell === undefined) return;
       total += minus[j] ? -cell : cell;
     }
     if (adjustments)
       total += remainder === "+" ? adjustments[i] : -adjustments[i];
-    if (i < 12)
-      lines.push(`第 ${i + 2} 行${adjustments ? "调整后" : "小计"} ${total}`);
+    totals.push(total);
   }
+  return { input, head, rows, positions, index, totals };
+}
+
+export function tableSubtotals(
+  request: string,
+  read: (name: string) => string | undefined,
+) {
+  const calculation = tableCalculation(request, read);
+  if (!calculation) return "";
+  const {
+    input: { minus, rule, remainder },
+    positions,
+    index,
+    totals,
+  } = calculation;
+  const lines = totals
+    .slice(0, 12)
+    .map((total, i) => `第 ${i + 2} 行${rule ? "调整后" : "小计"} ${total}`);
   const operation = positions
     .map((col, i) => (i ? (minus[i] ? " − " : " + ") : "") + "列" + (col + 1))
     .join("");
@@ -139,7 +158,7 @@ export function tableSubtotals(
     ? `，已${remainder === "+" ? "加上" : "减去"}另一表中同键、符合状态且截至 ${rule.cutoff} 当日的数量合计`
     : "";
   return [
-    `按原文的第 ${index + 1} 张输入表核对整数计算。${operation}${step}。按非空记录计，表头为第 1 行，列从 1 开始。${rows.length > 12 ? "仅列前 12 条。" : ""}`,
+    `按原文的第 ${index + 1} 张输入表核对整数计算。${operation}${step}。按非空记录计，表头为第 1 行，列从 1 开始。${totals.length > 12 ? "仅列前 12 条。" : ""}`,
     ...lines,
     "请对照原件核实每行的适用范围、计算和最终文件。",
   ].join("\n");

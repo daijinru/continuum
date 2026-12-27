@@ -1,3 +1,4 @@
+import { adjustedRowsMatch } from "./project-adjustments.ts";
 import { maskMatches } from "./masked-column.ts";
 import { totalsMatch } from "./json-totals.ts";
 import { misplaced } from "./ordered-insertions.ts";
@@ -23,6 +24,7 @@ export type Defect = Extract<
   | "extra-blank"
   | "wrong-array"
   | "wrong-total"
+  | "wrong-adjustment"
   | "wrong-fields"
   | "wrong-order"
   | "wrong-mask"
@@ -35,6 +37,7 @@ export function defective(format: Format): format is Defect {
     format === "extra-blank" ||
     format === "wrong-array" ||
     format === "wrong-total" ||
+    format === "wrong-adjustment" ||
     format === "wrong-fields" ||
     format === "wrong-order" ||
     format === "wrong-mask" ||
@@ -118,6 +121,11 @@ function inspectText(
         }
         if (rule.totals && !totalsMatch(value, value[rule.name], rule.totals))
           return "wrong-total";
+        if (
+          rule.adjustment &&
+          !adjustedRowsMatch(value[rule.name], rule.adjustment)
+        )
+          return "wrong-adjustment";
       }
       if (
         rule?.kind === "array" &&

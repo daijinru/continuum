@@ -43,6 +43,7 @@ const formats = {
   "wrong-heading": "Use the exact first line requested for this file.",
   "wrong-header": "Use the requested header names in the specified order.",
   "wrong-array": "Check the requested JSON array name, type and allowed fields.",
+  "wrong-adjustment": "Check the matching rows in both source tables and recalculate the adjusted amounts using the requested status and cutoff.",
   "wrong-total": "Recalculate the requested integer totals from the JSON rows. Check the amounts and their signs.",
   "wrong-fields": "Include all and only the requested fields in every JSON item.",
   "wrong-order": "Sort the JSON rows by the requested field in ascending dictionary order.",

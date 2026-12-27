@@ -118,6 +118,28 @@ export function captureInput(root: string, path: string): Source {
     : { path };
 }
 
+export function readSource(root: string, source: Source) {
+  if (!source.version || !source.digest) return;
+  const file = inspectProduct(root, source.path, true);
+  if (
+    file.state !== "available" ||
+    file.version !== source.version ||
+    file.bytes > 64 * 1024
+  )
+    return;
+  const bytes = readVersion(root, source.path, file.bytes, source.version);
+  if (
+    !bytes ||
+    createHash("sha256").update(bytes).digest("hex") !== source.digest
+  )
+    return;
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return;
+  }
+}
+
 export function compareInputs(
   root: string | undefined,
   sources: Source[],
