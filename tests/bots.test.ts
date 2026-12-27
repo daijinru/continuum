@@ -8100,3 +8100,101 @@ test("file requirements survive handoff, approval, redelivery and replay", async
     assert.deepEqual(checkDelivery(f.api.db, origin)?.checks, checks);
   }
 });
+
+test("a pinned test file must survive development and independent review intact", async (t) => {
+  const name = "fare.test.mjs";
+  const tests =
+    "import { fare } from './fare.mjs';\nif (fare(3, 4) !== 12) throw Error('ASSERTION-7541');\n";
+  const source = "// SOURCE-7541\nexport const fare = (a,b) => a + b;\n";
+  for (const mode of [
+    "clean",
+    "restart",
+    "modified",
+    "replaced",
+    "link",
+    "late",
+    "revoked",
+    "folder",
+    "negative",
+  ]) {
+    const f = await developmentTeam(
+      t,
+      false,
+      { argv: ["node", "--test", name], once: true },
+      undefined,
+      {
+        names: [],
+        request:
+          "阅读 fare.mjs 和 fare.test.mjs。只替换 fare.mjs 里一个运算符。仅修改源码，不改测试。验收命令是 node --test fare.test.mjs 。",
+        prepare(dir) {
+          writeFileSync(join(dir, "fare.mjs"), source);
+          writeFileSync(join(dir, name), tests);
+        },
+      },
+    );
+    const dev = f.runs[0];
+    const path = join(dev.workspace, name);
+    writeFileSync(join(dev.workspace, "fare.mjs"), source.replace("+", "*"));
+    if (mode === "modified") writeFileSync(path, "// BYPASS-7541\n");
+    if (mode === "replaced" || mode === "link") {
+      renameSync(path, path + ".saved");
+      if (mode === "link") symlinkSync(path + ".saved", path);
+      else writeFileSync(path, tests);
+    }
+    assert.equal(
+      !!dev.requiredTest?.authorize(dev.workspace),
+      !["modified", "replaced", "link"].includes(mode),
+      mode,
+    );
+    const requiredId = dev.requiredTest!.id;
+    dev.emit({
+      key: "auto",
+      type: "team.activity",
+      title: "项目验收通过",
+      data: {
+        managedCheck: true,
+        checkType: "test",
+        exitCode: 0,
+        passed: true,
+        requiredId,
+        checkId: "required:" + requiredId,
+      },
+    });
+    accountTeam(dev, 10000);
+    finish(dev);
+    if (mode === "restart") await f.restart();
+    await f.api.worker.tick();
+    const qa = f.runs[1];
+    const clean = mode === "clean" || mode === "restart";
+    const hidden =
+      /ASSERTION-7541|SOURCE-7541|BYPASS-7541|fare\(3, 4\)|export const fare/;
+    assert.doesNotMatch(qa.instruction, hidden);
+    assert.doesNotMatch(
+      f.api.db.must("SELECT files FROM project_comparisons").files,
+      hidden,
+    );
+    if (clean) {
+      const check = teamInput(qa).fileComparison.files.find(
+        (file: { path: string }) => file.path === name,
+      );
+      assert.equal(check?.protectedTest, true, mode);
+      assert.equal(check.state, "unchanged", mode);
+    }
+    if (mode === "late") writeFileSync(path, "// BYPASS-7541\n");
+    if (mode === "revoked")
+      await f.request("/workspaces/" + f.api.db.projects()[0].id + "/check", {
+        revoke: requiredId,
+      });
+    if (mode === "folder") f.api.db.run("DELETE FROM bot_folders");
+    accountTeam(qa, 10000);
+    finish(qa, mode === "negative" ? "验收结论：返修" : "验收结论：通过");
+    await f.api.worker.tick();
+    const gate = f.api.db.must("SELECT state FROM team_verifications");
+    const receipt = f.api.db.must(
+      "SELECT kind,body FROM main_messages WHERE origin LIKE 'plan:%'",
+    );
+    assert.equal(gate.state === "passed", clean, mode);
+    assert.equal(receipt.kind, clean ? "result" : "problem", mode);
+    assert.doesNotMatch(receipt.body, hidden);
+  }
+});

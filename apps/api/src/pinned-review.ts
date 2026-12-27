@@ -5,7 +5,7 @@ import { say } from "./language.ts";
 import type { TeamStep } from "./main-model.ts";
 import { projectGrant } from "./project-checks.ts";
 import { requestsSourceEdit } from "./project-comparison.ts";
-import { requestLines } from "./request-lines.ts";
+import { declaredCheck } from "./test-file-comparison.ts";
 
 // Match the user's own source change and command to an existing permission.
 // Never construct a command, expand shell syntax or issue a grant from text.
@@ -25,16 +25,7 @@ export function pinnedReview(db: Store, project: string, text: string) {
   if (!grant || !requestsSourceEdit(text)) return;
   const argv: string[] = JSON.parse(grant.argv);
   if (checkKind(argv) !== "test" || argv.some((arg) => /\s/u.test(arg))) return;
-  const commands = [];
-  for (const line of requestLines(text))
-    for (const part of line.commands) {
-      const match =
-        /^\s*(?:验收命令|测试命令|test command|acceptance command)\s*(?:是|为|[:：]|is)\s*(.+?)\s*$/iu.exec(
-          part,
-        );
-      if (match) commands.push(match[1]);
-    }
-  return commands.length === 1 && commands[0] === argv.join(" ")
+  return declaredCheck(text) === argv.join(" ")
     ? (grant.id as string)
     : undefined;
 }

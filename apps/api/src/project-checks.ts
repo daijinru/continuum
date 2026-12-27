@@ -1,3 +1,4 @@
+import { captureInput } from "./protected-inputs.ts";
 import { unlinkSync } from "node:fs";
 import { desktopReceipt, identity, receiptPath } from "./desktop-test.ts";
 import { z } from "zod";
@@ -111,14 +112,14 @@ export function requiredTest(
   project: string,
 ): Context["requiredTest"] {
   const row = db.one(
-    `SELECT t.check_id,v.developer FROM team_checks t JOIN team_verifications v USING(root)
+    `SELECT t.check_id,v.developer,v.root FROM team_checks t JOIN team_verifications v USING(root)
     LEFT JOIN team_corrections c USING(root) WHERE v.developer=? OR c.repair=?`,
     key,
     key,
   );
   if (!row) return;
   const id = row.check_id as string;
-  const grant = projectGrant(db, id, project);
+  const grant = projectGrant(db, id, project, row.root);
   return { ...grant, captureBaseline: key === row.developer && !grant.desktop };
 }
 
@@ -126,6 +127,7 @@ export function projectGrant(
   db: Store,
   id: string,
   project: string,
+  root?: string,
 ): NonNullable<Context["requiredTest"]> {
   const get = () =>
     db.one(
@@ -149,6 +151,32 @@ export function projectGrant(
         identity(path) !== grant.directory
       )
         return;
+      // Bind a managed test and its retries to the file captured for this
+      // assignment. An altered script must not inherit the original grant.
+      if (root) {
+        const pinned = db.one(
+          `SELECT json_extract(item.value,'$.path') path,
+          json_extract(item.value,'$.digest') digest,json_extract(item.value,'$.version') version
+          FROM project_comparisons p,json_each(p.files) item
+          WHERE p.root=? AND json_extract(item.value,'$.protectedTest')=1`,
+          root,
+        );
+        if (pinned) {
+          if (
+            !pinned.digest ||
+            !pinned.version ||
+            grant.desktop ||
+            grant.argv !== JSON.stringify(["node", "--test", pinned.path])
+          )
+            return;
+          const current = captureInput(path, pinned.path);
+          if (
+            current.version !== pinned.version ||
+            current.digest !== pinned.digest
+          )
+            return;
+        }
+      }
       if (
         grant.desktop &&
         (checkKind(JSON.parse(current.argv)) !== "test" ||
