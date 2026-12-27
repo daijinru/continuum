@@ -1,3 +1,4 @@
+import type { InsertionPair } from "./ordered-insertions.ts";
 import { createHash } from "node:crypto";
 import { requestLines, uncertainRequest } from "./request-lines.ts";
 import { countedDocuments } from "./delivery-requests.ts";
@@ -5,7 +6,7 @@ import { quotedBlocks, quotedPassages } from "./assignment-text.ts";
 
 export type Requirement =
   | { kind: "header"; digest: string }
-  | { kind: "text"; digest?: string; compact: boolean }
+  | { kind: "text"; digest?: string; compact: boolean; pairs?: InsertionPair[] }
   | { kind: "array"; name: string; exclusive: boolean; ascending?: string };
 
 // Compare literal headings and headers without saving any text to the receipt.

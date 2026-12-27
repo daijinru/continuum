@@ -1,3 +1,4 @@
+import { misplaced } from "./ordered-insertions.ts";
 import {
   requirementDigest,
   type Requirement,
@@ -20,6 +21,7 @@ export type Defect = Extract<
   | "extra-blank"
   | "wrong-array"
   | "wrong-order"
+  | "wrong-position"
   | "wrong-heading"
   | "wrong-header"
 >;
@@ -28,6 +30,7 @@ export function defective(format: Format): format is Defect {
     format === "extra-blank" ||
     format === "wrong-array" ||
     format === "wrong-order" ||
+    format === "wrong-position" ||
     format === "wrong-heading" ||
     format === "wrong-header" ||
     format === "blank" ||
@@ -124,6 +127,8 @@ function inspectText(
     /\n[^\S\r\n]*\n/u.test(text.replace(/\r\n?/g, "\n"))
   )
     return "extra-blank";
+  if (rule?.kind === "text" && rule.pairs && misplaced(text, rule.pairs))
+    return "wrong-position";
   return "text";
 }
 

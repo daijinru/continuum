@@ -44,6 +44,7 @@ const formats = {
   "wrong-header": "Use the requested header names in the specified order.",
   "wrong-array": "Check the requested JSON array name, type and allowed fields.",
   "wrong-order": "Sort the JSON rows by the requested field in ascending dictionary order.",
+  "wrong-position": "Check the inserted clause against the requested neighboring clause before renumbering.",
   "bad-table": "Check the quotes and column counts",
 } as const;
 const checkedCopy = (id: string, index: number): Promise<Blob> =>
