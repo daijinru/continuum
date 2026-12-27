@@ -137,3 +137,20 @@ for (const [name, request] of Object.entries({
     assert.deepEqual(await plan(t, writer, ["plan"], request), [clarify]);
   });
 }
+
+test("plan conditional cross-table adjustments once without forcing the writer or a team", async (t) => {
+  const text =
+    "读取 sales.csv 和 refunds.tsv，整理截至 2028-02-29 当天结束的报告。净额 = 总价 gross - 手续费 fee - 退款额。退款只计 cleared 且 posted 不晚于截止日的记录，同 REF 多条累加。交付 report.json。保留原件原样。";
+  const request = { ...input, text };
+  assert.deepEqual(await plan(t, writer, ["plan"], request), [clarify]);
+  assert.equal(request.text, text);
+});
+
+test("a simple sum with one table remains eligible for one writer", async (t) => {
+  const text =
+    "读取 sales.csv，统计金额。净额 = gross - fee。交付 report.json。保留原件原样。";
+  const [action] = await plan(t, writer, ["file-plan"], { ...input, text });
+  assert.equal(action.text, text);
+  assert.equal(action.botId, "sales");
+  assert.equal(action.team, undefined);
+});

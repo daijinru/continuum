@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Intent, Interpret } from "./main-model.ts";
 import { protectedNames } from "./protected-inputs.ts";
+import { requestsTableAdjustment } from "./table-subtotals.ts";
 import { requestedOutputs } from "./delivery-requests.ts";
 
 type Input = Parameters<Interpret>[0];
@@ -99,6 +100,9 @@ export function filePlan(input: Input) {
     return;
   const sources = protectedNames(text, outputs, "planning");
   if (!sources.length) return;
+  // A status- and date-filtered adjustment across tables needs the
+  // general decision. It may still choose the same writer alone.
+  if (sources.length >= 2 && requestsTableAdjustment(text)) return;
   const names = new Set([...sources, ...outputs]);
   for (const match of text.matchAll(/[\p{L}\p{N}_.-]+\.[a-z][a-z0-9]*\b/giu))
     if (!names.has(match[0])) return;
