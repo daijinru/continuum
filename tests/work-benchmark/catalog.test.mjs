@@ -17,7 +17,7 @@ test("only the original twenty tasks run by default and opt-ins follow catalog o
   assert.equal(baseline.length, original.length);
   baseline.forEach((task, index) => assert.equal(original[index], task));
   assert.deepEqual(selectTasks(), original);
-  assert.ok(extended.length >= 5);
+  assert.equal(extended.length, 20);
   const catalog = [...original, ...extended];
   catalog.forEach(({ id }, index) => {
     assert.match(id, /^\d\d-[a-z0-9]+(?:-[a-z0-9]+)*$/);
@@ -45,7 +45,9 @@ test("task selection rejects duplicate, empty, malformed and unknown IDs", () =>
     assert.throws(() => selectTasks(ids), JSON.stringify(ids));
 });
 
-for (const { id, request, inputs, expected } of extended) {
+for (const { id, request, inputs, expected } of extended.filter(
+  (task) => !task.check,
+)) {
   test(
     id + " exposes only the declared outputs and protects every source",
     () => {

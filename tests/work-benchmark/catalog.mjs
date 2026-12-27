@@ -7,6 +7,7 @@ import { decisions } from "./decisions.mjs";
 import { publications } from "./publications.mjs";
 import { planning } from "./planning.mjs";
 import { bookings } from "./bookings.mjs";
+import { repairs } from "./repairs.mjs";
 
 export const original = [...operations, ...office, ...development];
 export const extended = [
@@ -16,6 +17,7 @@ export const extended = [
   ...publications,
   ...planning,
   ...bookings,
+  ...repairs,
 ];
 
 // Never expand a live run's cost just because the catalog grew. Validate
