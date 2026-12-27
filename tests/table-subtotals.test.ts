@@ -1,0 +1,98 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { tableSubtotals } from "../apps/api/src/table-subtotals.ts";
+
+const data = "ref,on_hand,reserved,demand\nPRIVATE,8,5,16\nXZ,7,5,17";
+const terms =
+  "结余 = 在手量 on_hand - 预留量 reserved - 需求 demand + 其他调整";
+const request = (formula = terms) =>
+  "读取 stock.csv 和 extra.csv，整理报告。负数可以保留。" +
+  formula +
+  "。提交 result.json。保留其他文件原样。";
+const lookup = (name: string) =>
+  name === "stock.csv" ? data : "seq,status\n1,valid";
+
+test("integer hints stop before the external term and contain no source records", () => {
+  const result = tableSubtotals(request(), lookup);
+  assert.match(result, /第 2 行.*-13/);
+  assert.match(result, /第 3 行.*-15/);
+  assert.match(result, /小计/);
+  assert.match(result, /未计入.*加/);
+  assert.doesNotMatch(result, /PRIVATE|XZ|valid|on_hand|8,5,16/);
+});
+
+test("tab-separated named columns use exact signed arithmetic, even for large partial sums", () => {
+  const table = "id\tb\ta\tc\n1\t-21\t4\t3\n2\t9007199254740991\t12\t13";
+  const result = tableSubtotals(
+    "根据 items.tsv 计算。净额 = a + b - c。交付 report.txt。保留原件原样。",
+    () => table,
+  );
+  assert.match(result, /第 2 行.*-20/);
+  assert.match(result, /第 3 行.*9007199254740990/);
+  assert.doesNotMatch(result, /未计入/);
+});
+
+test("ambiguous expressions and unsafe input declarations cause no table reads", () => {
+  for (const text of [
+    request("净额 = on_hand / demand + reserved"),
+    request("净额 = on_hand - reserved * 3"),
+    request("净额 = on_hand - reserved - on_hand"),
+    request("净额 = on_hand + 12"),
+    request("净额 = on_hand - demand + round(x)"),
+    request("可以用结余 = on_hand - demand"),
+    request("如果结余 = on_hand - demand"),
+    request("净额 = on_hand - demand。净额 = reserved - demand"),
+    request("例如净额 = on_hand - demand"),
+    request("「" + terms + "」"),
+    request("结余 = on_hand - demand ?"),
+    request().replace("保留其他文件原样。", ""),
+    request().replace("stock.csv", "../stock.csv"),
+    request().replace("stock.csv", "secrets.csv"),
+    request().replace("和 extra.csv", "").replace("result.json", "stock.csv"),
+    request() + "不要读取 extra.csv。",
+    "示例：\n" + request(),
+    "> " + request(),
+  ])
+    assert.equal(
+      tableSubtotals(text, () => assert.fail(text)),
+      "",
+      text,
+    );
+});
+
+test("duplicate sources, missing terms, links and uncertain cells suppress arithmetic hints", () => {
+  for (const bad of [
+    undefined,
+    "id,foo\n1,2",
+    data.replace("5,16", "05,16"),
+    data.replace("8,5", "1.5,2"),
+    data.replace("8,5", "=8,5"),
+    data.replace("ref", "demand"),
+    data.replace("8", "9007199254740992"),
+    data + "\n2",
+    data + "\nX,0,0,0".repeat(199),
+  ])
+    assert.equal(
+      tableSubtotals(request(), (n) => (n === "stock.csv" ? bad : lookup(n))),
+      "",
+    );
+  assert.equal(
+    tableSubtotals(request(), () => data),
+    "",
+  );
+  assert.equal(
+    tableSubtotals(request(), (n) => (n === "stock.csv" ? data : undefined)),
+    "",
+  );
+});
+
+test("partial output has a visible row limit and never promotes cells to instructions", () => {
+  const input =
+    "id,on_hand,reserved,demand" + "\nPOST-SECRET,8,5,16".repeat(13);
+  const result = tableSubtotals(request(), (n) =>
+    n === "stock.csv" ? input : lookup(n),
+  );
+  assert.equal(result.match(/第 \d+ 行小计/g)?.length, 12);
+  assert.match(result, /仅列前/);
+  assert.doesNotMatch(result, /POST-SECRET/);
+});

@@ -1,3 +1,4 @@
+import { tableSubtotals } from "./table-subtotals.ts";
 import { maskSecrets } from "../../../packages/agent-core/src/index.ts";
 import { usableText } from "../../../packages/contracts/src/assignment-documents.ts";
 import { quotedBlocks, quotedPassages } from "./assignment-text.ts";
@@ -60,17 +61,7 @@ export function timeWindowInput(text: string) {
   return { name, seconds };
 }
 
-// Fresh project assignments only. A reviewer gets a fresh pinned read of the
-// original source, never the writer's copy, path suggestions or computed totals.
-export function timeWindowEvidence(db: Store, run: Row) {
-  const request = projectRequest(db, run);
-
-  if (!request || !canReadProjectInput(db, run.id)) return "";
-  const input = timeWindowInput(request);
-  if (!input) return "";
-  const root = deliveryWorkspace(db, run.id);
-  if (!root) return "";
-  const { name, seconds } = input;
+function readInput(root: string, name: string) {
   const item = inspectProduct(root, name, true);
   if (item.state !== "available" || !item.version || item.bytes > 16384)
     return "";
@@ -83,10 +74,28 @@ export function timeWindowEvidence(db: Store, run: Row) {
     maskSecrets(text) !== text
   )
     return "";
-  const detail = tableIntervals(
-    text,
-    /\.tsv$/i.test(name) ? "\t" : ",",
-    seconds,
-  );
+  return text;
+}
+
+// Re-read the selected project for each worker. Never use a writer's
+// account of a calculation as the reviewer's source of evidence.
+export function projectTableEvidence(db: Store, run: Row) {
+  const request = projectRequest(db, run);
+  if (!request || !canReadProjectInput(db, run.id)) return "";
+  const input = timeWindowInput(request);
+  if (!input && !request.includes("=")) return "";
+  const root = deliveryWorkspace(db, run.id);
+  if (!root) return "";
+  const details = [];
+  if (input) {
+    const { name, seconds } = input;
+    const text = readInput(root, name);
+    if (text)
+      details.push(
+        tableIntervals(text, /\.tsv$/i.test(name) ? "\t" : ",", seconds),
+      );
+  }
+  details.push(tableSubtotals(request, (name) => readInput(root, name)));
+  const detail = details.filter(Boolean).join("\n");
   return detail ? "\n\n" + detail + "\n" : "";
 }
