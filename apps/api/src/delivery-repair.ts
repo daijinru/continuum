@@ -33,6 +33,7 @@ const fix = {
   "wrong-fields": "Include all and only the requested fields in every JSON item.",
   "wrong-order": "Sort the JSON rows by the requested field in ascending dictionary order.",
   "wrong-mask": "Check the masked column, asterisk count and visible suffix on each line.",
+  "wrong-clauses": "Check for missing or repeated clauses and match the wording and punctuation after approved edits.",
   "wrong-position": "Check the inserted clause against the requested neighboring clause before renumbering.",
   "bad-table": "Check quoting and make the column counts consistent.",
   "bad-text": "Write readable UTF-8 text.",

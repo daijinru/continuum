@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  approvedEdits,
+  clausesMatch,
   insertionPairs,
   misplaced,
 } from "../apps/api/src/ordered-insertions.ts";
@@ -85,4 +87,59 @@ test("unapproved, ambiguous or conflicting edits cannot establish a violation", 
       false,
       edits,
     );
+});
+
+test("clause coverage checks final approved wording independently of insertion order", () => {
+  const old = "核对配件清单。";
+  const updated = "归还时核对序列号。";
+  const edits = [
+    `批次 10 已批准。将 KQ 替换为「${updated}」`,
+    `批次 2 已批准。将 KQ 替换为「${old}」`,
+    "批次 12 已撤回。删除 RV。",
+    "批次 15 待批准。将 TW 替换为「改用纸质凭条。」",
+    before,
+  ].join("\n");
+  const rule = approvedEdits(base, edits);
+  assert.ok(rule?.clauses);
+  assert.equal(rule.pairs.length, 1);
+  assert.doesNotMatch(JSON.stringify(rule), /[\p{Script=Han}「」]/u);
+  const ordered = document(added, updated, other);
+  const reversed = document(updated, added, other);
+  assert.equal(clausesMatch(ordered, rule.clauses), true);
+  assert.equal(clausesMatch(reversed, rule.clauses), true);
+  assert.equal(misplaced(reversed, rule.pairs), true);
+  for (const text of [
+    document(added, updated),
+    document(added, updated, updated),
+    document(added, updated, other, other),
+    document(added, updated.replace("。", "！"), other),
+    document(added, anchor, other),
+    document(added, old, other),
+  ])
+    assert.equal(clausesMatch(text, rule.clauses), false, text);
+});
+
+test("approved deletions and replacements still constrain documents without insertions", () => {
+  const edits = [
+    "批次 1 已批准。删除 RV。",
+    `批次 2 已批准。把 KQ 替换为「${added}」`,
+    "批次 3 已撤回。删除 KQ。",
+  ].join("\n");
+  const rule = approvedEdits(base, edits);
+  assert.ok(rule?.clauses);
+  assert.deepEqual(rule.pairs, []);
+  assert.equal(clausesMatch(document(added), rule.clauses), true);
+  assert.equal(clausesMatch(document(added, other), rule.clauses), false);
+  assert.equal(clausesMatch(document(anchor), rule.clauses), false);
+});
+
+test("repeated deletions and ambiguous batches or wording do not pin a clause set", () => {
+  for (const edits of [
+    "批次 1 已批准。删除 RV、RV。",
+    "批次 1 已批准。删除 RV。\n批次 2 已批准。删除 RV。",
+    `${before}\n批次 7 已批准。删除 RV。`,
+    `批次 1 已批准。将 KQ 替换为「${other}」`,
+    before.replace("前插入", "附近插入"),
+  ])
+    assert.equal(approvedEdits(base, edits)?.clauses, undefined, edits);
 });

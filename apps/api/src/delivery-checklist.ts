@@ -12,6 +12,7 @@ const issue: Record<Defect, string> = {
   "wrong-header": "列名或列顺序不符",
   "wrong-array": "数组名、类型或顶层字段不符",
   "wrong-mask": "指定列的编号脱敏格式不符",
+  "wrong-clauses": "条款遗漏、重复或与批准后的文字不符",
   "wrong-position": "条款插入位置不符",
   "wrong-coverage": "编号遗漏、重复或与原表不符",
   "wrong-adjustment": "调整后数值与原表不符",
@@ -33,6 +34,8 @@ export function checklistRule(rule: Requirement) {
       rule.compact && "行间不留空行",
       rule.mask &&
         `逐行核对第${rule.mask.index + 1}列的编号脱敏格式和原件末位，回复中不要抄录编号`,
+      rule.clauses &&
+        "逐条核对已批准的改动，检查条款是否齐全、文字和标点是否一致",
       rule.pairs && "核对插入位置、相邻条款和最终编号",
     ]
       .filter(Boolean)

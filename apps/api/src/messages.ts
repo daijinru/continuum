@@ -16,6 +16,7 @@ export const chinese = {
   "Include all and only the requested fields in every JSON item.": "请检查 JSON 中的每条明细，确保指定字段齐全且没有多余字段。",
   "Sort the JSON rows by the requested field in ascending dictionary order.": "请将 JSON 明细按指定字段的字典序升序排列。",
   "Check the masked column, asterisk count and visible suffix on each line.": "请逐行核对脱敏列、星号个数和保留的末位。",
+  "Check for missing or repeated clauses and match the wording and punctuation after approved edits.": "请检查条款有无遗漏或重复，并逐条核对已批准修改后的文字和标点。",
   "Check the inserted clause against the requested neighboring clause before renumbering.": "请按指定的相邻条款核对插入位置，再重新编号。",
   "Fix the JSON syntax.": "请修复 JSON 语法。",
   "Check quoting and make the column counts consistent.": "请检查引号，并确保各行列数一致。",

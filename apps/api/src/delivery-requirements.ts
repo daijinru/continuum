@@ -31,6 +31,7 @@ export type Requirement =
       digest?: string;
       compact: boolean;
       pairs?: InsertionPair[];
+      clauses?: string;
       mask?: MaskedColumn;
     }
   | {

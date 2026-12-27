@@ -1,6 +1,6 @@
 import { quotedBlocks, quotedPassages } from "./assignment-text.ts";
 import { requestLines, uncertainRequest } from "./request-lines.ts";
-import { insertionPairs } from "./ordered-insertions.ts";
+import { approvedEdits } from "./ordered-insertions.ts";
 import { readSource, type Source } from "./protected-inputs.ts";
 import type { Requirement } from "./delivery-requirements.ts";
 
@@ -52,9 +52,37 @@ export function addPlacementCheck(
   const changes = readSource(root, sources[0]),
     base = readSource(root, sources[1]);
   if (!changes || !base) return;
-  const pairs = insertionPairs(base, changes);
-  if (!pairs.length) return;
+  const approved = approvedEdits(base, changes);
+  if (!approved) return;
+  const { pairs } = approved;
+  // Do not infer a literal, complete edition from a request for placement.
+  const exact =
+    commands.some((c) =>
+      /^(?:替换是整条替换，)?未改动(?:的)?文字(?:及|和)标点保持不变$/u.test(c),
+    ) &&
+    /^请?(?:交付|提交)\s+\S+?，(?:保留原标题，)?去掉条款定位编号，按(?:合并|修订|修改)后的顺序从\s*1\s*开始编号，(?:格式为\s*，)?每条独占一行(?:，不加空行)?$/u.test(
+      output[0],
+    ) &&
+    (!output[0].includes("格式为") ||
+      request
+        .split(/[。；;\n]/u)
+        .some(
+          (line) =>
+            line.includes(target.path) &&
+            /格式为\s*[「“"]1[.、)]\s*条款正文[」”"]/u.test(line),
+        )) &&
+    !/仅列|只列|只交|仅交|部分条款|仅保留|只保留|只需|选取|节选|摘要|精简|简写|删减|可省略|筛选|概括|附注|翻译|额外|附加|解释|不必|无需|不用|不要保持|例外/u.test(
+      prose,
+    );
+  const clauses = exact && approved.clauses;
+  if (!pairs.length && !clauses) return;
   const rule = target.requirement;
   if (!rule || rule.kind === "text")
-    target.requirement = { kind: "text", compact: false, ...rule, pairs };
+    target.requirement = {
+      kind: "text",
+      compact: false,
+      ...rule,
+      ...(pairs.length && { pairs }),
+      ...(clauses && { clauses }),
+    };
 }
