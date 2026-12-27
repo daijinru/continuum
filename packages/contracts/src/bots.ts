@@ -24,6 +24,13 @@ export const skills = z.array(skillContent.extend({
   items.filter(s=>s.enabled).reduce((n,s)=>n+s.instructions.length,0)<=4000);
 export type Skill = z.infer<typeof skills>[number];
 
+export const skillSnapshot = z.object({
+  revision: z.number().int().positive(),
+  savedAt: z.string().datetime(),
+  skills,
+}).strict();
+export type SkillSnapshot = z.infer<typeof skillSnapshot>;
+
 export const botAccess = z.object({
   readOnly: z.boolean().default(false),
   batchRead: z.boolean().default(true),

@@ -175,6 +175,7 @@ export class Store {
       "100_delivery_reviews.sql",
       "101_image_revisions.sql",
       "102_bot_chat_starters.sql",
+      "103_bot_skill_history.sql",
     ].entries()) {
       const version = index + 1;
       const migrated =

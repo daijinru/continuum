@@ -117,6 +117,20 @@ export function saveCapabilities(db: Store, id: string, patch: Capabilities) {
   );
 }
 
+export function skillHistory(db: Store, id: string) {
+  db.must("SELECT 1 FROM bots WHERE id=?", id);
+  return db
+    .all(
+      "SELECT revision, saved_at AS savedAt, skills FROM bot_skill_history WHERE bot_id=? ORDER BY revision DESC",
+      id,
+    )
+    .map(({ revision, savedAt, skills }) => ({
+      revision,
+      savedAt,
+      skills: JSON.parse(skills),
+    }));
+}
+
 export function goalBot(db: Store, goal: string) {
   return db.one(
     `SELECT b.bot_id,coalesce(c.revision,0) revision FROM bot_goals b

@@ -2,7 +2,7 @@ import { creatorResponse, creatorTemplate } from "./bot-creator.ts";
 import { routine } from "./routines.ts";
 import { toolRecord } from "./tool-library.ts";
 import { groupSummary,groupDetail,groupPage } from "./groups.ts";
-import { taskBrief, librarySkill,botConversation,botDetail,botSummary,mainBotView } from "./bots.ts";
+import { taskBrief, skillSnapshot, librarySkill,botConversation,botDetail,botSummary,mainBotView } from "./bots.ts";
 import { replyQuote } from "./reply-quote.ts";
 import { connectorDraft, connectorHistory, connectorView } from "./connectors.ts";
 import { conversationLogEntry } from "./conversation-log.ts";
@@ -265,6 +265,7 @@ export const outputs: Record<string, ZodTypeAny> = {
   "POST /bot-creator/draft": creatorResponse,
   "POST /bots": id,
   "GET /bots/:id": botDetail,
+  "GET /bots/:id/skill-history": z.array(skillSnapshot).max(20),
   "GET /bots/:id/conversations": z.array(botConversation),
   "POST /bots/:id/conversations": id,
   "PATCH /bots/:id/conversations": id,

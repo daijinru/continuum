@@ -79,7 +79,7 @@ function Editor({ bot, close }: { bot: MainBot; close: () => void }) {
           </label>
           <MainExecutor provider={provider} onChange={setProvider} />
         </section>
-        <BotSkills value={skills} change={setSkills}/>
+        <BotSkills botId={bot.id} value={skills} change={setSkills}/>
         <BotAccessSettings provider={provider} value={access} change={setAccess} extensions={extensions} setExtensions={setExtensions}/>
         <BotConnectors main value={connectors} change={setConnectors}/>
         <BotFolders

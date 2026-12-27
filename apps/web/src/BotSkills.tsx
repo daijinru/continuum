@@ -6,6 +6,7 @@ import {
   type Skill,
   type LibrarySkill,
 } from "../../../packages/contracts/src/bots.ts";
+import { SkillHistory } from "./SkillHistory.tsx";
 import { msg } from "./i18n.ts";
 
 export function checkedSkills(items: Skill[]) {
@@ -20,9 +21,11 @@ export function checkedSkills(items: Skill[]) {
 }
 
 export function BotSkills({
+  botId,
   value,
   change,
 }: {
+  botId?: string;
   value: Skill[];
   change: (v: Skill[]) => void;
 }) {
@@ -73,6 +76,16 @@ export function BotSkills({
             "Only enabled instructions are shared with this Bot. Changing them starts a new CLI session and keeps chat history.",
           )}
         </small>
+        {open && botId && (
+          <SkillHistory
+            botId={botId}
+            skills={value}
+            restore={(items, index) => {
+              change(items);
+              select(index);
+            }}
+          />
+        )}
         {value.map((s, i) => (
           <div key={i} className="skill-card">
             <div className="skill-row">

@@ -299,7 +299,7 @@ function Editor({ bot, close, initial }: { bot?: BotDetail; close: () => void; i
               </small>
             )}
           </section>
-          <BotSkills value={skills} change={setSkills} />
+          <BotSkills botId={bot?.id} value={skills} change={setSkills} />
           <BotAccessSettings provider={draft.provider} value={access} change={setAccess} extensions={extensions} setExtensions={setExtensions} />
           <BotConnectors id={bot?.id} value={connectors} change={setConnectors} />
           <details className="bot-options" onToggle={reveal}>
