@@ -173,7 +173,7 @@ const deliveryFile = z.object({
   discovered: z.boolean().optional(),
   calendar: z.boolean().optional(),
   state: z.enum(["updated", "unchanged", "empty", "unavailable", "invalid", "limit", "broken", "replaced"]),
-  format: z.enum(["metadata", "text", "json", "table", "bad-json", "bad-table", "bad-text", "blank", "extra-blank", "wrong-header", "wrong-heading", "wrong-array"]).optional(),
+  format: z.enum(["metadata", "text", "json", "table", "bad-json", "bad-table", "bad-text", "blank", "extra-blank", "wrong-header", "wrong-heading", "wrong-array", "wrong-order"]).optional(),
   bytes: z.number().nonnegative().optional(),
 });
 export type DeliveryCheck = z.infer<typeof deliveryFile>;

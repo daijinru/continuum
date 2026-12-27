@@ -19,6 +19,7 @@ export type Defect = Extract<
   | "blank"
   | "extra-blank"
   | "wrong-array"
+  | "wrong-order"
   | "wrong-heading"
   | "wrong-header"
 >;
@@ -26,6 +27,7 @@ export function defective(format: Format): format is Defect {
   return (
     format === "extra-blank" ||
     format === "wrong-array" ||
+    format === "wrong-order" ||
     format === "wrong-heading" ||
     format === "wrong-header" ||
     format === "blank" ||
@@ -33,6 +35,36 @@ export function defective(format: Format): format is Defect {
     format === "bad-table" ||
     format === "bad-text"
   );
+}
+
+// Reject inversions only if every value has an unambiguous string order.
+// Non-identifiers, locale-sensitive values and mixed case require review.
+function reversed(rows: unknown[], key: string) {
+  let previous = "",
+    upper = false,
+    lower = false,
+    inversion = false;
+  for (const row of rows) {
+    if (
+      !row ||
+      typeof row !== "object" ||
+      Array.isArray(row) ||
+      !Object.hasOwn(row, key)
+    )
+      return false;
+    const value = (row as Record<string, unknown>)[key];
+    if (
+      typeof value !== "string" ||
+      !/^[a-zA-Z][a-zA-Z0-9]{0,127}$/u.test(value)
+    )
+      return false;
+    upper ||= /[A-Z]/u.test(value);
+    lower ||= /[a-z]/u.test(value);
+    if (upper && lower) return false;
+    inversion ||= previous > value;
+    previous = value;
+  }
+  return inversion;
 }
 
 type Inspection = Format | "schedule";
@@ -62,6 +94,12 @@ function inspectText(
           (rule.exclusive && Object.keys(value).length !== 1))
       )
         return "wrong-array";
+      if (
+        rule?.kind === "array" &&
+        rule.ascending &&
+        reversed(value[rule.name], rule.ascending)
+      )
+        return "wrong-order";
       return "json";
     } catch {
       return "bad-json";

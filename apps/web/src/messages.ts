@@ -236,6 +236,7 @@ export const chinese = {
   "Use the exact first line requested for this file.": "首行与要求不符，请按原要求逐字填写。",
   "Use the requested header names in the specified order.": "表头有误，请核对列名和顺序。",
   "Check the requested JSON array name, type and allowed fields.": "请核对 JSON 数组名、类型和允许的字段。",
+  "Sort the JSON rows by the requested field in ascending dictionary order.": "请将 JSON 明细按指定字段的字典序升序排列。",
   "Check the quotes and column counts": "请检查引号和各行列数",
   "Add to draft": "加入草稿",
   "Add {0} to draft": "将 {0} 加入草稿",

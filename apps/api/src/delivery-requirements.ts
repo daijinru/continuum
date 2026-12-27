@@ -6,12 +6,41 @@ import { quotedBlocks, quotedPassages } from "./assignment-text.ts";
 export type Requirement =
   | { kind: "header"; digest: string }
   | { kind: "text"; digest?: string; compact: boolean }
-  | { kind: "array"; name: string; exclusive: boolean };
+  | { kind: "array"; name: string; exclusive: boolean; ascending?: string };
 
 // Compare literal headings and headers without saving any text to the receipt.
 export function requirementDigest(value: string | string[]) {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
+// A named array may declare the order immediately, or within a field
+// description. Do not transfer an order from a sibling or a nested field.
+function dictionaryOrder(clause: string) {
+  if (
+    clause.length > 1024 ||
+    clause.split("按").length !== 2 ||
+    /降序|倒序|逆序|可按|依次|同值|相同|若|如果|另按|分组|多级|再以|忽略|不区分|建议|参考|字典序升序.*升序/u.test(
+      clause,
+    )
+  )
+    return;
+  const direct =
+    /^(只有|仅含|包含)\s+([a-zA-Z_][a-zA-Z0-9_]{0,63})\s*数组，\s*按\s+([a-zA-Z_][a-zA-Z0-9_]{0,63})\s+字典序升序(?:排列|列出[^，（）]{1,64})?(?:$|，每项)/u.exec(
+      clause,
+    );
+  if (direct)
+    return {
+      name: direct[2],
+      exclusive: direct[1] !== "包含",
+      ascending: direct[3],
+    };
+  const field =
+    /^包含\s+([a-zA-Z_][a-zA-Z0-9_]{0,63})\s*（(?:只列[^，（）]{1,64}，)?按\s+([a-zA-Z_][a-zA-Z0-9_]{0,63})\s+字典序升序(?:的数组)?，每项只有\s+([a-zA-Z_][a-zA-Z0-9_]{0,63})(?:、|\s|）)/u.exec(
+      clause,
+    );
+  if (field && field[2] === field[3] && clause.includes("）"))
+    return { name: field[1], exclusive: false, ascending: field[2] };
+}
+
 function parse(
   path: string,
   clause: string,
@@ -56,6 +85,10 @@ function parse(
       };
   }
   if (/\.json$/iu.test(path)) {
+    const ordered =
+      !/降序|逆序|倒序|改为|再按|同值|相同时|无需排序/u.test(next) &&
+      dictionaryOrder(clause);
+    if (ordered) return { kind: "array", ...ordered };
     const match =
       /^(只有|仅含|包含)\s+([a-zA-Z_][a-zA-Z0-9_]{0,63})\s*数组(?:，|$)/u.exec(
         clause,
