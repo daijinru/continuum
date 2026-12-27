@@ -48,6 +48,22 @@ function allIdentifiers(commands: string[], path: string, array: string) {
 
 const identifier = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/u;
 
+export function identifierCoverage(
+  field: string,
+  ids: string[],
+): Coverage | undefined {
+  if (
+    ids.some((id) => !identifier.test(id)) ||
+    new Set(ids).size !== ids.length
+  )
+    return;
+  return {
+    field: requirementDigest(field),
+    digest: requirementDigest(ids.sort()),
+    count: ids.length,
+  };
+}
+
 export function addCoverageCheck(
   root: string,
   request: string,
@@ -83,23 +99,16 @@ export function addCoverageCheck(
     )
       continue;
     const ids = data.map((r) => r[0]);
-    if (
-      ids.some((id) => !identifier.test(id)) ||
-      new Set(ids).size !== ids.length
-    )
-      continue;
-    rule.coverage = {
-      field: requirementDigest(field),
-      digest: requirementDigest(ids.sort()),
-      count: ids.length,
-    };
+    const coverage = identifierCoverage(field, ids);
+    if (coverage) rule.coverage = coverage;
   }
 }
 
 // Compare the whole sorted list, preserving duplicate entries. Resolving the
 // field once avoids keeping a raw column name or hashing every key in every row.
 export function coverageMatches(rows: unknown[], rule: Coverage) {
-  if (rows.length !== rule.count || !rows.length) return false;
+  if (rows.length !== rule.count) return false;
+  if (!rows.length) return requirementDigest([]) === rule.digest;
   const first = rows[0];
   if (!first || typeof first !== "object" || Array.isArray(first)) return false;
   const keys = Object.keys(first);

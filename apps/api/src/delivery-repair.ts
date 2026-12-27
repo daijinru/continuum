@@ -27,6 +27,7 @@ const fix = {
   "wrong-heading": "Use the exact first line requested for this file.",
   "wrong-header": "Use the requested header names in the specified order.",
   "wrong-array": "Check the requested JSON array name, type and allowed fields.",
+  "wrong-selection": "Include each item below its safety stock exactly once. Remove duplicates and items that need no purchase.",
   "wrong-coverage": "Include each identifier from the original table exactly once. Remove duplicates and unknown identifiers.",
   "wrong-adjustment": "Check the matching rows in both source tables and recalculate the adjusted amounts using the requested status and cutoff.",
   "wrong-total": "Recalculate the requested integer totals from the JSON rows. Check the amounts and their signs.",

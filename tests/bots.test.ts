@@ -9973,6 +9973,69 @@ test("a project subtotal requires current input access and an ordinary nonlinked
   }
 });
 
+test("a balanced purchase total cannot hide a missing SKU across review and repair", async (t) => {
+  const first = { sku: "R921", balance: -2, boxes: 2, units: 8 };
+  const second = { sku: "R932", balance: 3, boxes: 1, units: 3 };
+  const batches =
+    "sku,eta,qty,state\nR921,2027-06-08,2,confirmed\nR932,2027-06-07,2,confirmed\n";
+  for (const changed of [false, true]) {
+    const { f, path, workspaceId, meter } = await projectReviewFixture(t);
+    const inbound = join(path, "arrivals.csv");
+    const audit = join(path, "purchase.json");
+    writeFileSync(
+      join(path, "inventory.csv"),
+      "sku,on_hand,reserved,demand,safety,pack\nR921,3,1,6,5,4\nR932,7,2,4,4,3\nR943,7,0,4,3,9\n",
+    );
+    writeFileSync(inbound, batches);
+    await f.request("/conversation/messages", {
+      key: uid(),
+      workspaceId,
+      text:
+        "读取 inventory.csv 和 arrivals.csv，制定截至 2027-06-08 当天结束的补货单。预计结余 = 在手量 on_hand - 已预留量 reserved - 额外需求 demand + 在途可用量。在途只计 confirmed 且 eta 不晚于截止日的批次，同 SKU 多批累加。预计结余可以为负。补足安全库存 safety，只能按每箱 pack 件采购，买够即可。\n" +
+        "提交 purchase.json，包含 lines（只列需要采购的 SKU，按 sku 字典序升序，每项只有 sku、balance 即补货前预计结余、boxes 即采购箱数、units 即采购件数）、totalUnits（合计采购件数）。数量均为整数。保留其他文件原样。",
+    });
+    await f.api.worker.tick();
+    writeFileSync(audit, JSON.stringify({ lines: [first], totalUnits: 8 }));
+    meter(f.runs[0]);
+    finish(f.runs[0]);
+    await f.api.worker.tick();
+    const hint = deliveryChecklist(f.api.db, f.runs[1].id);
+    if (changed)
+      writeFileSync(inbound, batches + "R932,2027-06-08,1,confirmed\n");
+    meter(f.runs[1]);
+    finish(f.runs[1], "验收结论：通过");
+    await f.api.worker.tick();
+    const saved = f.api.db.must("SELECT * FROM delivery_checks");
+    assert.doesNotMatch(
+      saved.baseline + saved.receipt + hint,
+      /R921|R932|R943/,
+    );
+    const receipt = (await f.request("/conversation")).find(
+      (m: { origin: string }) => m.origin === saved.origin,
+    );
+    assert.equal(receipt.kind, "problem");
+    const check = receipt.fileChecks[0];
+    const url = repairPath(receipt.id);
+    if (changed) {
+      assert.equal(check.protectedInputs.state, "changed");
+      assert.notEqual(check.format, "wrong-selection");
+      assert.equal(receipt.fileRepair, undefined);
+      await f.request(url, {}, undefined, 409);
+      continue;
+    }
+    assert.equal(check.format, "wrong-selection");
+    assert.equal(check.downloadable, undefined);
+    assert.match(hint, /采购/);
+    assert.ok(f.runs[1].instruction.includes(hint));
+    assert.equal(receipt.fileRepair, "available");
+    await verifyRestartedRepair(
+      { f, path, audit, receipt, url },
+      JSON.stringify({ lines: [first, second], totalUnits: 11 }),
+      "json",
+    );
+  }
+});
+
 test("adjusted balances block mistaken approval until a reviewed repair and stop applying when inputs change", async (t) => {
   for (const changed of [false, true]) {
     const { f, path, workspaceId, meter } = await projectReviewFixture(t);

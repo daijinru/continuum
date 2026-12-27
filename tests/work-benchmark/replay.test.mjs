@@ -117,7 +117,7 @@ for (const task of documents)
         assert.ok(rule.clauses, path);
       }
       if (!path.endsWith(".json")) continue;
-      if (id === 4) assert.ok(rule.adjustment, path);
+      if (id === 4) assert.ok(rule.adjustment?.selection, path);
       if ([2, 4, 5, 6, 7, 8].includes(id)) assert.ok(rule.itemDigest, path);
       if ([2, 4].includes(id)) assert.ok(rule.totals?.length, path);
       if ([4, 5, 7, 35].includes(id)) assert.ok(rule.ascending, path);
@@ -135,6 +135,16 @@ for (const [id, name, change, reason] of [
       v.lines[1].balance += 1;
       return v;
     },
+  ],
+  [
+    "04",
+    "result.json",
+    (v) => {
+      const [omitted] = v.lines.splice(2, 1);
+      v.totalUnits -= omitted.units;
+      return v;
+    },
+    "omitted purchase with a matching total",
   ],
   ["13", "handoff.txt", (v) => v.replace("****", "1234")],
   [

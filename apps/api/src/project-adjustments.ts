@@ -6,6 +6,8 @@ import {
 import { jsonItemFields } from "./json-item-fields.ts";
 import { readSource, type Source } from "./protected-inputs.ts";
 import { requestLines } from "./request-lines.ts";
+import { replenishmentSelection } from "./replenishment.ts";
+import type { Coverage } from "./project-coverage.ts";
 import { tableCalculation } from "./table-subtotals.ts";
 
 // Both positions are in the sorted, digest-checked item keys. Source
@@ -14,6 +16,7 @@ export type Adjustment = {
   key: number;
   value: number;
   pairs: [string, string][];
+  selection?: Coverage;
 };
 
 function linkedFields(
@@ -76,6 +79,7 @@ function linkedFields(
   });
   if (matching.length !== 1 || !items.keys.includes(matching[0])) return;
   return {
+    identifier: identifiers[0],
     key: items.keys.indexOf(identifiers[0]),
     value: items.keys.indexOf(matching[0]),
   };
@@ -111,7 +115,20 @@ export function addAdjustmentCheck(
     requirementDigest(r[pos]),
     requirementDigest([r[pos], String(totals[i])]),
   ]);
-  requirement.adjustment = { ...fields, pairs };
+  const { identifier, key, value } = fields;
+  const selection = replenishmentSelection(
+    request,
+    calculation,
+    identifier,
+    requirement.name,
+    pos,
+  );
+  requirement.adjustment = {
+    key,
+    value,
+    pairs,
+    ...(selection && { selection }),
+  };
 }
 
 // A request can legitimately filter rows. Check only the identifiers
