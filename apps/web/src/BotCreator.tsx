@@ -16,20 +16,13 @@ import {
 } from "../../../packages/contracts/src/bot-creator.ts";
 import { api, useApp, useData } from "./lib.tsx";
 import { draftKey, saveDraft } from "./ChatDrafts.tsx";
+import { emptyDesign, useCreatorDraft, type Options } from "./creator-draft.ts";
 import { NewBot } from "./Bots.tsx";
 import { useSendShortcut } from "./SendShortcut.tsx";
 import { msg } from "./i18n.ts";
 import "./bot-creator.css";
 
-type Provider = "codex" | "claude";
-// Local choices never enter the prompt or get overwritten by a revision.
-type Options = { provider: Provider; automatic: boolean; writable: boolean };
-const defaults: Options = {
-  provider: "codex",
-  automatic: false,
-  writable: false,
-};
-type Turn = { message: string; answer: CreatorResponse };
+type Provider = Options["provider"];
 const executor = (id: Provider) => (id === "codex" ? "Codex" : "Claude Code");
 
 const examples = [
@@ -50,12 +43,11 @@ const examples = [
   ],
 ] as const;
 
-// Keep the current design when switching pages. It has no Bot ID, private
-// thread or work queue. Only the explicitly confirmed profile is durable.
 export function BotCreator({ active }: { active: boolean }) {
-  const [turn, setTurn] = useState<Turn>();
-  const [text, write] = useState("");
-  const [options, setOptions] = useState(defaults);
+  const { value, set, unsaved } = useCreatorDraft();
+  const { turn, text, options } = value;
+  const write = (text: string) => set({ ...value, text });
+  const setOptions = (options: Options) => set({ ...value, options });
   const [busy, setBusy] = useState<"design" | "save">();
   const [error, fail] = useState("");
   const { update, notice } = useApp();
@@ -63,9 +55,7 @@ export function BotCreator({ active }: { active: boolean }) {
   const valid = !draft || botProposal.safeParse(draft).success;
 
   function reset() {
-    setTurn(undefined);
-    write("");
-    setOptions(defaults);
+    set(emptyDesign);
     fail("");
   }
 
@@ -85,9 +75,11 @@ export function BotCreator({ active }: { active: boolean }) {
         context,
         provider: using,
       });
-      if (!draft) setOptions({ ...defaults, provider: using });
-      setTurn({ message, answer });
-      write("");
+      set({
+        text: "",
+        turn: { message, answer },
+        options: draft ? options : { ...emptyDesign.options, provider: using },
+      });
       if (location.hash === "#bot-creator") window.scrollTo(0, 0);
     } catch (e) {
       fail((e as Error).message);
@@ -141,13 +133,18 @@ export function BotCreator({ active }: { active: boolean }) {
           <WandSparkles size={17} />
           {draft ? msg("Review your Bot") : msg("Describe the job")}
         </span>
-        {turn && (
+        {(turn || text) && (
           <button type="button" onClick={reset} disabled={!!busy}>
             <RotateCcw size={14} />
             {msg("Start over")}
           </button>
         )}
       </div>
+      {unsaved && (
+        <p role="status">
+          {msg("Tab storage unavailable. Refreshing may clear this design.")}
+        </p>
+      )}
       {turn ? (
         <>
           <div className="creator-request">{turn.message}</div>
@@ -163,12 +160,15 @@ export function BotCreator({ active }: { active: boolean }) {
               setOptions={setOptions}
               change={(patch) => {
                 fail("");
-                setTurn({
-                  ...turn,
-                  answer: {
-                    ...turn.answer,
-                    draft: { ...draft, ...patch },
-                    choices: [],
+                set({
+                  ...value,
+                  turn: {
+                    ...turn,
+                    answer: {
+                      ...turn.answer,
+                      draft: { ...draft, ...patch },
+                      choices: [],
+                    },
                   },
                 });
               }}

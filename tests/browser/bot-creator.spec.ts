@@ -127,6 +127,8 @@ test("clarify, revise and confirm an editable Bot before sending its first priva
     await create.click();
     const message = page.getByPlaceholder("发消息给 票据复核");
     await expect(message).toHaveValue(task);
+    await page.reload();
+    await expect(message).toHaveValue(task);
     expect(db.all("SELECT * FROM user_messages")).toHaveLength(0);
     expect(db.all("SELECT * FROM agent_runs")).toHaveLength(0);
     const { data } = await (
@@ -157,6 +159,7 @@ test("clarify, revise and confirm an editable Bot before sending its first priva
     for (const value of [draft.role, "核对金额，列出重复票号。", task])
       expect(runs[0]).toContain(value);
     await link.click();
+    await page.reload();
     await expect(input).toHaveValue("");
     await expect(create).toHaveCount(0);
   } finally {
@@ -184,6 +187,7 @@ test("manual creation remains available and a failed draft can be retried at pho
     await input.fill("帮我核对票据");
     await input.press("Enter");
     await expect(page.getByRole("alert")).toContainText("没能生成完整配置");
+    await page.reload();
     await expect(input).toHaveValue("帮我核对票据");
     await input.press("Enter");
     await expect(page.getByLabel("Bot 名称")).toHaveValue(draft.name);
@@ -201,6 +205,92 @@ test("manual creation remains available and a failed draft can be retried at pho
     await expect(input).toHaveValue("");
     expect(calls).toBe(2);
     expect(db.all("SELECT * FROM bots")).toHaveLength(1);
+  } finally {
+    await close();
+  }
+});
+
+test("refresh keeps unfinished edits and permissions without replaying a request", async ({
+  page,
+}) => {
+  const { creator, db, url, close } = await start();
+  try {
+    let calls = 0;
+    creator.generate = async (_prompt, _meter, validate) =>
+      validate(
+        ++calls === 1
+          ? { reply: "哪种票据？", choices: ["交通", "住宿"], draft: null }
+          : { reply: "draft", choices: [], draft },
+      );
+    await page.goto(url + "/#bot-creator");
+    const input = page.getByLabel("告诉创建助手你的需求");
+    await input.fill("  票据核对  ");
+    await page.reload();
+    await expect(input).toHaveValue("  票据核对  ");
+    expect(calls).toBe(0);
+    await page.getByRole("button", { name: "生成草稿" }).click();
+    await page.getByRole("button", { name: "交通", exact: true }).click();
+    await page.reload();
+    await expect(page.getByText("哪种票据？")).toBeVisible();
+    await expect(input).toHaveValue("交通");
+    expect(calls).toBe(1);
+    await page.getByRole("button", { name: "生成草稿" }).click();
+    const name = page.getByLabel("Bot 名称");
+    await name.fill("");
+    await page.getByLabel("技能步骤与验收标准").fill("核对票号\n");
+    await page.getByLabel("试用任务").fill("试试 A2");
+    const provider = page.getByRole("combobox", { name: "执行方式" });
+    const auto = page.getByRole("checkbox", { name: /按职责自动分派/ });
+    const write = page.getByRole("checkbox", { name: /写入文件/ });
+    await provider.selectOption("claude");
+    await auto.check();
+    await write.check();
+    await page.getByLabel("补充修改要求").fill("按时间排序");
+    await page.reload();
+    await expect(name).toHaveValue("");
+    await expect(page.getByLabel("技能步骤与验收标准")).toHaveValue(
+      "核对票号\n",
+    );
+    await expect(page.getByLabel("试用任务")).toHaveValue("试试 A2");
+    await expect(page.getByLabel("补充修改要求")).toHaveValue("按时间排序");
+    await expect(provider).toHaveValue("claude");
+    await expect(auto).toBeChecked();
+    await expect(write).toBeChecked();
+    await expect(
+      page.getByRole("button", { name: "创建并打开私聊" }),
+    ).toBeDisabled();
+    await page.getByRole("button", { name: "重新开始" }).click();
+    await page.reload();
+    await expect(input).toHaveValue("");
+    expect(calls).toBe(2);
+    expect(db.all("SELECT * FROM bots")).toHaveLength(1);
+    expect(db.all("SELECT * FROM agent_runs")).toHaveLength(0);
+  } finally {
+    await close();
+  }
+});
+
+test("a corrupt or unwritable tab snapshot leaves the creator usable", async ({
+  page,
+}) => {
+  const { url, close } = await start();
+  try {
+    await page.addInitScript(() => {
+      const key = "continuum.bot-creator.v1";
+      sessionStorage.setItem(key, JSON.stringify({ turn: {}, text: 42 }));
+      const save = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (k, v) {
+        if (k === key) throw new DOMException("Full", "QuotaExceededError");
+        return save.call(this, k, v);
+      };
+    });
+    await page.goto(url + "/#bot-creator");
+    const input = page.getByLabel("告诉创建助手你的需求");
+    await expect(input).toHaveValue("");
+    await input.fill("本地暂存失败也能继续编辑");
+    await expect(page.getByText(/无法暂存到当前标签页/)).toBeVisible();
+    await expect(input).toHaveValue("本地暂存失败也能继续编辑");
+    await expect(page.getByRole("button", { name: "生成草稿" })).toBeEnabled();
   } finally {
     await close();
   }
