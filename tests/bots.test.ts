@@ -8669,7 +8669,7 @@ test("project checklists guide the current writer and report only pinned issues 
     const request =
       mode === "ordinary"
         ? "交付 memo.md。"
-        : "根据 source.txt 生成周报。保留其他文件原样。\n交付两份文件。memo.md 首行为「# 本周」，不留空行。audit.json 只有 items 数组，按 code 字典序升序。";
+        : "根据 source.txt 生成周报。保留其他文件原样。交付两份文件。memo.md 首行为「# 本周」，不留空行。audit.json 只有 items 数组，按 code 字典序升序。";
     await f.request("/conversation/messages", {
       key: uid(),
       workspaceId,

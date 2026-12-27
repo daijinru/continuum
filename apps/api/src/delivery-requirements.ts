@@ -110,7 +110,7 @@ export function outputRequirement(text: string, path: string) {
   let previous = "",
     result: Requirement | undefined;
   for (const { line, commands } of requestLines(prose)) {
-    const counted = countedDocuments(commands, previous);
+    const counted = countedDocuments(commands, previous, line);
     previous += line + "\n";
     for (const [i, command] of commands.entries()) {
       const declaration =

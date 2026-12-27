@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
+import { requestedOutputs } from "../apps/api/src/delivery-requests.ts";
 import { deliveryFormat } from "../apps/api/src/delivery-format.ts";
 import { outputRequirement } from "../apps/api/src/delivery-requirements.ts";
 import { inspectProduct } from "../apps/api/src/work-products.ts";
@@ -244,5 +245,46 @@ test("ambiguous, optional and quoted instructions cannot impose dictionary order
   ]) {
     if (outputRequirement(request, "list.json"))
       inspect(t, "list.json", request)(reversed, "json");
+  }
+});
+
+test("complete output lists follow context in the same paragraph without turning inputs or examples into deliverables", () => {
+  const list =
+    "请交付两份文件。memo.md 首行为「# 本周」。audit.json 只有 items 数组。";
+  assert.deepEqual(requestedOutputs("读取 source.txt，不要修改原件。" + list), [
+    "memo.md",
+    "audit.json",
+  ]);
+  for (const separator of ["。", "；", "; ", "。\n"]) {
+    const request = "读取 report.csv 汇总销售情况" + separator + list;
+    assert.deepEqual(requestedOutputs(request), ["memo.md", "audit.json"]);
+    for (const name of requestedOutputs(request))
+      assert.deepEqual(
+        outputRequirement(request, name),
+        outputRequirement(list, name),
+      );
+  }
+  for (const request of [
+    "读取 memo.md。" + list,
+    "读取 AUDIT.json。" + list,
+    "这个说法合适吗？。" + list,
+    "原文如下。" + list,
+    "仅讨论，先别执行。" + list,
+    "以下是示例。" + list,
+    "例如。" + list,
+    "可以考虑。" + list,
+    "如果时间充裕。" + list,
+    "引用「这里是建议。" + list + "」",
+    "引用。\n> " + list,
+    "此前交付三份文件。" + list,
+    "交付一份文件。" + list,
+    "读取 report.csv。" + list + "先别执行。",
+    "先合并数据。交付两份文件。memo.md 首行为「# 本周」。",
+    "先合并数据。交付两份文件。memo.md 首行为「# 本周」。memo.md 首行为「# 其他」。",
+    "先合并数据。交付两份文件。memo.md 首行为「# 本周」。audit.json 只有 items 数组。可以吗？",
+  ]) {
+    assert.deepEqual(requestedOutputs(request), [], request);
+    for (const name of ["memo.md", "audit.json"])
+      assert.equal(outputRequirement(request, name), undefined, request);
   }
 });
