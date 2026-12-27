@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,7 +13,7 @@ const timeout = 5000;
 async function run(
   t,
   provider,
-  { reportOnly = false, trace = false, stall = false } = {},
+  { reportOnly = false, trace = false, stall = false, checks } = {},
 ) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "ct-lanes-")));
   const env = process.env;
@@ -94,6 +95,25 @@ async function run(
               title: "Claude Code 正在重试请求",
             });
           }
+          if (checks) {
+            checks.forEach((item, i) =>
+              c.emit(
+                item === "edit"
+                  ? {
+                      key: "edit" + i,
+                      type: "file.changed",
+                      title: "file",
+                      data: { status: "completed", path: "rule.mjs" },
+                    }
+                  : {
+                      key: "test" + i,
+                      type: "team.activity",
+                      title: "test",
+                      data: { ...success, ...item },
+                    },
+              ),
+            );
+          }
           if (stall) {
             c.threadUsage(c.id, {
               input: 175,
@@ -129,6 +149,7 @@ async function run(
       prompt,
       timeout,
       writer: trace ? "claude" : "codex",
+      ...(checks && { check: command }),
     },
     open,
   );
@@ -254,3 +275,40 @@ test("new work, a recheck and a resumed thread each have a distinct purpose", ()
     retry: null,
   });
 });
+
+const command = ["node", "--test", "rule.test.mjs"];
+const success = {
+  command: JSON.stringify(command),
+  managedCheck: true,
+  checkType: "test",
+  environment: "sandbox",
+  checkId: createHash("sha256").update(JSON.stringify(command)).digest("hex"),
+  passed: true,
+  exitCode: 0,
+};
+for (const [label, checks, expected] of [
+  ["current matching sandbox test", ["edit", {}], "observed-pass"],
+  ["test before the final change", ["edit", {}, "edit"], "missing"],
+  ["no recorded change", [{}], "missing"],
+  ["wrong command", ["edit", { checkId: "other" }], "missing"],
+  [
+    "baseline only",
+    ["edit", { managedCheck: false, baselineCheck: true }],
+    "missing",
+  ],
+  ["diagnostic only", ["edit", { diagnostic: true }], "missing"],
+  ["unmanaged", ["edit", { managedCheck: false }], "missing"],
+  ["different environment", ["edit", { environment: "desktop" }], "missing"],
+  ["later failure", ["edit", {}, { passed: false, exitCode: 1 }], "failed"],
+  [
+    "blocked",
+    ["edit", { passed: false, blocked: true, exitCode: null }],
+    "blocked",
+  ],
+])
+  test("single writer check evidence - " + label, async (t) => {
+    const { result } = await run(t, "bot", { checks });
+    assert.equal(result.check, expected);
+    assert.equal(result.review, undefined);
+    assert.equal(result.calls, 1);
+  });
