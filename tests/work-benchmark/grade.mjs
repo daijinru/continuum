@@ -43,13 +43,16 @@ export function grade({ inputs, expected }, dir) {
   return issues;
 }
 
-export function score(lane, result, issues) {
+export function score(lane, result, issues, code = false) {
   const artifactPass = issues.length === 0;
+  const needsReview =
+    lane === "team" || (lane === "auto" && (code || result.route === "team"));
   const accepted =
-    lane !== "team" ||
+    ["codex", "claude"].includes(lane) ||
     (result.receipt === "result" &&
-      result.review === "passed" &&
-      (!result.check || result.check === "passed"));
+      (!needsReview ||
+        (result.review === "passed" &&
+          (!(code || result.check) || result.check === "passed"))));
   return {
     artifactPass,
     pass: artifactPass && result.status === "completed" && accepted,

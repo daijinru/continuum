@@ -37,10 +37,19 @@ export function execMeter(db: Store, goal: string | null) {
   return Object.assign(
     (u: TokenCounts) => {
       db.tx(() => {
-        recordUsage(db, source, goal, u);
+        if (!recordUsage(db, source, goal, u)) return;
+        const cached = u.cachedInput;
         db.run(
-          "UPDATE model_calls SET total=(SELECT total FROM token_usage WHERE source=?) WHERE source=?",
-          source,
+          "UPDATE model_calls SET total=?,input_tokens=?,output_tokens=?,cached_input=? WHERE source=?",
+          u.total,
+          u.input,
+          u.output,
+          cached != null &&
+            Number.isSafeInteger(cached) &&
+            cached >= 0 &&
+            cached <= u.input
+            ? cached
+            : null,
           source,
         );
       });

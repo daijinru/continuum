@@ -17,7 +17,9 @@ Live runs send generated material to the signed-in CLIs and use model quota. Sta
 ```sh
 node tests/work-benchmark/live.mjs --live --user-settings --lane codex --tasks 01
 node tests/work-benchmark/live.mjs --live --user-settings --lane claude --tasks 01
+node tests/work-benchmark/live.mjs --live --user-settings --lane bot --tasks 01
 node tests/work-benchmark/live.mjs --live --user-settings --lane team --tasks 01
+node tests/work-benchmark/live.mjs --live --user-settings --lane auto --tasks 01
 ```
 
 Omit `--user-settings` to keep terminal Claude overrides. Each attempt uses a new temporary folder. Use `--keep` only for local investigation. It prints a private path and retains files and any team database there until you remove them. No real project or assignment is required. Treat all generated code as untrusted.
@@ -25,8 +27,13 @@ Omit `--user-settings` to keep terminal Claude overrides. Each attempt uses a ne
 ## Interpret results
 
 - The [solo runner](solo.mjs) invokes one production CLI adapter with a fresh thread and no Bot planning. Claude Code has file tools. Codex uses its workspace sandbox. This compares the configurations available to Continuum users.
-- The [team runner](team.mjs) sends Main Bot the same brief with assignment and review instructions. It also attaches a copy for handoff. The two eligible Bots share one project. Odd IDs use Codex to write, even IDs use Claude Code. The other provider reviews read-only. Development tasks also authorize the fixture test in the project sandbox.
-- [Grading](grade.mjs) checks files independently of model claims. JSON compares parsed values including array order. Text permits CRLF and one optional final newline. Unexpected files, changed inputs, symlinks and files over 256 KiB fail. Source patches must match the known repair. The grader never executes submitted code.
-- `artifactPass` measures files. `pass` also requires a completed run. Teams require the requested handoff, a result receipt and explicit approval. Code teams must also pass the pinned test. `fileChecks` shows document checks recorded by the product independently of the grader. An empty list means no recorded checks.
-- Keep blocked, timed out and failed attempts in the denominator. Report retries separately. The four-minute target covers solo turns and team polling. Startup, outstanding API calls and shutdown can add time. `ms` includes planning and review. `tokens` sums reported usage for the lane including planning where available. Missing totals are null. Different providers count cached context differently. Token totals do not establish price.
-- Use the same revision and account settings for a comparison. These are small, fixed tasks with public reference answers. They measure sampled workflows, not general model quality. Repeated runs, model routing, account limits and concurrent load can affect results.
+- The [Continuum runner](team.mjs) uses a fresh project and two eligible Bots. Odd IDs use a Codex writer, even IDs a Claude Code writer. The other provider can only read. Main Bot uses the default Codex planner. `bot` addresses the writer directly. `team` asks Main Bot for sequential writing and independent review. `auto` sends just the business request. All three use normal messages without attachments. The writer, reviewer and direct CLIs use standard model selection. Worker budgets, tools, planning and routing remain live.
+- [Grading](grade.mjs) checks the resulting files independently. JSON compares parsed values including array order. Text permits CRLF and one optional final newline. Unexpected files, changed inputs, symlinks and files over 256 KiB fail. Source patches must match the known repair. The grader never executes submitted code.
+- `artifactPass` measures correctness. `pass` also requires completion, a result receipt in Continuum, and a real handoff with explicit approval for teams. Code tasks in `auto` and `team` also require independent review and a successful pinned test in the project sandbox. Direct CLIs and named single Bots have no such team check. Use artifact correctness across all five and compare full acceptance between team and auto. `fileChecks` lists product checks separately.
+- Keep failures, timeouts and blocked assignments. Four minutes covers polling or a direct turn. Startup, outstanding calls and shutdown can add time. `ms` measures end-to-end time. Per-call timing begins at model selection for Continuum. Usage includes planning. Cached reads are part of input. Missing data stays null. Retry counts include observed planner failures followed by another attempt, corrections and resumed reviews. Provider-internal retries may be invisible. Token counts cannot establish price or remaining account quota.
+
+## Repeat a controlled comparison
+
+Start with 01, 05, 09, 12, 14 and 20. Rotate lane order. Use `--trial 1`, then 2 and 3 with the same revision and CLI settings. Save stdout to private JSONL files outside the repository. Run `node tests/work-benchmark/compare.mjs /path/to/trial-*.jsonl` offline. The same task, trial and lane cannot occur twice.
+
+[Comparison](compare.mjs) reports raw outcomes for every lane and pairs by task and trial. It checks the clean revision, business prompt, files, reference answers, grading code, settings mode and actual role and model choices. Claude Code reports no effort. Codex needs a reported effort. A different writer, fallback or model remains visible as an unpaired observation. `teamVsAuto` sums auto minus team over matched pairs only. Report their count alongside any timing or usage differences. These small public fixtures measure the sampled workflows. Repeat on unseen work before generalizing.

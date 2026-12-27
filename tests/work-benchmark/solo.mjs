@@ -16,13 +16,25 @@ export function modelName(name) {
 
 // One fresh thread, no Bot profile, planner, tools from the library or reviewer.
 // The caller grades the files independently of the CLI's completion signal.
-export async function solo({ provider, path, prompt, timeout = 180000 }) {
-  let model;
-  let tokens = null;
+export async function solo({
+  provider,
+  path,
+  prompt,
+  timeout = 180000,
+  model,
+  effort,
+  workload = "standard",
+}) {
+  let call;
+  let started;
   const result = (status, reason) => ({
     status,
-    models: model ? [model] : [],
-    tokens,
+    models: call?.model ? [call.model] : [],
+    tokens: call?.total ?? null,
+    calls: call ? 1 : 0,
+    usage: call
+      ? [{ ...call, ms: Math.round(performance.now() - started) }]
+      : [],
     ...(reason && { reason }),
   });
   let workspace;
@@ -36,6 +48,8 @@ export async function solo({ provider, path, prompt, timeout = 180000 }) {
   if (
     dirname(workspace) === workspace ||
     !["codex", "claude"].includes(provider) ||
+    !["light", "standard", "deep"].includes(workload) ||
+    (model != null && (!modelName(model) || model.startsWith("-"))) ||
     !Number.isSafeInteger(timeout) ||
     timeout < 1 ||
     timeout > 2147483647 ||
@@ -43,6 +57,9 @@ export async function solo({ provider, path, prompt, timeout = 180000 }) {
     !prompt.trim()
   )
     return result("error", "Invalid benchmark configuration");
+
+  // The adapters accept model or workload, but cannot force an effort.
+  if (effort != null) return result("error", "Unsupported effort override");
 
   const adapter =
     provider === "claude" ? new ClaudeAdapter() : new CodexAdapter();
@@ -60,6 +77,19 @@ export async function solo({ provider, path, prompt, timeout = 180000 }) {
     () => finish("timeout", "Deadline exceeded"),
     timeout,
   );
+  started = performance.now();
+  call = {
+    role: "writer",
+    retry: false,
+    provider,
+    model: null,
+    effort: null,
+    input: null,
+    output: null,
+    cachedInput: null,
+    total: null,
+    fallback: null,
+  };
   try {
     adapter
       .start({
@@ -67,18 +97,36 @@ export async function solo({ provider, path, prompt, timeout = 180000 }) {
         workspace,
         folders: [{ path: workspace, writable: true }],
         instruction: prompt,
+        model: model ?? undefined,
+        workload,
         beforeTurnStart: () => !stopped,
         reference() {},
-        selection({ model: name }) {
+        selection({ model: name, effort, fallback }) {
           // The last selection supersedes a rejected default or CLI placeholder.
-          if (modelName(name)) model = name;
+          call.model = modelName(name) ? name : null;
+          call.effort = modelName(effort) ? effort : null;
+          call.fallback = call.model || fallback ? !!fallback : null;
         },
-        threadUsage(_thread, { total }) {
-          // Codex reports cumulative totals, Claude reports this invocation.
-          if (Number.isSafeInteger(total) && total >= 0)
-            tokens = Math.max(tokens ?? 0, total);
+        threadUsage(_thread, { input, output, cachedInput, total }) {
+          // Keep the latest cumulative snapshot. Cached input is part of input.
+          if (
+            ![input, output, total].every(
+              (n) => Number.isSafeInteger(n) && n >= 0,
+            ) ||
+            total < (call.total ?? 0)
+          )
+            return;
+          call.input = input;
+          call.output = output;
+          call.total = total;
+          call.cachedInput =
+            Number.isSafeInteger(cachedInput) &&
+            cachedInput >= 0 &&
+            cachedInput <= input
+              ? cachedInput
+              : null;
         },
-        emit({ type, data }) {
+        emit({ key, type, data }) {
           if (
             type === "input.requested" ||
             (type === "agent.message" && data?.followup)
@@ -87,6 +135,8 @@ export async function solo({ provider, path, prompt, timeout = 180000 }) {
           else if (type === "approval.requested")
             finish("blocked", "Additional permission required");
           else if (type === "run.completed") finish("completed");
+          else if (type === "run.failed" && key === "rejected")
+            finish("error", "Provider rejected request");
           else if (
             type === "run.failed" ||
             type === "run.interrupted" ||

@@ -102,3 +102,35 @@ test("Main Bot checks exactly the named outputs for all sixteen non-code request
   for (const { id, request, expected } of [...operations, ...office])
     assert.deepEqual(requestedOutputs(request), Object.keys(expected), id);
 });
+
+test("automatic work needs a receipt and cannot skip required review", () => {
+  const result = { status: "completed", route: "single", receipt: "result" };
+  assert.equal(score("auto", result, []).pass, true);
+  assert.equal(
+    score("auto", { ...result, receipt: "problem" }, []).pass,
+    false,
+  );
+  assert.equal(
+    score("bot", { ...result, receipt: "question" }, []).pass,
+    false,
+  );
+  assert.equal(score("auto", { ...result, route: "team" }, []).pass, false);
+  assert.equal(
+    score("auto", { ...result, check: "missing" }, [], true).pass,
+    false,
+  );
+  assert.equal(
+    score("auto", { ...result, route: "team", review: "passed" }, [], true)
+      .pass,
+    false,
+  );
+  assert.equal(
+    score(
+      "auto",
+      { ...result, route: "team", check: "passed", review: "passed" },
+      [],
+      true,
+    ).pass,
+    true,
+  );
+});

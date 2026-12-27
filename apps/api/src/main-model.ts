@@ -51,7 +51,7 @@ function readExecUsage(stdout: string, meter: Meter) {
       Number.isSafeInteger(output) &&
       output >= 0
     )
-      meter({ input, output, total: input + output });
+      meter({ input, output, total: input + output, cachedInput: event.usage.cached_input_tokens });
   }
 }
 
