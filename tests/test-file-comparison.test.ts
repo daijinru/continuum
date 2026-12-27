@@ -9,6 +9,7 @@ test("only the exact named sandbox test and an explicit preservation instruction
   const pick = (text: string, argv = ["node", "--test", path]) =>
     protectedTestPath(text, argv);
   assert.equal(pick(guard + command + " 。"), path);
+  assert.equal(pick("不得修改测试。" + command), path);
   assert.equal(
     pick("请不要修改测试文件。测试命令：node --test fare.test.mjs"),
     path,
@@ -27,6 +28,7 @@ test("only the exact named sandbox test and an explicit preservation instruction
     guard + "> " + command,
     "“" + guard + command + "。”",
     "不要读取测试文件。" + guard + command,
+    "不得读取测试文件。不得修改测试。" + command,
     guard + "修改测试。" + command,
     guard + command + "。" + command,
     guard + "验收命令是 node --test other.test.mjs",
