@@ -10057,3 +10057,107 @@ for (const mismatch of [false, true]) {
     },
   );
 }
+
+test("paired repairs compare both named sources and the protected test before acceptance", async (t) => {
+  const testFile = "round.test.mjs";
+  const source = "export const price=n=> Math.floor(n / 30);\n";
+  const other = "export const cap=n=> Math.max(n, 20);\n";
+  for (const mode of [
+    "auto",
+    "reader",
+    "late",
+    "restart",
+    "labels",
+    "duplicate",
+    "no grant",
+  ]) {
+    const directed =
+      mode === "reader"
+        ? "先由执行员开发修复源码，使用系统预设验收测试。随后由复核员只读打开原始资料和交付文件，独立核实。\n"
+        : "";
+    const list =
+      mode === "duplicate" ? "fare.mjs、fare.mjs" : "fare.mjs、cap.mjs";
+    const f = await developmentTeam(
+      t,
+      false,
+      mode === "no grant"
+        ? undefined
+        : { argv: ["node", "--test", testFile], once: true },
+      undefined,
+      {
+        names: mode === "labels" ? ["cap.mjs"] : [],
+        request:
+          directed +
+          "修复计费边界。阅读 " +
+          list +
+          " 和 round.test.mjs。修复这两个源码文件，每个文件只替换一个错误的函数名，保留其余字符和排版。不得修改测试。验收命令是 node --test round.test.mjs 。",
+        prepare(dir) {
+          writeFileSync(join(dir, "fare.mjs"), source);
+          writeFileSync(join(dir, "cap.mjs"), other);
+          writeFileSync(join(dir, testFile), "// TEST-SENTINEL-846\n");
+        },
+      },
+      mode === "reader" ? "claude" : "codex",
+    );
+    const baseline = f.api.db.one("SELECT files FROM project_comparisons");
+    if (mode === "no grant" || mode === "duplicate") {
+      assert.equal(baseline, undefined, mode);
+      continue;
+    }
+    assert.ok(baseline, mode);
+    const names =
+      mode === "labels"
+        ? ["cap.mjs", testFile]
+        : ["fare.mjs", "cap.mjs", testFile];
+    assert.deepEqual(
+      JSON.parse(baseline.files).map((x: { path: string }) => x.path),
+      names,
+      mode,
+    );
+    const hidden = /TEST-SENTINEL-846|export const|Math\.floor|Math\.max/;
+    assert.doesNotMatch(baseline.files, hidden);
+    if (mode === "labels") continue;
+    const dev = f.runs[0];
+    writeFileSync(
+      join(dev.workspace, "fare.mjs"),
+      source.replace("floor", "ceil"),
+    );
+    writeFileSync(join(dev.workspace, "cap.mjs"), other.replace("max", "min"));
+    const requiredId = dev.requiredTest!.id;
+    dev.emit({
+      key: "test",
+      type: "team.activity",
+      title: "项目验收通过",
+      data: {
+        managedCheck: true,
+        checkType: "test",
+        passed: true,
+        exitCode: 0,
+        requiredId,
+        checkId: "required:" + requiredId,
+      },
+    });
+    accountTeam(dev, 10000);
+    finish(dev, "完成");
+    if (mode === "restart") await f.restart();
+    await f.api.worker.tick();
+    const reviewer = f.runs[1];
+    assert.doesNotMatch(reviewer.instruction, hidden);
+    const { files } = teamInput(reviewer).fileComparison;
+    assert.deepEqual(
+      files.map((x: { state: string }) => x.state),
+      ["changed", "changed", "unchanged"],
+    );
+    assert.equal(files[2].protectedTest, true);
+    assert.equal(!!files[0].span, mode !== "restart");
+    assert.equal(!!files[1].span, mode !== "restart");
+    if (mode === "late") writeFileSync(join(dev.workspace, "cap.mjs"), other);
+    accountTeam(reviewer, 10000);
+    finish(reviewer, "验收结论：通过");
+    await f.api.worker.tick();
+    assert.equal(
+      f.api.db.must("SELECT state FROM team_verifications").state === "passed",
+      mode !== "late",
+    );
+  }
+});
