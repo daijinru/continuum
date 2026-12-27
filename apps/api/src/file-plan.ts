@@ -97,7 +97,7 @@ export function filePlan(input: Input) {
     )
   )
     return;
-  const sources = protectedNames(text, outputs);
+  const sources = protectedNames(text, outputs, "planning");
   if (!sources.length) return;
   const names = new Set([...sources, ...outputs]);
   for (const match of text.matchAll(/[\p{L}\p{N}_.-]+\.[a-z][a-z0-9]*\b/giu))

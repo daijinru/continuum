@@ -119,6 +119,7 @@ test("keep the full planner for anything outside an isolated document assignment
     request.split("保留")[0],
     request.replace("统计上月营收", "检查营业额是否达标"),
     request.replace("统计上月营收", "判断各商户能否参加活动"),
+    request.replace("统计上月营收", "的单价和 fees.csv 的费率计算总价"),
     request.replace("sales.csv", "数据"),
     "示例：" + request,
   ])

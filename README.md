@@ -162,7 +162,7 @@ For integer calculations in a selected project, name the source and output and a
 
 For a single project TXT file, you can specify an identifier mask in Chinese, for example “交付 list.txt。会员编号只显示后四位，前面加四个星号。每行按「组名 | 脱敏会员编号」排列，不加标题。” Continuum checks the column count, asterisks and length of the visible suffix. A mismatch prevents downloading that file from its receipt. Review the suffix against the original and check other columns for private information.
 
-For a request such as “根据 orders.csv 检查订单是否逾期。交付 late.json。保留其他文件原样。”, Continuum can also verify that the named source in the selected project stayed unchanged. The same applies to eligibility checks such as “读取 stores.csv 和 policy.md，判断各门店能否展示新品。交付 list.json。保留原件原样。” Project permissions still apply.
+For a request such as “根据 orders.csv 检查订单是否逾期。交付 late.json。保留其他文件原样。”, Continuum can also verify that the named source in the selected project stayed unchanged. The same applies to eligibility checks such as “读取 stores.csv 和 policy.md，判断各门店能否展示新品。交付 list.json。保留原件原样。” Project permissions still apply. For allocations, name both tables and their roles, for example “把 jobs.csv 的工单分配给 staff.csv 的技师。交付 plan.json。保留原件原样。” Both originals are checked.
 
 Choose “Download” on a new receipt to save a copy. This works for supported document and media files up to 32 MiB each. A changed file, a replaced path or revoked access blocks the download. The original stays in its task directory. Opening the filename, finding text and previewing an image also check the recorded file version. Older receipts without version records retain live links to the current file.
 

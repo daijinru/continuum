@@ -59,9 +59,28 @@ function businessClaim(command: string) {
   );
 }
 
+// In “A 的单价和 B 的费率” and “A 的工单分配给 B 的技师”, both
+// files describe inputs. Require adjacent names with a role on each side.
+// A destination, a mention in another clause or an instruction cannot join.
+function joinedSource(between: string, tail: string) {
+  return (
+    /^\s+(?:中)?的[\p{Script=Han}]{1,12}(?:和|与|分配给|指派给)$/u.test(
+      between,
+    ) &&
+    /^\s+(?:中)?的[\p{Script=Han}]{1,24}/u.test(tail) &&
+    !/发送|通知|发给|转交|交付|提交|上传|下载|点击|链接|删除|另存|输出|生成|修改|覆盖|写入|保存|替换|附上|不要|跳过|忽略|无关|除外|示例|授权|确认|能否|是否|权限/u.test(
+      between + tail,
+    )
+  );
+}
+
 // A request to retain other files is not consent to enumerate a directory.
 // Accept only explicit input clauses with plain project-root document names.
-export function protectedNames(request: string, outputs: string[]) {
+export function protectedNames(
+  request: string,
+  outputs: string[],
+  purpose: "integrity" | "planning" = "integrity",
+) {
   const prose = request
     .replace(quotedBlocks, " ")
     .replace(quotedPassages, " ")
@@ -100,26 +119,31 @@ export function protectedNames(request: string, outputs: string[]) {
     const first = sourceClause.split(/[，,]/u)[0];
     const pattern =
       /(?:^|\s|、)([\p{L}\p{N}_-][\p{L}\p{N}_.-]{0,115}\.(?:[ct]sv|txt|md|markdown|json))(?=\s|、|\.$|$)/giu;
-    let hasSource = false;
+    let previousEnd = 0;
     for (const part of first.matchAll(pattern)) {
       const name = part[1];
-      const before = first
-        .slice(Math.max(0, part.index - 8), part.index)
-        .trimEnd();
-      if (
-        part.index &&
-        (!hasSource ||
-          (!/(?: 和| and|应用到|合并到)$/iu.test(before) &&
-            !part[0].startsWith("、")))
-      )
-        continue;
+      const end = part.index + part[0].length;
+      if (part.index) {
+        if (!previousEnd) continue;
+        const between = first.slice(previousEnd, part.index).trimEnd();
+        const listed =
+          part[0].startsWith("、") ||
+          /(?: 和| and|应用到|合并到)$/iu.test(between);
+        if (
+          !listed &&
+          (purpose !== "integrity" ||
+            !outputs.length ||
+            !joinedSource(between, first.slice(end)))
+        )
+          continue;
+      }
       if (
         excluded.has(name.normalize().toLowerCase()) ||
         !productPath(".", name) ||
         /(?:secrets?|token|credentials?|password|private[_.-]?key)/iu.test(name)
       )
         continue;
-      hasSource = true;
+      previousEnd = end;
       names.add(name);
       if (names.size > 8) return [];
     }
