@@ -12,7 +12,7 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { parseArgs } from "node:util";
-import { selectTasks } from "./catalog.mjs";
+import { businessPrompt, selectTasks } from "./catalog.mjs";
 import { gradeAttempt } from "./attempt.mjs";
 import { team } from "./team.mjs";
 
@@ -70,9 +70,7 @@ for (const task of selected) {
   const path = join(root, "project");
   const start = Date.now();
   const id = task.id;
-  const prompt =
-    task.request +
-    "\n请在当前工作目录实际交付文件，仅写入指定成果文件，保留其他文件原样。不要联网、提交、发布。用中文简短回复。";
+  const prompt = businessPrompt(task);
   const writer = Number(id.slice(0, 2)) % 2 ? "codex" : "claude";
   const fingerprint = createHash("sha256")
     .update(

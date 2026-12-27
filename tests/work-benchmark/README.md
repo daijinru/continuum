@@ -27,6 +27,8 @@ For 31–35 a plan must agree with its CSV detail, including resources left over
 
 For 36–40, change a single operator or method name in each of two source files. [Fixture tests](repairs.test.mjs) run the original local suite with each possible combination of reference patches. Each partial repair must fail. [Grading tests](repair-grade.test.mjs) reject changes outside the expected edits, including a change to the tests. Select a case with e.g. `--tasks 36`. Keep these measurements separate from the original single-file tasks.
 
+[Receipt replays](replay.test.mjs) send each non-code business prompt through the named Bot route in a fresh local project. Both provider adapters are replaced with offline writers. The checks compare the product receipt with the external file grader for correct references and selected corruptions, including a misplaced clause. A valid receipt alone cannot establish business correctness. File names listed only inside the archive manifest do not become protected sources. Run this without model quota using `node --test tests/work-benchmark/replay.test.mjs`.
+
 Live runs send generated material to the signed-in CLIs and use model quota. Start with one ID per command. Remove `--tasks 01` for all twenty or use a comma-separated list such as `--tasks 05,17`. Each command emits one JSON line per case and exits nonzero if any case fails.
 
 ```sh
