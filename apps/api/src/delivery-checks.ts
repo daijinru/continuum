@@ -16,6 +16,11 @@ import {
 import { captureComparison } from "./project-comparison.ts";
 import { emptyTaskFolder, producedDocuments } from "./produced-documents.ts";
 import { deliveryFormat, defective } from "./delivery-format.ts";
+import {
+  changedDocuments,
+  repairEvidence,
+  type RetainedDocument,
+} from "./repair-evidence.ts";
 import { offerRepair, type Gap } from "./delivery-repair.ts";
 import {
   documentFile,
@@ -43,6 +48,7 @@ type Target = {
   stamp?: string;
   invalid?: boolean;
   sources?: Source[];
+  retained?: RetainedDocument[];
   requirement?: Requirement;
 };
 
@@ -323,17 +329,16 @@ export function captureDelivery(db: Store, run: Row, request: string) {
   // Store a single bounded set alongside the original delivery. A repair
   // must not treat edits made after the initial assignment as its baseline.
   if (repair) {
-    const previous = db.one(
-      "SELECT baseline FROM delivery_checks WHERE origin=?",
-      repair.origin,
-    );
-    const targets: Target[] = previous ? JSON.parse(previous.baseline) : [];
+    // The queue guard verified this same receipt inside the current transaction.
+    const evidence = repairEvidence(db, repair.origin, db.runWorkspace(run.id));
+    if (!evidence || !baseline.length)
+      throw new Error("Missing original repair receipt");
     for (const target of baseline)
-      target.requirement = targets.find(
+      target.requirement = evidence.original.find(
         (t) => t.path === target.path,
       )?.requirement;
-    const sources = targets[0]?.sources;
-    if (sources && baseline[0]) baseline[0].sources = sources;
+    if (evidence.sources) baseline[0].sources = evidence.sources;
+    if (evidence.retained.length) baseline[0].retained = evidence.retained;
   } else if (
     root &&
     canReadProjectInput(db, run.id) &&
@@ -491,6 +496,10 @@ export function checkDelivery(db: Store, origin: string) {
         reviews.flatMap((r) => (r.protectedInputs ? [r.protectedInputs] : [])),
       );
     }
+    // Keep successful earlier files out of the repair list. Only surface a
+    // discrepancy, without granting a download or a further repair shortcut.
+    for (const { path } of changedDocuments(root, targets[0]?.retained ?? []))
+      checks.push({ path, state: "replaced" });
     if (!Array.isArray(baseline)) {
       for (const check of checks) check.discovered = true;
     }

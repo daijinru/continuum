@@ -8502,3 +8502,131 @@ test("one assigned project writer is suggested only for routine new file work an
     }
   }
 });
+
+async function missingProtectedDelivery(t: TestContext) {
+  const f = await fixture(t);
+  const root = realpathSync(mkdtempSync(join(f.api.db.home, "repair-input-")));
+  const workspaceId = f.api.db.workspace(root).id;
+  writeFileSync(join(root, "changes.txt"), "private source");
+  const botId = await f.request("/bots", {
+    ...profile,
+    automatic: true,
+    folders: [{ path: root, writable: true }],
+  });
+  f.api.conversation.route = async () => [{ ...teamWork([]), botId }];
+  await f.request("/conversation/messages", {
+    key: uid(),
+    workspaceId,
+    text: "根据 changes.txt 汇总变动。交付 report.md。保留其他文件原样。",
+  });
+  await f.api.worker.tick();
+  finish(f.runs[0]);
+  const receipt = (await f.request("/conversation")).find(
+    (m: { origin: string }) => m.origin === "run:" + f.runs[0].id,
+  );
+  assert.equal(receipt.fileChecks[0].protectedInputs.state, "unchanged");
+  return { f, root, receipt, path: repairPath(receipt.id) };
+}
+
+function replaceWithCopy(path: string) {
+  renameSync(path, path + ".original");
+  writeFileSync(path, readFileSync(path + ".original"));
+}
+
+for (const target of ["changes.txt", "ready.md"]) {
+  for (const phase of ["before", "queued", "running", "intact"]) {
+    test("solo repair guards " + target + " when " + phase, async (t) => {
+      const source = target === "changes.txt";
+      const { f, root, receipt, path } = await (source
+        ? missingProtectedDelivery(t)
+        : missingDelivery(t));
+      assert.equal(receipt.fileRepair, "available");
+      const guarded = join(root, target);
+      if (phase === "before") replaceWithCopy(guarded);
+      await f.request(path, {}, undefined, phase === "before" ? 409 : 200);
+      if (phase === "queued") {
+        replaceWithCopy(guarded);
+        await f.restart();
+      }
+      await f.api.worker.tick();
+      const started = phase === "running" || phase === "intact";
+      assert.equal(f.runs.length, started ? 2 : 1);
+      if (started) {
+        if (source) writeFileSync(join(root, "report.md"), "# result");
+        else {
+          writeFileSync(join(root, "empty.md"), "total");
+          writeFileSync(join(root, "missing.csv"), "73");
+          writeFileSync(join(root, "unchanged.txt"), "final");
+        }
+        if (phase === "running") replaceWithCopy(guarded);
+        finish(f.runs[1], "已补齐");
+        await f.api.worker.tick();
+      }
+      const rows = await f.request("/conversation");
+      const prior = rows.find((m: { id: string }) => m.id === receipt.id);
+      assert.equal(prior.kind, "problem");
+      assert.equal(prior.body, receipt.body);
+      assert.deepEqual(prior.fileChecks, receipt.fileChecks);
+      if (started) {
+        const result = rows.find(
+          (m: { origin: string }) => m.origin === "run:" + f.runs[1].id,
+        );
+        assert.equal(result.kind, phase === "intact" ? "result" : "problem");
+      }
+    });
+  }
+}
+
+test("a second solo repair still guards the first completed document", async (t) => {
+  const { f, root, receipt, path } = await missingDelivery(t);
+  await f.request(path, {});
+  await f.api.worker.tick();
+  writeFileSync(join(root, "empty.md"), "total");
+  finish(f.runs[1]);
+  const next = (await f.request("/conversation")).find(
+    (m: { origin: string }) => m.origin === "run:" + f.runs[1].id,
+  );
+  assert.equal(next.fileRepair, "available");
+  await f.request(repairPath(next.id), {});
+  await f.restart();
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 3);
+  writeFileSync(join(root, "missing.csv"), "73");
+  writeFileSync(join(root, "unchanged.txt"), "final");
+  replaceWithCopy(join(root, "ready.md"));
+  finish(f.runs[2]);
+  const rows = await f.request("/conversation");
+  const result = rows.find(
+    (m: { origin: string }) => m.origin === "run:" + f.runs[2].id,
+  );
+  assert.equal(result.kind, "problem");
+  for (const old of [receipt, next]) {
+    const prior = rows.find((m: { id: string }) => m.id === old.id);
+    assert.deepEqual(prior.fileChecks, old.fileChecks);
+  }
+});
+
+test("a repair needs a version for each earlier document and cannot follow a new link", async (t) => {
+  for (const mode of ["lost", "link"]) {
+    const { f, root, receipt, path } = await missingDelivery(t);
+    if (mode === "lost")
+      f.api.db.run(
+        "DELETE FROM delivery_downloads WHERE origin=?",
+        receipt.origin,
+      );
+    else {
+      renameSync(join(root, "ready.md"), join(root, "moved.md"));
+      symlinkSync(join(root, "moved.md"), join(root, "ready.md"));
+    }
+    await f.request(path, {}, undefined, 409);
+    await f.api.worker.tick();
+    assert.equal(f.runs.length, 1);
+    assert.equal(
+      f.api.db.must(
+        "SELECT message FROM file_repairs WHERE origin=?",
+        receipt.origin,
+      ).message,
+      null,
+    );
+  }
+});

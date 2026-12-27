@@ -22,7 +22,7 @@ import { saveCopy } from "./save-copy.ts";
 import { Markdown } from "./Markdown.tsx";
 import "./delivery-files.css";
 const labels = {
-  replaced: "Changed during review. Review the new version.",
+  replaced: "Changed during review or repair. Check the current file.",
   broken: "Check the file content",
   updated: "New or modified",
   unchanged: "Unchanged since start",

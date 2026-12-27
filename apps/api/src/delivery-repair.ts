@@ -13,6 +13,7 @@ import {
   retainedIntact,
   queueRecheck,
 } from "./reviewed-repairs.ts";
+import { repairEvidenceIntact } from "./repair-evidence.ts";
 import type { Defect } from "./delivery-format.ts";
 export type Gap = {
   path: string;
@@ -193,6 +194,8 @@ function current(db: Store, repair: Row) {
       repair.message ?? "",
     )
   )
+    return;
+  if (!repairEvidenceIntact(db, repair.origin, repair.workspace, repair.owner, owner.root))
     return;
   const gaps: Gap[] = JSON.parse(repair.gaps);
   if (
