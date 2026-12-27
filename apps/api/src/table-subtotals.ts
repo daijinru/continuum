@@ -87,6 +87,12 @@ function formula(text: string) {
   };
 }
 
+// This is a routing signal from the text alone. Only verification after
+// assignment may read the tables and establish whether the rule applies.
+export function requestsTableAdjustment(request: string) {
+  return !!formula(request)?.rule;
+}
+
 export function tableCalculation(
   request: string,
   read: (name: string) => string | undefined,
