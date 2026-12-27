@@ -1,3 +1,4 @@
+import { requestLines, uncertainRequest } from "./request-lines.ts";
 import { captureComparison } from "./project-comparison.ts";
 import { emptyTaskFolder, producedDocuments } from "./produced-documents.ts";
 import { deliveryFormat, defective } from "./delivery-format.ts";
@@ -23,19 +24,11 @@ export function canDownload(path: string, bytes: number) {
   );
 }
 
-const uncertainOutput =
-  /(?:不要|不用|无需|禁止|不必|能否|是否|不想|请勿|(?<!分)别|do not|don't|never|without|[?？])/iu;
-
 // A direct command can introduce a named document before its format rules.
 // Keep ambiguous lists, code and paths with spaces on the explicit-label path.
-function requestedDocuments(line: string, names: Set<string>) {
-  if (/^\s*>|^(?: {4}|\t)/u.test(line)) return;
-  for (const sentence of line.split(/[。；;]/u)) {
-    if (
-      uncertainOutput.test(sentence) ||
-      /可以吗|示例|举例|例如|假设/u.test(sentence)
-    )
-      continue;
+function requestedDocuments(commands: string[], names: Set<string>) {
+  for (const sentence of commands) {
+    if (uncertainRequest.test(sentence)) continue;
     const name =
       /^\s*请?另?(?:提交|交付)[ \t]+([\p{L}\p{N}_./-]+)\s*(?=[，,]|$)/u.exec(
         sentence,
@@ -55,32 +48,18 @@ export function requestedOutputs(text: string) {
 
 export function deliveryRequests(text: string) {
   const names = new Set<string>();
-  let fence = "";
-  let example = false;
   let prose = false;
-  for (const line of text.split(/\r?\n/)) {
-    const marker = /^ {0,3}(```+|~~~+)(.*)$/u.exec(line);
-    if (marker) {
-      if (!fence) fence = marker[1];
-      else if (marker[1].startsWith(fence) && !marker[2].trim()) fence = "";
-    }
+  for (const { line, commands } of requestLines(text)) {
     const explicit =
       /^\s*(?:交付文件|输出文件|deliverable|output file)\s*[:：]\s*(.+)$/iu.exec(
         line,
       );
-    if (!fence && !marker) {
-      if (!line.trim()) example = false;
-      if (/[：:]\s*$/u.test(line))
-        example =
-          uncertainOutput.test(line) ||
-          /示例|举例|例如|假设|原文|引用/u.test(line);
-      if (!explicit && !example) {
-        const count = names.size;
-        requestedDocuments(line, names);
-        if (names.size > count) prose = true;
-      }
+    if (!explicit) {
+      const count = names.size;
+      requestedDocuments(commands, names);
+      if (names.size > count) prose = true;
     }
-    if (!explicit && uncertainOutput.test(line)) continue;
+    if (!explicit && uncertainRequest.test(line)) continue;
     const match =
       explicit ??
       /(?:保存为|另存为|导出为|另存到|导出到|\bsave (?:it )?as\b|\bexport (?:it )?to\b)\s*([^,，。；;\n]+)[。.]?\s*$/iu.exec(
