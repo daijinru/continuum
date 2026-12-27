@@ -296,6 +296,98 @@ test("a corrupt or unwritable tab snapshot leaves the creator usable", async ({
   }
 });
 
+test("reuse only the selected skill as a local draft and keep the source separate", async ({
+  page,
+}) => {
+  const { creator, db, url, close } = await start();
+  try {
+    let calls = 0;
+    creator.generate = async () => {
+      calls++;
+      throw Error("unexpected model call");
+    };
+    const first = saveBot(db, {
+      name: "归档",
+      role: "整理现有清单",
+      provider: "claude",
+    });
+    const selected = {
+      name: "异常核对",
+      instructions: "列出缺失项与对应依据。",
+      enabled: true,
+    };
+    const second = saveBot(db, {
+      name: "核对",
+      role: draft.role,
+      provider: "claude",
+      avatar: draft.avatar,
+      automatic: true,
+      privateNote: "do not copy",
+      memory: "private lessons",
+      skills: [{ ...draft.skill, enabled: true }, selected],
+    });
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto(url + "/#bot-creator");
+    await page.getByLabel("告诉创建助手你的需求").fill("改为核对物流");
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    await button("沿用已有 Bot").click();
+    const source = page.getByLabel("选择已有 Bot");
+    await expect(source).toHaveValue(first);
+    await expect(page.getByText(/未复制技能/)).toBeVisible();
+    await source.selectOption(second);
+    const skill = page.getByLabel("沿用的技能");
+    await skill.selectOption(selected.name);
+    await expect(page.getByText(selected.instructions)).toBeVisible();
+    expect(
+      await page
+        .getByRole("dialog")
+        .evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+    await button("使用这份配置").click();
+    await expect(page.getByLabel("补充修改要求")).toHaveValue("改为核对物流");
+    await page.reload();
+    await expect(page.getByLabel("Bot 名称")).toHaveValue("核对-2");
+    await expect(
+      page.getByRole("textbox", { name: "职责", exact: true }),
+    ).toHaveValue(draft.role);
+    await expect(page.getByLabel("技能名称")).toHaveValue(selected.name);
+    await expect(page.getByLabel("技能步骤与验收标准")).toHaveValue(
+      selected.instructions,
+    );
+    expect(db.all("SELECT * FROM bots")).toHaveLength(3);
+    await page.getByLabel("补充修改要求").fill("");
+    await button("创建并打开私聊").click();
+    await expect(page.getByPlaceholder("发消息给 核对-2")).toHaveValue(
+      /虚构案例/,
+    );
+    const detail = async (id: string) =>
+      (await (await page.request.get(url + "/api/v1/bots/" + id)).json()).data;
+    expect(await detail(page.url().split("/").at(-1)!)).toMatchObject({
+      role: draft.role,
+      avatar: draft.avatar,
+      provider: "codex",
+      skills: [selected],
+      automatic: false,
+      access: { readOnly: true, desktop: false },
+      memory: "",
+      privateNote: "",
+      folders: [],
+      connectors: [],
+    });
+    expect(await detail(second)).toMatchObject({
+      automatic: true,
+      memory: "private lessons",
+      privateNote: "do not copy",
+      provider: "claude",
+    });
+    expect(calls).toBe(0);
+    expect(db.all("SELECT * FROM agent_runs")).toHaveLength(0);
+  } finally {
+    await close();
+  }
+});
+
 test("a change of Main Bot executor requires resubmission with the new executor visible", async ({
   page,
 }) => {

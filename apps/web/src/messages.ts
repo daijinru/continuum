@@ -1,5 +1,17 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "Start from a Bot": "沿用已有 Bot",
+  "Reuse the role, avatar and one enabled skill locally. No chats, memories, permissions or connections are copied.": "在本机沿用职责、头像和一项已启用的技能。不会复制对话、记忆、权限或外部连接。",
+  "Source Bot": "选择已有 Bot",
+  "Check the deliverable": "检查交付结果",
+  "Confirm inputs and intended output. Flag missing evidence. Check each requirement against the result and list any remaining gaps.": "确认输入和期望产物，标明缺少的依据。逐项对照需求和结果，列出尚未满足的要求。",
+  "Show me how you work on a small fictional example. Include the input, a sample result and a way to verify it. Reply here without making external changes.": "用一个简短的虚构案例演示你的工作。请给出输入、示例结果和核对方法。直接在这里回复，不要执行外部操作。",
+  "Skill to copy": "沿用的技能",
+  "Role only": "只沿用职责",
+  "No skill copied. Start with editable checks for a finished task.": "未复制技能。先使用下面的通用验收步骤，稍后可以编辑。",
+  "Use this setup": "使用这份配置",
+  "Start from {0}": "沿用 {0} 的配置",
+  "Independent draft. Review the text before asking the model for changes.": "已生成独立草稿。若要让模型改稿，请先核对将要发送的内容。",
   "Tab storage unavailable. Refreshing may clear this design.": "无法暂存到当前标签页，刷新可能丢失设计。",
   "Review your Bot": "确认 Bot 配置",
   "Describe the job": "描述工作内容",

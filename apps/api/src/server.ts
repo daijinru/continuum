@@ -199,6 +199,7 @@ export async function createServer(
   post("/bot-briefs/:id", ({id,body}) => saveBrief(db,"bot",id,body));
   get("/group-threads/:id/messages",({id,q})=>groupPage(db,id,q));
   post("/group-threads/:id/messages",({id,body})=>sendGroup(s,conversation.route,id,body,conversation.assessGroup));
+  get("/bot-creator/templates/:id", ({id})=>creator.template(id));
   post("/bot-creator/draft", ({body})=>creator.draft(body));
   get("/bots", () => withUnread(db, "bot", listBots(db)));
   get("/bots/:id/schedules", ({ id }) => {

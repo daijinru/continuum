@@ -5,6 +5,8 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { createServer } from "../apps/api/src/server.ts";
 import { mainBot } from "../apps/api/src/main-bot.ts";
+import { saveBot } from "../apps/api/src/bots.ts";
+import { writeSkill } from "../apps/api/src/shared-skills.ts";
 import { saveLimits } from "../apps/api/src/bot-budget.ts";
 
 async function fixture(t: TestContext) {
@@ -44,6 +46,7 @@ async function fixture(t: TestContext) {
     return r.json().data;
   }
   return {
+    app,
     request,
     db,
     prompts,
@@ -65,6 +68,39 @@ const draft = {
   output: "reply",
 };
 const proposal = { reply: "Review this profile", choices: [], draft };
+
+test("template snapshots expose only reusable content from a custom Bot", async (t) => {
+  const { db, app, prompts } = await fixture(t);
+  const shared = writeSkill(db, draft.skill);
+  const id = saveBot(db, {
+    name: draft.name,
+    avatar: draft.avatar,
+    role: draft.role,
+    provider: "claude",
+    automatic: true,
+    privateNote: "secret private note",
+    memory: "personal memory",
+    dailyRuns: 7,
+    skills: [
+      { ...draft.skill, enabled: true, shared: { id: shared, revision: 1 } },
+      { name: "Disabled", instructions: "Never copy this", enabled: false },
+    ],
+  });
+  const template = (key: string) =>
+    app.inject({ method: "GET", url: "/api/v1/bot-creator/templates/" + key });
+  const response = await template(id);
+  assert.equal(response.statusCode, 200);
+  assert.deepEqual(response.json().data, {
+    name: "Auditor-2",
+    role: draft.role,
+    avatar: draft.avatar,
+    skills: [draft.skill],
+  });
+  assert.equal((await template(mainBot(db).id)).statusCode, 404);
+  assert.equal((await template("missing")).statusCode, 404);
+  assert.deepEqual(prompts, []);
+  assert.equal(db.all("SELECT * FROM bots").length, 2);
+});
 
 test("one clarification leads to a reusable, editable proposal without access to workspace content", async (t) => {
   const { db, prompts, respond, request } = await fixture(t);
