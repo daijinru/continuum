@@ -8100,6 +8100,8 @@ test("protected project inputs are verified at handoff and on final delivery, ap
     "late",
     "fact-before",
     "fact-after",
+    "eligibility-before",
+    "eligibility-after",
     "revoked",
     "changed",
     "copy",
@@ -8146,9 +8148,12 @@ test("protected project inputs are verified at handoff and on final delivery, ap
         key: uid(),
         workspaceId,
         text:
-          (mode.startsWith("fact-")
-            ? "根据 changes.txt 和 policy.md 核对条款是否一致。交付 report.md。"
-            : "把 changes.txt 中的条款应用到 policy.md。交付 report.md。") +
+          (mode.startsWith("eligibility-")
+            ? "读取 changes.txt 和 policy.md，判断 2028-03-01 各门店能否展示新品。"
+            : mode.startsWith("fact-")
+              ? "根据 changes.txt 和 policy.md 核对条款是否一致。"
+              : "把 changes.txt 中的条款应用到 policy.md。") +
+          "交付 report.md。" +
           (mode === "ordinary" ? "" : "保留其他文件原样。"),
         ...(mode === "attachment"
           ? { documents: [{ name: "changes.txt", text: "attached" }] }
@@ -8171,18 +8176,21 @@ test("protected project inputs are verified at handoff and on final delivery, ap
       renameSync(input, join(path, "old.txt"));
       writeFileSync(input, data);
     }
-    if (["changed", "solo", "repair", "fact-before"].includes(mode))
+    const before = mode.endsWith("-before");
+    const after = mode.endsWith("-after");
+    if (before || ["changed", "solo", "repair"].includes(mode))
       writeFileSync(input, "NEW");
     finish(f.runs[0]);
     await f.api.worker.tick();
+    if (before || after) assert.ok(f.runs[1], mode);
     if (f.runs[1]) {
       const prompt = f.runs[1].instruction;
       assert.doesNotMatch(prompt, /private row/);
-      if (["same", "late", "fact-after"].includes(mode))
+      if (after || mode === "same" || mode === "late")
         assert.match(prompt, /2 份.*原件.*一致/);
-      if (["changed", "copy", "fact-before"].includes(mode))
+      if (before || mode === "changed" || mode === "copy")
         assert.match(prompt, /原件.*变化/);
-      if (mode === "late" || mode === "fact-after") writeFileSync(input, "newer");
+      if (mode === "late" || after) writeFileSync(input, "newer");
       if (mode === "revoked")
         db.run("UPDATE workspaces SET enabled=0 WHERE id=?", workspaceId);
       finish(
@@ -8219,7 +8227,7 @@ test("protected project inputs are verified at handoff and on final delivery, ap
     assert.equal(db.all("SELECT * FROM file_repairs").length, 0);
     assert.equal(info.missing, !intact);
     writeFileSync(join(path, "policy.md"), "post receipt");
-    if (["same", "late", "fact-after"].includes(mode)) await f.restart();
+    if (after || mode === "same" || mode === "late") await f.restart();
     assert.deepEqual(checkDelivery(f.api.db, origin), info);
   }
 });

@@ -13,19 +13,42 @@ export type Source = { path: string; version?: string; digest?: string };
 function businessClaim(command: string) {
   if (
     command.length > 600 ||
-    command.split("是否").length !== 2 ||
-    uncertainRequest.test(command.replace("是否", "")) ||
-    /吗|么|能不能|如果|建议|等我|授权|权限|允许|能否|同意|确认后|读写|打开|访问|读取|使用|删除|你|我|助手|机器人|\bbot\b/iu.test(
+    uncertainRequest.test(command.replace(/是否|能否/u, "")) ||
+    /吗|么|能不能|如果|建议|等我|授权|权限|允许|同意|确认后|读写|打开|访问|读取|使用|删除|你|我|助手|机器人|\bbot\b/iu.test(
       command,
     )
   )
     return false;
   const phrase =
-    /^(.{1,480}?)(?:，|\s)\s*(?:核实|检查|验证|核对|判断)([\p{L}\p{N}\s.-]{1,90})是否(?:符合|满足|支持|一致|有效|完整|达标|超时|逾期|正确|重复|超出)[\p{L}\p{N}\s.-]{0,80}$/u.exec(
+    /^(.{1,480}?)(?:，|\s)\s*(?:核实|检查|验证|核对|判断)([\p{L}\p{N}\s.-]{1,90})(是否|能否)([\p{L}\p{N}\s.-]{1,82})$/u.exec(
       command,
     );
   if (!phrase || !phrase[2].trim()) return false;
-  const names = phrase[1].trim().split(/\s+和\s+|、/u);
+  const [, sources, subject, question, predicate] = phrase;
+  if (question === "是否") {
+    if (
+      !/^(?:符合|满足|支持|一致|有效|完整|达标|超时|逾期|正确|重复|超出)/u.test(
+        predicate,
+      )
+    )
+      return false;
+  } else {
+    // “能否” can instead ask the assistant for permission or action.
+    // Require both an explicit business subject and an eligibility decision.
+    if (
+      !/(?:门店|网点|商户|供应商|渠道|订单|商品|产品|批次|仓库|车辆|会员|申请人|候选人)$/u.test(
+        subject.trim(),
+      ) ||
+      !/^(?:(?:展示|陈列|上架)(?:新品|样品|商品|产品|展品)|参加(?:投标|竞标|展会|活动)|上架|入库|出库|发货|履约|入选|参展)$/u.test(
+        predicate.trim(),
+      ) ||
+      /文件|原文|原件|发送|通知|提交|执行|确认|批准|操作|目录|系统|账号|账户/u.test(
+        subject,
+      )
+    )
+      return false;
+  }
+  const names = sources.trim().split(/\s+和\s+|、/u);
   return (
     names.length <= 8 &&
     names.every((name) =>
