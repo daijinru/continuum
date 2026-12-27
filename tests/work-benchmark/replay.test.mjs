@@ -107,9 +107,9 @@ for (const task of documents)
     for (const { path, requirement: rule } of targets) {
       if (path.endsWith(".csv")) assert.equal(rule?.kind, "header", path);
       else if (!path.endsWith(".json")) assert.equal(rule?.kind, "text", path);
-      else if ([16, 21, 24, 25, 34].includes(id))
+      else if ([1, 16, 21, 24, 25, 34].includes(id))
         assert.equal(rule?.kind, "report", path);
-      else if (id !== 1) assert.equal(rule?.kind, "array", path);
+      else assert.equal(rule?.kind, "array", path);
       if (id === 13) assert.ok(rule.mask, path);
       if (id === 14 && path.endsWith(".md")) {
         assert.ok(rule.pairs?.length, path);
@@ -134,7 +134,34 @@ for (const task of documents)
 
 // Keep a valid file syntax and the same successful writer reply. These
 // defects have to reach the product receipt as well as the outside grader.
+test("shipping receipt accepts extra metadata without relaxing the strict business grader", async () => {
+  const task = documents.find((t) => t.id.startsWith("01-"));
+  const answer = structuredClone(task.expected);
+  answer["result.json"].source = "scan";
+  const { result } = await replay(task, answer);
+  assert.equal(result.receipt, "result");
+  assert.equal(result.artifactPass, false);
+});
+
 for (const [id, name, change, reason] of [
+  [
+    "01",
+    "result.json",
+    (v) => {
+      delete v.delivered;
+      return v;
+    },
+    "missing counter",
+  ],
+  [
+    "01",
+    "result.json",
+    (v) => {
+      v.conflicts = {};
+      return v;
+    },
+    "malformed conflicts",
+  ],
   [
     "04",
     "result.json",

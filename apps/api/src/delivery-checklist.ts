@@ -26,7 +26,9 @@ const issue: Record<Defect, string> = {
 export function checklistRule(rule: Requirement) {
   if (rule.kind === "report")
     return (
-      "顶层字段必须与要求完全一致，指定数组须为数组" +
+      (rule.requiredKeys
+        ? "顶层须包含全部指定字段，允许增加其他字段，指定数组须为数组"
+        : "顶层字段必须与要求完全一致，指定数组须为数组") +
       (rule.pairedIntegerAt != null
         ? "，两个数组的元素都是字符串，另一字段为整数"
         : "") +

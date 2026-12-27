@@ -27,6 +27,7 @@ export type Requirement =
       digest: string;
       arrays: number[];
       pairedIntegerAt?: number;
+      requiredKeys?: string[];
       items?: { at: number; digest: string };
     }
   | {
@@ -198,6 +199,16 @@ function parse(
       };
     }
     if (ordered) return { kind: "array", ...ordered };
+    if (/^包含\s/u.test(clause)) {
+      const report = jsonReportFields(clause);
+      if (report)
+        return {
+          kind: "report",
+          digest: requirementDigest(report.keys),
+          requiredKeys: report.keys.map((key) => requirementDigest(key)),
+          arrays: report.arrays,
+        };
+    }
     const match =
       /^(只有|仅含|包含)\s+([a-zA-Z_][a-zA-Z0-9_]{0,63})\s*数组(?:，|$)/u.exec(
         clause,
@@ -231,7 +242,10 @@ export function outputRequirement(text: string, path: string) {
           )
         )
           return;
-        if (result.pairedIntegerAt != null && conflictingItemFields(command))
+        if (
+          (result.pairedIntegerAt != null || result.requiredKeys) &&
+          conflictingItemFields(command)
+        )
           return;
         if (conflictingItemFields(command)) delete result.items;
       }
