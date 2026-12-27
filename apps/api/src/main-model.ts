@@ -550,6 +550,39 @@ const responseToQuestion = z
   })
   .strict();
 
+// Only remove a status word when it is the field of a grouping or a
+// literal filter. Keep the rest of the request available for mixed inquiries.
+function businessStatusField(text: string) {
+  if (
+    /[?？]|委托|任务|是否|等我|先别|不要执行|示例|例如|假设|(?:查|查询|告诉我|看看|查看)(?:一下)?(?:当前|最新)?状态|\b(?:assignment|task|wait|hold|do not)\b/iu.test(
+      text,
+    )
+  )
+    return false;
+  if (
+    /按[^，,。；;\n]{0,30}状态(?:进行)?(?:统计|分组|汇总|分类|排序)|\bby (?:[\w-]+ )?status\b/iu.test(
+      text,
+    )
+  )
+    return !couldAskForStatus(text.replace(/状态|\bstatus\b/giu, " "));
+  if (
+    !/(?:^|[。；;\n])\s*请?(?:核对|读取|分析|根据|按|使用|基于|用)\s+[\p{L}\p{N}_-][\p{L}\p{N}_.-]{0,115}\.(?:[ct]sv|txt|json)(?=\s|[。；，,])/iu.test(
+      text,
+    )
+  )
+    return false;
+  const rest = text
+    .replace(
+      /(?:只|仅)(?:计算|保留|统计|计入|汇总|列出)状态为\s*[\p{L}\d_-]{1,16}\s*的(?:流水|记录|行|订单|交易|工单|条目|发票)(?=[，,。；;\n]|$)/gu,
+      " ",
+    )
+    .replace(
+      /以(?:正文|表格|文件)中的(?:[\p{L}\d_-]{1,16}、){1,7}状态为准(?=[，,。；;\n]|$)/gu,
+      " ",
+    );
+  return rest !== text && !couldAskForStatus(rest);
+}
+
 async function readStatus(
   input: RoutingInput,
   meter: Meter,
@@ -562,9 +595,8 @@ async function readStatus(
   if (input.selectedProject && input.goals?.length === 0 && !input.limitedGoalCatalog &&
       !input.followup && !input.replyText && !input.targetQuestion && !input.recentFocus &&
       !(Array.isArray(input.replyTargets) && input.replyTargets.length) &&
-      /按[^，,。；;\n]{0,30}状态(?:进行)?(?:统计|分组|汇总|分类|排序)|\bby (?:[\w-]+ )?status\b/iu.test(text) &&
-      !/[?？]|委托|任务|是否|等我|先别|不要执行|\b(?:assignment|task|wait|hold|do not)\b/iu.test(text) &&
-      !couldAskForStatus(text.replace(/状态|\bstatus\b/giu," ")) &&
+      !(Array.isArray(input.recent) && input.recent.length) &&
+      businessStatusField(text) &&
       requestedOutputs(text).length) return;
   const namedTitles = (input.goals ?? [])
     .filter((goal) => text.toLowerCase().includes(goal.title.toLowerCase()))
