@@ -5313,12 +5313,12 @@ test("automatic teams preserve evidence and reserve report-only mode for a dedic
   finish(report);
 });
 
-async function developmentTeam(t: TestContext, summary=false, testConfig?:object, complexity?:"focused"|"standard"|"complex", compare?:{request?:string,names:string[],prepare:(path:string)=>void}) {
+async function developmentTeam(t: TestContext, summary=false, testConfig?:object, complexity?:"focused"|"standard"|"complex", compare?:{request?:string,names:string[],prepare:(path:string)=>void}, writer:"codex"|"claude"="codex") {
   const f = await fixture(t);
   const path = realpathSync(mkdtempSync(join(f.api.db.home, "delivery-")));
   const ids: string[] = [];
   for (const name of (summary ? ["Dev","QA","Report"] : ["Dev","QA"])) ids.push(await f.request("/bots", {
-    ...profile, name, automatic:true, provider: name === "Dev" ? "codex" : "claude",
+    ...profile, name, automatic:true, provider: name === "Dev" ? writer : writer === "claude" ? "codex" : "claude",
     folders:[{path,writable:name==="Dev"}],
   }));
   if(testConfig){
@@ -6163,6 +6163,232 @@ test("a blocked project check holds the first review across restart and resumes 
   await f.api.worker.tick();
   assert.equal((await card()).verification.state,"passed");
 });
+
+for (const mode of [
+  "manual retry",
+  "one-off grant",
+  "replacement grant",
+  "revoked file access",
+  "failed assertion",
+  "edited after check",
+  "wrong test receipt",
+  "desktop receipt",
+  "revoked during retry",
+  "replaced test file",
+  "failed retry",
+  "baseline receipt",
+]) {
+  test("Claude project check recovery - " + mode, async (t) => {
+    const { createHash } = await import("node:crypto");
+    const file = "export.test.mjs";
+    const argv =
+      mode === "replaced test file"
+        ? ["node", "--test", file]
+        : ["pnpm", "test", "isolated"];
+    const f = await developmentTeam(
+      t,
+      false,
+      { argv, once: mode === "one-off grant" },
+      undefined,
+      mode === "replaced test file"
+        ? {
+            request:
+              "阅读 export.ts 和 export.test.mjs。只修改 export.ts。不要改测试。验收命令是 node --test export.test.mjs 。",
+            names: [],
+            prepare(dir) {
+              writeFileSync(
+                join(dir, "export.ts"),
+                "export const count = 0;\n",
+              );
+              writeFileSync(join(dir, file), "// Original test\n");
+            },
+          }
+        : undefined,
+      "claude",
+    );
+    const dev = f.runs[0],
+      command = JSON.stringify(argv);
+    assert.equal(f.api.s.run(dev.id).provider, "claude");
+    const evidence = {
+      command,
+      managedCheck: true,
+      environment: "sandbox",
+      desktop: false,
+      checkType: "test",
+      requiredId: dev.requiredTest!.id,
+      checkId: createHash("sha256").update(command).digest("hex"),
+    };
+    const blocked = mode !== "failed assertion";
+    accountTeam(dev, 500000);
+    writeFileSync(
+      join(dev.workspace, "export.ts"),
+      "export const count = 1;\n",
+    );
+    dev.emit({
+      key: "edit",
+      type: "file.changed",
+      title: "edited",
+      data: { path: "export.ts", status: "completed" },
+    });
+    dev.emit({
+      key: "auto",
+      type: "team.activity",
+      title: blocked ? "denied" : "assertion failed",
+      data: {
+        ...evidence,
+        passed: false,
+        blocked,
+        exitCode: 1,
+        ...(!blocked && { testsFailed: 1, assertionHash: "a".repeat(64) }),
+      },
+    });
+    if (mode === "edited after check")
+      dev.emit({
+        key: "later",
+        type: "file.changed",
+        title: "edited again",
+        data: { path: "export.ts", status: "completed" },
+      });
+    finish(dev, "ready");
+    await f.api.worker.tick();
+    const card = async () =>
+      (await f.request("/conversation")).find((m: any) => m.team);
+    if (mode === "manual retry") {
+      assert.equal(f.runs.length, 1);
+      await f.restart();
+      await f.api.worker.tick();
+      assert.equal(f.runs.length, 1);
+    } else if (!blocked || mode === "edited after check") {
+      assert.equal(f.runs.length, 2);
+      finish(f.runs[1], "验收结论：通过");
+      await f.api.worker.tick();
+    }
+    const ack = await card(),
+      db = f.api.db;
+    const path = "/goals/" + ack.teamRoot + "/retry-check";
+    const { seq: source } = db.must(
+      "SELECT seq FROM raw_events WHERE run_id=? AND json_extract(payload,'$.requiredId')=?",
+      dev.id,
+      evidence.requiredId,
+    );
+    const payload = { grant: evidence.requiredId, source, last: null };
+    let calls = 0;
+    f.api.retries.execute = async (c) => {
+      calls++;
+      assert.equal(c.workspace, dev.workspace);
+      assert.equal(c.requiredTest!.id, evidence.requiredId);
+      assert.deepEqual(c.requiredTest!.authorize(c.workspace), {
+        argv,
+        desktop: false,
+      });
+      if (mode === "revoked during retry")
+        db.run("DELETE FROM project_checks WHERE id=?", payload.grant);
+      c.emit({
+        key: "result",
+        type: "team.activity",
+        title: "isolated passed",
+        data: {
+          ...evidence,
+          passed: mode !== "failed retry",
+          blocked: false,
+          exitCode: mode === "failed retry" ? 1 : 0,
+          ...(mode === "wrong test receipt" && { checkId: "b".repeat(64) }),
+          ...(mode === "desktop receipt" && {
+            environment: "desktop",
+            desktop: true,
+          }),
+          ...(mode === "baseline receipt" && { baselineCheck: true }),
+        },
+      });
+    };
+    if (
+      [
+        "one-off grant",
+        "replacement grant",
+        "revoked file access",
+        "replaced test file",
+        "failed assertion",
+        "edited after check",
+      ].includes(mode)
+    ) {
+      if (mode === "replaced test file") {
+        assert.ok(ack.verification.recovery.checks[0].grant);
+        writeFileSync(join(dev.workspace, file), "// Changed test\n");
+      }
+      if (mode === "replacement grant") {
+        const config = "/workspaces/" + db.projects()[0].id + "/check";
+        await f.request(config, { revoke: payload.grant });
+        const replacement = await f.request(config, { argv, once: false });
+        await f.request(
+          path,
+          { ...payload, grant: replacement.id },
+          undefined,
+          409,
+        );
+      }
+      if (mode === "revoked file access") {
+        const id = db.must("SELECT id FROM bots WHERE name='Dev'").id;
+        await f.request(
+          "/bots/" + id,
+          {
+            ...profile,
+            name: "Dev",
+            automatic: true,
+            folders: [{ path: dev.workspace, writable: true }],
+            access: { claudeFiles: false },
+          },
+          "PATCH",
+        );
+      }
+      assert.equal(
+        (await card()).verification.recovery?.checks[0]?.grant,
+        undefined,
+      );
+      await f.request(path, payload, undefined, 409);
+      assert.equal(calls, 0);
+      assert.equal(db.all("SELECT 1 FROM check_retries").length, 0);
+      return;
+    }
+    assert.equal(ack.verification.state, "blocked");
+    assert.equal(ack.verification.recovery.originalSandboxOnly, true);
+    const check = ack.verification.recovery.checks[0];
+    assert.equal(check.source, source);
+    assert.equal(check.grant, payload.grant);
+    const reviewer = db.must(
+      "SELECT goal_id FROM bot_tasks WHERE task_key=(SELECT reviewer FROM team_verifications)",
+    ).goal_id;
+    await f.request(path, payload);
+    await new Promise((resolve) => setImmediate(resolve));
+    await f.request(path, payload, undefined, 409);
+    assert.equal(calls, 1);
+    if (mode !== "manual retry") {
+      await f.api.worker.tick();
+      assert.equal(
+        db.must("SELECT state FROM check_retries").state,
+        mode === "failed retry" ? "failed" : "interrupted",
+      );
+      assert.equal(
+        (await card()).verification.state,
+        mode === "failed retry" ? "failed" : "blocked",
+      );
+      assert.equal(f.runs.length, 1);
+      return;
+    }
+    await f.restart();
+    await f.api.worker.tick();
+    assert.equal(f.runs.length, 2);
+    const qa = f.runs[1],
+      run = f.api.s.run(qa.id);
+    assert.equal(run.goal_id, reviewer);
+    assert.equal(run.provider, "codex");
+    assert.equal(workspacePolicy(qa).type, "readOnly");
+    assert.match(qa.instruction, /isolated passed/);
+    finish(qa, "验收结论：通过");
+    await f.api.worker.tick();
+    assert.equal((await card()).verification.state, "passed");
+    assert.equal(f.runs.length, 2);
+  });
+}
 
 test("restart restores permission recovery for a previously interrupted reviewer without replay",async t=>{
   const {createHash}=await import("node:crypto");

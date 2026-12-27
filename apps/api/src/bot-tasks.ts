@@ -4,7 +4,7 @@ import { recheckFilesIntact } from "./reviewed-repairs.ts";
 import { checkDelivery, manualDeliveryPaths } from "./delivery-checks.ts";
 import { productGuide, productHandoff } from "./work-products.ts";
 import { fitReports, handoffGuide, memberResult } from "./team-handoff.ts";
-import { finishRetryReviews, retryHandoff } from "./check-retries.ts";
+import { finishRetryReviews, holdReview, retryHandoff } from "./check-retries.ts";
 import { reserveProjectCheck } from "./project-checks.ts";
 import { reserveVerification, budgetInstruction, teamAllocation } from "./team-budget.ts";
 import { observedFiles, repairContext } from "./repair-context.ts";
@@ -684,11 +684,10 @@ function advance(db: Store, root: string): void {
         stage.every(t=>t===pending || done(t))) {
       const dev=tasks.find(t=>t.task_key===(gate.repair ?? gate.developer));
       const initial=gate.repair && tasks.find(t=>t.task_key===gate.developer);
-      if(dev?.run && done(dev) && dev.provider==="codex"){
+      if(dev?.run && done(dev)){
         const required=db.one("SELECT check_id FROM team_checks WHERE root=?",root)?.check_id;
         const evidence=checkEvidence(db,dev.run,initial?.run,required,root);
-        if(evidence.blocked && evidence.blockedChecks.every(c=>
-          ["test","validation"].includes(c.checkType) && /^[a-f0-9]{64}$/.test(c.checkId))){
+        if(holdReview(dev, required, evidence)){
           const verdict=assess(db,gate,tasks);
           saveVerdict(db,root,verdict);
           deliver(db,root,"problem",[verdict.reason,

@@ -6,7 +6,7 @@ import { transformSync } from "esbuild";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-test("team edit counts stay separate from progress, checks and verdicts", async () => {
+async function teamComponents() {
   // Node reads TypeScript directly. Only JSX and style imports need a loader.
   const hooks = registerHooks({
     load(url, context, next) {
@@ -19,9 +19,13 @@ test("team edit counts stay separate from progress, checks and verdicts", async 
       return { format: "module", source: code, shortCircuit: true };
     },
   });
-  const { TeamActivity } = await import(
-    "../apps/web/src/TeamActivity.tsx"
-  ).finally(() => hooks.deregister());
+  return import("../apps/web/src/TeamActivity.tsx").finally(() =>
+    hooks.deregister(),
+  );
+}
+
+test("team edit counts stay separate from progress, checks and verdicts", async () => {
+  const { TeamActivity } = await teamComponents();
   const render = (status: string, editedFiles?: number, acceptance?: string) =>
     renderToStaticMarkup(
       createElement(TeamActivity, {
@@ -60,4 +64,31 @@ test("team edit counts stay separate from progress, checks and verdicts", async 
   for (const count of [0, -1, 1.5, 33, undefined])
     assert.doesNotMatch(render("running", count), /Changes recorded/);
   assert.doesNotMatch(render("succeeded", 2), /Changes recorded/);
+});
+
+test("Claude check recovery explains the original grant and only offers authorized retries", async () => {
+  const { RecoveryActions } = await teamComponents();
+  const render = (originalSandboxOnly: boolean, grant?: string) =>
+    renderToStaticMarkup(
+      createElement(RecoveryActions, {
+        root: "task",
+        recovery: {
+          project: "demo",
+          originalSandboxOnly,
+          checks: [
+            { source: 42, run: "dev", test: true, command: "test", grant },
+          ],
+        },
+      }),
+    );
+  const unavailable = render(true);
+  assert.match(unavailable, /original reusable sandbox/);
+  assert.doesNotMatch(
+    unavailable,
+    /Retry in sandbox|Retry authorized desktop test/,
+  );
+  const retry = render(true, "grant");
+  assert.match(retry, /Retry in sandbox/);
+  assert.doesNotMatch(retry, /Retry authorized desktop test/);
+  assert.match(render(false), /Only the saved check/);
 });
