@@ -1,3 +1,4 @@
+import type { Adjustment } from "./project-adjustments.ts";
 import { maskedColumn, type MaskedColumn } from "./masked-column.ts";
 import {
   integerAliases,
@@ -28,6 +29,7 @@ export type Requirement =
       ascending?: string;
       itemDigest?: string;
       totals?: IntegerTotal[];
+      adjustment?: Adjustment;
     };
 
 // Compare literal headings and headers without saving any text to the receipt.

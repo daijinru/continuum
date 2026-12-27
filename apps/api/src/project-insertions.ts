@@ -1,33 +1,8 @@
-import { createHash } from "node:crypto";
 import { quotedBlocks, quotedPassages } from "./assignment-text.ts";
 import { requestLines, uncertainRequest } from "./request-lines.ts";
-import { readVersion } from "./delivery-format.ts";
 import { insertionPairs } from "./ordered-insertions.ts";
-import { inspectProduct } from "./work-products.ts";
-import type { Source } from "./protected-inputs.ts";
+import { readSource, type Source } from "./protected-inputs.ts";
 import type { Requirement } from "./delivery-requirements.ts";
-
-function readSource(root: string, source: Source) {
-  if (!source.version || !source.digest) return;
-  const file = inspectProduct(root, source.path, true);
-  if (
-    file.state !== "available" ||
-    file.version !== source.version ||
-    file.bytes > 64 * 1024
-  )
-    return;
-  const bytes = readVersion(root, source.path, file.bytes, source.version);
-  if (
-    !bytes ||
-    createHash("sha256").update(bytes).digest("hex") !== source.digest
-  )
-    return;
-  try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } catch {
-    return;
-  }
-}
 
 // Only two explicitly named, protected local sources and a single ordered
 // text output. Read neither file unless the user requested this operation.

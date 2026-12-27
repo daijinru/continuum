@@ -1,3 +1,4 @@
+import { addAdjustmentCheck } from "./project-adjustments.ts";
 import { projectRequest, canReadProjectInput } from "./project-request.ts";
 import {
   captureInput,
@@ -217,7 +218,8 @@ export function deliveryChecklist(db: Store, run: string) {
   if (
     targets[0]?.sources &&
     targets.some(
-      (t) => t.requirement?.kind === "text" && t.requirement.pairs,
+      (t) => (t.requirement?.kind === "text" && t.requirement.pairs) ||
+        (t.requirement?.kind === "array" && t.requirement.adjustment),
     ) &&
     compareInputs(
       root,
@@ -405,6 +407,7 @@ export function captureDelivery(db: Store, run: Row, request: string) {
     if (inputs.length && original) {
       baseline[0].sources = inputs.map((path) => captureInput(root, path));
       addPlacementCheck(root, original, baseline[0].sources, baseline);
+      addAdjustmentCheck(root, original, baseline[0].sources, baseline);
     }
   }
   if (names.length > 8) baseline.push({ path: "", invalid: true });
@@ -554,7 +557,7 @@ export function checkDelivery(db: Store, origin: string) {
       // conflict visible and do not grant a repair or a download.
       if (inputCheck.state !== "unchanged")
         checks = checks.map((check) =>
-          check.format === "wrong-position"
+          check.format === "wrong-position" || check.format === "wrong-adjustment"
             ? { path: check.path, state: "unavailable" }
             : check,
         );

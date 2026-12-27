@@ -9709,3 +9709,94 @@ test("a project subtotal requires current input access and an ordinary nonlinked
     assert.doesNotMatch(first, /Private-A/);
   }
 });
+
+test("adjusted balances block mistaken approval until a reviewed repair and stop applying when inputs change", async (t) => {
+  for (const changed of [false, true]) {
+    const { f, path, workspaceId, meter } = await projectReviewFixture(t);
+    const extra = join(path, "extra.csv");
+    const output = join(path, "result.json");
+    const sku = "SYNTH-ITEM";
+    const batches = `sku,date,qty,state\n${sku},2027-06-06,6,accepted\n${sku},2027-06-08,4,accepted\n`;
+    writeFileSync(
+      join(path, "base.csv"),
+      `sku,gross,refund,fee\n${sku},8,5,7084516\n`,
+    );
+    writeFileSync(extra, batches);
+    await f.request("/conversation/messages", {
+      key: uid(),
+      workspaceId,
+      text: "读取 base.csv 和 extra.csv，整理截至 2027-06-08 当天结束的补货单。预计结余 = 本期 gross - 退回 refund - 手续费 fee + 另表调整。调整只计 accepted 且 date 不晚于截止日的批次，同 SKU 多批累加。提交 result.json，包含 lines（只列需要采购的 SKU，按 sku 字典序升序，每项只有 sku、balance 即补货前预计结余、units 即采购件数）、totalUnits（合计采购件数）。数量均为整数。保留其他文件原样。",
+    });
+    const submit = (balance: number) =>
+      writeFileSync(
+        output,
+        JSON.stringify({
+          lines: [{ sku, balance, units: 7084503 }],
+          totalUnits: 7084503,
+        }),
+      );
+    await f.api.worker.tick();
+    submit(-7084501);
+    meter(f.runs[0]);
+    finish(f.runs[0]);
+    await f.api.worker.tick();
+    const hint = deliveryChecklist(f.api.db, f.runs[1].id);
+    assert.match(hint, /调整后/);
+    assert.ok(f.runs[1].instruction.includes(hint));
+    if (changed)
+      writeFileSync(extra, batches + `${sku},2027-06-08,2,accepted\n`);
+    meter(f.runs[1]);
+    finish(f.runs[1], "验收结论：通过");
+    await f.api.worker.tick();
+    const { baseline, receipt, origin } = f.api.db.must(
+      "SELECT * FROM delivery_checks",
+    );
+    assert.doesNotMatch(
+      baseline + receipt + hint,
+      /SYNTH-ITEM|\b70845(?:16|13|03|01)\b/,
+    );
+    const row = (await f.request("/conversation")).find(
+      (m: { origin: string }) => m.origin === origin,
+    );
+    assert.equal(row.kind, "problem");
+    const check = row.fileChecks[0];
+    if (changed) {
+      assert.equal(check.protectedInputs.state, "changed");
+      assert.notEqual(check.format, "wrong-adjustment");
+      assert.equal(row.fileRepair, undefined);
+      await f.request(repairPath(row.id), {}, undefined, 409);
+      continue;
+    }
+    assert.equal(check.format, "wrong-adjustment");
+    assert.equal(check.downloadable, undefined);
+    await assert.rejects(downloadDelivery(f.api.db, row.id, 0));
+    assert.equal(row.fileRepair, "available");
+    await f.request(repairPath(row.id), {});
+    await f.restart();
+    await f.api.worker.tick();
+    assert.match(f.runs[2].instruction, /调整后|[Aa]djust/);
+    submit(-7084503);
+    finish(f.runs[2], "已补交");
+    await f.api.worker.tick();
+    assert.equal(f.runs[3].folders?.[0].writable, false);
+    assert.equal(
+      f.api.db.one("SELECT 1 FROM main_messages WHERE kind='result'"),
+      undefined,
+    );
+    finish(f.runs[3], "验收结论：通过");
+    await f.api.worker.tick();
+    const rows = await f.request("/conversation");
+    assert.deepEqual(
+      rows.find((m: { id: string }) => m.id === row.id).fileChecks,
+      row.fileChecks,
+    );
+    const next = rows.find((m: { origin: string }) => m.origin === origin);
+    assert.equal(next.kind, "result");
+    assert.equal(next.fileChecks[0].format, "json");
+    assert.equal(next.fileChecks[0].downloadable, true);
+    assert.deepEqual(next.fileChecks[0].protectedInputs, {
+      count: 2,
+      state: "unchanged",
+    });
+  }
+});
