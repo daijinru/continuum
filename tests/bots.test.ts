@@ -7981,6 +7981,11 @@ test("a project report can correct a software label without changing assignments
   for (const mode of [
     "accept",
     "data",
+    "adjustment",
+    "adjustment-rejected",
+    "adjustment-code",
+    "adjustment-check",
+    "adjustment-changed",
     "package",
     "reject",
     "software",
@@ -8011,6 +8016,22 @@ test("a project report can correct a software label without changing assignments
     if (mode === "data")
       text =
         "请根据 accounts.csv 统计每月签约人数。提交 record.json，按月份升序。";
+    const adjustment = mode.startsWith("adjustment");
+    if (adjustment) {
+      writeFileSync(
+        join(path, "stock.csv"),
+        "sku,on_hand,reserved,demand\nP,8,4,3\n",
+      );
+      writeFileSync(
+        join(path, "inbound.csv"),
+        "sku,eta,status,qty\nP,2027-06-07,confirmed,5\n",
+      );
+      text =
+        "请安排团队先后协作。先由执行员按要求实际写文件。随后由复核员只读打开原始资料和交付文件，独立核实。\n" +
+        "读取 stock.csv 和 inbound.csv，制定截至 2027-06-08 当天结束的补货单。预计结余 = 在手量 on_hand - 已预留量 reserved - 额外需求 demand + 在途可用量。在途只计 confirmed 且 eta 不晚于截止日的批次，同 SKU 多批累加。\n" +
+        "提交 record.json，只有 lines 数组。保留其他文件原样。";
+      if (mode === "adjustment-code") text += "同时开发补货脚本。";
+    }
     if (mode === "package")
       text = "请根据 accounts.csv 统计签约记录。提交 package.json。";
     if (mode === "software") text += "同时修复结算功能，运行单测。";
@@ -8021,7 +8042,7 @@ test("a project report can correct a software label without changing assignments
         argv: ["node", "--test", "suite.mjs"],
         once: true,
       });
-    if (mode === "check") await authorize();
+    if (mode === "check" || mode === "adjustment-check") await authorize();
     let count = 0;
     f.api.conversation.route = async (input) => {
       count++;
@@ -8033,10 +8054,17 @@ test("a project report can correct a software label without changing assignments
           ...teamWork(ids.slice(0, 2)),
           team: [
             {
-              botId: confirm && mode === "new-author" ? ids[2] : ids[0],
+              botId:
+                confirm &&
+                (mode === "new-author" || mode === "adjustment-changed")
+                  ? ids[2]
+                  : ids[0],
               task: confirm ? "更换任务" : "根据材料撰写文档",
               parallel: false,
-              development: !confirm || mode === "explicit",
+              development:
+                !confirm ||
+                mode === "explicit" ||
+                mode === "adjustment-rejected",
             },
             {
               botId: ids[1],
@@ -8054,10 +8082,20 @@ test("a project report can correct a software label without changing assignments
       workspaceId,
       text,
     });
-    const correction = ["accept", "reject", "data"].includes(mode);
+    const correction = ["accept", "reject", "data", "adjustment"].includes(
+      mode,
+    );
     assert.equal(
       count,
-      ["check", "package", "mixed", "software", "unclear"].includes(mode)
+      [
+        "check",
+        "package",
+        "mixed",
+        "software",
+        "unclear",
+        "adjustment-code",
+        "adjustment-check",
+      ].includes(mode)
         ? 1
         : 2,
       mode,
@@ -8074,8 +8112,15 @@ test("a project report can correct a software label without changing assignments
     await f.api.worker.tick();
     assert.match(f.runs[0].instruction, /根据材料撰写文档/);
     assert.doesNotMatch(f.runs[0].instruction, /更换任务/);
-    writeFileSync(join(path, "revised.md"), "# 标题\n1. 欢迎");
-    writeFileSync(join(path, "record.json"), '{"changes":[1]}');
+    if (adjustment)
+      writeFileSync(
+        join(path, "record.json"),
+        '{"lines":[{"sku":"P","balance":6}]}',
+      );
+    else {
+      writeFileSync(join(path, "revised.md"), "# 标题\n1. 欢迎");
+      writeFileSync(join(path, "record.json"), '{"changes":[1]}');
+    }
     finish(f.runs[0], "交付完成");
     await f.api.worker.tick();
     assert.equal(f.runs[1].folders?.[0].writable, false);
