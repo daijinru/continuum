@@ -8999,3 +8999,247 @@ test("team edit count shows only the active writer's current verified changes an
     assert.ok(!timeline.some((r: { fileChecks: unknown }) => r.fileChecks));
   }
 });
+
+async function projectTeamGap(t: TestContext, mode = "broken") {
+  const f = await fixture(t);
+  const path = realpathSync(mkdtempSync(join(f.api.db.home, "team-gap-")));
+  const workspaceId = f.api.db.workspace(path).id;
+  const audit = join(path, "audit.json");
+  writeFileSync(join(path, "policy.md"), "# 规则");
+  if (mode === "existing") writeFileSync(audit, '{"old":true}');
+  const ids: string[] = [];
+  for (const readOnly of [false, true])
+    ids.push(
+      await f.request("/bots", {
+        ...profile,
+        automatic: true,
+        name: readOnly ? "Reader" : "Writer",
+        provider: readOnly ? "codex" : "claude",
+        folders: [{ path, writable: !readOnly || mode === "writable reader" }],
+        access: { readOnly: readOnly && mode !== "writable reader" },
+      }),
+    );
+  f.api.conversation.route = async () => {
+    const plan = teamWork(ids);
+    return [
+      { ...plan, team: [plan.team[0], { ...plan.team[1], readOnly: true }] },
+    ];
+  };
+  await f.request("/conversation/messages", {
+    key: uid(),
+    workspaceId,
+    text:
+      "根据 policy.md 生成周报。" +
+      (mode === "unprotected" ? "" : "保留其他文件原样。") +
+      "交付两份文件。memo.md 首行为「# 本周」。audit.json 只有 items 数组。",
+  });
+  for (const i of [0, 1]) {
+    await f.api.worker.tick();
+    const run = f.runs[i];
+    if (i === 0) {
+      writeFileSync(join(path, "memo.md"), "# 本周\n内容");
+      if (mode !== "missing") writeFileSync(audit, '{"items":1}');
+    }
+    if (mode !== "unmetered") {
+      run.selection?.({});
+      run.threadUsage?.(f.api.s.run(run.id).thread_id, {
+        input: 7900,
+        output: 100,
+        total: 8000,
+      });
+    }
+    finish(
+      run,
+      !i
+        ? "初稿"
+        : mode === "rejected"
+          ? "验收结论：不通过"
+          : mode === "unclear"
+            ? "请核对资料"
+            : "验收结论：通过",
+    );
+  }
+  await f.api.worker.tick();
+  const receipt = (await f.request("/conversation")).find(
+    (m: { kind: string }) => m.kind === "problem",
+  );
+  assert.deepEqual(
+    receipt.fileChecks.map((c: { state: string }) => c.state),
+    ["updated", mode === "missing" ? "unavailable" : "broken"],
+  );
+  assert.equal(
+    receipt.fileChecks[0].protectedInputs?.state,
+    mode === "unprotected" ? undefined : "unchanged",
+  );
+  assert.equal(f.runs.length, 2);
+  return { f, path, audit, receipt, url: repairPath(receipt.id) };
+}
+
+for (const mode of ["broken", "missing", "refused again", "still broken"]) {
+  test(
+    "project team repair reuses the original pair once across restarts - " +
+      mode,
+    async (t) => {
+      const { f, path, audit, receipt, url } = await projectTeamGap(t, mode);
+      const originals = f.runs.map((run) => f.api.s.run(run.id));
+      assert.equal(receipt.fileRepair, "available");
+      assert.deepEqual(receipt.repairTeam, {
+        writer: "Writer",
+        reviewer: "Reader",
+      });
+      await Promise.all([f.request(url, {}), f.request(url, {})]);
+      for (const i of [0, 1]) {
+        await f.restart();
+        await f.api.worker.tick();
+        assert.equal(f.runs.length, 3 + i);
+        const run = f.runs[2 + i];
+        assert.equal(f.api.s.run(run.id).goal_id, originals[i].goal_id);
+        assert.equal(run.thread, originals[i].thread_id);
+        assert.equal(run.workspace, path);
+        assert.deepEqual(run.folders, [{ path, writable: !i }]);
+        assert.equal(run.teamBudget, f.runs[i].teamBudget! - 8000);
+        assert.match(run.instruction, /audit\.json/);
+        if (!i) {
+          const prompt = f.api.db.must(
+            "SELECT content FROM user_messages WHERE id=(SELECT message FROM file_repairs)",
+          ).content;
+          assert.match(prompt, /audit\.json/);
+          assert.doesNotMatch(prompt, /memo\.md|policy\.md/);
+          writeFileSync(
+            audit,
+            mode === "still broken" ? '{"items":2}' : '{"items":[]}',
+          );
+          finish(run, "已补件");
+        } else {
+          assert.match(run.instruction, /memo\.md/);
+          finish(
+            run,
+            mode === "refused again"
+              ? "验收结论：不通过"
+              : "复核两份文件\n验收结论：通过",
+          );
+        }
+      }
+      await f.api.worker.tick();
+      await f.request(url, {});
+      await f.restart();
+      await f.api.worker.tick();
+      assert.equal(f.runs.length, 4);
+      const timeline = await f.request("/conversation");
+      const old = timeline.find((m: { id: string }) => m.id === receipt.id);
+      assert.equal(old.kind, "problem");
+      assert.equal(old.fileRepair, "requested");
+      assert.equal(old.body, receipt.body);
+      assert.deepEqual(old.fileChecks, receipt.fileChecks);
+      const next = timeline.find(
+        (m: { origin: string }) => m.origin === receipt.origin,
+      );
+      const ok = mode === "broken" || mode === "missing";
+      assert.equal(next.kind, ok ? "result" : "problem");
+      assert.equal(next.fileRepair, undefined);
+      if (ok) {
+        assert.deepEqual(
+          next.fileChecks.map((c: { path: string }) => c.path),
+          ["memo.md", "audit.json"],
+        );
+        assert.ok(
+          next.fileChecks.every(
+            (c: { downloadable: boolean }) => c.downloadable,
+          ),
+        );
+        assert.equal(next.fileChecks[0].protectedInputs.state, "unchanged");
+        assert.match(next.body, /复核两份文件/);
+      }
+    },
+  );
+}
+
+for (const file of ["policy.md", "memo.md"]) {
+  for (const phase of ["click", "queue", "write", "review"]) {
+    test(
+      "project team repair guards " + file + " during " + phase,
+      async (t) => {
+        const { f, path, audit, receipt, url } = await projectTeamGap(t);
+        const change = () => replaceWithCopy(join(path, file));
+        assert.equal(receipt.fileRepair, "available");
+        if (phase === "click") change();
+        await f.request(url, {}, undefined, phase === "click" ? 409 : 200);
+        if (phase === "queue") {
+          change();
+          await f.restart();
+        }
+        await f.api.worker.tick();
+        if (phase === "write" || phase === "review") {
+          writeFileSync(audit, '{"items":[]}');
+          if (phase === "write") change();
+          finish(f.runs[2], "已补件");
+          await f.api.worker.tick();
+          if (phase === "review") change();
+          if (f.runs[3]) finish(f.runs[3], "验收结论：通过");
+        }
+        await f.api.worker.tick();
+        if (phase === "click" || phase === "queue")
+          assert.equal(f.runs.length, 2);
+        if (phase === "write") assert.equal(f.runs.length, 3);
+        if (phase === "review") assert.equal(f.runs.length, 4);
+        const timeline = await f.request("/conversation");
+        assert.ok(!timeline.some((m: { kind: string }) => m.kind === "result"));
+        if (phase !== "click")
+          assert.ok(
+            timeline.some(
+              (m: { id: string; kind: string }) =>
+                m.id !== receipt.id && m.kind === "problem",
+            ),
+          );
+      },
+    );
+  }
+}
+
+for (const mode of [
+  "rejected",
+  "existing",
+  "unprotected",
+  "unmetered",
+  "writable reader",
+  "unclear",
+]) {
+  test("project team repair is unavailable for " + mode, async (t) => {
+    const { f, receipt, url } = await projectTeamGap(t, mode);
+    assert.equal(receipt.fileRepair, undefined);
+    await f.request(url, {}, undefined, 409);
+    await f.api.worker.tick();
+    assert.equal(f.runs.length, 2);
+  });
+}
+
+for (const phase of ["write", "review"]) {
+  test(
+    "project team repair cannot certify a changed participant during " + phase,
+    async (t) => {
+      const { f, audit, url } = await projectTeamGap(t);
+      await f.request(url, {});
+      await f.api.worker.tick();
+      writeFileSync(audit, '{"items":[]}');
+      const changeSettings = () =>
+        f.api.db.run(
+          `INSERT INTO bot_capabilities(bot_id,settings,revision)
+       SELECT b.bot_id,'{}',1 FROM bot_goals b JOIN agent_runs r ON r.goal_id=b.goal_id WHERE r.id=?
+       ON CONFLICT(bot_id) DO UPDATE SET revision=revision+1`,
+          f.runs[0].id,
+        );
+      if (phase === "write") assert.equal(changeSettings().changes, 1);
+      finish(f.runs[2], "补交完成");
+      await f.api.worker.tick();
+      if (phase === "review") {
+        assert.equal(changeSettings().changes, 1);
+        finish(f.runs[3], "验收结论：通过");
+        await f.api.worker.tick();
+      } else assert.equal(f.runs.length, 3);
+      const latest = f.api.db.must(
+        "SELECT kind FROM main_messages WHERE role='assistant' ORDER BY seq DESC LIMIT 1",
+      );
+      assert.equal(latest.kind, "problem");
+    },
+  );
+}
