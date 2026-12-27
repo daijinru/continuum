@@ -1,5 +1,10 @@
 // English source messages and their Simplified Chinese translations.
 export const chinese = {
+  "Keep the first task as a private chat example": "将试用任务保留为私聊示例",
+  "This saves the example on this device for new chats with this Bot. Leave out private data.": "勾选后，示例保存在本机，可在这个 Bot 的新私聊里复用。请勿包含隐私信息。",
+  "Private chat example": "私聊示例",
+  "Offer this task in empty private chats. Clear it to remove the suggestion. It is never sent automatically.": "这项任务会显示在空白私聊里，点击只填入草稿。清空并保存即可移除示例。",
+  "Try the saved example": "试用专属示例",
   "Earlier draft restored. The version you replaced is in the history.": "已恢复旧稿。刚替换的版本仍在历史里。",
   "Produce files": "生成文件",
   "Reply in chat": "在对话里回复",

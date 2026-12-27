@@ -181,6 +181,18 @@ export function saveBot(db: Store, body: unknown, id?: string) {
     );
     retirePrivateThreads(db,id);
   }
+  // Older clients omit this field. Updating an example must not change
+  // an existing task or retire a private CLI thread.
+  if (profile.privateStarter !== undefined) {
+    const example = redact(profile.privateStarter).slice(0, 1000);
+    if (example)
+      db.run(
+        `INSERT INTO bot_chat_starters(bot_id,example) VALUES(?,?)
+         ON CONFLICT(bot_id) DO UPDATE SET example=excluded.example`,
+        id, example,
+      );
+    else db.run("DELETE FROM bot_chat_starters WHERE bot_id=?", id);
+  }
   saveParticipation(db,id,profile);
   saveCapabilities(db,id,profile);
   saveLimits(db, id, dailyRuns, dailyTokens);
@@ -246,6 +258,7 @@ export function botDetail(
     ...bot,
     ...participation(db,id),
     privateNote: note?.note ?? "",
+    privateStarter: db.one("SELECT example FROM bot_chat_starters WHERE bot_id=?", id)?.example,
     noteVersion: note?.version ?? 0,
     ...capabilityView(db,id),
     dailyRuns,

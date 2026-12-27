@@ -7,6 +7,7 @@
 | 资源 | 主要操作 |
 | --- | --- |
 | 主 Bot | 用 `GET /main-bot` 读取内置身份，向 `PATCH /main-bot` 提交不含 ID 的[配置](../packages/contracts/src/bots.ts)。可选的 `folders` 字段沿用自定义 Bot 的目录格式。`dailyRuns` 和 `dailyTokens` 为 0 表示不限。返回今日总次数 `todayRuns`、其中的对话与筛选次数 `todayChat` 和可为空的 `todayTokens`。超限拦截消息理解时返回 HTTP 429。主 Bot 继续使用 `/conversation/messages`，不走自定义 Bot 私聊接口。 |
+| 私聊示例 | `POST /bots` 和 `PATCH /bots/:id` 可传入最多 1000 字符的 `privateStarter`。省略时保留原值，传空串时删除。只有 `GET /bots/:id` 返回已保存的示例，不会产生待发消息。 |
 | 沿用已有 Bot | `GET /bot-creator/templates/:id` 返回建议的新名称、头像、职责和已启用的技能文本。不会调用模型，也不返回共享技能引用或私聊资料。主 Bot 和不存在的 ID 返回 404。 |
 | Bot 创建助手 | `POST /bot-creator/draft` 按[草稿契约](../packages/contracts/src/bot-creator.ts)接收 `{provider,message,context?}`。传入界面显示的主 Bot 执行器，执行器不一致返回 409，额度不足返回 429。首次可能返回选项和空草稿。回答追问时附上 `context: {request,question}`，改稿时附上 `context: {draft}`。成功返回 `{reply,choices,draft}`，不会创建 Bot 或发送消息。确认后另调 `POST /bots`。 |
 | Bot | `GET /bots` 列出 Bot，`POST /bots` 创建，`PATCH /bots/:id` 替换[完整配置](../packages/contracts/src/bots.ts)。`folders` 是按顺序排列的 `{path,writable}` 数组，主目录排在第一位。`GET /bots/:id` 返回最近 80 轮消息、今日运行次数和已上报的 token。用 `?before=seq` 翻旧页，用 `?since=version` 取变化。`more` 为真时分别用首条 seq 或返回的 version 继续。按消息 ID 合并，按 seq 排序。向 `POST /bots/:id/messages` 传入 `{key,text}`，每条消息使用独立的 UUID 作为 key。 |

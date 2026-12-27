@@ -82,6 +82,32 @@ function finish(c: Context, title = "完成") {
   c.emit({ key: "done", type: "run.completed", title: "done" });
 }
 
+test("a private example survives restart but stays out of instructions, lists and templates", async (t) => {
+  const f = await fixture(t);
+  const privateStarter = "Private trial EXAMPLE-9841";
+  const id = await f.request("/bots", { ...profile, privateStarter });
+  const url = "/bots/" + id;
+  await f.restart();
+  assert.equal((await f.request(url)).privateStarter, privateStarter);
+  assert.ok(!JSON.stringify(await f.request("/bots")).includes(privateStarter));
+  const template = await f.request("/bot-creator/templates/" + id);
+  assert.ok(!JSON.stringify(template).includes(privateStarter));
+  await f.request(url, profile, "PATCH");
+  assert.equal((await f.request(url)).privateStarter, privateStarter);
+  await f.request(url, { ...profile, privateStarter: "x".repeat(1001) }, "PATCH", 422);
+  assert.equal(f.runs.length, 0);
+  await f.request(url + "/messages", { key: uid(), text: "Review the table" });
+  await f.api.worker.tick();
+  assert.equal(f.runs.length, 1);
+  assert.doesNotMatch(f.runs[0].instruction, /EXAMPLE-9841/);
+  finish(f.runs[0]);
+  await f.request(url, { ...profile, privateStarter: "New example" }, "PATCH");
+  assert.equal((await f.request(url)).privateStarter, "New example");
+  await f.request(url, { ...profile, privateStarter: "  " }, "PATCH");
+  assert.equal((await f.request(url)).privateStarter, undefined);
+  assert.equal(f.api.db.one("SELECT 1 FROM bot_chat_starters WHERE bot_id=?", id), undefined);
+});
+
 test("unlisted documents require a new local file and evidence from this run, with immutable downloads", async (t) => {
   const f = await fixture(t);
   const route = "/conversation/messages";

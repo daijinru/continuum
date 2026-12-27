@@ -124,6 +124,7 @@ export function BotCreator({ active }: { active: boolean }) {
         role,
         provider: options.provider,
         automatic: options.automatic,
+        privateStarter: options.keepStarter ? firstTask : undefined,
         skills: [{ ...skill, enabled: true }],
         connectors: [],
         access: {
@@ -522,6 +523,21 @@ function Proposal({
         />
       </label>
       <div className="creator-access">
+        <label>
+          <input
+            type="checkbox"
+            checked={!!options.keepStarter}
+            onChange={(e) =>
+              setOptions({ ...options, keepStarter: e.target.checked })
+            }
+          />
+          {msg("Keep the first task as a private chat example")}
+        </label>
+        <small>
+          {msg(
+            "This saves the example on this device for new chats with this Bot. Leave out private data.",
+          )}
+        </small>
         <label>
           <input
             type="checkbox"

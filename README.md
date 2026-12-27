@@ -278,7 +278,7 @@ After a revision, open **Compare versions**. Select one of the last five drafts 
 
 To adapt a specialist, click **Start from a Bot** on the creator’s first screen. Pick a custom Bot, preview its role and choose an enabled skill or **Role only**. **Use this setup** makes a local draft. The new Bot gets an independent copy of the selected skill or a general checklist you can edit. Chats, memories, access and automatic assignment stay with the source. Any text already in the box becomes a pending change. Check the copied content before asking the model to revise it.
 
-**Create and open chat** saves a normal custom Bot with its own skill. Check the sample message and send it when ready. Use **+** or **Create manually** to set up a Bot without a model call.
+**Create and open chat** saves a normal custom Bot with its own skill. Check the sample message and send it when ready. By default it is only an unsent draft. Select **Keep the first task as a private chat example** before creation to keep a copy on this device. In an empty private chat, **Try the saved example** fills an empty composer. To edit or remove it, open **Edit Bot → Advanced settings → Private chat example** and save. This leaves your messages and drafts intact. Use **+** or **Create manually** to set up a Bot without a model call.
 
 ### Chat directly with a Bot
 
