@@ -332,3 +332,24 @@ test("invalid dispatch routes and inconsistent verification requirements remain 
     assert.equal(report.lanes.auto.runs, 1);
   }
 });
+
+test("a live counter at the deadline is never a saving in a historical comparison", () => {
+  for (const status of ["running", "unknown",undefined]) {
+    const partial = {...e,status:"timeout",pass:false,artifactPass:false,ms:240000,
+      tokens:12,usage:[{...writer,role:"planner",status:"succeeded"}, {...writer,status,input:1,output:1,cachedInput:0,total:2}]};
+    const report=compare([d,partial]);
+    const {auto}=report.lanes;
+    assert.equal(auto.pass,0);
+    assert.equal(auto.meanMs,240000);
+    assert.equal(auto.tokens,null);
+    assert.equal(auto.missingTokens,1);
+    assert.equal(auto.byModel.find(r=>r.role==="planner").tokens,10);
+    const call=auto.byModel.find(r=>r.role==="writer");
+    for (const key of ["input","output","cachedInput","tokens"])
+      assert.equal(call[key],null);
+    assert.equal(report.teamVsAuto.tokenDelta,null);
+    assert.equal(report.matched.all.tokenReductionPct,null);
+    assert.equal(report.teamVsAuto.msDelta,240000-d.ms);
+    assert.equal(partial.usage[1].total,2);
+  }
+});

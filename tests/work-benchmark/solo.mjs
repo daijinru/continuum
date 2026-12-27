@@ -1,3 +1,4 @@
+import { finalUsage } from "./usage.mjs";
 import { randomUUID } from "node:crypto";
 import { lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute } from "node:path";
@@ -27,7 +28,7 @@ export async function solo({
 }) {
   let call;
   let started;
-  const result = (status, reason) => ({
+  const result = (status, reason) => finalUsage({
     status,
     models: call?.model ? [call.model] : [],
     tokens: call?.total ?? null,

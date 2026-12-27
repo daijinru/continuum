@@ -244,3 +244,15 @@ test("a passing check from an older row still needs project review", () => {
   delete r.review;
   blocked(rows);
 });
+
+test("a timed-out writer with interim counters cannot pass the pilot or meet a token target", () => {
+  const rows = fixture();
+  const r = slot(rows,"01");
+  r.status = "timeout";
+  r.pass = r.artifactPass = false;
+  r.usage.at(-1).status = "running";
+  const report = pilot(rows);
+  assert.equal(report.ready,false);
+  assert.equal(report.performance.tokenTargetMet,null);
+  assert.ok(report.blockers.some(b=>b.reason==="incomplete-delivery"));
+});

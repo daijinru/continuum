@@ -1,3 +1,4 @@
+import { finalUsage } from "./usage.mjs";
 import { execTrace } from "../../apps/api/src/usage.ts";
 import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
@@ -73,7 +74,7 @@ export function invocation(c, step, rows) {
   return { purpose, attempt: 1, retry: false };
 }
 
-export function metrics(db, rows, writerId) {
+export function metrics(db, rows, writerId, observedAt) {
   const main = db.must(
     "SELECT b.id,b.provider FROM bots b JOIN main_bot m ON b.id=m.bot_id",
   );
@@ -111,7 +112,9 @@ export function metrics(db, rows, writerId) {
         output: c.output_tokens,
         cachedInput: c.cached_input,
         total: c.total,
-        ms: c.ended ? Date.parse(c.ended) - Date.parse(c.started) : null,
+        ms: c.ended
+          ? Date.parse(c.ended) - Date.parse(c.started)
+          : observedAt == null ? null : observedAt - Date.parse(c.started),
         fallback: !!c.fallback,
         ...detail,
         status: c.status,
@@ -163,7 +166,7 @@ async function runTeam(
     return res.json().data;
   }
   function result(status, reason, rows = []) {
-    return {
+    return finalUsage({
       status,
       reason,
       route,
@@ -173,8 +176,8 @@ async function runTeam(
         r.status,
         r.readOnly ? "read" : "write",
       ]),
-      ...metrics(db, rows, ids[0]),
-    };
+      ...metrics(db, rows, ids[0], Date.now()),
+    });
   }
   try {
     // Keep worker model selection at the same tier as the direct CLIs.
